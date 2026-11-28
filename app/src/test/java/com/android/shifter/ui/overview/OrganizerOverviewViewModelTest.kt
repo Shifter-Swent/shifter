@@ -14,6 +14,11 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.FakeUserRepository
+import com.swent.shifter.model.user.PublicProfile
+import com.swent.shifter.model.user.User
+import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.ui.mission.AssignState
 import com.swent.shifter.ui.mission.AssigneeCandidates
 import com.swent.shifter.ui.mission.AssigneeOption
@@ -49,6 +54,7 @@ class OrganizerOverviewViewModelTest {
   private lateinit var teams: FakeTeamRepository
   private lateinit var events: FakeEventRepository
   private lateinit var eventReads: SlowEventRepository
+  private lateinit var users: FlakyUserRepository
   private lateinit var viewModel: OrganizerOverviewViewModel
 
   /** Who may be assigned to a mission of each team; null is "General". */
@@ -77,7 +83,14 @@ class OrganizerOverviewViewModelTest {
         )
     events = FakeEventRepository().apply { this.events += event() }
     eventReads = SlowEventRepository(events)
+    users =
+        FlakyUserRepository(
+            FakeUserRepository(listOf(user("ana", "Ana"), user("ben", "Ben"), user("left", "Lea")))
+        )
   }
+
+  private fun user(uid: String, name: String) =
+      User(uid = uid, displayName = name, email = "$uid@example.com")
 
   @After
   fun tearDown() {
@@ -148,13 +161,14 @@ class OrganizerOverviewViewModelTest {
             teams,
             candidates,
             eventReads,
+            users,
             now = { clock },
         )
   }
 
   @Test
   fun init_startsLoading() {
-    viewModel = OrganizerOverviewViewModel(eventId, missions, teams, candidates, events)
+    viewModel = OrganizerOverviewViewModel(eventId, missions, teams, candidates, events, users)
 
     assertTrue(viewModel.uiState.value.isLoading)
   }
@@ -180,6 +194,49 @@ class OrganizerOverviewViewModelTest {
         listOf("Logistics", null, "Bar"),
         state.missions.map { state.teamName(it.teamId) },
     )
+  }
+
+  @Test
+  fun init_loadsTheNamesOfThePeopleAssigned() = runTest {
+    addMission("Set up", "logistics", hour = 1, volunteersNeeded = 2, assigneeIds = listOf("ana"))
+    addMission("Serve drinks", "bar", hour = 2, assigneeIds = listOf("ben"))
+    addMission("Welcome", null, hour = 3)
+
+    open()
+
+    assertEquals(mapOf("ana" to "Ana", "ben" to "Ben"), viewModel.uiState.value.assigneeNames)
+  }
+
+  @Test
+  fun init_withAProfileThatCannotBeRead_stillShowsTheMissionsAndTheOtherNames() = runTest {
+    addMission(
+        "Set up",
+        "logistics",
+        hour = 1,
+        volunteersNeeded = 3,
+        assigneeIds = listOf("ana", "gone", "broken"),
+    )
+    users.unreadable += "broken"
+
+    open()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.loadFailed)
+    assertEquals(listOf("Set up"), state.missions.map { it.title })
+    // No profile: a null name. Not read: no entry. The screen says "unknown" for both.
+    assertEquals(mapOf("ana" to "Ana", "gone" to null), state.assigneeNames)
+  }
+
+  @Test
+  fun refresh_readsTheNamesAgain() = runTest {
+    addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ana"))
+    open()
+    users.fake.users["ana"] = user("ana", "Ana Lima")
+
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(mapOf("ana" to "Ana Lima"), viewModel.uiState.value.assigneeNames)
   }
 
   @Test
@@ -575,6 +632,47 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun saveAssignees_beforeTheReload_alreadyHasTheNamesOfThePeoplePicked() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ben")
+    repository.reload = CompletableDeferred()
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    // From the candidates: the reload has not answered yet.
+    assertEquals("Ben", viewModel.uiState.value.assigneeNames["ben"])
+    repository.reload!!.complete(Unit)
+  }
+
+  @Test
+  fun saveAssignees_keepingAFormerMember_keepsTheirName() = runTest {
+    val mission =
+        addMission(
+            "Set up",
+            "logistics",
+            hour = 1,
+            volunteersNeeded = 2,
+            assigneeIds = listOf("left"),
+        )
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+    repository.reload = CompletableDeferred()
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    // "left" is no longer a candidate, so the dialog had no name for them: the one read stays.
+    assertEquals(mapOf("left" to "Lea", "ana" to "Ana"), viewModel.uiState.value.assigneeNames)
+    repository.reload!!.complete(Unit)
+  }
+
+  @Test
   fun dismissAssign_whileSaving_isIgnored() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     open()
@@ -796,7 +894,7 @@ class OrganizerOverviewViewModelTest {
     addMission("Set up", "logistics", hour = 1)
 
     viewModel =
-        OrganizerOverviewViewModel.factory(eventId, missions, teams, candidates, events)
+        OrganizerOverviewViewModel.factory(eventId, missions, teams, candidates, events, users)
             .create(OrganizerOverviewViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
 
@@ -911,5 +1009,16 @@ private class SlowMissionRepository(private val missions: FakeMissionRepository)
     saves++
     save?.await()
     missions.updateAssignees(eventId, missionId, assigneeIds)
+  }
+}
+
+/** Delegates to [fake], and fails to read the profiles in [unreadable], as a lost read would. */
+private class FlakyUserRepository(val fake: FakeUserRepository) : UserRepository by fake {
+
+  val unreadable = mutableSetOf<String>()
+
+  override suspend fun getPublicProfile(uid: String): PublicProfile? {
+    if (uid in unreadable) throw UserRepositoryException.Unavailable()
+    return fake.getPublicProfile(uid)
   }
 }
