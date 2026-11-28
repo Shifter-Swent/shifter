@@ -4,16 +4,25 @@ package com.swent.shifter.model.notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.swent.shifter.model.RepositoryProvider
+import com.swent.shifter.model.checkin.FakeCheckInRepository
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.FakeMembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequest
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.notification.NotificationData.Key
 import com.swent.shifter.model.notification.NotificationData.Value
+import com.swent.shifter.model.team.FakeTeamRepository
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.FakeUserRepository
+import com.swent.shifter.model.user.User
 import io.mockk.mockk
 import java.time.Clock
 import java.time.Duration
@@ -22,6 +31,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,20 +48,28 @@ class DeviceNotificationsTest {
   private val events = FakeEventRepository()
   private val missions = FakeMissionRepository(Clock.fixed(NOW, ZoneOffset.UTC))
   private val inbox = FakeNotificationInbox(clock = { NOW })
+  private val requests = FakeMembershipRequestRepository()
+  private val teams = FakeTeamRepository()
   private val repositories =
       RepositoryProvider(
           mockk(),
           events,
-          FakeUserRepository(),
-          mockk(),
+          FakeUserRepository(listOf(User(uid = "bob", displayName = "Bob", email = "bob@x.ch"))),
+          requests,
           missions,
-          mockk(),
-          mockk(),
+          teams,
+          FakeCheckInRepository(),
           mockk(),
           mockk(),
           inbox,
           mockk(),
       )
+
+  @Before
+  fun setUp() {
+    // The missed check-in asks WorkManager for its next runs, as in the app.
+    WorkManagerTestInitHelper.initializeTestWorkManager(context)
+  }
 
   @Test
   fun runChecks_showsAMissionShortOfVolunteers_inTheStatusBar() = runTest {
@@ -113,6 +131,15 @@ class DeviceNotificationsTest {
   }
 
   @Test
+  fun runChecks_showsAVolunteerMissingTheirCheckIn_inTheStatusBar() = runTest {
+    val missionId = createMissedMission()
+
+    DeviceNotifications(context, repositories).engine.runChecks(MANAGER, NOW)
+
+    assertTrue("MISSED_CHECK_IN:$missionId:bob" in manager.activeNotifications.map { it.tag })
+  }
+
+  @Test
   fun runChecks_inANewProcess_remembersWhatWasShown() = runTest {
     createShortMission()
     DeviceNotifications(context, repositories).engine.runChecks(ORGANIZER, NOW)
@@ -125,37 +152,75 @@ class DeviceNotificationsTest {
 
   /** Creates an event of [ORGANIZER] with a mission in an hour still needing a volunteer. */
   private suspend fun createShortMission(): String {
-    val event =
-        events.createEvent(
-            Event(
-                organizerId = ORGANIZER,
-                title = "Food drive",
-                description = "",
-                type = EventType.MARKET,
-                startAt = NOW - Duration.ofDays(1),
-                endAt = NOW + Duration.ofDays(1),
-                location = EventLocation("Rue du Marché 1, Lausanne"),
-                createdAt = NOW - Duration.ofDays(30),
-            )
-        )
+    val event = createEvent()
     val startAt = NOW + Duration.ofHours(1)
-    return missions
-        .createMission(
-            Mission(
+    return missions.createMission(mission(event.id, "team", startAt, assigneeIds = emptyList())).id
+  }
+
+  /**
+   * Creates an event where [MANAGER] was accepted and manages a team, whose mission started 15 min
+   * ago without Bob, its assignee, checking in.
+   */
+  private suspend fun createMissedMission(): String {
+    val event = createEvent()
+    requests.add(
+        event.id,
+        MembershipRequest(
+            userId = MANAGER,
+            teamId = "any",
+            availability = listOf(AvailabilitySlot(NOW, NOW + Duration.ofHours(4))),
+            status = MembershipRequestStatus.ACCEPTED,
+            createdAt = NOW - Duration.ofDays(10),
+        ),
+    )
+    val team =
+        teams.createTeam(
+            Team(
                 eventId = event.id,
-                title = "Set up the stands",
+                name = "Bar",
                 description = "",
-                teamId = "team",
-                volunteersNeeded = 1,
-                startAt = startAt,
-                endAt = startAt + Duration.ofHours(2),
-                assigneeIds = emptyList(),
-                createdAt = NOW - Duration.ofDays(7),
-                completed = false,
+                icon = "bar",
+                managerId = MANAGER,
+                createdAt = NOW - Duration.ofDays(20),
             )
         )
-        .id
+    val startAt = NOW - Duration.ofMinutes(15)
+    return missions.createMission(mission(event.id, team.id, startAt, listOf("bob"))).id
   }
+
+  private suspend fun createEvent() =
+      events.createEvent(
+          Event(
+              organizerId = ORGANIZER,
+              title = "Food drive",
+              description = "",
+              type = EventType.MARKET,
+              startAt = NOW - Duration.ofDays(1),
+              endAt = NOW + Duration.ofDays(1),
+              location = EventLocation("Rue du Marché 1, Lausanne"),
+              createdAt = NOW - Duration.ofDays(30),
+          )
+      )
+
+  /** A mission of [teamId] needing one volunteer, from [startAt] for 2 h. */
+  private fun mission(
+      eventId: String,
+      teamId: String,
+      startAt: Instant,
+      assigneeIds: List<String>,
+  ) =
+      Mission(
+          eventId = eventId,
+          title = "Set up the stands",
+          description = "",
+          teamId = teamId,
+          volunteersNeeded = 1,
+          startAt = startAt,
+          endAt = startAt + Duration.ofHours(2),
+          assigneeIds = assigneeIds,
+          createdAt = NOW - Duration.ofDays(7),
+          completed = false,
+      )
 
   private companion object {
     const val ORGANIZER = "organizer"
