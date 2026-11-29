@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.google.android.gms.location.LocationCallback
@@ -92,6 +93,7 @@ class FusedLocationProvider(
   private fun retriedUpdates(): Flow<MeasuredPosition> =
       updates().retryWhen { cause, _ -> // NOSONAR: only SharedFlow.retryWhen is deprecated (S1874)
         if (cause !is Exception) return@retryWhen false
+        Log.w(TAG, "A location request failed, requested again in $intervalMillis ms", cause)
         delay(intervalMillis)
         true
       }
@@ -133,5 +135,7 @@ class FusedLocationProvider(
   private companion object {
     /** Often enough to notice a volunteer entering a mission's zone on foot. */
     const val UPDATE_INTERVAL_MILLIS = 10_000L
+
+    const val TAG = "FusedLocationProvider"
   }
 }
