@@ -13,8 +13,9 @@ import org.junit.Test
 
 /**
  * Covers, through [MissionAssignedFormat.format], the grouping by event (one notification for
- * several missions or documents), the texts of additions and removals, the latest change of a
- * mission winning, the items that cannot be read, and the Planning a tap opens.
+ * several missions or documents), the texts of additions, several listed by start, and removals,
+ * the latest change of a mission winning, the items that cannot be read, and the Planning a tap
+ * opens.
  */
 class MissionAssignedFormatTest {
 
@@ -54,12 +55,24 @@ class MissionAssignedFormatTest {
   private fun addedOne(line: MissionLine) =
       texts.string(R.string.notification_mission_assigned_added_one, line.title, "Sat", "14:00")
 
-  private fun addedMany(count: Int) =
+  /** One mission of the list of several added, with its day and the time it starts. */
+  private fun listed(line: MissionLine, day: String, time: String) =
+      texts.string(R.string.notification_mission_assigned_line, line.title, day, time)
+
+  private fun addedMany(vararg listed: String) =
       texts.plural(
           R.plurals.notification_mission_assigned_added_many,
-          count,
-          count,
-          "Summer Festival",
+          listed.size,
+          listed.size,
+          listed.joinToString(texts.string(R.string.notification_mission_assigned_separator)),
+      )
+
+  /** [bar], [setup] and [gate], as listed when the three are added: by start. */
+  private val threeAdded =
+      addedMany(
+          listed(bar, "Sat", "14:00"),
+          listed(setup, "Sat", "17:00"),
+          listed(gate, "Sun", "14:00"),
       )
 
   private fun removedOne(line: MissionLine) =
@@ -86,7 +99,7 @@ class MissionAssignedFormatTest {
   fun format_threeMissionsInOneDocument_giveOneNotification() {
     val shown = format.format(listOf(item(Value.ADDED, bar, gate, setup)), texts)
 
-    assertEquals(listOf(addedMany(3)), shown.map { it.text })
+    assertEquals(listOf(threeAdded), shown.map { it.text })
   }
 
   @Test
@@ -100,8 +113,15 @@ class MissionAssignedFormatTest {
 
     val shown = format.format(items, texts).single()
 
-    assertEquals(addedMany(3), shown.text)
+    assertEquals(threeAdded, shown.text)
     assertEquals(saturday + Duration.ofMinutes(2), shown.at)
+  }
+
+  @Test
+  fun format_severalMissionsAdded_listsThemByStart() {
+    val shown = format.format(listOf(item(Value.ADDED, gate, bar)), texts).single()
+
+    assertEquals(addedMany(listed(bar, "Sat", "14:00"), listed(gate, "Sun", "14:00")), shown.text)
   }
 
   @Test

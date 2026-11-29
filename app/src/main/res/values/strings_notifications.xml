@@ -40,11 +40,15 @@
     <!-- MISSION_ASSIGNED (#617, #606). Prefix: notification_mission_assigned_ -->
     <!-- Added to one mission: its title, the short day ("Sat") and the time it starts. -->
     <string name="notification_mission_assigned_added_one">You\'re on %1$s, %2$s %3$s.</string>
-    <!-- Added to several missions of the event: how many, and the event's title. -->
+    <!-- Added to several missions of the event: how many, then the list of them, each as notification_mission_assigned_line. -->
     <plurals name="notification_mission_assigned_added_many">
-        <item quantity="one">%1$d new mission at %2$s.</item>
-        <item quantity="other">%1$d new missions at %2$s.</item>
+        <item quantity="one">%1$d new mission: %2$s.</item>
+        <item quantity="other">%1$d new missions: %2$s.</item>
     </plurals>
+    <!-- One mission of that list: its title, the short day ("Sat") and the time it starts. -->
+    <string name="notification_mission_assigned_line">%1$s, %2$s %3$s</string>
+    <!-- Between two missions of that list. -->
+    <string name="notification_mission_assigned_separator">" · "</string>
     <!-- Removed from one mission: its title. -->
     <string name="notification_mission_assigned_removed_one">You were removed from %1$s.</string>
     <!-- Removed from several missions of the event: how many. -->

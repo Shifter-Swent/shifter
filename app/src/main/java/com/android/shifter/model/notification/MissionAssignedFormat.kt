@@ -9,8 +9,9 @@ import com.swent.shifter.model.time.formatTime
 /**
  * Shows the [NotificationKind.MISSION_ASSIGNED] of a volunteer: one notification per event, keyed
  * by the event, so three missions in one document or three documents of one event give a single
- * notification: "You're on Bar, Sat 14:00.", "3 new missions at Summer Festival.", "You were
- * removed from Clean the park.", or an addition and a removal one after the other.
+ * notification: "You're on Bar, Sat 14:00.", "3 new missions: Bar, Sat 14:00 · Set up, Sat 17:00 ·
+ * Gate, Sun 09:00.", by start, "You were removed from Clean the park.", or an addition and a
+ * removal one after the other.
  *
  * For a mission listed more than once, the latest change counts, so one added then removed is told
  * as removed. A tap opens the Planning on the day of the first mission added, or removed when none
@@ -44,8 +45,7 @@ class MissionAssignedFormat : NotificationFormat {
         key = eventId,
         title = eventTitle,
         text =
-            listOfNotNull(addedText(added, eventTitle, texts), removedText(removed, texts))
-                .joinToString(" "),
+            listOfNotNull(addedText(added, texts), removedText(removed, texts)).joinToString(" "),
         at = items.maxOf { it.createdAt },
         target = planningOf(eventId, eventTitle, first, texts.zone),
     )
@@ -67,11 +67,7 @@ class MissionAssignedFormat : NotificationFormat {
     return byMission.values.toMap()
   }
 
-  private fun addedText(
-      added: List<MissionLine>,
-      eventTitle: String,
-      texts: NotificationTexts,
-  ): String? =
+  private fun addedText(added: List<MissionLine>, texts: NotificationTexts): String? =
       when (added.size) {
         0 -> null
         1 -> {
@@ -88,7 +84,14 @@ class MissionAssignedFormat : NotificationFormat {
                 R.plurals.notification_mission_assigned_added_many,
                 added.size,
                 added.size,
-                eventTitle,
+                added.joinToString(texts.string(R.string.notification_mission_assigned_separator)) {
+                  texts.string(
+                      R.string.notification_mission_assigned_line,
+                      it.title,
+                      it.startAt.formatDayOfWeek(texts.zone),
+                      it.startAt.formatTime(texts.zone),
+                  )
+                },
             )
       }
 
