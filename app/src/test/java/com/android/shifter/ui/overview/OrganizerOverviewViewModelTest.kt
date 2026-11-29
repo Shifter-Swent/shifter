@@ -697,6 +697,27 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun saveAssignees_afterARefreshWhileOpen_keepsTheNameReadSince() = runTest {
+    addMission("Serve drinks", "bar", hour = 1, assigneeIds = listOf("ben"))
+    val mission = addMission("Set up", "logistics", hour = 2)
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    // Renamed while the dialog is open: its candidates still say "Ben".
+    users.fake.users["ben"] = user("ben", "Ben Lima")
+    viewModel.refresh()
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ben")
+    repository.reload = CompletableDeferred()
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertEquals("Ben Lima", viewModel.uiState.value.assigneeNames["ben"])
+    repository.reload!!.complete(Unit)
+  }
+
+  @Test
   fun dismissAssign_whileSaving_isIgnored() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     open()

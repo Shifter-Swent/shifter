@@ -295,16 +295,16 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * Keeps the names of the people picked in [selection], as the candidates gave them, until the
-   * reload reads them again: the mission then shows its new people with their names at once. A
-   * candidate without a name does not replace one already read.
+   * Gives the people picked in [selection] who have no name yet the one the candidates gave, until
+   * the reload reads them again: the mission then shows its new people with their names at once. A
+   * name already read stays, as it may be newer than the candidates, read when they were opened.
    */
   private fun keepNamesOf(selection: AssigneeSelection) {
     val picked =
         selection.candidates
             .filter { it.id in selection.selectedIds && it.name != null }
             .associate { it.id to it.name }
-    _uiState.update { it.copy(assigneeNames = it.assigneeNames + picked) }
+    _uiState.update { it.copy(assigneeNames = picked + it.assigneeNames) }
   }
 
   /**
