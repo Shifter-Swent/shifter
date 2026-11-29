@@ -11,6 +11,7 @@ import com.swent.shifter.model.team.TeamRepository
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -661,6 +662,22 @@ class CreateTeamViewModelTest {
     teams.failure = null
     save()
     assertEquals("Bring the water around", teams.teams.single().description)
+  }
+
+  @Test
+  fun saveChanges_whenTheWriteIsCancelled_reportsNoFailure() = runTest {
+    editLogistics()
+    val failures = saveFailures()
+    teams.failure = CancellationException("cancelled")
+
+    viewModel.onNameChange("Supply")
+    save()
+
+    assertEquals(emptyList<Unit>(), failures)
+    // The change was not confirmed, so the next save sends it again.
+    teams.failure = null
+    save()
+    assertEquals("Supply", teams.teams.single().name)
   }
 
   @Test
