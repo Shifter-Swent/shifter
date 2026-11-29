@@ -11,6 +11,8 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
+import com.swent.shifter.model.notification.NotificationData.Key
+import com.swent.shifter.model.notification.NotificationData.Value
 import com.swent.shifter.model.user.FakeUserRepository
 import io.mockk.mockk
 import java.time.Clock
@@ -24,7 +26,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Covers what the engine of the phone is built from: its checks, its notifier and its stores. */
+/**
+ * Covers what the engine of the phone is built from: its formats, its checks, its notifier and its
+ * stores.
+ */
 @RunWith(RobolectricTestRunner::class)
 class DeviceNotificationsTest {
 
@@ -32,6 +37,7 @@ class DeviceNotificationsTest {
   private val manager = context.getSystemService(NotificationManager::class.java)
   private val events = FakeEventRepository()
   private val missions = FakeMissionRepository(Clock.fixed(NOW, ZoneOffset.UTC))
+  private val inbox = FakeNotificationInbox(clock = { NOW })
   private val repositories =
       RepositoryProvider(
           mockk(),
@@ -43,7 +49,7 @@ class DeviceNotificationsTest {
           mockk(),
           mockk(),
           mockk(),
-          FakeNotificationInbox(),
+          inbox,
           mockk(),
       )
 
@@ -54,6 +60,33 @@ class DeviceNotificationsTest {
     DeviceNotifications(context, repositories).engine.runChecks(ORGANIZER, NOW)
 
     assertTrue("OPEN_SPOTS:$missionId" in manager.activeNotifications.map { it.tag })
+  }
+
+  @Test
+  fun handleInbox_showsTheMissionNotifications_inTheStatusBar() = runTest {
+    val line = MissionLine("m1", "Serve at the bar", NOW, NOW + Duration.ofHours(2))
+    inbox.deliver(
+        listOf(VOLUNTEER),
+        NotificationKind.MISSION_ASSIGNED,
+        "e1",
+        "Food drive",
+        ORGANIZER,
+        mapOf(Key.CHANGE to Value.ADDED, Key.MISSIONS to line.encode()),
+    )
+    inbox.deliver(
+        listOf(VOLUNTEER),
+        NotificationKind.MISSION_CHANGED,
+        "e2",
+        "Marathon",
+        ORGANIZER,
+        mapOf(Key.WHAT to Value.TIME, Key.MISSIONS to line.encode()),
+    )
+
+    DeviceNotifications(context, repositories).engine.handleInbox(VOLUNTEER, NOW)
+
+    val shown = manager.activeNotifications.map { it.tag }
+    assertTrue("MISSION_ASSIGNED:e1" in shown)
+    assertTrue("MISSION_CHANGED:e2" in shown)
   }
 
   @Test
@@ -103,6 +136,7 @@ class DeviceNotificationsTest {
 
   private companion object {
     const val ORGANIZER = "organizer"
+    const val VOLUNTEER = "volunteer"
     val NOW: Instant = Instant.parse("2026-11-27T08:00:00Z")
   }
 }
