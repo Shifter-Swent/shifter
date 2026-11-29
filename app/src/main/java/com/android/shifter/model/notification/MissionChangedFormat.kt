@@ -5,12 +5,14 @@ import com.swent.shifter.R
 import com.swent.shifter.model.notification.NotificationData.Key
 import com.swent.shifter.model.notification.NotificationData.Value
 import com.swent.shifter.model.time.formatTime
+import java.time.ZoneId
 
 /**
  * Shows the [NotificationKind.MISSION_CHANGED] of a volunteer: one notification per event, keyed by
  * the event. One mission changed reads "Serve at the bar now runs Sat 15:00–17:00.", "Serve at the
  * bar moved to Rue de Genève 12.", "Serve at the bar no longer has a place.", or a new time and a
- * place in one sentence; several read "3 of your missions changed.".
+ * place in one sentence; several read "3 of your missions changed.". A mission crossing midnight
+ * names both days, "Sat 22:00 – Sun 02:00", as the Planning does.
  *
  * A mission changed more than once is told once, as it is after the latest change, with every kind
  * of change it had: a new time, then a new place, reads as both. A tap opens the Planning on the
@@ -100,32 +102,45 @@ class MissionChangedFormat : NotificationFormat {
         )
 
     fun text(texts: NotificationTexts): String {
-      val day = line.startAt.formatDayOfWeek(texts.zone)
-      val start = line.startAt.formatTime(texts.zone)
-      val end = line.endAt.formatTime(texts.zone)
+      val slot = slot(texts)
       return when {
-        !placeChanged ->
-            texts.string(R.string.notification_mission_changed_time, line.title, day, start, end)
+        !placeChanged -> texts.string(R.string.notification_mission_changed_time, line.title, slot)
         address == null && timeChanged ->
-            texts.string(
-                R.string.notification_mission_changed_time_and_no_place,
-                line.title,
-                day,
-                start,
-                end,
-            )
+            texts.string(R.string.notification_mission_changed_time_and_no_place, line.title, slot)
         address == null -> texts.string(R.string.notification_mission_changed_no_place, line.title)
         timeChanged ->
             texts.string(
                 R.string.notification_mission_changed_time_and_place,
                 line.title,
-                day,
-                start,
-                end,
+                slot,
                 address,
             )
         else -> texts.string(R.string.notification_mission_changed_place, line.title, address)
       }
     }
+
+    /**
+     * When the mission runs: "Sat 15:00–17:00", or both days for one crossing midnight, "Sat 22:00
+     * – Sun 02:00", rather than "Sat 22:00–02:00".
+     */
+    private fun slot(texts: NotificationTexts): String {
+      val zone = texts.zone
+      val start = line.startAt.formatTime(zone)
+      val end = line.endAt.formatTime(zone)
+      val startDay = line.startAt.formatDayOfWeek(zone)
+      return if (line.crossesMidnight(zone))
+          texts.string(
+              R.string.notification_mission_changed_slot_across_days,
+              startDay,
+              start,
+              line.endAt.formatDayOfWeek(zone),
+              end,
+          )
+      else texts.string(R.string.notification_mission_changed_slot, startDay, start, end)
+    }
   }
 }
+
+/** Whether the mission ends on another date than it starts on, in [zone]. */
+private fun MissionLine.crossesMidnight(zone: ZoneId): Boolean =
+    startAt.atZone(zone).toLocalDate() != endAt.atZone(zone).toLocalDate()

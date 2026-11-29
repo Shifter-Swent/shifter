@@ -13,8 +13,8 @@ import org.junit.Test
 
 /**
  * Covers, through [MissionChangedFormat.format], the text of a new time, a new place, a place
- * removed, and a new time with either, the grouping by event, a mission changed twice, and the
- * items that cannot be read.
+ * removed, and a new time with either, a mission crossing midnight, the grouping by event, a
+ * mission changed twice, and the items that cannot be read.
  */
 class MissionChangedFormatTest {
 
@@ -48,13 +48,15 @@ class MissionChangedFormatTest {
           createdAt = createdAt,
       )
 
+  /** When a mission runs within a day, as the format writes it. */
+  private fun slot(day: String, start: String, end: String) =
+      texts.string(R.string.notification_mission_changed_slot, day, start, end)
+
   private val newTime =
       texts.string(
           R.string.notification_mission_changed_time,
           "Serve at the bar",
-          "Sat",
-          "15:00",
-          "17:00",
+          slot("Sat", "15:00", "17:00"),
       )
 
   @Test
@@ -71,6 +73,30 @@ class MissionChangedFormatTest {
             target = NotificationTarget.Planning("e1", "Summer Festival", "2026-11-28"),
         ),
         shown,
+    )
+  }
+
+  @Test
+  fun format_aNewTimeAcrossMidnight_tellsBothDays() {
+    // Saturday 22:00 to Sunday 02:00 in Zurich.
+    val night = Instant.parse("2026-11-28T21:00:00Z")
+    val watch = MissionLine("m3", "Night watch", night, night + Duration.ofHours(4))
+
+    val shown = format.format(listOf(item(Value.TIME, line = watch)), texts).single()
+
+    assertEquals(
+        texts.string(
+            R.string.notification_mission_changed_time,
+            "Night watch",
+            texts.string(
+                R.string.notification_mission_changed_slot_across_days,
+                "Sat",
+                "22:00",
+                "Sun",
+                "02:00",
+            ),
+        ),
+        shown.text,
     )
   }
 
@@ -100,9 +126,7 @@ class MissionChangedFormatTest {
             texts.string(
                 R.string.notification_mission_changed_time_and_place,
                 "Serve at the bar",
-                "Sat",
-                "15:00",
-                "17:00",
+                slot("Sat", "15:00", "17:00"),
                 "Rue de Genève 12",
             )
         ),
@@ -129,9 +153,7 @@ class MissionChangedFormatTest {
             texts.string(
                 R.string.notification_mission_changed_time_and_no_place,
                 "Serve at the bar",
-                "Sat",
-                "15:00",
-                "17:00",
+                slot("Sat", "15:00", "17:00"),
             )
         ),
         shown.map { it.text },
@@ -153,9 +175,7 @@ class MissionChangedFormatTest {
         texts.string(
             R.string.notification_mission_changed_time_and_place,
             "Serve at the bar",
-            "Sat",
-            "16:00",
-            "17:00",
+            slot("Sat", "16:00", "17:00"),
             "Rue de Genève 12",
         ),
         shown.text,
@@ -185,9 +205,7 @@ class MissionChangedFormatTest {
         texts.string(
             R.string.notification_mission_changed_time_and_no_place,
             "Serve at the bar",
-            "Sat",
-            "16:00",
-            "17:00",
+            slot("Sat", "16:00", "17:00"),
         ),
         shown.text,
     )
@@ -204,9 +222,7 @@ class MissionChangedFormatTest {
         texts.string(
             R.string.notification_mission_changed_time,
             "Serve at the bar",
-            "Sat",
-            "16:00",
-            "17:00",
+            slot("Sat", "16:00", "17:00"),
         ),
         shown.text,
     )
