@@ -59,9 +59,9 @@ data class OverviewMission(
  *   or null until the event has been read.
  * @property assignedMissionDeleted whether a save of the assignees found the mission deleted, to be
  *   told once: the screen shows it, then calls [OrganizerOverviewViewModel.deletedMissionShown].
- * @property assigneeNames the names of the people assigned to the missions, by id: null when they
- *   have no name, and no entry when their profile has never been read; a name already read stays
- *   when a later read fails. The screen says the name is unknown when it is null or missing.
+ * @property assigneeNames the names of the people assigned to the missions, by id: null or no entry
+ *   when the name is unknown (no name, or a profile not read), which the screen shows the same way.
+ *   A name already read stays when a later read fails.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -295,14 +295,15 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * Gives the people picked in [selection] who have no name yet the one the candidates gave, until
-   * the reload reads them again: the mission then shows its new people with their names at once. A
-   * name already read stays, as it may be newer than the candidates, read when they were opened.
+   * Gives the people picked in [selection] who have no entry yet the name the candidates gave,
+   * until the reload reads them again: the mission then shows its new people with their names at
+   * once. A name already read stays, as it may be newer than the candidates, read when they were
+   * opened.
    */
   private fun keepNamesOf(selection: AssigneeSelection) {
     val picked =
         selection.candidates
-            .filter { it.id in selection.selectedIds && it.name != null }
+            .filter { it.id in selection.selectedIds }
             .associate { it.id to it.name }
     _uiState.update { it.copy(assigneeNames = picked + it.assigneeNames) }
   }
