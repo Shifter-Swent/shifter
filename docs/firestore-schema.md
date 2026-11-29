@@ -14,7 +14,8 @@ field names, next to its mapper in `model/<entity>/`. This page explains how the
 
 ```
 users/{uid}
-  └── notifications/{id}
+  ├── notifications/{id}
+  └── blockedUsers/{blockedUid}
 publicProfiles/{uid}
 events/{eventId}
   ├── teams/{teamId}
@@ -31,6 +32,7 @@ joinCodes/{code}
 |---|---|---|
 | `users/{uid}` | A user's private profile, keyed by their Firebase Auth uid | `UserRepositoryFirestore` |
 | `users/{uid}/notifications/{id}` | The user's inbox: a notification waiting for their phone | `InboxSchema` |
+| `users/{uid}/blockedUsers/{blockedUid}` | Someone the user blocked, keyed by their uid | `BlockSchema` |
 | `publicProfiles/{uid}` | What any signed-in user may see of a user | `UserRepositoryFirestore` |
 | `events/{eventId}` | An event created by an organizer | `EventSchema` |
 | `events/{eventId}/teams/{teamId}` | A team of the event | `TeamSchema` |
@@ -117,6 +119,19 @@ app can leave and which is logged.
 `missions` holds one mission per line, `id|title|startAt|endAt` with the times in ISO-8601
 (`MissionLine`): the title and times as they are once the action is done, so the phone shows them
 without reading the mission, which may have changed again or be gone.
+
+### `users/{uid}/blockedUsers/{blockedUid}`
+
+The people the user blocked (#692): the chat hides their messages from the user in every channel
+(#693), and they are never told. The document id is the uid blocked, so blocking someone twice
+writes the same document and unblocking them deletes it, and a rule can tell in one read whether
+someone is blocked, as the direct messages will (#400). `FirestoreBlockRepository` writes and
+deletes these documents without waiting for the server, so blocking and unblocking work offline and
+show at once; a write the rules refuse is logged, and Firestore undoes it on the phone.
+
+| Field | Type | Notes |
+|---|---|---|
+| `blockedAt` | timestamp | Server timestamp, equal to `request.time`. Read as an estimate while the write is pending. Blocking someone again renews it |
 
 ### `publicProfiles/{uid}`
 
@@ -427,6 +442,7 @@ every access to it is denied.
 |---|---|---|
 | `users/{uid}` | The user | Create and update by the user. Only `displayName`, `locationSharingEnabled`, `mode` and `notificationSettings` can change; a new `displayName` must be written to the public profile in the same commit, a `mode` must be a known one, and `notificationSettings` changes on its own, with every value a boolean and every key it changes a known `NotificationKind` name (a key already stored may stay, even one the app no longer knows). No delete |
 | `users/{uid}/notifications/{id}` | The user | Create only, by any signed-in user but the owner, with only `kind` (a kind of the inbox), `eventId` and `eventTitle` strings, `senderId` equal to the signed-in user, `data` with known keys and string values, and `createdAt` equal to the request time. No update. Delete by the user |
+| `users/{uid}/blockedUsers/{blockedUid}` | The user | Create and update by the user, never for their own uid, with only `blockedAt` equal to the request time. Delete by the user, even of someone not blocked |
 | `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit. No delete |
 | `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`. Update and delete by the organizer only, never changing `joinCode` |
 | `joinCodes/{code}` | Any signed-in user, one document at a time (`get`): listing is denied | Create only, by the organizer of `eventId`, with only `eventId`, when the event has this `joinCode` after the same commit. Never updated, so a code is never taken over. Delete by the event's organizer |
