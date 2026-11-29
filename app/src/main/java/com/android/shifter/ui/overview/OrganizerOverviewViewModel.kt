@@ -12,6 +12,8 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.mission.AssignState
 import com.swent.shifter.ui.mission.AssigneeCandidates
 import com.swent.shifter.ui.mission.AssigneeOption
@@ -57,6 +59,9 @@ data class OverviewMission(
  *   or null until the event has been read.
  * @property assignedMissionDeleted whether a save of the assignees found the mission deleted, to be
  *   told once: the screen shows it, then calls [OrganizerOverviewViewModel.deletedMissionShown].
+ * @property assigneeNames the names of the people assigned to the missions, by id: null or no entry
+ *   when the name is unknown (no name, or a profile not read), which the screen shows the same way.
+ *   A name already read stays when a later read fails.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -67,6 +72,7 @@ data class OrganizerOverviewUiState(
     val assigning: AssignState? = null,
     val eventPeriod: ClosedRange<Instant>? = null,
     val assignedMissionDeleted: Boolean = false,
+    val assigneeNames: Map<String, String?> = emptyMap(),
 ) {
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
@@ -88,7 +94,8 @@ data class OrganizerOverviewUiState(
 /**
  * Loads the missions and teams of the event [eventId] for its management screen, filters the
  * missions by team, and assigns people to a mission. Also reads the event's period from
- * [eventRepository], for the days the screen offers.
+ * [eventRepository], for the days the screen offers, and the names of the people assigned from
+ * [userRepository].
  */
 class OrganizerOverviewViewModel(
     private val eventId: String,
@@ -96,6 +103,7 @@ class OrganizerOverviewViewModel(
     private val teamRepository: TeamRepository,
     private val assigneeCandidates: AssigneeCandidates,
     private val eventRepository: EventRepository,
+    private val userRepository: UserRepository,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
@@ -138,11 +146,17 @@ class OrganizerOverviewViewModel(
                       assigneeIds = it.assigneeIds,
                   )
                 }
+        // Read before the missions are shown, so their people never appear without a name first.
+        val assigned = missions.flatMap { it.assigneeIds }.toSet()
+        val names = userRepository.displayNames(assigned)
         _uiState.update { state ->
           state.copy(
               isLoading = false,
               teams = teams,
               missions = missions,
+              // A profile that cannot be read again keeps the name read before; a read that
+              // succeeded wins, even without a name. People no longer assigned are dropped.
+              assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
               // A team removed since it was selected leaves nothing to filter on.
               selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
           )
@@ -255,6 +269,7 @@ class OrganizerOverviewViewModel(
     val selectedIds = assigning.selection.selectedIds
     try {
       missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
+      keepNamesOf(assigning.selection)
       closeAssign(assigning.missionId) { missions ->
         // Reopening the mission before the reload answers must offer who was just saved.
         missions.map {
@@ -277,6 +292,20 @@ class OrganizerOverviewViewModel(
     } catch (_: Exception) {
       editAssigning(assigning.missionId) { it.copy(isSaving = false, saveFailed = true) }
     }
+  }
+
+  /**
+   * Gives the people picked in [selection] who have no entry yet the name the candidates gave,
+   * until the reload reads them again: the mission then shows its new people with their names at
+   * once. A name already read stays, as it may be newer than the candidates, read when they were
+   * opened.
+   */
+  private fun keepNamesOf(selection: AssigneeSelection) {
+    val picked =
+        selection.candidates
+            .filter { it.id in selection.selectedIds }
+            .associate { it.id to it.name }
+    _uiState.update { it.copy(assigneeNames = picked + it.assigneeNames) }
   }
 
   /**
@@ -375,6 +404,7 @@ class OrganizerOverviewViewModel(
         teamRepository: TeamRepository,
         assigneeCandidates: AssigneeCandidates,
         eventRepository: EventRepository,
+        userRepository: UserRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         OrganizerOverviewViewModel(
@@ -383,6 +413,7 @@ class OrganizerOverviewViewModel(
             teamRepository,
             assigneeCandidates,
             eventRepository,
+            userRepository,
         )
       }
     }

@@ -612,6 +612,7 @@ private fun ShifterNavGraph(
                                   repositories.userRepository,
                               ),
                               repositories.eventRepository,
+                              repositories.userRepository,
                           )
                   )
               // Shows the missions added while the creation form was on top.
