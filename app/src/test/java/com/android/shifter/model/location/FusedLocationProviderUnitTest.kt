@@ -286,13 +286,19 @@ class FusedLocationProviderUnitTest {
     val job =
         launch(UnconfinedTestDispatcher(testScheduler)) { provider.positions().toList(received) }
 
-    advanceTimeBy(1_000L)
+    // Just before the interval, the failed request is still the only one.
+    advanceTimeBy(999L)
     runCurrent()
-    callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, 8f))))
+    verify(exactly = 1) {
+      client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>())
+    }
 
+    advanceTimeBy(1L)
+    runCurrent()
     verify(exactly = 2) {
       client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>())
     }
+    callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, 8f))))
     assertEquals(listOf(MeasuredPosition(LAUSANNE, 8.0)), received)
     job.cancel()
   }
