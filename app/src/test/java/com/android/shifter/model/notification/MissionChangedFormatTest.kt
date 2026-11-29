@@ -183,6 +183,28 @@ class MissionChangedFormatTest {
   }
 
   @Test
+  fun format_aNewPlaceThenANewTime_ofOneMission_keepsTheNewPlace() {
+    val moved = bar.copy(startAt = saturday + Duration.ofHours(1))
+    val items =
+        listOf(
+            item(Value.PLACE, line = moved, address = "Rue de Genève 12"),
+            item(Value.TIME, line = moved),
+        )
+
+    val shown = format.format(items, texts).single()
+
+    assertEquals(
+        texts.string(
+            R.string.notification_mission_changed_time_and_place,
+            "Serve at the bar",
+            slot("Sat", "16:00", "17:00"),
+            "Rue de Genève 12",
+        ),
+        shown.text,
+    )
+  }
+
+  @Test
   fun format_aNewPlaceThenThePlaceRemoved_ofOneMission_saysThereIsNoPlace() {
     val items = listOf(item(Value.PLACE, address = "Rue de Genève 12"), item(Value.PLACE))
 
