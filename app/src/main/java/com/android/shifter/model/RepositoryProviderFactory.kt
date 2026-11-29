@@ -8,6 +8,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
+import com.swent.shifter.model.block.FirestoreBlockRepository
 import com.swent.shifter.model.chat.FirestoreChatRepository
 import com.swent.shifter.model.checkin.FirestoreCheckInRepository
 import com.swent.shifter.model.event.FirestoreEventRepository
@@ -63,5 +64,6 @@ object RepositoryProviderFactory {
           liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
           notificationInbox = FirestoreNotificationInbox(firestore),
           shiftRepository = FirestoreShiftRepository(firestore),
+          blockRepository = FirestoreBlockRepository(firestore),
       )
 }
