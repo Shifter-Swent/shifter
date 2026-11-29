@@ -240,6 +240,30 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun refresh_withAProfileNoLongerReadable_keepsTheNameReadBefore() = runTest {
+    addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ana"))
+    open()
+    users.unreadable += "ana"
+
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(mapOf("ana" to "Ana"), viewModel.uiState.value.assigneeNames)
+  }
+
+  @Test
+  fun refresh_afterSomeoneWasUnassigned_dropsTheirName() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ana"))
+    open()
+    missions.updateAssignees(eventId, mission.id, listOf("ben"))
+
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(mapOf("ben" to "Ben"), viewModel.uiState.value.assigneeNames)
+  }
+
+  @Test
   fun teamName_ofAnUnknownTeam_isNull() = runTest {
     addMission("Orphan", "deleted", hour = 1)
 

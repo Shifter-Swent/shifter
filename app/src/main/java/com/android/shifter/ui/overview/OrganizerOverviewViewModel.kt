@@ -60,8 +60,8 @@ data class OverviewMission(
  * @property assignedMissionDeleted whether a save of the assignees found the mission deleted, to be
  *   told once: the screen shows it, then calls [OrganizerOverviewViewModel.deletedMissionShown].
  * @property assigneeNames the names of the people assigned to the missions, by id: null when they
- *   have no name, and no entry when their profile could not be read; the screen says the name is
- *   unknown in both cases.
+ *   have no name, and no entry when their profile has never been read; a name already read stays
+ *   when a later read fails. The screen says the name is unknown when it is null or missing.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -147,13 +147,16 @@ class OrganizerOverviewViewModel(
                   )
                 }
         // Read before the missions are shown, so their people never appear without a name first.
-        val names = userRepository.displayNames(missions.flatMap { it.assigneeIds })
+        val assigned = missions.flatMap { it.assigneeIds }.toSet()
+        val names = userRepository.displayNames(assigned)
         _uiState.update { state ->
           state.copy(
               isLoading = false,
               teams = teams,
               missions = missions,
-              assigneeNames = names,
+              // A profile that cannot be read again keeps the name read before; a read that
+              // succeeded wins, even without a name. People no longer assigned are dropped.
+              assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
               // A team removed since it was selected leaves nothing to filter on.
               selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
           )
