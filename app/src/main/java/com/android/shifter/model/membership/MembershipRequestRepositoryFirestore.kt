@@ -69,23 +69,38 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
         existing?.toRequestOrThrow() ?: pending
       }
 
+  /**
+   * The request, the participants and the team commit atomically: a failed write prevents the
+   * others from being applied.
+   *
+   * A transaction, so the request is read in the same commit as the decision: read before it, a
+   * team the volunteer changed meanwhile would be the one they are put in. Unlike the batch it
+   * replaces, it needs a connection. A request that cannot be decided is returned by it and
+   * reported after it, as in [reject].
+   */
   override suspend fun accept(eventId: String, userId: String) {
     translatingErrors {
-      val team = requestedTeam(eventId, userId)
-      // The three writes commit atomically: a failed write prevents the others from being applied.
-      val batch = db.batch()
-      batch.update(
-          requests(eventId).document(userId),
-          MembershipRequestSchema.STATUS,
-          MembershipRequestStatus.ACCEPTED.name,
-      )
-      batch.set(
-          participants(eventId),
-          mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
-          SetOptions.merge(),
-      )
-      batch.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
-      batch.commit().await()
+      val request = requests(eventId).document(userId)
+      val undecided =
+          db.runTransaction { transaction ->
+                val snapshot = transaction.get(request)
+                val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
+                val team = team(eventId, teamId)
+                transaction.update(
+                    request,
+                    MembershipRequestSchema.STATUS,
+                    MembershipRequestStatus.ACCEPTED.name,
+                )
+                transaction.set(
+                    participants(eventId),
+                    mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
+                    SetOptions.merge(),
+                )
+                transaction.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+                null
+              }
+              .await()
+      undecided?.let { throw undecidable(it, eventId, userId) }
     }
   }
 
@@ -517,17 +532,6 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
   }
 
   /**
-   * The team [userId] applied to in [eventId], read from their request. Only an accepted request
-   * changes team, when [moveToTeam] moves the volunteer, so it can be read before the batch that
-   * decides the request.
-   */
-  private suspend fun requestedTeam(eventId: String, userId: String): DocumentReference {
-    val snapshot = requests(eventId).document(userId).get().await()
-    if (!snapshot.exists()) throw undecidable(snapshot, eventId, userId)
-    return team(eventId, snapshot.toRequestOrThrow().teamId)
-  }
-
-  /**
    * Why the request in [snapshot] cannot be decided: it does not exist, or it does not match the
    * schema. Both are reported as [MembershipRequestRepositoryException.Unknown].
    */
@@ -580,6 +584,21 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
       val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return true
       return !isCompleted(getBoolean(MissionSchema.COMPLETED) == true, endAt, now)
     }
+
+    /**
+     * The team an acceptable request names, or null when it is missing or malformed: the whole
+     * document is mapped, as [toRequestOrThrow] did before the decision read it in a transaction,
+     * so a request no screen could show is refused rather than accepted.
+     */
+    private fun DocumentSnapshot.acceptableTeamId(): String? =
+        if (!exists()) null
+        else
+            try {
+              toMembershipRequest().teamId
+            } catch (_: IllegalStateException) {
+              // Only around this pure mapping: around an await() it would swallow cancellation.
+              null
+            }
 
     private inline fun <T> translatingErrors(block: () -> T): T =
         try {

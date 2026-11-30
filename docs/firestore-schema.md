@@ -475,11 +475,12 @@ The document id is the volunteer's uid, so a volunteer can send only one request
 | `participantIds` | list of string | uids of the volunteers whose request is `ACCEPTED` |
 
 Accepting or rejecting a request updates the request, this document and the `memberIds` of the
-requested team in the same batch. The rules check that they agree (see below). A volunteer who
-withdraws deletes their request and leaves this document and their team in the same transaction, so
-they can apply again later. The organizer moves an accepted volunteer to another team in one
-transaction too: their request names the new team, they join its `memberIds`, and they leave the old
-team, the position they shared with it, and its missions that are neither completed nor over.
+requested team in the same transaction. The rules check that they agree (see below). A volunteer
+who withdraws deletes their request and leaves this document and their team in the same
+transaction, so they can apply again later. The organizer moves an accepted volunteer to another
+team in one transaction too: their request names the new team, they join its `memberIds`, and they
+leave the old team, the position they shared with it, and its missions that are neither completed
+nor over.
 
 ### `joinCodes/{code}`
 

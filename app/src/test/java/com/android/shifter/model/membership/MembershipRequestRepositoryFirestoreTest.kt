@@ -15,7 +15,6 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
-import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -38,7 +37,6 @@ class MembershipRequestRepositoryFirestoreTest {
   private val query = mockk<Query>()
   private val result = mockk<QuerySnapshot>()
   private val transaction = mockk<Transaction>(relaxed = true)
-  private val batch = mockk<WriteBatch>(relaxed = true)
   private val participants = mockk<DocumentReference>()
   private val team = mockk<DocumentReference>()
   private val location = mockk<DocumentReference>()
@@ -61,8 +59,6 @@ class MembershipRequestRepositoryFirestoreTest {
     val participantCollection = mockk<CollectionReference>()
     every { db.collection("eventParticipants") } returns participantCollection
     every { participantCollection.document("event") } returns participants
-    every { db.batch() } returns batch
-    every { batch.commit() } returns Tasks.forResult(null)
     every { db.collection("events") } returns events
     every { events.document("event") } returns event
     val teams = mockk<CollectionReference>()
@@ -129,13 +125,14 @@ class MembershipRequestRepositoryFirestoreTest {
   fun accept_atomicallyUpdatesStatusAndUnionsParticipantsAndTeamMembers() = runTest {
     // Firestore FieldValue uses identity equality, so verify the factory call and its result.
     val union = FieldValue.arrayUnion(request.userId)
+    every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
     mockkStatic(FieldValue::class) {
       every { FieldValue.arrayUnion(request.userId) } returns union
       repository.accept("event", request.userId)
       repository.accept("event", request.userId)
-      verify(exactly = 2) { batch.update(ref, "status", "ACCEPTED") }
+      verify(exactly = 2) { transaction.update(ref, "status", "ACCEPTED") }
       verify(exactly = 2) {
-        batch.set(
+        transaction.set(
             participants,
             match<Map<String, Any>> {
               it.keys == setOf("participantIds") && it["participantIds"] === union
@@ -143,8 +140,7 @@ class MembershipRequestRepositoryFirestoreTest {
             SetOptions.merge(),
         )
       }
-      verify(exactly = 2) { batch.update(team, "memberIds", union) }
-      verify(exactly = 2) { batch.commit() }
+      verify(exactly = 2) { transaction.update(team, "memberIds", union) }
       verify(exactly = 0) { ref.update(any<String>(), any()) }
       verify(exactly = 4) { FieldValue.arrayUnion(request.userId) }
     }
@@ -175,7 +171,6 @@ class MembershipRequestRepositoryFirestoreTest {
           // while the request itself stays: being rejected is recorded, not forgotten.
           verify { transaction.delete(location) }
           verify(exactly = 0) { transaction.delete(ref) }
-          verify(exactly = 0) { batch.commit() }
         }
       }
 
@@ -337,7 +332,6 @@ class MembershipRequestRepositoryFirestoreTest {
   @Test
   fun decisions_translateMissingRequestFailure() = runTest {
     val error = FirebaseFirestoreException("missing", Code.NOT_FOUND)
-    every { batch.commit() } returns Tasks.forException(error)
     every { ref.update("status", any<String>()) } returns Tasks.forException(error)
     every { db.runTransaction(any<Transaction.Function<DocumentSnapshot?>>()) } returns
         Tasks.forException(error)
@@ -350,6 +344,21 @@ class MembershipRequestRepositoryFirestoreTest {
       assertTrue(failure is MembershipRequestRepositoryException.Unknown)
       assertSame(error, failure?.cause)
     }
+  }
+
+  @Test
+  fun accept_ofARequestMalformedBeyondItsTeam_reportsUnknownWithoutWriting() = runTest {
+    // The whole request is mapped, as it was before the decision read it in its transaction: one
+    // no screen could show is refused rather than accepted.
+    val malformed = snapshot(request.copy(id = request.userId))
+    every { malformed.get("availability") } returns null
+    every { transaction.get(ref) } returns malformed
+
+    val failure = runCatching { repository.accept("event", request.userId) }.exceptionOrNull()
+
+    assertTrue(failure is MembershipRequestRepositoryException.Unknown)
+    assertTrue(failure?.cause is IllegalStateException)
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
   }
 
   @Test
@@ -380,7 +389,6 @@ class MembershipRequestRepositoryFirestoreTest {
       assertTrue(failure is MembershipRequestRepositoryException.Unknown)
       assertTrue(failure?.cause is NoSuchElementException)
     }
-    verify(exactly = 0) { batch.commit() }
     verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
   }
 
@@ -399,7 +407,6 @@ class MembershipRequestRepositoryFirestoreTest {
       assertTrue(failure is MembershipRequestRepositoryException.Unknown)
       assertTrue(failure?.cause is IllegalStateException)
     }
-    verify(exactly = 0) { batch.commit() }
     verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
   }
 
@@ -478,7 +485,6 @@ class MembershipRequestRepositoryFirestoreTest {
   @Test
   fun everyOperation_translatesBackendFailures() = runTest {
     val error = FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
-    every { batch.commit() } returns Tasks.forException(error)
     every { requests.get() } returns Tasks.forException(error)
     every { query.get() } returns Tasks.forException(error)
     every { ref.get() } returns Tasks.forException(error)
