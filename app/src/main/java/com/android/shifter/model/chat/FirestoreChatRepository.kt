@@ -20,8 +20,6 @@ import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.team.teamManagerId
 import com.swent.shifter.model.team.teamMemberIds
-import com.swent.shifter.model.user.PUBLIC_PROFILES_COLLECTION
-import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -156,15 +154,7 @@ class FirestoreChatRepository(
         withTimeoutOrNull(deadline.remaining()) {
           coroutineScope {
             val event = async { eventOf(channel.eventId).get(Source.SERVER).await() }
-            val sender = async {
-              firestore
-                  .collection(PUBLIC_PROFILES_COLLECTION)
-                  .document(senderId)
-                  .get(Source.SERVER)
-                  .await()
-            }
             val audience = audienceOf(channel)
-            val senderName = sender.await().get(DISPLAY_NAME) as? String
             val notifications =
                 InboxDocs.documents(
                     firestore,
@@ -173,7 +163,7 @@ class FirestoreChatRepository(
                     channel.eventId,
                     event.await().eventTitle(),
                     senderId,
-                    announcementData(channel, senderName, audience.teamName, text),
+                    announcementData(channel, audience.teamName, text),
                 )
             check(notifications.size < MAX_BATCH_WRITES) {
               "An announcement notifies at most ${MAX_BATCH_WRITES - 1} people"

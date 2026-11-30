@@ -18,10 +18,13 @@ internal val ChatChannelId.kind: ChannelKind
         is ChatChannelId.Admin -> ChannelKind.ADMIN
       }
 
-/** The data of an announcement of [senderName] in [channel]: the team for a team's channel only. */
+/**
+ * The data of an announcement in [channel]: the team for a team's channel only. The sender's name
+ * is left out, as the phone reads it from the sender's public profile when it shows the
+ * notification.
+ */
 internal fun announcementData(
     channel: ChatChannelId,
-    senderName: String?,
     teamName: String?,
     text: String,
 ): Map<String, String> = buildMap {
@@ -30,7 +33,6 @@ internal fun announcementData(
     put(Key.TEAM_ID, channel.teamId)
     teamName?.let { put(Key.TEAM_NAME, it) }
   }
-  senderName?.takeIf { it.isNotBlank() }?.let { put(Key.SENDER_NAME, it) }
   put(Key.PREVIEW, announcementPreview(text))
 }
 

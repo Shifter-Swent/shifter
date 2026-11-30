@@ -3,7 +3,6 @@ package com.swent.shifter.model.chat
 
 import com.swent.shifter.model.notification.NotificationData.Key
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -14,41 +13,25 @@ import org.junit.Test
 class AnnouncementNotificationsTest {
 
   @Test
-  fun announcementData_ofAnEventsChannel_holdsTheChannelTheSenderAndThePreviewOnly() {
-    val data = announcementData(ChatChannelId.General("e1"), "Alice", "Bar", "Gates open at 18:00.")
+  fun announcementData_ofAnEventsChannel_holdsTheChannelAndThePreviewOnly() {
+    val data = announcementData(ChatChannelId.General("e1"), "Bar", "Gates open at 18:00.")
 
-    assertEquals(
-        mapOf(
-            Key.CHANNEL to "GENERAL",
-            Key.SENDER_NAME to "Alice",
-            Key.PREVIEW to "Gates open at 18:00.",
-        ),
-        data,
-    )
+    assertEquals(mapOf(Key.CHANNEL to "GENERAL", Key.PREVIEW to "Gates open at 18:00."), data)
   }
 
   @Test
   fun announcementData_ofATeamsChannel_holdsTheTeam() {
-    val data = announcementData(ChatChannelId.Team("e1", "t1"), "Alice", "Bar", "Briefing")
+    val data = announcementData(ChatChannelId.Team("e1", "t1"), "Bar", "Briefing")
 
     assertEquals(
         mapOf(
             Key.CHANNEL to "TEAM",
             Key.TEAM_ID to "t1",
             Key.TEAM_NAME to "Bar",
-            Key.SENDER_NAME to "Alice",
             Key.PREVIEW to "Briefing",
         ),
         data,
     )
-  }
-
-  @Test
-  fun announcementData_withNoSenderName_leavesTheNameOut() {
-    val admin = ChatChannelId.Admin("e1")
-
-    assertTrue(Key.SENDER_NAME !in announcementData(admin, null, null, "Briefing"))
-    assertTrue(Key.SENDER_NAME !in announcementData(admin, " ", null, "Briefing"))
   }
 
   @Test

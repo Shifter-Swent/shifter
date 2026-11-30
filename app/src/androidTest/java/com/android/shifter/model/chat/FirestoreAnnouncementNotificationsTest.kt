@@ -30,8 +30,8 @@ import org.junit.runner.RunWith
  * `firestore.rules`.
  *
  * Each test has its own accounts, so an inbox holds only what that test sent, and reads it signed
- * in as its owner, the only one the rules let read it. The event, its two teams, its participants
- * and the senders' public profiles are set up whatever the rules say.
+ * in as its owner, the only one the rules let read it. The event, its two teams and its
+ * participants are set up whatever the rules say.
  */
 @RunWith(AndroidJUnit4::class)
 class FirestoreAnnouncementNotificationsTest {
@@ -74,8 +74,6 @@ class FirestoreAnnouncementNotificationsTest {
     )
     create("events/$eventId/teams/gate", mapOf("name" to "Gate", "managerId" to otherManager.uid))
     participants(listOf(manager.uid, member.uid, otherManager.uid, participant.uid))
-    create("publicProfiles/${organizer.uid}", mapOf("displayName" to "Olivia"))
-    create("publicProfiles/${manager.uid}", mapOf("displayName" to "Max"))
   }
 
   @After
@@ -109,7 +107,6 @@ class FirestoreAnnouncementNotificationsTest {
     assertEquals(
         mapOf(
             Key.CHANNEL to "GENERAL",
-            Key.SENDER_NAME to "Olivia",
             Key.PREVIEW to "Gates open at 18:00.",
         ),
         received.data,
@@ -134,7 +131,6 @@ class FirestoreAnnouncementNotificationsTest {
             Key.CHANNEL to "TEAM",
             Key.TEAM_ID to BAR,
             Key.TEAM_NAME to "Bar",
-            Key.SENDER_NAME to "Max",
             Key.PREVIEW to "Briefing at 17:00.",
         ),
         received.data,
