@@ -108,16 +108,11 @@ class ChangeShiftsViewModel(
     requestShiftIds = emptySet()
     _uiState.value = ChangeShiftsUiState(eventId = eventId, isLoading = true)
     loadJob = viewModelScope.launch {
-      val loaded =
-          try {
-            load(eventId)
-          } catch (e: CancellationException) {
-            throw e
-          } catch (e: Exception) {
+      _uiState.value =
+          attempt({ load(eventId) }) { e ->
             Log.e(TAG, "Could not load the shifts of $eventId", e)
             ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.LOAD_FAILED)
           }
-      _uiState.value = loaded
     }
   }
 
@@ -186,11 +181,12 @@ class ChangeShiftsViewModel(
     if (state.shiftPicking.picked.any { it.id !in requestShiftIds && it.hasStarted(at) }) {
       return dropStartedShifts()
     }
-    val userId = currentUserId() ?: return showError(ChangeShiftsError.SAVE_FAILED)
+    val userId = currentUserId()
+    if (userId == null) return _uiState.update { it.copy(error = ChangeShiftsError.SAVE_FAILED) }
     val picked = state.shiftPicking.picked
     _uiState.update { it.copy(isSaving = true, error = null) }
     viewModelScope.launch {
-      try {
+      attempt({
         membershipRequestRepository.updateShifts(
             eventId,
             userId,
@@ -198,13 +194,13 @@ class ChangeShiftsViewModel(
             availabilityOf(picked),
         )
         _uiState.value = ChangeShiftsUiState()
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: MembershipRequestRepositoryException.ShiftClosed) {
-        untickClosedShift(eventId, e.shiftId)
-      } catch (e: Exception) {
-        Log.e(TAG, "Could not save the shifts of $eventId", e)
-        _uiState.update { it.copy(isSaving = false, error = saveErrorOf(eventId, userId)) }
+      }) { e ->
+        if (e is MembershipRequestRepositoryException.ShiftClosed) {
+          untickClosedShift(eventId, e.shiftId)
+        } else {
+          Log.e(TAG, "Could not save the shifts of $eventId", e)
+          _uiState.update { it.copy(isSaving = false, error = saveErrorOf(eventId, userId)) }
+        }
       }
     }
   }
@@ -215,12 +211,10 @@ class ChangeShiftsViewModel(
    */
   private suspend fun saveErrorOf(eventId: String, userId: String): ChangeShiftsError {
     val stillPending =
-        try {
+        attempt({
           membershipRequestRepository.getMembershipRequest(eventId, userId)?.status ==
               MembershipRequestStatus.PENDING
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
+        }) {
           // Unknown: trying again is still worth it.
           true
         }
@@ -242,11 +236,7 @@ class ChangeShiftsViewModel(
   private suspend fun untickClosedShift(eventId: String, closedShiftId: String) {
     val picking = _uiState.value.shiftPicking
     val shifts =
-        try {
-          shiftRepository.getShifts(eventId)
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
+        attempt({ shiftRepository.getShifts(eventId) }) { e ->
           Log.e(TAG, "Could not read the shifts of $eventId again", e)
           picking.shifts
         }
@@ -268,7 +258,21 @@ class ChangeShiftsViewModel(
     _uiState.value = ChangeShiftsUiState()
   }
 
-  private fun showError(error: ChangeShiftsError) = _uiState.update { it.copy(error = error) }
+  /**
+   * Runs [block], and [onFailure] with its exception if it fails. A cancellation is never a
+   * failure: it is thrown again, so a load stopped by [close] does not show an error.
+   */
+  private suspend fun <T> attempt(
+      block: suspend () -> T,
+      onFailure: suspend (Exception) -> T,
+  ): T =
+      try {
+        block()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        onFailure(e)
+      }
 
   companion object {
     private const val TAG = "ChangeShiftsViewModel"
