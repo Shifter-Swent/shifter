@@ -6,30 +6,47 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,18 +57,28 @@ import com.swent.shifter.R
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.shift.formatStartDays
+import com.swent.shifter.model.shift.formatStretch
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.membershipStatusColors
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /** Tags of the requests list, per request: the volunteer's id identifies it within an event. */
 object MembershipRequestsTestTags {
   fun status(userId: String) = "MembershipRequestStatus_$userId"
 
   fun acceptButton(userId: String) = "MembershipRequestAccept_$userId"
+
+  /** The header of the shifts the volunteer chose, which folds and unfolds them. */
+  fun shiftsFold(userId: String) = "MembershipRequestShifts_$userId"
+
+  /** The [index]-th stretch of shifts the volunteer chose, by start, once unfolded. */
+  fun shiftRow(userId: String, index: Int) = "MembershipRequestShift_${userId}_$index"
 }
 
 /**
@@ -137,6 +164,7 @@ fun MembershipRequestCard(
     onReject: () -> Unit,
     modifier: Modifier = Modifier,
     canAccept: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val colors = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(16.dp)
@@ -170,6 +198,7 @@ fun MembershipRequestCard(
           Modifier.testTag(MembershipRequestsTestTags.status(item.request.userId)),
       )
     }
+    if (item.shifts.isNotEmpty()) ChosenShifts(item, zone)
     if (item.request.status == MembershipRequestStatus.PENDING) {
       val buttonShape = RoundedCornerShape(14.dp)
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,6 +236,113 @@ fun MembershipRequestCard(
   }
 }
 
+/**
+ * The shifts the volunteer chose, folded by default to their hours and days: "4 hours Sat 20".
+ * Unfolded, it counts them and lists each stretch, back-to-back ones joined, with its length
+ * (#602).
+ */
+@Composable
+private fun ChosenShifts(item: MembershipRequestItemUIState, zone: ZoneId) {
+  val colors = MaterialTheme.colorScheme
+  val userId = item.request.userId
+  var expanded by rememberSaveable(userId) { mutableStateOf(false) }
+  val foldLabel =
+      stringResource(
+          if (expanded) R.string.membership_requests_shifts_fold
+          else R.string.membership_requests_shifts_unfold
+      )
+  val state =
+      stringResource(
+          if (expanded) R.string.membership_requests_shifts_unfolded
+          else R.string.membership_requests_shifts_folded
+      )
+  val hours = item.shifts.sumOf { Duration.between(it.startAt, it.endAt).toHours() }.toInt()
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(10.dp))
+              .background(colors.background)
+              .padding(bottom = if (expanded) 6.dp else 0.dp)
+  ) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClickLabel = foldLabel, role = Role.Button) { expanded = !expanded }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .semantics(mergeDescendants = true) { stateDescription = state }
+                .testTag(MembershipRequestsTestTags.shiftsFold(userId)),
+    ) {
+      Icon(
+          Icons.Outlined.Schedule,
+          contentDescription = null,
+          tint = colors.onSurfaceVariant,
+          modifier = Modifier.size(12.dp),
+      )
+      Text(
+          text =
+              if (expanded) {
+                pluralStringResource(
+                    R.plurals.membership_requests_shifts,
+                    item.shiftCount,
+                    item.shiftCount,
+                )
+              } else pluralStringResource(R.plurals.membership_requests_hours, hours, hours),
+          color = colors.onSurface,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+      if (expanded) Spacer(Modifier.weight(1f))
+      else {
+        Text(
+            text = item.shifts.formatStartDays(zone),
+            color = colors.onSurfaceVariant,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+      }
+      Icon(
+          if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+          // The click label and the state already say it.
+          contentDescription = null,
+          tint = colors.onSurfaceVariant,
+          modifier = Modifier.size(16.dp),
+      )
+    }
+    if (expanded) {
+      item.shifts.forEachIndexed { index, slot ->
+        val length = Duration.between(slot.startAt, slot.endAt).toHours().toInt()
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 32.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+                    .semantics(mergeDescendants = true) {}
+                    .testTag(MembershipRequestsTestTags.shiftRow(userId, index)),
+        ) {
+          Text(
+              text = slot.formatStretch(zone),
+              color = colors.onSurface,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Medium,
+              modifier = Modifier.weight(1f),
+          )
+          Text(
+              text = pluralStringResource(R.plurals.membership_requests_hours, length, length),
+              color = colors.onSurfaceVariant,
+              fontSize = 13.sp,
+          )
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun ActionLabel(@StringRes text: Int) {
   Text(text = stringResource(text), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -238,7 +374,18 @@ private fun MembershipRequestsScreenPreview() {
   ShifterTheme {
     MembershipRequestsScreen(
         MembershipRequestUIState(
-            requests = listOf(MembershipRequestItemUIState(request, "Alice Martin")),
+            requests =
+                listOf(
+                    MembershipRequestItemUIState(
+                        request,
+                        "Alice Martin",
+                        shifts =
+                            listOf(
+                                AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(7200))
+                            ),
+                        shiftCount = 1,
+                    )
+                ),
             isLoading = false,
         ),
         {},

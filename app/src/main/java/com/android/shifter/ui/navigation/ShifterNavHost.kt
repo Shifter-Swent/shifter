@@ -758,6 +758,7 @@ private fun ShifterNavGraph(
                             repositories.membershipRequestRepository,
                             repositories.userRepository,
                             repositories.eventRepository,
+                            repositories.shiftRepository,
                         )
                 )
             val participants: ParticipantsViewModel =

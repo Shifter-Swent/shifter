@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.people
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.membership.MembershipRequestCard
 import com.swent.shifter.ui.membership.MembershipRequestItemUIState
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
@@ -22,6 +24,8 @@ import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.navigation.Tab
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +46,8 @@ class PeopleScreenTest {
           ),
           "Alice Martin",
       )
+  private val withoutShifts =
+      item.copy(request = item.request.copy(id = "bob", userId = "bob"), displayName = "Bob Rossi")
 
   @Test
   fun tabs_showRequestsAndButtonsSendApplicantUid() {
@@ -102,6 +108,48 @@ class PeopleScreenTest {
 
     compose.onNodeWithTag(MembershipRequestsTestTags.status("alice")).assertIsDisplayed()
     compose.onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice")).assertDoesNotExist()
+  }
+
+  @Test
+  fun requestCard_foldsTheChosenShiftsThenListsThemInOrder() {
+    val zurich = ZoneId.of("Europe/Zurich")
+    fun at(day: Int, hour: Int) = LocalDateTime.of(2026, 7, day, hour, 0).atZone(zurich).toInstant()
+    // Friday 3 July 2026, 18–20, then Saturday 10–14 (two shifts joined).
+    val chosen =
+        item.copy(
+            shifts =
+                listOf(
+                    AvailabilitySlot(at(3, 18), at(3, 20)),
+                    AvailabilitySlot(at(4, 10), at(4, 14)),
+                ),
+            shiftCount = 3,
+        )
+    compose.setContent {
+      MaterialTheme {
+        Column {
+          MembershipRequestCard(chosen, false, {}, {}, canAccept = true, zone = zurich)
+          MembershipRequestCard(withoutShifts, false, {}, {}, canAccept = true, zone = zurich)
+        }
+      }
+    }
+
+    val fold = compose.onNodeWithTag(MembershipRequestsTestTags.shiftsFold("alice"))
+    fold.assertTextContains("6 hours").assertTextContains("Fri 3, Sat 4")
+    compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0)).assertDoesNotExist()
+    compose.onNodeWithTag(MembershipRequestsTestTags.shiftsFold("bob")).assertDoesNotExist()
+
+    fold.performClick()
+
+    fold.assertTextContains("3 shifts")
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0))
+        .assertTextContains("Fri 3: 18h – 20h")
+        .assertTextContains("2 hours")
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 1))
+        .assertTextContains("Sat 4: 10h – 14h")
+        .assertTextContains("4 hours")
+    compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 2)).assertDoesNotExist()
   }
 
   @Test

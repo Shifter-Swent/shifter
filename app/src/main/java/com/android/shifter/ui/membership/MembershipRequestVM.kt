@@ -8,10 +8,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.model.shift.availabilityOf
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import java.time.Instant
@@ -24,10 +29,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** A request enriched with the public profile name needed by its card. */
+/**
+ * A request enriched with what its card shows besides the request itself.
+ *
+ * @property displayName the public profile name of the volunteer.
+ * @property shifts the stretches of the shifts the volunteer chose, back-to-back ones joined,
+ *   sorted by start: one line each. A shift that no longer exists is left out, and a request
+ *   without shifts has none.
+ * @property shiftCount how many of the shifts the volunteer chose still exist, before joining.
+ */
 data class MembershipRequestItemUIState(
     val request: MembershipRequest,
     val displayName: String,
+    val shifts: List<AvailabilitySlot> = emptyList(),
+    val shiftCount: Int = 0,
 )
 
 /**
@@ -53,6 +68,7 @@ class MembershipRequestVM(
     private val membershipRequestRepository: MembershipRequestRepository,
     private val userRepository: UserRepository,
     private val eventRepository: EventRepository,
+    private val shiftRepository: ShiftRepository,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(MembershipRequestUIState(isLoading = false))
@@ -82,13 +98,24 @@ class MembershipRequestVM(
       try {
         val requests = membershipRequestRepository.getMembershipRequestsByEId(eventId)
         val names = userRepository.displayNames(requests.map { it.userId })
-        val items = requests.map {
-          MembershipRequestItemUIState(it, names[it.userId] ?: "Unknown volunteer")
+        val shifts = shiftsOf(requests)
+        val items = requests.map { request ->
+          val chosen = request.shiftIds.distinct().mapNotNull { shifts?.get(it) }
+          MembershipRequestItemUIState(
+              request = request,
+              displayName = names[request.userId] ?: "Unknown volunteer",
+              shifts = availabilityOf(chosen),
+              shiftCount = chosen.size,
+          )
         }
+        // Only one error is shown: one Retry reads the names and the shifts again.
         val profileError =
-            if (requests.any { it.userId !in names })
-                "Some applicant names could not be loaded. Please try again."
-            else null
+            when {
+              requests.any { it.userId !in names } ->
+                  "Some applicant names could not be loaded. Please try again."
+              shifts == null -> "The chosen shifts could not be loaded. Please try again."
+              else -> null
+            }
         _uiState.update {
           it.copy(
               requests = items,
@@ -103,6 +130,19 @@ class MembershipRequestVM(
         // A load cancelled by a decision runs again once it is written: it is still loading.
         if (isActive) _uiState.update { it.copy(isLoading = false) }
       }
+    }
+  }
+
+  /**
+   * The shifts of the event by id, read once for all [requests], or null when they cannot be read.
+   * They are not read when no request chose any, as for an event without shifts.
+   */
+  private suspend fun shiftsOf(requests: List<MembershipRequest>): Map<String, Shift>? {
+    if (requests.all { it.shiftIds.isEmpty() }) return emptyMap()
+    return try {
+      shiftRepository.getShifts(eventId).associateBy { it.id }
+    } catch (_: ShiftRepositoryException) {
+      null
     }
   }
 
@@ -203,9 +243,16 @@ class MembershipRequestVM(
         membershipRequestRepository: MembershipRequestRepository,
         userRepository: UserRepository,
         eventRepository: EventRepository,
+        shiftRepository: ShiftRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
-        MembershipRequestVM(eventId, membershipRequestRepository, userRepository, eventRepository)
+        MembershipRequestVM(
+            eventId,
+            membershipRequestRepository,
+            userRepository,
+            eventRepository,
+            shiftRepository,
+        )
       }
     }
   }
