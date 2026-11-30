@@ -82,7 +82,7 @@ class DeviceNotificationsTest {
   }
 
   @Test
-  fun handleInbox_showsTheMissionNotifications_inTheStatusBar() = runTest {
+  fun handleInbox_showsTheMissionAndDecisionNotifications_inTheStatusBar() = runTest {
     val line = MissionLine("m1", "Serve at the bar", NOW, NOW + Duration.ofHours(2))
     inbox.deliver(
         listOf(VOLUNTEER),
@@ -100,12 +100,21 @@ class DeviceNotificationsTest {
         ORGANIZER,
         mapOf(Key.WHAT to Value.TIME, Key.MISSIONS to line.encode()),
     )
+    inbox.deliver(
+        listOf(VOLUNTEER),
+        NotificationKind.APPLICATION_DECIDED,
+        "e3",
+        "Summer Festival",
+        ORGANIZER,
+        mapOf(Key.DECISION to Value.ACCEPTED),
+    )
 
     DeviceNotifications(context, repositories).engine.handleInbox(VOLUNTEER, NOW)
 
     val shown = manager.activeNotifications.map { it.tag }
     assertTrue("MISSION_ASSIGNED:e1" in shown)
     assertTrue("MISSION_CHANGED:e2" in shown)
+    assertTrue("APPLICATION_DECIDED:e3" in shown)
   }
 
   @Test

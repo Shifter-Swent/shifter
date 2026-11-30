@@ -17,6 +17,8 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.swent.shifter.model.notification.NotificationData
+import com.swent.shifter.model.notification.NotificationKind
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -45,10 +47,13 @@ class MembershipRequestRepositoryFirestoreTest {
   private val managerEntry = mockk<DocumentReference>()
   private val shifts = mockk<CollectionReference>()
   private val event = mockk<DocumentReference>()
+  private val eventSnapshot = mockk<DocumentSnapshot>()
+  /** Where the volunteer's next notification goes, in their inbox. */
+  private val notification = mockk<DocumentReference>()
   private val publicProfile = mockk<DocumentReference>()
   private val auth =
       mockk<FirebaseAuth> {
-        every { currentUser } returns mockk<FirebaseUser> { every { uid } returns "organizer" }
+        every { currentUser } returns mockk<FirebaseUser> { every { uid } returns ORGANIZER }
       }
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val request =
@@ -68,6 +73,16 @@ class MembershipRequestRepositoryFirestoreTest {
     every { participantCollection.document("event") } returns participants
     every { db.collection("events") } returns events
     every { events.document("event") } returns event
+    // The organizer decides, about an event they named.
+    every { eventSnapshot.get("title") } returns EVENT_TITLE
+    every { transaction.get(event) } returns eventSnapshot
+    val users = mockk<CollectionReference>()
+    val volunteer = mockk<DocumentReference>()
+    val inbox = mockk<CollectionReference>()
+    every { db.collection("users") } returns users
+    every { users.document(request.userId) } returns volunteer
+    every { volunteer.collection("notifications") } returns inbox
+    every { inbox.document() } returns notification
     val teams = mockk<CollectionReference>()
     every { event.collection("membershipRequests") } returns requests
     every { event.collection("teams") } returns teams
@@ -206,6 +221,89 @@ class MembershipRequestRepositoryFirestoreTest {
           verify(exactly = 0) { transaction.delete(ref) }
         }
       }
+
+  @Test
+  fun accept_dropsAnAcceptanceInTheVolunteersInbox() = runTest {
+    every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
+    every { transaction.get(team) } returns teamSnapshot(exists = true)
+
+    repository.accept("event", request.userId)
+
+    verify { transaction.set(notification, match<Map<String, Any>> { it.isDecision("ACCEPTED") }) }
+  }
+
+  @Test
+  fun accept_ofAnAcceptedRequest_notifiesNobody() = runTest {
+    val accepted = request.copy(id = request.userId, status = MembershipRequestStatus.ACCEPTED)
+    every { transaction.get(ref) } returns snapshot(accepted)
+    every { transaction.get(team) } returns
+        teamSnapshot(exists = true, memberIds = listOf(request.userId))
+
+    repository.accept("event", request.userId)
+
+    verify { transaction.update(ref, "status", "ACCEPTED") }
+    verify(exactly = 0) { transaction.set(notification, any()) }
+    verify(exactly = 0) { transaction.get(event) }
+  }
+
+  @Test
+  fun reject_dropsARejectionInTheVolunteersInbox() = runTest {
+    every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
+    every { transaction.get(team) } returns teamSnapshot(exists = false)
+
+    repository.reject("event", request.userId)
+
+    verify { transaction.set(notification, match<Map<String, Any>> { it.isDecision("REJECTED") }) }
+  }
+
+  @Test
+  fun reject_ofARejectedRequest_notifiesNobody() = runTest {
+    val rejected = request.copy(id = request.userId, status = MembershipRequestStatus.REJECTED)
+    every { transaction.get(ref) } returns snapshot(rejected)
+    every { transaction.get(team) } returns teamSnapshot(exists = false)
+
+    repository.reject("event", request.userId)
+
+    verify { transaction.update(ref, "status", "REJECTED") }
+    verify(exactly = 0) { transaction.set(notification, any()) }
+    verify(exactly = 0) { transaction.get(event) }
+  }
+
+  @Test
+  fun decisions_withNobodySignedIn_failWithoutWriting() = runTest {
+    every { auth.currentUser } returns null
+    for (operation in
+        listOf<suspend () -> Unit>(
+            { repository.accept("event", request.userId) },
+            { repository.reject("event", request.userId) },
+        )) {
+      val failure = runCatching { operation() }.exceptionOrNull()
+      assertTrue(failure is MembershipRequestRepositoryException.PermissionDenied)
+    }
+    verify(exactly = 0) { db.runTransaction(any<Transaction.Function<DocumentSnapshot?>>()) }
+  }
+
+  @Test
+  fun decisions_onAnEventWithoutTitle_decideWithoutNotifying() = runTest {
+    every { eventSnapshot.get("title") } returns null
+    every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
+    every { transaction.get(team) } returns teamSnapshot(exists = true)
+
+    repository.accept("event", request.userId)
+    repository.reject("event", request.userId)
+
+    verify { transaction.update(ref, "status", "ACCEPTED") }
+    verify { transaction.update(ref, "status", "REJECTED") }
+    verify(exactly = 0) { transaction.set(notification, any()) }
+  }
+
+  /** Whether these fields are an APPLICATION_DECIDED of [decision], from the organizer. */
+  private fun Map<String, Any>.isDecision(decision: String): Boolean =
+      get("kind") == NotificationKind.APPLICATION_DECIDED.name &&
+          get("eventId") == "event" &&
+          get("eventTitle") == EVENT_TITLE &&
+          get("senderId") == ORGANIZER &&
+          get("data") == mapOf(NotificationData.Key.DECISION to decision)
 
   @Test
   fun reject_ofTheTeamManager_leavesTheTeamWithoutManager() = runTest {
@@ -692,5 +790,7 @@ class MembershipRequestRepositoryFirestoreTest {
 
   private companion object {
     const val SHIFT_ID = "1784448000000"
+    const val ORGANIZER = "organizer"
+    const val EVENT_TITLE = "Summer Festival"
   }
 }

@@ -33,6 +33,12 @@
     <!-- NEW_APPLICATION (#595). Prefix: notification_new_application_ -->
 
     <!-- APPLICATION_DECIDED (#603). Prefix: notification_application_decided_ -->
+    <string name="notification_application_decided_accepted_title">You\'re in!</string>
+    <!-- Accepted: the title of the event. -->
+    <string name="notification_application_decided_accepted">%1$s accepted your application.</string>
+    <string name="notification_application_decided_rejected_title">Application declined</string>
+    <!-- Rejected: the title of the event. -->
+    <string name="notification_application_decided_rejected">%1$s declined your application.</string>
 
     <!-- TEAM_CHANGED (#599). Prefix: notification_team_changed_ -->
     <!-- Stands in for the volunteer's name when the writer could not read it. It always opens

@@ -40,6 +40,11 @@ interface MembershipRequestRepository {
    * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist.
    * Security rules may instead deny the operation with
    * [MembershipRequestRepositoryException.PermissionDenied].
+   *
+   * A Firestore-backed implementation drops an APPLICATION_DECIDED (ACCEPTED) in the volunteer's
+   * inbox in the same write, unless the request was accepted already or the event has no title,
+   * sent by the signed-in user: without one, it fails with
+   * [MembershipRequestRepositoryException.PermissionDenied] before writing anything.
    */
   suspend fun accept(eventId: String, userId: String)
 
@@ -57,6 +62,8 @@ interface MembershipRequestRepository {
    * the same transaction (#305), whenever the team is still there to leave, and takes them out of
    * their shifts, skipping those that are gone. Those shifts are read in the transaction, so a
    * volunteer joining one at the same time makes it run again. The in-memory fakes do not model it.
+   * It also drops an APPLICATION_DECIDED (REJECTED) in the volunteer's inbox, unless the request
+   * was rejected already, as [accept] does.
    */
   suspend fun reject(eventId: String, userId: String)
 
