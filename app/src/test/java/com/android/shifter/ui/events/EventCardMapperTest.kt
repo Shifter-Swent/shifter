@@ -3,6 +3,9 @@ package com.swent.shifter.ui.events
 
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventStatus
+import com.swent.shifter.model.membership.MembershipRequestStatus.ACCEPTED
+import com.swent.shifter.model.membership.MembershipRequestStatus.PENDING
+import com.swent.shifter.model.membership.MembershipRequestStatus.REJECTED
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -62,30 +65,32 @@ class EventCardMapperTest {
 
   @Test
   fun staffCard_followsTheParticipationUntilTheEventIsOver() {
-    val accepted = testEvent().toStaffCard(accepted = true, manages = false, now, zone)
+    val accepted = testEvent().toStaffCard(ACCEPTED, manages = false, now, zone)
     assertEquals(EventBadge.CONFIRMED, accepted.badge)
     assertEquals(EventCardFooter.VOLUNTEER, accepted.footer)
 
-    val pending = testEvent().toStaffCard(accepted = false, manages = false, now, zone)
+    val pending = testEvent().toStaffCard(PENDING, manages = false, now, zone)
     assertEquals(EventBadge.PENDING_APPROVAL, pending.badge)
     assertEquals(EventCardFooter.AWAITING_APPROVAL, pending.footer)
 
+    val rejected = testEvent().toStaffCard(REJECTED, manages = false, now, zone)
+    assertEquals(EventBadge.REJECTED, rejected.badge)
+    assertEquals(EventCardFooter.DECLINED, rejected.footer)
+
     val ended =
-        testEvent(status = EventStatus.COMPLETED)
-            .toStaffCard(accepted = true, manages = false, now, zone)
+        testEvent(status = EventStatus.COMPLETED).toStaffCard(ACCEPTED, manages = false, now, zone)
     assertEquals(EventBadge.ENDED, ended.badge)
     assertEquals(EventCardFooter.VOLUNTEER, ended.footer)
   }
 
   @Test
   fun staffCard_ofSomeoneManagingATeam_namesThemTheManagerEvenOnceItIsOver() {
-    val manager = testEvent().toStaffCard(accepted = true, manages = true, now, zone)
+    val manager = testEvent().toStaffCard(ACCEPTED, manages = true, now, zone)
     assertEquals(EventBadge.CONFIRMED, manager.badge)
     assertEquals(EventCardFooter.MANAGER, manager.footer)
 
     val ended =
-        testEvent(status = EventStatus.COMPLETED)
-            .toStaffCard(accepted = true, manages = true, now, zone)
+        testEvent(status = EventStatus.COMPLETED).toStaffCard(ACCEPTED, manages = true, now, zone)
     assertEquals(EventBadge.ENDED, ended.badge)
     assertEquals(EventCardFooter.MANAGER, ended.footer)
   }

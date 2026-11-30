@@ -87,14 +87,16 @@ fun StaffEventsContent(
       onTabSelected = onTabSelected,
       onAvatarClick = onAvatarClick,
       onRefresh = onRefresh,
-      // An event that is over can no longer be left.
+      // An event that is over can no longer be left, nor one the organizer rejected the user from:
+      // the rules refuse it, so the rejection cannot be undone by applying again.
       cardAction = { card ->
-        if (card.badge == EventBadge.ENDED) null
+        if (card.badge == EventBadge.ENDED || card.badge == EventBadge.REJECTED) null
         else EventCardAction(EventCardActionType.WITHDRAW) { onWithdraw(card.id) }
       },
       // An event opens once the application to it has been accepted, past ones included.
       cardOpen = { card ->
-        if (card.badge == EventBadge.PENDING_APPROVAL) null else ({ onOpenEvent(card) })
+        if (card.badge == EventBadge.PENDING_APPROVAL || card.badge == EventBadge.REJECTED) null
+        else ({ onOpenEvent(card) })
       },
       modifier = Modifier.testTag(MyEventsTestTags.STAFF_SCREEN),
       snackbarHost = { SnackbarHost(snackbarHostState) },

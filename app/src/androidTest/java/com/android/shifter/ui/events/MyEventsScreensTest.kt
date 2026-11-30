@@ -29,6 +29,8 @@ class MyEventsScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
   fun card(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.eventCard(id)) }
 
   fun action(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.eventAction(id)) }
+
+  fun pill(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.statusPill(id)) }
 }
 
 /**
@@ -58,13 +60,18 @@ class MyEventsScreensTest : TestCase() {
     }
 
     ComposeScreen.onComposeScreen<MyEventsScreen>(composeTestRule) {
-      step("Upcoming shows the confirmed and pending events") {
+      step("Upcoming shows the confirmed, rejected and pending events") {
         staffScreen { assertIsDisplayed() }
         upcomingTab { assertIsSelected() }
         card("city-marathon").assertIsDisplayed()
+        card("summer-festival").assertExists()
         card("beach-cleanup").assertIsDisplayed()
         card("tech-summit").assertIsDisplayed()
         scanQrButton { assertIsDisplayed() }
+      }
+      step("A rejected application shows its badge and no Withdraw") {
+        pill("summer-festival").assertTextEquals("● Rejected")
+        action("summer-festival").assertDoesNotExist()
       }
       step("Withdraw goes through the ViewModel and removes the card") {
         action("city-marathon").performClick()

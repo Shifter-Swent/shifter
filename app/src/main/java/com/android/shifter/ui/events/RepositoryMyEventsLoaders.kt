@@ -35,8 +35,9 @@ class OrganizerEventsLoader(
  * Loads the events the signed-in user takes part in or applied to, for the staff view.
  *
  * Participation is read from the user's membership requests: an accepted request makes them a
- * volunteer of the event, a pending one shows it as awaiting approval. Rejected requests are left
- * out, and so are pending ones whose event is over, since the user never took part in it.
+ * volunteer of the event, a pending one shows it as awaiting approval, and a rejected one as
+ * rejected, so the volunteer sees the organizer's decision (#603). Pending and rejected requests
+ * whose event is over are left out, since the user never took part in it.
  */
 class StaffEventsLoader(
     private val eventRepository: EventRepository,
@@ -53,7 +54,6 @@ class StaffEventsLoader(
     val zone = zone()
     membershipRequestRepository
         .getMembershipRequestsByUId(userId)
-        .filterValues { it.status != MembershipRequestStatus.REJECTED }
         .map { (eventId, request) ->
           async {
             val accepted = request.status == MembershipRequestStatus.ACCEPTED
@@ -61,7 +61,7 @@ class StaffEventsLoader(
             val event = eventRepository.getEvent(eventId)?.takeIf { accepted || !isOver(it, now) }
             // Only someone accepted can manage a team, so the others are not asked about one.
             val manages = event != null && accepted && managesATeam(eventId, userId)
-            event?.let { it to it.toStaffCard(accepted, manages, now, zone) }
+            event?.let { it to it.toStaffCard(request.status, manages, now, zone) }
           }
         }
         .awaitAll()

@@ -266,6 +266,7 @@ class MyEventsComponentsTest {
         mapOf(
             EventBadge.CONFIRMED to "Confirmed",
             EventBadge.PENDING_APPROVAL to "Pending approval",
+            EventBadge.REJECTED to "Rejected",
             EventBadge.IN_PREPARATION to "In preparation",
             EventBadge.ONGOING to "Ongoing",
             EventBadge.ENDED to "Ended",
