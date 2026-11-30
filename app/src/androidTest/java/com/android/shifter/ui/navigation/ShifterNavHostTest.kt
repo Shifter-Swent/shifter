@@ -1878,6 +1878,35 @@ class ShifterNavHostTest {
     assertEquals(1, targetsOpened)
   }
 
+  @Test
+  fun notificationTarget_ofAMission_opensTheManagerOverviewOnIt() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential("Vera")
+    // Vera manages the event's team. The event runs now: a card only expands once its check-in is
+    // open, so the one under way can only be expanded by the notification.
+    val event = acceptedEvent(asManager = true, organizerAccount, volunteerAccount, running = true)
+    val volunteer = signIn(volunteerAccount)
+    signIn(organizerAccount)
+    val mission =
+        assignedMission(
+            event,
+            volunteer,
+            "Serve drinks",
+            Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MINUTES),
+        )
+    signIn(volunteerAccount)
+    saveMode(volunteer.uid, UserMode.VOLUNTEER)
+
+    showAppTapping(
+        NotificationTarget.Mission(event.id, event.title, UserMode.VOLUNTEER, mission.id)
+    )
+
+    // Once the missions are read, its card is in view and expanded.
+    waitForNode(ManagerOverviewTestTags.present(mission.id))
+    composeTestRule.onNodeWithTag(ManagerOverviewTestTags.mission(mission.id)).assertIsDisplayed()
+    assertEquals(1, targetsOpened)
+  }
+
   /** Creates a mission of [event] at [startAt], for an hour, with [volunteer] assigned to it. */
   private fun assignedMission(
       event: Event,

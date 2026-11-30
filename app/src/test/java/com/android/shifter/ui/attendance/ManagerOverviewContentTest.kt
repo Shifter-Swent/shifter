@@ -1251,6 +1251,29 @@ class ManagerOverviewContentTest {
   }
 
   @Test
+  fun revealMission_afterAFailedLoad_isKeptForTheRetry() {
+    // Shown on the failed load, which has no missions to look in: the mission waits for the retry.
+    var state by mutableStateOf(AttendanceUiState(isLoading = false, loadFailed = true))
+    compose.setContent {
+      ShifterTheme {
+        ManagerOverviewContent(
+            state = state,
+            now = now,
+            onRetry = {},
+            zone = utc,
+            revealMissionId = barTomorrow.id,
+        )
+      }
+    }
+
+    compose.onNodeWithTag(ManagerOverviewTestTags.LOAD_ERROR).assertIsDisplayed()
+    state = threeDays
+
+    compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
+    compose.onNodeWithText("Close the bar").assertIsDisplayed()
+  }
+
+  @Test
   fun backToToday_takesTheCountsPlaceOnAnotherDay_andShowsTodayAgain() {
     show(oneTeamTwoDays)
     pick(today.minusDays(1))
