@@ -87,12 +87,13 @@ class TeamChangedFormatTest {
   }
 
   @Test
-  fun format_withADepartureFromMissions_listsThemWithTheirStart() {
+  fun format_withADepartureFromMissions_listsThemEarliestFirstWithTheirStart() {
     val item =
         teamChanged(
             change = NotificationData.Value.LEFT,
             userName = "Léa Petit",
-            missions = listOf(serveAtTheBar, nightService),
+            // Stored latest first: the text orders them whatever order the writer used.
+            missions = listOf(nightService, serveAtTheBar),
         )
 
     val separator = "${R.string.notification_team_changed_mission_separator}[]"

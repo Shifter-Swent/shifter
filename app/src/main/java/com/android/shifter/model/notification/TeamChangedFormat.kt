@@ -62,8 +62,9 @@ class TeamChangedFormat : NotificationFormat {
 
   /**
    * "Léa Petit is no longer in the Bar team", with the missions the departure took her off when
-   * it took her off any: the lines the writer stored, each shown with the title and the start it
-   * had then, since the mission may have changed again or be gone. A malformed line is skipped by
+   * it took her off any: the lines the writer stored, earliest first whatever order they were
+   * stored in, each shown with the title and the start it had then, since the mission may have
+   * changed again or be gone. A malformed line is skipped by
    * [MissionLine.decodeAll], and a departure left with none reads as one from no mission.
    */
   private fun leftText(
@@ -72,7 +73,10 @@ class TeamChangedFormat : NotificationFormat {
       userName: String,
       teamName: String,
   ): String {
-    val missions = MissionLine.decodeAll(item.data[NotificationData.Key.MISSIONS].orEmpty())
+    val missions =
+        MissionLine.decodeAll(item.data[NotificationData.Key.MISSIONS].orEmpty()).sortedBy {
+          it.startAt
+        }
     if (missions.isEmpty()) {
       return texts.string(R.string.notification_team_changed_left, userName, teamName)
     }
