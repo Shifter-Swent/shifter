@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.requireString
@@ -67,31 +68,39 @@ class FirestoreChatRepository(
   }
 
   /**
-   * Listens to the last [ChatRules.MAX_MESSAGES] messages by [ChatMessageSchema.SENT_AT]. A
-   * listener error or a malformed message ends the flow with a [ChatRepositoryException].
+   * Listens to the last [ChatRules.MAX_MESSAGES] messages by [ChatMessageSchema.SENT_AT], through
+   * [listen].
+   */
+  override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
+      listen(
+          messagesOf(channel)
+              .orderBy(ChatMessageSchema.SENT_AT)
+              .limitToLast(ChatRules.MAX_MESSAGES.toLong())
+      )
+
+  /**
+   * Emits the messages of [query], in its order, then again each time they change. A listener error
+   * or a malformed message ends the flow with a [ChatRepositoryException].
    *
    * Metadata changes are listened to as well: the backend confirming a pending message changes
    * nothing but its metadata, so it would not be emitted otherwise and would stay
    * [ChatMessage.pending]. The other metadata changes give the same messages again, which are not
-   * emitted twice. Each snapshot is the whole list, so only the latest one is kept for a slow
+   * emitted twice. Each snapshot is the whole result, so only the latest one is kept for a slow
    * collector.
    */
-  override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> = callbackFlow {
+  private fun listen(query: Query): Flow<List<ChatMessage>> = callbackFlow {
     val registration =
-        messagesOf(channel)
-            .orderBy(ChatMessageSchema.SENT_AT)
-            .limitToLast(ChatRules.MAX_MESSAGES.toLong())
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-              when {
-                error != null -> close(toRepositoryException(error))
-                snapshot != null ->
-                    try {
-                      trySend(snapshot.documents.map { it.toChatMessage() })
-                    } catch (e: IllegalStateException) {
-                      close(ChatRepositoryException.Unknown(e))
-                    }
-              }
-            }
+        query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+          when {
+            error != null -> close(toRepositoryException(error))
+            snapshot != null ->
+                try {
+                  trySend(snapshot.documents.map { it.toChatMessage() })
+                } catch (e: IllegalStateException) {
+                  close(ChatRepositoryException.Unknown(e))
+                }
+          }
+        }
     // Keeps the flow open while collected, then removes the listener so Firestore stops it.
     awaitClose { registration.remove() }
   }
