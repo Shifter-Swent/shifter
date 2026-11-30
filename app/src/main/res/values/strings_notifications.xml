@@ -40,11 +40,11 @@
          the sentence, so it is capitalized. -->
     <string name="notification_team_changed_someone">A volunteer</string>
     <!-- The text when a volunteer joins: their name and the team. -->
-    <string name="notification_team_changed_joined">%1$s joined %2$s.</string>
-    <!-- The same when they leave, and they were on no mission of the team. -->
-    <string name="notification_team_changed_left">%1$s left %2$s.</string>
+    <string name="notification_team_changed_joined">%1$s joined the %2$s team.</string>
+    <!-- The same when they are no longer in it, and they were on no mission of the team. -->
+    <string name="notification_team_changed_left">%1$s is no longer in the %2$s team.</string>
     <!-- The same, with the missions they were taken off: their name, the team and those missions. -->
-    <string name="notification_team_changed_left_on_missions">%1$s left %2$s — was on: %3$s.</string>
+    <string name="notification_team_changed_left_on_missions">%1$s is no longer in the %2$s team — was on: %3$s.</string>
     <!-- One mission of that list: its title and its start time. -->
     <string name="notification_team_changed_mission">%1$s %2$s</string>
     <!-- What separates the missions of that list, kept apart so each language punctuates its own. -->

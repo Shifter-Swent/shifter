@@ -6,10 +6,12 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserMode
 
 /**
- * The format of [NotificationKind.TEAM_CHANGED]: tells a manager who joined or left their team,
- * "Alice Martin joined Bar." or "Léa Petit left Bar — was on: Serve at the bar 12:00, Bar · night
- * service 20:00.". A tap opens the event's Overview on the team's card, on the volunteer side,
- * which is where a manager runs their team.
+ * The format of [NotificationKind.TEAM_CHANGED]: tells a manager who joined their team or is no
+ * longer in it, "Alice Martin joined the Bar team." or "Léa Petit is no longer in the Bar team —
+ * was on: Serve at the bar 12:00, Bar · night service 20:00.". The departure is worded the same
+ * whoever caused it, since a volunteer may leave by themself, be removed, or be moved to another
+ * team. A tap opens the event's Overview on the team's card, on the volunteer side, which is
+ * where a manager runs their team.
  *
  * One notification per change, keyed by the document that carries it: the design shows a join and a
  * departure of the same team side by side, so a manager sees every change rather than only the
@@ -59,9 +61,9 @@ class TeamChangedFormat : NotificationFormat {
   }
 
   /**
-   * "Léa Petit left Bar", with the missions the departure took her off when it took her off any:
-   * the lines the writer stored, each shown with the title and the start it had then, since the
-   * mission may have changed again or be gone. A malformed line is skipped by
+   * "Léa Petit is no longer in the Bar team", with the missions the departure took her off when
+   * it took her off any: the lines the writer stored, each shown with the title and the start it
+   * had then, since the mission may have changed again or be gone. A malformed line is skipped by
    * [MissionLine.decodeAll], and a departure left with none reads as one from no mission.
    */
   private fun leftText(
