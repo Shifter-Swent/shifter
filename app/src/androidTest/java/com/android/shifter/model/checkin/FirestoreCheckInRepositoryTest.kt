@@ -188,6 +188,62 @@ class FirestoreCheckInRepositoryTest {
     }
   }
 
+  /**
+   * The point of [CheckInRepository.getCheckIns] for the missed check-in (#611): a check-in made on
+   * another phone since this one cached the mission's check-ins is read from the server.
+   */
+  @Test
+  fun getCheckIns_readsACheckInMadeElsewhereSinceTheCacheWasFilled() = emulatorTest {
+    signIn(manager)
+    assertEquals(emptyList<CheckIn>(), repository.observeCheckIns(eventId, MISSION_ID).first())
+    // Written on the server only, as the volunteer's own phone would: this one never sees it.
+    val path = checkInPath(volunteer, MISSION_ID, eventId)
+    paths += path
+    FirestoreEmulatorAdmin.createDocument(
+        path,
+        mapOf(
+            "userId" to volunteer.uid,
+            "method" to "SELF",
+            "checkedInAt" to Instant.now(),
+            "checkedInBy" to volunteer.uid,
+        ),
+    )
+
+    val read = repository.getCheckIns(eventId, MISSION_ID)
+
+    assertEquals(setOf(volunteer.uid), read.userIds())
+  }
+
+  @Test
+  fun getCheckIns_offline_includesACheckInNotSentYet() = emulatorTest {
+    signIn(manager)
+    coroutineScope {
+      db.disableNetwork().await()
+      try {
+        val pendingCheckIn =
+            async(start = CoroutineStart.UNDISPATCHED) { checkIn(volunteer, CheckInMethod.MANAGER) }
+
+        val read = repository.getCheckIns(eventId, MISSION_ID).single()
+
+        assertEquals(volunteer.uid, read.userId)
+        assertTrue("an unsent check-in must be marked pending", read.pending)
+        db.enableNetwork().await()
+        step("check-in sent once online") { pendingCheckIn.await() }
+      } finally {
+        db.enableNetwork().await()
+      }
+    }
+  }
+
+  @Test
+  fun getCheckIns_byAVolunteer_failsWithNotAllowed() = emulatorTest {
+    signIn(volunteer)
+
+    assertFailsWith<CheckInRepositoryException.NotAllowed> {
+      repository.getCheckIns(eventId, MISSION_ID)
+    }
+  }
+
   @Test
   fun observeMyCheckIns_keepsOnlyTheirOwnCheckInsOfThisEvent() = emulatorTest {
     val otherEventId = event()

@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.RepositoryProviderFactory
+import java.time.Clock
 import java.time.Duration
 
 /**
@@ -30,7 +31,17 @@ class DeviceNotifications(context: Context, repositories: RepositoryProvider) {
           formats = listOf(MissionAssignedFormat(), MissionChangedFormat(), TeamChangedFormat()),
           checks =
               listOf(
-                  OpenSpots(repositories.eventRepository, repositories.missionRepository, texts)
+                  OpenSpots(repositories.eventRepository, repositories.missionRepository, texts),
+                  MissedCheckIn(
+                      repositories.membershipRequestRepository,
+                      repositories.eventRepository,
+                      repositories.teamRepository,
+                      repositories.missionRepository,
+                      repositories.checkInRepository,
+                      repositories.userRepository,
+                      texts,
+                      WorkManagerNotificationScheduler(this.context, Clock.systemUTC()),
+                  ),
               ),
           notifier = notifier,
           shownItems = { userId -> SharedPreferencesShownItems(this.context, userId) },
