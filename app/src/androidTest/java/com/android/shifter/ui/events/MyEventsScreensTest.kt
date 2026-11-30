@@ -2,7 +2,10 @@
 package com.swent.shifter.ui.events
 
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
@@ -60,24 +63,27 @@ class MyEventsScreensTest : TestCase() {
     }
 
     ComposeScreen.onComposeScreen<MyEventsScreen>(composeTestRule) {
-      step("Upcoming shows the confirmed, rejected and pending events") {
+      step("Upcoming shows the confirmed and pending events") {
         staffScreen { assertIsDisplayed() }
         upcomingTab { assertIsSelected() }
         card("city-marathon").assertIsDisplayed()
-        card("summer-festival").assertExists()
         card("beach-cleanup").assertIsDisplayed()
         card("tech-summit").assertIsDisplayed()
         scanQrButton { assertIsDisplayed() }
-      }
-      step("A rejected application shows its badge and no Withdraw") {
-        pill("summer-festival").assertTextEquals("● Rejected")
-        action("summer-festival").assertDoesNotExist()
       }
       step("Withdraw goes through the ViewModel and removes the card") {
         action("city-marathon").performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf("city-marathon"), withdrawn)
         card("city-marathon").assertDoesNotExist()
+      }
+      step("A rejected application shows its badge and no Withdraw") {
+        // Below the fold on a small screen: the list only composes the cards it shows.
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+            .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("summer-festival")))
+        pill("summer-festival").assertTextEquals("● Rejected")
+        action("summer-festival").assertDoesNotExist()
       }
       step("Past only shows ended events") {
         pastTab { performClick() }
