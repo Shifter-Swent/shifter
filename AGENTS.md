@@ -28,7 +28,7 @@ Writing them down also helps the human team agree on how we build.
   - Instrumented repository tests running against Firebase/Firestore emulators.
   - A test checks what a class does through its public API, without widening it. Only when a test really needs direct access is it given `internal` rather than public, and never `internal` instead of `private` just for a test (#645).
 - `./gradlew check` is green (unit tests + lint) and `./gradlew ktfmtCheck` passes (formatting) before you submit.
-- The SonarCloud quality gate passes before the merge: new code is covered at 95% at least, and adds no issue of High or Blocker severity (e.g. a function over the complexity limit, `kotlin:S3776`). A Medium or Low issue does not block, but is fixed when it is cheap (#744).
+- The SonarCloud quality gate passes before the merge (#744). On new code: no new issue of any severity (e.g. a function over the complexity limit, `kotlin:S3776`, or an unused parameter), 95% of the lines covered at least, 3% of the lines duplicated at most, and every security hotspot reviewed. A real false positive is marked *Accepted* in Sonar, with the reason in the PR.
 - Features covered by instrumented tests (under `androidTest/`, e.g. the Firestore repository) must also pass `./gradlew connectedDebugAndroidTest`, with an Android emulator and the Firebase emulator running.
 - A PR that adds or changes a screen, or its test tags, updates its frames in the [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design) (Wireframe/Mockup and its Testing boards) before it is merged. If review changes alter the UI or its test tags again, the Figma is updated again before the merge.
 
