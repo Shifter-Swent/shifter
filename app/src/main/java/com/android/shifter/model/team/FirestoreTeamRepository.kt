@@ -294,7 +294,7 @@ class FirestoreTeamRepository(
     val applicants = applications.map { it.id }.toSet()
     val shifts = eventDocument(eventId).collection(ShiftSchema.COLLECTION)
     // By path, as a shift listing volunteers of two queries is found twice but written once.
-    val listing =
+    val listing: Collection<DocumentSnapshot> =
         applicants
             .chunked(MAX_ARRAY_CONTAINS_ANY)
             .flatMap {
