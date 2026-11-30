@@ -13,8 +13,7 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
-import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore.Companion.PARTICIPANTS_COLLECTION
-import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore.Companion.PARTICIPANT_IDS
+import com.swent.shifter.model.membership.EventParticipantsSchema
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.TeamSchema
@@ -215,12 +214,15 @@ class FirestoreChatRepository(
       is ChatChannelId.General -> {
         val participants =
             firestore
-                .collection(PARTICIPANTS_COLLECTION)
+                .collection(EventParticipantsSchema.COLLECTION)
                 .document(channel.eventId)
                 .get(Source.SERVER)
                 .await()
         // An event nobody joined yet has no participants document: it reads as empty.
-        Audience(participants.requireStringList(PARTICIPANTS, PARTICIPANT_IDS), teamName = null)
+        Audience(
+            participants.requireStringList(PARTICIPANTS, EventParticipantsSchema.PARTICIPANT_IDS),
+            teamName = null,
+        )
       }
       is ChatChannelId.Admin -> {
         val teams = event.collection(TeamSchema.COLLECTION).get(Source.SERVER).await()

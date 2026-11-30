@@ -81,7 +81,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
       )
       batch.set(
           participants(eventId),
-          mapOf(PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
+          mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
           SetOptions.merge(),
       )
       batch.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
@@ -115,7 +115,9 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
                 // Merge also handles rejection before a participants document exists.
                 transaction.set(
                     participants(eventId),
-                    mapOf(PARTICIPANT_IDS to FieldValue.arrayRemove(userId)),
+                    mapOf(
+                        EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayRemove(userId)
+                    ),
                     SetOptions.merge(),
                 )
                 // Rejecting an accepted request takes the volunteer out of their team as well,
@@ -151,7 +153,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
             if (accepted) {
               transaction.update(
                   participants(eventId),
-                  PARTICIPANT_IDS,
+                  EventParticipantsSchema.PARTICIPANT_IDS,
                   FieldValue.arrayRemove(userId),
               )
             }
@@ -462,7 +464,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
           .collection(MembershipRequestSchema.COLLECTION)
 
   private fun participants(eventId: String): DocumentReference =
-      db.collection(PARTICIPANTS_COLLECTION).document(eventId)
+      db.collection(EventParticipantsSchema.COLLECTION).document(eventId)
 
   private fun team(eventId: String, teamId: String): DocumentReference =
       db.collection(EventSchema.COLLECTION)
@@ -545,10 +547,6 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
   }
 
   companion object {
-    /** Also read by the chat, to notify the participants of an announcement. */
-    internal const val PARTICIPANTS_COLLECTION = "eventParticipants"
-    internal const val PARTICIPANT_IDS = "participantIds"
-
     /**
      * The most shifts a request chooses, as the rules allow: a product bound, more than 40 days of
      * 2 h slots, that keeps the commits leaving them all well within Firestore's limits per
