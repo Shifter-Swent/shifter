@@ -63,7 +63,7 @@ class RepositoryProviderFactoryTest {
   private val absent = mockk<DocumentSnapshot>()
   private val empty = mockk<QuerySnapshot>()
 
-  private val provider = RepositoryProviderFactory.create(firestore, auth)
+  private val provider = RepositoryProviderFactory.create(firestore, auth, mockk())
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before

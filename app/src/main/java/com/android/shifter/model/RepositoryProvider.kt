@@ -5,6 +5,7 @@ package com.swent.shifter.model
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatRepository
+import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.checkin.CheckInRepository
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.location.LiveLocationRepository
@@ -52,6 +53,8 @@ class RepositoryProvider(
     val blockRepository: BlockRepository,
     /** The reports of each event, made from the chat and handled by its organizer (#692). */
     val reportRepository: ReportRepository,
+    /** How far each user has read each chat channel, kept on the phone rather than in Firestore. */
+    val readMarkerRepository: ReadMarkerRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a

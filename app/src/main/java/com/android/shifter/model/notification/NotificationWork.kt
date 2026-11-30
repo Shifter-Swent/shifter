@@ -53,7 +53,11 @@ class NotificationWorker(context: Context, params: WorkerParameters) :
 
   override suspend fun doWork(): Result {
     runNotificationWork(
-        userId = RepositoryProviderFactory.production.authRepository.currentUser()?.uid,
+        userId =
+            RepositoryProviderFactory.production(applicationContext)
+                .authRepository
+                .currentUser()
+                ?.uid,
         run = { DeviceNotifications.of(applicationContext).engine.run(it, Instant.now()) },
         onFailure = ::logFailedRun,
     )

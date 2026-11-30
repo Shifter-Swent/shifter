@@ -299,6 +299,9 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   // Runs the notifications every 15 min with the app closed (#614)
   implementation(libs.work.runtime.ktx)
+  // Remembers on the phone how far each chat channel was read (#704)
+  implementation(libs.datastore.preferences)
+
   // Credential Manager (for Google Sign-In)
   implementation(libs.credentials)
   implementation(libs.credentials.play.services.auth)

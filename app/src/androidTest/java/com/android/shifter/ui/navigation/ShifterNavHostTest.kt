@@ -47,6 +47,7 @@ import com.swent.shifter.model.RepositoryProviderFactory
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
@@ -129,7 +130,13 @@ class ShifterNavHostTest {
 
   /** Every repository on the emulators, so no test reaches the production backend. */
   private val repositories =
-      RepositoryProviderFactory.create(FirestoreEmulator.firestore, AuthEmulator.auth)
+      RepositoryProviderFactory.create(
+          FirestoreEmulator.firestore,
+          AuthEmulator.auth,
+          DataStoreReadMarkerRepository.of(
+              InstrumentationRegistry.getInstrumentation().targetContext
+          ),
+      )
 
   @Before
   fun setUp() {
@@ -1247,6 +1254,7 @@ class ShifterNavHostTest {
             shiftRepository = repositories.shiftRepository,
             blockRepository = repositories.blockRepository,
             reportRepository = repositories.reportRepository,
+            readMarkerRepository = repositories.readMarkerRepository,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1485,6 +1493,7 @@ class ShifterNavHostTest {
             repositories.shiftRepository,
             repositories.blockRepository,
             repositories.reportRepository,
+            repositories.readMarkerRepository,
         )
     )
 

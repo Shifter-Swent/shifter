@@ -71,9 +71,8 @@ class DeviceNotifications(context: Context, repositories: RepositoryProvider) {
         process
             ?: synchronized(this) {
               process
-                  ?: DeviceNotifications(context, RepositoryProviderFactory.production).also {
-                    process = it
-                  }
+                  ?: DeviceNotifications(context, RepositoryProviderFactory.production(context))
+                      .also { process = it }
             }
   }
 }
