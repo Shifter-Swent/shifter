@@ -36,7 +36,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -649,19 +648,97 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
-  fun missionsUpdateFailure_saysTheMissionsAreUnavailable() = runTest {
+  fun missionsUpdateFailure_offline_pausesAsOffline() = runTest {
     addMission()
     open()
-    assertFalse(state.missionsUnavailable)
+    assertNull(state.paused)
 
     missions.failure = MissionRepositoryException.Unavailable()
     runCurrent()
 
-    assertTrue(state.missionsUnavailable)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
   }
 
   @Test
-  fun retry_afterAFailure_followsTheMissionsAndChecksIn() = runTest {
+  fun missionsUpdateFailure_ofAnotherKind_pausesAsStopped() = runTest {
+    addMission()
+    open()
+
+    missions.failure = MissionRepositoryException.PermissionDenied()
+    runCurrent()
+
+    assertEquals(CheckInPause.STOPPED, state.paused)
+  }
+
+  @Test
+  fun missionsBack_afterAFailure_resumeOnTheirOwnAndCheckInToAMissionAssignedMeanwhile() = runTest {
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    // Assigned while the listener is down, then Firestore is reachable again.
+    missions.failure = null
+    val mission = addMission()
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(NEAR)
+
+    assertNull(state.paused)
+    assertTrue(isCheckedIn(mission))
+  }
+
+  @Test
+  fun missionsStillFailing_keepThePauseThroughTheTries() = runTest {
+    addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    // Long enough for several tries on their own, which all fail.
+    advanceTimeBy(5 * AutoCheckInViewModel.MAX_RETRY_DELAY_MILLIS)
+
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    assertEquals(0, location.activeCollectors)
+  }
+
+  @Test
+  fun missionsStillFailing_areTriedLessOften_upToTheLongestWait() = runTest {
+    val counting = CountsObservations(missions)
+    open(missionRepository = counting)
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    val first = counting.observations
+
+    // 5 s, 10 s, 20 s, 40 s, then 60 s: five tries in 135 s, one more after another 60 s.
+    advanceTimeBy(135_000 + 1)
+    assertEquals(first + 5, counting.observations)
+    advanceTimeBy(AutoCheckInViewModel.MAX_RETRY_DELAY_MILLIS)
+
+    assertEquals(first + 6, counting.observations)
+  }
+
+  @Test
+  fun missionsRead_afterFailures_bringTheWaitBackToTheFirstOne() = runTest {
+    val counting = CountsObservations(missions)
+    addMission()
+    open(missionRepository = counting)
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    // Tries after 5 s and 10 s fail: the next wait would be 20 s.
+    advanceTimeBy(15_000 + 1)
+    missions.failure = null
+    advanceTimeBy(20_000)
+    assertNull(state.paused)
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    val failed = counting.observations
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertEquals(failed + 1, counting.observations)
+  }
+
+  @Test
+  fun retry_afterAFailure_followsTheMissionsAtOnceAndChecksIn() = runTest {
     addMission()
     open()
     missions.failure = MissionRepositoryException.Unavailable()
@@ -672,8 +749,26 @@ class AutoCheckInViewModelTest {
     runCurrent()
     moveTo(NEAR)
 
-    assertFalse(state.missionsUnavailable)
+    assertNull(state.paused)
     assertEquals(1, checkIns.checkIns.size)
+  }
+
+  @Test
+  fun retry_thatFails_bringsTheWaitBackToTheFirstOne() = runTest {
+    val counting = CountsObservations(missions)
+    addMission()
+    open(missionRepository = counting)
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    // Tries after 5 s and 10 s fail: the next wait would be 20 s.
+    advanceTimeBy(15_000 + 1)
+
+    viewModel.retry()
+    runCurrent()
+    val retried = counting.observations
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertEquals(retried + 1, counting.observations)
   }
 
   @Test
@@ -686,8 +781,43 @@ class AutoCheckInViewModelTest {
     missions.failure = MissionRepositoryException.Unavailable()
     runCurrent()
 
-    assertTrue(state.missionsUnavailable)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
     assertEquals(0, location.activeCollectors)
+  }
+
+  @Test
+  fun checkInsBack_afterAFailure_resumeOnTheirOwnAndCheckIn() = runTest {
+    val mission = addMission()
+    open()
+
+    checkIns.listenerFailure = CheckInRepositoryException.Unavailable()
+    runCurrent()
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    assertEquals(0, location.activeCollectors)
+
+    checkIns.listenerFailure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(NEAR)
+
+    assertNull(state.paused)
+    assertTrue(isCheckedIn(mission))
+  }
+
+  @Test
+  fun positionsBack_afterAFailure_resumeOnTheirOwnAndCheckIn() = runTest {
+    val mission = addMission()
+    open()
+
+    location.positionsFailure = IllegalStateException("Play services refused the updates")
+    runCurrent()
+    assertEquals(CheckInPause.STOPPED, state.paused)
+
+    location.positionsFailure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(NEAR)
+
+    assertNull(state.paused)
+    assertTrue(isCheckedIn(mission))
   }
 
   @Test
@@ -738,6 +868,18 @@ class AutoCheckInViewModelTest {
     moveTo(NEAR)
 
     assertEquals(1, checkIns.checkIns.size)
+  }
+
+  /** Delegates to [missions], counting how many times the missions are followed: one per try. */
+  private class CountsObservations(private val missions: MissionRepository) :
+      MissionRepository by missions {
+    /** How many times the assigned missions were followed. */
+    var observations = 0
+
+    override fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>> {
+      observations++
+      return missions.observeMissionsAssignedTo(userId)
+    }
   }
 
   /** Delegates to [checkIns], counting the check-ins asked for. */

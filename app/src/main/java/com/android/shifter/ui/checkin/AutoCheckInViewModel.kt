@@ -17,6 +17,7 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.location.MeasuredPosition
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
+import com.swent.shifter.model.mission.MissionRepositoryException
 import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -40,6 +41,8 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -61,6 +64,19 @@ enum class NotCheckedIn {
   UNEXPECTED,
 }
 
+/**
+ * Why the automatic check-in is paused: the missions, the check-ins or the positions could not be
+ * followed. It tries again on its own, sooner after the first failure and less often while they
+ * last, or at once on [AutoCheckInViewModel.retry].
+ */
+enum class CheckInPause {
+  /** The backend could not be reached: it resumes once the device is back online. */
+  OFFLINE,
+
+  /** It failed for another reason, such as a refused read or a position that failed. */
+  STOPPED,
+}
+
 /** Which mission a check-in is for: mission ids are only unique within their event. */
 data class MissionKey(val eventId: String, val missionId: String)
 
@@ -74,20 +90,21 @@ private val Mission.key
  *   the location services when it is not [LocationStatus.GRANTED].
  * @property notCheckedIn why each open mission is not checked in yet, by its [MissionKey]; read it
  *   with [whyNotCheckedIn]. A mission checked in, or no longer open, has no entry.
- * @property missionsUnavailable the missions could not be followed: no check-in is tried until
- *   [AutoCheckInViewModel.retry].
+ * @property paused why the missions could not be followed, or null while they are: no check-in is
+ *   tried until they are read again, which the automatic check-in tries on its own. It stays until
+ *   then, through the tries that fail.
  */
 data class AutoCheckInUiState(
     val locationStatus: LocationStatus = LocationStatus.GRANTED,
     val notCheckedIn: Map<MissionKey, NotCheckedIn> = emptyMap(),
-    val missionsUnavailable: Boolean = false,
+    val paused: CheckInPause? = null,
 )
 
 /**
  * Why the volunteer is not checked in to [mission] yet, or null when the automatic check-in knows
  * no reason. Null also covers what it cannot see, for the screen to tell: a mission without a
  * place, the location off or denied, no position yet, or the missions no longer followed
- * ([AutoCheckInUiState.missionsUnavailable]).
+ * ([AutoCheckInUiState.paused]).
  */
 fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? = notCheckedIn[mission.key]
 
@@ -98,6 +115,11 @@ fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? = notChe
  *
  * The assigned missions are followed while the screen is open: a mission assigned meanwhile is
  * checked in to like the others, and one unassigned is no longer tried.
+ *
+ * When the missions, the check-ins or the positions fail, it is [AutoCheckInUiState.paused], then
+ * follows them again on its own: [RETRY_DELAY_MILLIS] after the first failure, then twice as long
+ * after each failure that follows, up to [MAX_RETRY_DELAY_MILLIS], and [RETRY_DELAY_MILLIS] again
+ * once the missions are read. [retry] tries at once.
  *
  * Each mission is checked in to at most once: a mission the volunteer is already checked in to is
  * skipped, and new positions are ignored for a mission whose check-in is in flight.
@@ -139,7 +161,10 @@ class AutoCheckInViewModel(
   /** Reads the permission and the location services again, e.g. after the permission dialog. */
   fun refreshLocation() = locationProvider.refreshStatus()
 
-  /** Follows the missions again after [AutoCheckInUiState.missionsUnavailable]. */
+  /**
+   * Follows the missions again at once while [AutoCheckInUiState.paused], without waiting for the
+   * next try on its own, which then comes [RETRY_DELAY_MILLIS] after a new failure.
+   */
   fun retry() {
     retries.trySend(Unit)
   }
@@ -157,32 +182,62 @@ class AutoCheckInViewModel(
           }
         }
       }
+      var retryIn = RETRY_DELAY_MILLIS
       while (true) {
-        _uiState.update { it.copy(missionsUnavailable = false) }
         try {
-          checkInWhenEligible()
+          // The pause stays until the missions are read again, not only tried.
+          checkInWhenEligible(
+              onMissionsRead = {
+                retryIn = RETRY_DELAY_MILLIS
+                _uiState.update { it.copy(paused = null) }
+              }
+          )
           break
         } catch (e: CancellationException) {
           throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
           // Nothing is evaluated any more: the reasons would no longer follow the volunteer.
-          _uiState.update { it.copy(notCheckedIn = emptyMap(), missionsUnavailable = true) }
+          _uiState.update { it.copy(notCheckedIn = emptyMap(), paused = pauseOf(e)) }
         }
         // A retry asked while the missions were followed is not one for this failure.
         retries.tryReceive()
-        retries.receive()
+        val askedByUser = waitForRetry(retryIn)
+        retryIn =
+            if (askedByUser) RETRY_DELAY_MILLIS else minOf(retryIn * 2, MAX_RETRY_DELAY_MILLIS)
       }
     }
   }
 
+  /**
+   * Waits [millis], or less if [retry] is called meanwhile. Returns whether [retry] ended the wait.
+   */
   @OptIn(ExperimentalCoroutinesApi::class)
-  private suspend fun checkInWhenEligible() = coroutineScope {
-    val userId = currentUserId() ?: return@coroutineScope
+  private suspend fun waitForRetry(millis: Long): Boolean = select {
+    retries.onReceive { true }
+    onTimeout(millis) { false }
+  }
+
+  /** Why the automatic check-in pauses after [failure]. */
+  private fun pauseOf(failure: Exception): CheckInPause =
+      when (failure) {
+        is MissionRepositoryException.Unavailable,
+        is CheckInRepositoryException.Unavailable -> CheckInPause.OFFLINE
+        else -> CheckInPause.STOPPED
+      }
+
+  /**
+   * Checks the volunteer in to their open missions as they become eligible, until a failure.
+   * [onMissionsRead] is called with the first list of missions.
+   */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private suspend fun checkInWhenEligible(onMissionsRead: () -> Unit) = coroutineScope {
+    val userId = currentUserId() ?: return@coroutineScope onMissionsRead()
     val missions =
         missionRepository
             .observeMissionsAssignedTo(userId)
             .flatMapLatest { assigned -> openMissions(assigned) }
             .stateIn(this)
+    onMissionsRead()
     // A refusal is about the assignment it was made for: a mission unassigned then assigned again
     // is tried again.
     launch {
@@ -344,6 +399,15 @@ class AutoCheckInViewModel(
 
     /** How long a check-in may take before it is reported as offline and tried again. */
     const val CHECK_IN_TIMEOUT_MILLIS = 10_000L
+
+    /**
+     * How long after a failure the missions are followed again on their own, and after each failure
+     * that follows, doubled up to [MAX_RETRY_DELAY_MILLIS].
+     */
+    const val RETRY_DELAY_MILLIS = 5_000L
+
+    /** The longest wait between two tries on their own, while the failures last. */
+    const val MAX_RETRY_DELAY_MILLIS = 60_000L
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
