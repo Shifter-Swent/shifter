@@ -80,7 +80,7 @@ class MissionManagerRulesTest {
     accept(member, TEAM_ID)
     accept(otherManager, OTHER_TEAM_ID)
     // The organizer appoints the managers among the members, who then leave the members.
-    val teams = FirestoreTeamRepository(db)
+    val teams = FirestoreTeamRepository(db, auth)
     signIn(organizer)
     teams.setManager(eventId, TEAM_ID, manager.uid)
     teams.setManager(eventId, OTHER_TEAM_ID, otherManager.uid)

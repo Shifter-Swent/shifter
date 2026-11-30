@@ -41,7 +41,7 @@ class FirestoreTeamRepositoryErrorTest {
     } returns Tasks.forException(error)
 
     val thrown = runCatching {
-      FirestoreTeamRepository(firestore).getTeamsByEvent("event-1")
+      FirestoreTeamRepository(firestore, mockk()).getTeamsByEvent("event-1")
     }
         .exceptionOrNull()
 

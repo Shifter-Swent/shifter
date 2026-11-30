@@ -40,7 +40,7 @@ import org.junit.runner.RunWith
 class TeamLocationCleanupTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val teams = FirestoreTeamRepository(db)
+  private val teams = FirestoreTeamRepository(db, auth)
   private val requests = MembershipRequestRepositoryFirestore(db)
   private val paths = mutableSetOf<String>()
   private val accounts = mutableListOf<Account>()

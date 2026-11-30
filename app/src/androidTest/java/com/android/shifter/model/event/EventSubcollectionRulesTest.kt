@@ -199,7 +199,7 @@ class EventSubcollectionRulesTest {
 
   @Test
   fun onlyTheOrganizerSetsATeamsManager() = emulatorTest {
-    val teams = FirestoreTeamRepository(db)
+    val teams = FirestoreTeamRepository(db, auth)
     signIn(organizer)
     val team =
         teams.createTeam(

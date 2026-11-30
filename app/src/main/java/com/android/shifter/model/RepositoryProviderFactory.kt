@@ -58,7 +58,7 @@ object RepositoryProviderFactory {
           userRepository = UserRepositoryFirestore(firestore),
           membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore),
           missionRepository = FirestoreMissionRepository(firestore, auth),
-          teamRepository = FirestoreTeamRepository(firestore),
+          teamRepository = FirestoreTeamRepository(firestore, auth),
           checkInRepository = FirestoreCheckInRepository(firestore, auth),
           chatRepository = FirestoreChatRepository(firestore, auth),
           liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),

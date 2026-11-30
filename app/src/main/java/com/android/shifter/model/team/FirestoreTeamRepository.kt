@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -16,6 +17,7 @@ import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
+import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
 import kotlinx.coroutines.tasks.await
 
@@ -31,8 +33,14 @@ import kotlinx.coroutines.tasks.await
  * list, so two organizers editing the same team at once cannot overwrite each other's change. The
  * one exception is [setManager], which rewrites the list, since the previous manager goes back to
  * it: it does so in a transaction, which Firestore retries when the team changes meanwhile.
+ *
+ * A volunteer joining a team through [addMember] tells its manager in the same commit, sent by the
+ * signed-in user that [auth] gives, the organizer who adds them.
  */
-class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRepository {
+class FirestoreTeamRepository(
+    private val firestore: FirebaseFirestore,
+    private val auth: FirebaseAuth,
+) : TeamRepository {
 
   private fun eventDocument(eventId: String) =
       firestore.collection(EventSchema.COLLECTION).document(eventId)
@@ -152,8 +160,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
    * transaction, it needs a connection.
    */
   override suspend fun addMember(eventId: String, teamId: String, userId: String) {
+    val senderId = signedInUserId()
     val document = teamDocument(eventId, teamId)
     translatingErrors {
+      val change = teamChangeOf(firestore, eventId, senderId, userId)
       firestore
           .runTransaction { transaction ->
             val team = transaction.get(document)
@@ -165,6 +175,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
             }
             require(team.get(TeamSchema.MANAGER_ID) != userId) {
               "The manager of a team cannot also be one of its members"
+            }
+            // Someone already a member joins nothing, so nothing is told.
+            if (!team.hasMember(userId)) {
+              change.tell(transaction, team, NotificationData.Value.JOINED)
             }
             transaction.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
             null
@@ -321,6 +335,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
    */
   private fun liveLocationOf(team: DocumentReference, userId: String) =
       team.collection(LiveLocationSchema.COLLECTION).document(userId)
+
+  /** The signed-in user, who acts and so sends the notifications, read before any request. */
+  private fun signedInUserId(): String =
+      auth.currentUser?.uid ?: throw TeamRepositoryException.PermissionDenied()
 
   private suspend fun Query.fetch(): List<Team> = translatingErrors {
     get().await().documents.map { it.toTeam() }

@@ -35,7 +35,7 @@ class FirestoreTeamRepositoryTest {
 
   private val auth = FirestoreEmulator.auth
   private val firestore = FirestoreEmulator.firestore
-  private val repository = FirestoreTeamRepository(firestore)
+  private val repository = FirestoreTeamRepository(firestore, auth)
 
   /** The documents this test created, deleted in [tearDown]. */
   private val createdDocuments = mutableListOf<DocumentReference>()
