@@ -105,6 +105,16 @@ class TeamChangedFormatTest {
   }
 
   @Test
+  fun format_withAJoinCarryingMissions_onlySaysTheyJoined() {
+    val item = teamChanged(missions = listOf(serveAtTheBar, nightService))
+
+    assertEquals(
+        "${R.string.notification_team_changed_joined}[Alice Martin, Bar]",
+        format.format(listOf(item), texts).single().text,
+    )
+  }
+
+  @Test
   fun format_withADepartureFromNoMission_onlySaysTheyLeft() {
     val item = teamChanged(change = NotificationData.Value.LEFT, userName = "Léa Petit")
 
