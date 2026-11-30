@@ -188,7 +188,8 @@ class FirestoreChatRepository(
 
   /**
    * Who reads [channel], the sender among them: the participants, the team's members and manager,
-   * or the managers of the event's teams, read from the teams rather than `ManagerIndexSchema`.
+   * or the managers of the event's teams, read from the teams rather than `ManagerIndexSchema`. A
+   * team marked [TeamSchema.DELETING] is left out, as its manager is about to lose the channel.
    */
   private suspend fun audienceOf(channel: ChatChannelId): Audience {
     val event = eventOf(channel.eventId)
@@ -223,7 +224,8 @@ class FirestoreChatRepository(
       }
       is ChatChannelId.Admin -> {
         val teams = event.collection(TeamSchema.COLLECTION).get(Source.SERVER).await()
-        Audience(teams.documents.mapNotNull { it.teamManagerId() }, teamName = null)
+        val kept = teams.documents.filter { it.getBoolean(TeamSchema.DELETING) != true }
+        Audience(kept.mapNotNull { it.teamManagerId() }, teamName = null)
       }
     }
   }

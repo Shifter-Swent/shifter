@@ -154,6 +154,21 @@ class FirestoreAnnouncementNotificationsTest {
   }
 
   @Test
+  fun send_anAnnouncementInTheAdminChannel_skipsTheManagerOfATeamBeingDeleted() = emulatorTest {
+    FirestoreEmulatorAdmin.deleteDocument("events/$eventId/teams/gate")
+    create(
+        "events/$eventId/teams/gate",
+        mapOf("name" to "Gate", "managerId" to otherManager.uid, "deleting" to true),
+    )
+    signIn(organizer)
+
+    repository.send(ChatChannelId.Admin(eventId), "Meeting at 16:00.", announcement = true)
+
+    assertEquals(1, inboxOf(manager).size)
+    assertTrue(inboxOf(otherManager).isEmpty())
+  }
+
+  @Test
   fun send_aMessageThatIsNoAnnouncement_notifiesNobody() = emulatorTest {
     signIn(organizer)
 
