@@ -9,15 +9,6 @@ import java.text.BreakIterator
 /** The most characters [announcementPreview] keeps, its ellipsis included. */
 internal const val ANNOUNCEMENT_PREVIEW_LENGTH = 80
 
-/** The kind of this channel, without its ids, as a route or a notification names it. */
-internal val ChatChannelId.kind: ChannelKind
-  get() =
-      when (this) {
-        is ChatChannelId.Team -> ChannelKind.TEAM
-        is ChatChannelId.General -> ChannelKind.GENERAL
-        is ChatChannelId.Admin -> ChannelKind.ADMIN
-      }
-
 /**
  * The data of an announcement in [channel]: the team for a team's channel only. The sender's name
  * is left out, as the phone reads it from the sender's public profile when it shows the
