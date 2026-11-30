@@ -287,18 +287,34 @@ class TeamChatViewModel(
     }
   }
 
+  /**
+   * The message of the channel that each message being sent stands for, once the channel lists it:
+   * the first new one of [me] with the same text and kind, each listed message standing for one at
+   * most.
+   */
+  private fun listed(me: String?): Map<Sending, ChatMessage> {
+    val waiting = sending.toMutableList()
+    return buildMap {
+      for (message in received) {
+        if (message.senderId != me) continue
+        val match =
+            waiting.firstOrNull {
+              it.text == message.text &&
+                  it.announcement == message.announcement &&
+                  message.id !in it.knownIds
+            } ?: continue
+        waiting -= match
+        put(match, message)
+      }
+    }
+  }
+
   private fun show(isLoading: Boolean = _uiState.value.isLoading) {
     val me = currentUserId()
-    val waiting = sending.toMutableList()
+    val listed = listed(me)
+    val listedIds = listed.values.map { it.id }.toSet()
     val items = received.map { message ->
       val mine = message.senderId == me
-      val match = waiting.firstOrNull {
-        mine &&
-            it.text == message.text &&
-            it.announcement == message.announcement &&
-            message.id !in it.knownIds
-      }
-      if (match != null) waiting -= match
       ChatMessageItem(
           id = message.id,
           text = message.text,
@@ -306,23 +322,26 @@ class TeamChatViewModel(
           senderName = names[message.senderId],
           sentAt = message.sentAt,
           isMine = mine,
-          isPending = match != null,
+          isPending = message.id in listedIds,
           isAnnouncement = message.announcement,
       )
     }
     // The messages being sent that the channel does not list yet.
-    val notListed = waiting.map {
-      ChatMessageItem(
-          id = "sending_${it.localId}",
-          text = it.text,
-          senderId = me.orEmpty(),
-          senderName = me?.let { uid -> names[uid] },
-          sentAt = null,
-          isMine = true,
-          isPending = true,
-          isAnnouncement = it.announcement,
-      )
-    }
+    val notListed =
+        sending
+            .filter { it !in listed }
+            .map {
+              ChatMessageItem(
+                  id = "sending_${it.localId}",
+                  text = it.text,
+                  senderId = me.orEmpty(),
+                  senderName = me?.let { uid -> names[uid] },
+                  sentAt = null,
+                  isMine = true,
+                  isPending = true,
+                  isAnnouncement = it.announcement,
+              )
+            }
     _uiState.update { it.copy(messages = items + notListed, isLoading = isLoading) }
   }
 
