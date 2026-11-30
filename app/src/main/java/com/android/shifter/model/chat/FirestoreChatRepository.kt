@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -77,6 +78,19 @@ class FirestoreChatRepository(
               .orderBy(ChatMessageSchema.SENT_AT)
               .limitToLast(ChatRules.MAX_MESSAGES.toLong())
       )
+
+  /**
+   * Listens to the single newest message by [ChatMessageSchema.SENT_AT], through [listen], rather
+   * than to the whole list of [messages]. A pending message has no server time yet and Firestore
+   * sorts it after every confirmed one, so it comes first here, as it comes last in [messages].
+   */
+  override fun latest(channel: ChatChannelId): Flow<ChatMessage?> =
+      listen(
+              messagesOf(channel)
+                  .orderBy(ChatMessageSchema.SENT_AT, Query.Direction.DESCENDING)
+                  .limit(1)
+          )
+          .map { it.firstOrNull() }
 
   /**
    * Emits the messages of [query], in its order, then again each time they change. A listener error

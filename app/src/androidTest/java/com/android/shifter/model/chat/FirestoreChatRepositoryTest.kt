@@ -358,6 +358,80 @@ class FirestoreChatRepositoryTest {
     )
   }
 
+  @Test
+  fun latest_emitsNullThenTheNewestMessage() = emulatorTest {
+    signIn(member)
+    assertLatestFollowsTheChannel(channel, teamPath)
+  }
+
+  /**
+   * The promise of [ChatRepository.latest] offline: a pending message has no server time yet, and
+   * still comes before an older confirmed one, at once, then again once the server confirms it.
+   */
+  @Test
+  fun latest_whileOffline_emitsThePendingMessageThenConfirmsIt() =
+      emulatorTest(OFFLINE_TIMEOUT_MILLIS) {
+        messageAsAdmin("old", organizer, "Old", Instant.now().minus(Duration.ofHours(1)))
+        signIn(member)
+        coroutineScope {
+          val emissions = repository.latest(channel).produceIn(this)
+          try {
+            assertEquals("Old", emissions.receiveUntil { it != null }?.text)
+            db.disableNetwork().await()
+            val sending =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                  runCatching { repository.send(channel, "Hello team") }
+                }
+
+            val pending = emissions.receive()
+            assertEquals("Hello team", pending?.text)
+            assertTrue("an unsent message must be marked pending", pending?.pending == true)
+            step("offline send") { sending.await() }
+
+            db.enableNetwork().await()
+            val confirmed = emissions.receiveUntil { it?.pending == false }
+            assertEquals(pending?.id, confirmed?.id)
+          } finally {
+            db.enableNetwork().await()
+            db.waitForPendingWrites().await()
+            emissions.cancel()
+          }
+        }
+      }
+
+  @Test
+  fun latest_byAnOutsider_failsWithNotAllowed() = emulatorTest {
+    signIn(outsider)
+
+    assertFailsWith<ChatRepositoryException.NotAllowed> { repository.latest(channel).first() }
+  }
+
+  @Test
+  fun general_latest_emitsNullThenTheNewestMessage() = emulatorTest {
+    signIn(member)
+    assertLatestFollowsTheChannel(general, generalPath)
+  }
+
+  @Test
+  fun general_latest_byAnOutsider_failsWithNotAllowed() = emulatorTest {
+    signIn(outsider)
+
+    assertFailsWith<ChatRepositoryException.NotAllowed> { repository.latest(general).first() }
+  }
+
+  @Test
+  fun admin_latest_emitsNullThenTheNewestMessage() = emulatorTest {
+    signIn(manager)
+    assertLatestFollowsTheChannel(admin, adminPath)
+  }
+
+  @Test
+  fun admin_latest_byAMemberWhoManagesNoTeam_failsWithNotAllowed() = emulatorTest {
+    signIn(member)
+
+    assertFailsWith<ChatRepositoryException.NotAllowed> { repository.latest(admin).first() }
+  }
+
   /**
    * The promise of [ChatRepository.send] offline: the message is listed at once as pending, the
    * call gives up with `Unavailable` rather than waiting, and the message still goes out once the
@@ -423,6 +497,33 @@ class FirestoreChatRepositoryTest {
     return ref.id
   }
 
+  /**
+   * Checks that [ChatRepository.latest] of [channel], stored at [channelPath], emits `null` while
+   * it is empty, then the message the signed-in user sends, then a newer one sent by someone else,
+   * but not an older one. The other messages go through the admin API, so the signed-in user keeps
+   * their access.
+   */
+  private suspend fun assertLatestFollowsTheChannel(channel: ChatChannelId, channelPath: String) =
+      coroutineScope {
+        val emissions = repository.latest(channel).produceIn(this)
+        try {
+          assertEquals(null, emissions.receive())
+
+          repository.send(channel, "  First  ")
+          val first = emissions.receiveUntil { it?.pending == false }
+          assertEquals("First", first?.text)
+          assertEquals(auth.currentUser?.uid, first?.senderId)
+
+          val now = Instant.now()
+          // Older than the first message: the newest one stays the first message.
+          messageAsAdmin("older", organizer, "Older", now.minus(Duration.ofHours(1)), channelPath)
+          messageAsAdmin("newer", organizer, "Newer", now.plus(Duration.ofHours(1)), channelPath)
+          assertEquals("Newer", emissions.receiveUntil { it?.id != first?.id }?.text)
+        } finally {
+          emissions.cancel()
+        }
+      }
+
   private val participantsPath
     get() = "eventParticipants/$eventId"
 
@@ -480,9 +581,7 @@ class FirestoreChatRepositoryTest {
   private fun List<ChatMessage>.texts() = map { it.text }
 
   /** Skips the emissions before the first one [predicate] accepts. */
-  private suspend fun ReceiveChannel<List<ChatMessage>>.receiveUntil(
-      predicate: (List<ChatMessage>) -> Boolean
-  ): List<ChatMessage> {
+  private suspend fun <T> ReceiveChannel<T>.receiveUntil(predicate: (T) -> Boolean): T {
     while (true) {
       val emission = receive()
       if (predicate(emission)) return emission

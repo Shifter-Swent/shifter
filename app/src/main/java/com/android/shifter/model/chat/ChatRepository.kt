@@ -40,6 +40,19 @@ interface ChatRepository {
   fun messages(channel: ChatChannelId): Flow<List<ChatMessage>>
 
   /**
+   * Emits the newest message of [channel], or `null` when there is none yet, then again each time
+   * one is sent. It reads a single message, so a list of channels can show the last message of each
+   * without observing all of their [messages].
+   *
+   * It follows the rules of [messages]: offline, it is read from what this device has cached, so a
+   * channel never read before emits `null`; a message sent from this device but not confirmed yet
+   * is emitted at once, marked [ChatMessage.pending], then again once confirmed; and the flow fails
+   * with a [ChatRepositoryException.NotAllowed] when the collector may not read the channel,
+   * including once they lose access while it is observed.
+   */
+  fun latest(channel: ChatChannelId): Flow<ChatMessage?>
+
+  /**
    * Sends [text], trimmed, to [channel], in the signed-in user's name, as an [announcement] or not,
    * and waits for the backend to confirm it, for a bounded time. [messages] already emits the
    * message while this call waits.

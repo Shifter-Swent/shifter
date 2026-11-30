@@ -95,6 +95,10 @@ class FakeChatRepository(
           // listener that only sees its own query.
           .distinctUntilChanged()
 
+  /** The last message of [messages], so it follows the same order, failures and pending state. */
+  override fun latest(channel: ChatChannelId): Flow<ChatMessage?> =
+      messages(channel).map { it.lastOrNull() }.distinctUntilChanged()
+
   override suspend fun send(channel: ChatChannelId, text: String, announcement: Boolean) {
     val trimmed = chatMessageText(text)
     failure?.let { throw it }
