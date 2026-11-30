@@ -4,6 +4,7 @@ package com.swent.shifter.ui.overview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
@@ -94,8 +95,8 @@ class OrganizerOverviewScreenTest {
           .performScrollTo()
           .assertIsDisplayed()
     }
-    // A mission of no team is shown as "General".
-    compose.onNodeWithText("General").performScrollTo().assertIsDisplayed()
+    // A mission of no team is shown as "General", after its slot.
+    compose.onNodeWithText("12:00–13:00 · General").performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -116,8 +117,8 @@ class OrganizerOverviewScreenTest {
         )
     )
 
-    compose.onNodeWithText("Unknown team").assertIsDisplayed()
-    compose.onNodeWithText("General").assertDoesNotExist()
+    compose.onNodeWithText("12:00–13:00 · Unknown team").assertIsDisplayed()
+    compose.onNodeWithText("General", substring = true).assertDoesNotExist()
   }
 
   @Test
@@ -245,29 +246,92 @@ class OrganizerOverviewScreenTest {
     compose.runOnIdle { assertTrue(retried) }
   }
 
+  /**
+   * Shows the one mission m1, needing [needed] people, with [assignees] on it and their [names].
+   */
+  private fun showMission(
+      needed: Int,
+      assignees: List<String>,
+      names: Map<String, String?> = emptyMap(),
+  ) =
+      show(
+          loaded.copy(
+              missions =
+                  listOf(
+                      OverviewMission(
+                          "m1",
+                          "Set up",
+                          "logistics",
+                          false,
+                          now,
+                          now.plus(HOUR),
+                          needed,
+                          assignees,
+                      )
+                  ),
+              assigneeNames = names,
+          )
+      )
+
+  private fun part(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+
   @Test
-  fun missionRow_showsTheAssignedCount() {
-    show(
-        loaded.copy(
-            missions =
-                listOf(
-                    OverviewMission(
-                        "m1",
-                        "Set up",
-                        "logistics",
-                        false,
-                        now,
-                        now.plus(HOUR),
-                        3,
-                        listOf("ana"),
-                    )
-                )
-        )
+  fun missionWithNobody_saysSo() {
+    showMission(needed = 3, assignees = emptyList())
+
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1")).assertTextEquals("0/3")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("Nobody assigned yet")
+  }
+
+  @Test
+  fun missionWithSpotsOpen_countsThemAndNamesItsPeople() {
+    showMission(needed = 3, assignees = listOf("ana"), names = mapOf("ana" to "Ana Lima"))
+
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1"))
+        .assertTextEquals("1/3")
+        .assertContentDescriptionEquals("1 of 3 people")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("2 spots open")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ana"))
+        .assertTextEquals("Ana Lima")
+  }
+
+  @Test
+  fun missionWithOneSpotOpen_saysItInTheSingular() {
+    showMission(needed = 2, assignees = listOf("ana"))
+
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("1 spot open")
+  }
+
+  @Test
+  fun fullMission_saysSoAndShowsEveryone() {
+    showMission(
+        needed = 2,
+        assignees = listOf("ana", "ben"),
+        names = mapOf("ana" to "Ana Lima", "ben" to "Ben Keller"),
     )
 
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1")).assertTextEquals("2/2")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("Full")
     compose
-        .onNodeWithTag(OrganizerOverviewScreenTestTags.assignedCount("m1"), useUnmergedTree = true)
-        .assertTextEquals("Assigned: 1/3")
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ana"))
+        .assertTextEquals("Ana Lima")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ben"))
+        .assertTextEquals("Ben Keller")
+  }
+
+  @Test
+  fun personWithoutAName_isShownAsUnnamed() {
+    // "gone" has no name, "lost" could not be read: the screen says the same for both.
+    showMission(needed = 3, assignees = listOf("gone", "lost"), names = mapOf("gone" to null))
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "gone"))
+        .assertTextEquals("Unnamed volunteer")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "lost"))
+        .assertTextEquals("Unnamed volunteer")
   }
 
   @Test
