@@ -189,9 +189,10 @@ class FirestoreTeamRepository(
   }
 
   /**
-   * Firestore refuses to update a missing document with `NOT_FOUND`, reported as
-   * [TeamRepositoryException.NotFound], the transaction below included: a removal from a team that
-   * is gone still fails, and deletes nothing.
+   * A removal from a team that is gone fails with `NOT_FOUND`, reported as
+   * [TeamRepositoryException.NotFound], and deletes nothing. The transaction reads the team, and
+   * Firestore refuses to update a document read as missing with another error of its own, so the
+   * removal reports it itself, as [addMember] and [setManager] do.
    *
    * One commit, so the position the volunteer shared with this team's manager goes out together
    * with their membership instead of in a second write that a killed app would never make. A
@@ -207,8 +208,13 @@ class FirestoreTeamRepository(
       firestore
           .runTransaction { transaction ->
             val team = transaction.get(document)
-            // Someone who is not a member leaves nothing, so nothing is told; a team that is gone
-            // has no members either, and the update below still fails with NOT_FOUND.
+            if (!team.exists()) {
+              throw FirebaseFirestoreException(
+                  "Team '$teamId' of event '$eventId' does not exist",
+                  Code.NOT_FOUND,
+              )
+            }
+            // Someone who is not a member leaves nothing, so nothing is told.
             if (team.hasMember(userId)) {
               change.tell(transaction, team, NotificationData.Value.LEFT)
             }
