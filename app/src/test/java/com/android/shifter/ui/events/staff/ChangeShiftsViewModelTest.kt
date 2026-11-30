@@ -1,0 +1,389 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.events.staff
+
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.FakeMembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequest
+import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.utils.MainDispatcherRule
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChangeShiftsViewModelTest {
+
+  @get:Rule val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+  private val friday18 = shift("2026-06-19T16:00:00Z")
+  private val saturday10 = shift("2026-06-20T08:00:00Z")
+  private val saturday12 = shift("2026-06-20T10:00:00Z")
+
+  private val events = FakeEventRepository().apply { events += EVENT }
+  private val shifts = FakeShiftRepository(listOf(friday18, saturday10, saturday12))
+  private val requests =
+      FakeMembershipRequestRepository().apply { add(EVENT.id, request(friday18, saturday10)) }
+  private var clock = NOW
+
+  private fun viewModel(requests: MembershipRequestRepository = this.requests) =
+      ChangeShiftsViewModel(events, requests, shifts, { UID }, { clock })
+
+  private suspend fun savedRequest() = requests.getMembershipRequest(EVENT.id, UID)!!
+
+  @Test
+  fun open_presetsTheShiftsOfTheRequest() = runTest {
+    val viewModel = viewModel()
+
+    viewModel.open(EVENT.id)
+    assertTrue(viewModel.uiState.value.isLoading)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertFalse(state.isLoading)
+    assertEquals(EVENT, state.event)
+    assertEquals(listOf(friday18, saturday10, saturday12), state.shiftPicking.shifts)
+    assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
+    assertTrue(state.canSave)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun open_onceAShiftHasStarted_keepsOnlyTheRequestOnesAmongTheStartedOnes() = runTest {
+    // Friday 18 is the request's and has started: it stays, to be let go. Saturday 10 is not.
+    requests.add(EVENT.id, request(friday18))
+    clock = saturday10.startAt
+    val viewModel = viewModel()
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    val picking = viewModel.uiState.value.shiftPicking
+    assertEquals(listOf(friday18, saturday12), picking.shifts)
+    assertEquals(setOf(friday18.id), picking.pickedShiftIds)
+  }
+
+  @Test
+  fun pick_addsAShiftAndLetsGoOfAPickedOne() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    viewModel.onShiftPicked(saturday12.id)
+    viewModel.onShiftPicked(friday18.id)
+
+    assertEquals(
+        setOf(saturday10.id, saturday12.id),
+        viewModel.uiState.value.shiftPicking.pickedShiftIds,
+    )
+  }
+
+  @Test
+  fun pick_ofAShiftStartedSinceTheSheetOpened_isIgnored() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    clock = saturday12.startAt
+
+    viewModel.onShiftPicked(saturday12.id)
+
+    assertEquals(
+        setOf(friday18.id, saturday10.id),
+        viewModel.uiState.value.shiftPicking.pickedShiftIds,
+    )
+  }
+
+  @Test
+  fun save_withNoShiftLeftPicked_isRefused() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    viewModel.onShiftPicked(friday18.id)
+    viewModel.onShiftPicked(saturday10.id)
+    assertFalse(viewModel.uiState.value.canSave)
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isOpen)
+    assertEquals(listOf(friday18.id, saturday10.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun save_storesTheShiftsAndTheirJoinedSlotsThenClosesTheSheet() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(friday18.id)
+    viewModel.onShiftPicked(saturday12.id)
+
+    viewModel.save()
+    assertTrue(viewModel.uiState.value.isSaving)
+    advanceUntilIdle()
+
+    val saved = savedRequest()
+    assertEquals(listOf(saturday10.id, saturday12.id), saved.shiftIds)
+    // Saturday 10–12 and 12–14 are back to back: one slot from 10 to 14.
+    assertEquals(listOf(AvailabilitySlot(saturday10.startAt, saturday12.endAt)), saved.availability)
+    assertFalse(viewModel.uiState.value.isOpen)
+  }
+
+  @Test
+  fun saveFailure_keepsTheSheetWithItsPicksAndAMessage() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertFalse(state.isSaving)
+    assertEquals(ChangeShiftsError.SAVE_FAILED, state.error)
+    assertEquals(
+        setOf(friday18.id, saturday10.id, saturday12.id),
+        state.shiftPicking.pickedShiftIds,
+    )
+
+    // Trying again works once the backend answers.
+    requests.failure = null
+    viewModel.save()
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isOpen)
+    assertEquals(listOf(friday18.id, saturday10.id, saturday12.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun save_onceTheOrganizerAnsweredMeanwhile_saysTheShiftsCanNoLongerChange() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+    requests.accept(EVENT.id, UID)
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertEquals(ChangeShiftsError.NO_LONGER_PENDING, state.error)
+    assertFalse(state.canSave)
+    // Picking no longer brings Save back.
+    viewModel.onShiftPicked(friday18.id)
+    assertEquals(ChangeShiftsError.NO_LONGER_PENDING, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun save_whenTheOrganizerClosedAPickedShift_unticksItAndSaysSo() = runTest {
+    val closing =
+        object : MembershipRequestRepository by requests {
+          override suspend fun updateShifts(
+              eventId: String,
+              userId: String,
+              shiftIds: List<String>,
+              availability: List<AvailabilitySlot>,
+          ) = throw MembershipRequestRepositoryException.ShiftClosed(saturday12.id)
+        }
+    val viewModel = viewModel(closing)
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+    // Closed on the organizer's side, but the fake still lists it: the exception alone takes it
+    // out.
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertEquals(ChangeShiftsError.SHIFT_CLOSED, state.error)
+    assertEquals(listOf(friday18, saturday10), state.shiftPicking.shifts)
+    assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
+  }
+
+  @Test
+  fun save_whenTheShiftsCannotBeReadAgain_stillUnticksTheClosedOne() = runTest {
+    val closing =
+        object : MembershipRequestRepository by requests {
+          override suspend fun updateShifts(
+              eventId: String,
+              userId: String,
+              shiftIds: List<String>,
+              availability: List<AvailabilitySlot>,
+          ) {
+            shifts.failure = ShiftRepositoryException.Unavailable()
+            throw MembershipRequestRepositoryException.ShiftClosed(friday18.id)
+          }
+        }
+    val viewModel = viewModel(closing)
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(ChangeShiftsError.SHIFT_CLOSED, state.error)
+    assertEquals(listOf(saturday10, saturday12), state.shiftPicking.shifts)
+    assertEquals(setOf(saturday10.id), state.shiftPicking.pickedShiftIds)
+  }
+
+  @Test
+  fun save_ofANewPickStartedSince_dropsItInsteadOfSending() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+    clock = saturday12.startAt
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    // Friday 18 and Saturday 10 have started too, but are the request's: they stay.
+    assertEquals(listOf(friday18, saturday10), state.shiftPicking.shifts)
+    assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
+    assertEquals(listOf(friday18.id, saturday10.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun open_onceTheOrganizerAnswered_saysTheShiftsCanNoLongerChange() = runTest {
+    requests.add(
+        EVENT.id,
+        request(friday18).copy(status = MembershipRequestStatus.ACCEPTED),
+    )
+    val viewModel = viewModel()
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertEquals(ChangeShiftsError.NO_LONGER_PENDING, state.error)
+    assertNull(state.event)
+    assertFalse(state.canSave)
+  }
+
+  @Test
+  fun open_whenTheShiftsCannotBeLoaded_saysSo() = runTest {
+    shifts.failure = ShiftRepositoryException.Unavailable()
+    val viewModel = viewModel()
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertFalse(state.isLoading)
+    assertEquals(ChangeShiftsError.LOAD_FAILED, state.error)
+    assertFalse(state.canSave)
+  }
+
+  @Test
+  fun close_dropsTheChangesAndALoadStillRunning() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+
+    viewModel.close()
+    assertFalse(viewModel.uiState.value.isOpen)
+
+    viewModel.open(EVENT.id)
+    viewModel.close()
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isOpen)
+    assertEquals(listOf(friday18.id, saturday10.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun close_whileSaving_isIgnoredUntilTheAnswer() = runTest {
+    val answer = CompletableDeferred<Unit>()
+    val slow =
+        object : MembershipRequestRepository by requests {
+          override suspend fun updateShifts(
+              eventId: String,
+              userId: String,
+              shiftIds: List<String>,
+              availability: List<AvailabilitySlot>,
+          ) {
+            answer.await()
+            requests.updateShifts(eventId, userId, shiftIds, availability)
+          }
+        }
+    val viewModel = viewModel(slow)
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+    viewModel.save()
+    advanceUntilIdle()
+
+    viewModel.close()
+    viewModel.onShiftPicked(friday18.id)
+    assertTrue(viewModel.uiState.value.isSaving)
+    assertTrue(friday18.id in viewModel.uiState.value.shiftPicking.pickedShiftIds)
+
+    answer.complete(Unit)
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isOpen)
+    assertEquals(listOf(friday18.id, saturday10.id, saturday12.id), savedRequest().shiftIds)
+  }
+
+  private fun shift(startAt: String): Shift {
+    val start = Instant.parse(startAt)
+    return Shift(
+        eventId = EVENT.id,
+        startAt = start,
+        endAt = start.plusSeconds(7_200),
+        createdAt = NOW,
+    )
+  }
+
+  private fun request(vararg picked: Shift) =
+      MembershipRequest(
+          userId = UID,
+          teamId = "team-a",
+          availability = picked.map { AvailabilitySlot(it.startAt, it.endAt) },
+          shiftIds = picked.map(Shift::id),
+          createdAt = NOW,
+      )
+
+  private companion object {
+    const val UID = "volunteer-1"
+    val NOW: Instant = Instant.parse("2026-06-01T10:00:00Z")
+    val EVENT =
+        Event(
+            id = "summer",
+            organizerId = "organizer-1",
+            title = "Summer Festival",
+            description = "A festival by the lake.",
+            type = EventType.MUSIC,
+            startAt = Instant.parse("2026-06-19T15:00:00Z"),
+            endAt = Instant.parse("2026-06-21T11:00:00Z"),
+            location = EventLocation("Lakeside Park"),
+            createdAt = NOW,
+        )
+  }
+}
