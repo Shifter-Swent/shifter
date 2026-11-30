@@ -12,6 +12,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.optionalBoolean
 import com.swent.shifter.model.firestore.optionalInstant
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireBoolean
@@ -260,6 +261,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     const val CREATED_AT = "createdAt"
     const val MODE = "mode"
     const val NOTIFICATION_SETTINGS = "notificationSettings"
+    const val DELETED = "deleted"
 
     /**
      * Fields of a newly created profile, with [mode] when given. Location sharing starts disabled
@@ -289,6 +291,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         PublicProfile(
             uid = snapshot.id,
             displayName = snapshot.requireString(PUBLIC_PROFILE_ENTITY, DISPLAY_NAME),
+            deleted = snapshot.optionalBoolean(PUBLIC_PROFILE_ENTITY, DELETED) ?: false,
         )
 
     /**

@@ -18,6 +18,7 @@ import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.CREATED_AT
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DELETED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.EMAIL
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.LOCATION_SHARING_ENABLED
@@ -272,6 +273,16 @@ class UserRepositoryFirestoreTest {
 
     assertTrue(thrown is UserRepositoryException.Unknown)
     assertTrue(thrown!!.cause is IllegalStateException)
+  }
+
+  @Test
+  fun getPublicProfile_ofATombstone_readsItAsDeleted() = runTest {
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
+
+    assertEquals(
+        PublicProfile(UID, "Deleted user", deleted = true),
+        repository.getPublicProfile(UID),
+    )
   }
 
   @Test
