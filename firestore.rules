@@ -739,6 +739,87 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // reports/{reportId}: what the members of the event report, for its organizer to handle
+      // (#692). A report copies the message it is about, which must be the one stored in a channel
+      // the reporter can use, so nobody can report what was never said nor what they cannot see.
+      // Its id is the message's and the reporter's, so a user reports a message once: reporting it
+      // again is an update, which only the organizer makes. Only the organizer reads the reports,
+      // checked on the path so they can be queried: nobody else, the reporter included, does.
+      match /reports/{reportId} {
+        function teamMessage(teamId, id) {
+          return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId)/messages/$(id));
+        }
+
+        function eventMessage(channel, id) {
+          return get(/databases/$(database)/documents/events/$(eventId)/channels/$(channel)/messages/$(id));
+        }
+
+        // The message the new report copies, in the channel it names: a team's, or the event's
+        // general or admin channel, whose document ids are the channel's name in lower case.
+        function reportedMessage(data) {
+          return data.channel == 'TEAM'
+            ? teamMessage(data.teamId, data.messageId).data
+            : eventMessage(data.channel.lower(), data.messageId).data;
+        }
+
+        function canUseChannel(data) {
+          return data.channel == 'TEAM'
+            ? canUseTeamChannel(eventId, data.teamId)
+            : data.channel == 'GENERAL' ? canReadEventContent(eventId) : canUseAdminChannel(eventId);
+        }
+
+        // Only a team's channel names a team, by an id that is one segment of a path.
+        function hasValidChannel(data) {
+          return data.channel in ['TEAM', 'GENERAL', 'ADMIN']
+            && (data.channel == 'TEAM') == ('teamId' in data)
+            && (!('teamId' in data) || (data.teamId is string && !data.teamId.matches('.*/.*')));
+        }
+
+        // The details are optional, and stored trimmed like the text of a message.
+        function hasValidDetails(data) {
+          return !('details' in data)
+            || (data.details is string
+                && data.details.size() >= 1
+                && data.details.size() <= 500
+                && data.details == data.details.trim());
+        }
+
+        // A new report, open, by the signed-in user, dated with the server's time, of a message
+        // someone else sent, copied as it is stored.
+        function isValidReport() {
+          let data = request.resource.data;
+          let required = ['reporterId', 'channel', 'messageId', 'senderId', 'text', 'sentAt',
+                          'reason', 'status', 'createdAt'];
+          return data.keys().hasAll(required)
+            && data.keys().hasOnly(required.concat(['teamId', 'details']))
+            && data.reporterId == request.auth.uid
+            && data.messageId is string
+            && reportId == data.messageId + '_' + request.auth.uid
+            && hasValidChannel(data)
+            && data.reason in ['HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ILLEGAL', 'OTHER']
+            && hasValidDetails(data)
+            && data.status == 'OPEN'
+            && data.createdAt == request.time
+            && data.senderId != request.auth.uid
+            && canUseChannel(data)
+            && reportedMessage(data).senderId == data.senderId
+            && reportedMessage(data).text == data.text
+            && reportedMessage(data).sentAt == data.sentAt;
+        }
+
+        allow read: if isOrganizer(eventId);
+        allow create: if signedIn() && isValidReport();
+        // The organizer handles a report, which then stays handled: it is never reopened, and
+        // handling it again only dates it anew, so a write repeated offline is harmless.
+        allow update: if isOrganizer(eventId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'handledAt'])
+          && request.resource.data.status == 'HANDLED'
+          && request.resource.data.handledAt == request.time;
+        // A report stays as the record of what was reported, even once handled.
+        allow delete: if false;
+      }
+
       match /shifts/{shiftId} {
         // A new slot of ShiftSchema: its four fields, keyed by its start, 1 to 3 whole hours long
         // (2 h, or 1 h and 3 h on the nights the clocks change), chosen by nobody yet, opened now,
