@@ -75,6 +75,8 @@ class AccountDeletionRulesTest {
     val tombstone = publicRef(user).get(Source.SERVER).await()
     assertEquals(DELETED_NAME, tombstone.getString(DISPLAY_NAME))
     assertEquals(true, tombstone.getBoolean(DELETED))
+    // And the third write: the cleanup has its entry, which no client may read back.
+    assertTrue(FirestoreEmulatorAdmin.documentExists(requestRef(user).path))
   }
 
   @Test
@@ -92,6 +94,28 @@ class AccountDeletionRulesTest {
     assertTrue(userRef(user).get(Source.SERVER).await().exists())
     assertEquals(NAME, publicRef(user).get(Source.SERVER).await().getString(DISPLAY_NAME))
     assertFalse(FirestoreEmulatorAdmin.documentExists(requestRef(user).path))
+  }
+
+  @Test
+  fun deletion_withAMalformedTombstone_isDenied() = emulatorTest {
+    signIn(user)
+
+    // The commit that starts the deletion writes the tombstone as it is or not at all: a name kept,
+    // a flag left off or turned off, and any other field are all refused, so the uid cannot come
+    // out of its own deletion holding something it chose.
+    for (tombstone in
+        listOf(
+            mapOf(DISPLAY_NAME to NAME, DELETED to true),
+            mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to false),
+            mapOf(DISPLAY_NAME to DELETED_NAME),
+            mapOf(DELETED to true),
+            mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true, "email" to "ada@example.test"),
+        )) {
+      assertDenied { deletionBatch(user, tombstone = tombstone).commit().await() }
+    }
+
+    assertTrue(userRef(user).get(Source.SERVER).await().exists())
+    assertEquals(NAME, publicRef(user).get(Source.SERVER).await().getString(DISPLAY_NAME))
   }
 
   @Test
@@ -233,12 +257,11 @@ class AccountDeletionRulesTest {
       writes: Set<Write> = Write.entries.toSet(),
       request: Map<String, Any> = mapOf(REQUESTED_AT to FieldValue.serverTimestamp()),
       requestOwner: Account = account,
+      tombstone: Map<String, Any> = mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true),
   ): WriteBatch {
     var batch = db.batch()
     if (Write.DELETE_PROFILE in writes) batch = batch.delete(userRef(account))
-    if (Write.TOMBSTONE in writes) {
-      batch = batch.set(publicRef(account), mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true))
-    }
+    if (Write.TOMBSTONE in writes) batch = batch.set(publicRef(account), tombstone)
     if (Write.REQUEST in writes) batch = batch.set(requestRef(requestOwner), request)
     return batch
   }
