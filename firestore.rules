@@ -171,11 +171,11 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn() && request.auth.uid == uid
         && (isTombstone() || matchesPrivateProfile());
-      // A tombstone stored before this commit refuses every ordinary write, so the deletion can
-      // never be taken back: the flag is never turned off and the name never changed again.
+      // A tombstone stored before this commit refuses every write, its own shape included, so the
+      // deletion can never be taken back and the document never changes again.
       allow update: if signedIn() && request.auth.uid == uid
-        && (isTombstone()
-            || (resource.data.get('deleted', false) == false && matchesPrivateProfile()));
+        && resource.data.get('deleted', false) == false
+        && (isTombstone() || matchesPrivateProfile());
       allow delete: if false;
     }
 

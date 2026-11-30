@@ -186,6 +186,11 @@ class AccountDeletionRulesTest {
     assertDenied { publicRef(user).update(DELETED, false).await() }
     assertDenied { publicRef(user).set(mapOf(DISPLAY_NAME to NAME, DELETED to true)).await() }
     assertDenied { publicRef(user).delete().await() }
+    // Not even the same tombstone again: a stored one is the end of the document's life, and the
+    // administrative request that the deletion wrote does not reopen it.
+    assertDenied {
+      publicRef(user).set(mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true)).await()
+    }
 
     val tombstone = publicRef(user).get(Source.SERVER).await()
     assertEquals(DELETED_NAME, tombstone.getString(DISPLAY_NAME))
