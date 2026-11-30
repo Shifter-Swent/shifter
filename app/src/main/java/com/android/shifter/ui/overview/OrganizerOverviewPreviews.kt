@@ -12,7 +12,7 @@ import java.time.ZoneOffset
 // renders and no test ever runs, so coverage is told to leave this file alone.
 
 /** How long each mission of the preview lasts. */
-private val HOURS: Duration = Duration.ofHours(2)
+private val MISSION_LENGTH: Duration = Duration.ofHours(2)
 
 @Preview
 @Composable
@@ -32,7 +32,7 @@ private fun OrganizerOverviewContentPreview() {
                             "logistics",
                             true,
                             start,
-                            start.plus(HOURS),
+                            start.plus(MISSION_LENGTH),
                         ),
                         OverviewMission(
                             "2",
@@ -40,7 +40,7 @@ private fun OrganizerOverviewContentPreview() {
                             "bar",
                             false,
                             start,
-                            start.plus(HOURS),
+                            start.plus(MISSION_LENGTH),
                         ),
                         OverviewMission(
                             "3",
@@ -48,7 +48,7 @@ private fun OrganizerOverviewContentPreview() {
                             null,
                             false,
                             start.plus(Duration.ofDays(1)),
-                            start.plus(Duration.ofDays(1)).plus(HOURS),
+                            start.plus(Duration.ofDays(1)).plus(MISSION_LENGTH),
                         ),
                     ),
                 eventPeriod = start..start.plus(Duration.ofDays(2)),
