@@ -20,20 +20,22 @@ class TeamChangedFormatTest {
 
   private val format = TeamChangedFormat()
 
+  /** Saturday 12:00 in Zurich. */
   private val serveAtTheBar =
       MissionLine(
           "m1",
           "Serve at the bar",
-          Instant.parse("2026-06-21T10:00:00Z"),
-          Instant.parse("2026-06-21T15:00:00Z"),
+          Instant.parse("2026-06-20T10:00:00Z"),
+          Instant.parse("2026-06-20T15:00:00Z"),
       )
 
+  /** Sunday 00:30 in Zurich, still the Saturday in UTC: the day is read in the texts' zone. */
   private val nightService =
       MissionLine(
           "m2",
           "Bar · night service",
-          Instant.parse("2026-06-21T18:00:00Z"),
-          Instant.parse("2026-06-21T22:00:00Z"),
+          Instant.parse("2026-06-20T22:30:00Z"),
+          Instant.parse("2026-06-21T02:00:00Z"),
       )
 
   private fun teamChanged(
@@ -87,7 +89,7 @@ class TeamChangedFormatTest {
   }
 
   @Test
-  fun format_withADepartureFromMissions_listsThemEarliestFirstWithTheirStart() {
+  fun format_withADepartureFromMissions_listsThemEarliestFirstWithTheirDayAndStart() {
     val item =
         teamChanged(
             change = NotificationData.Value.LEFT,
@@ -100,7 +102,8 @@ class TeamChangedFormatTest {
     val mission = R.string.notification_team_changed_mission
     assertEquals(
         "${R.string.notification_team_changed_left_on_missions}[Léa Petit, Bar, " +
-            "$mission[Serve at the bar, 12:00]$separator$mission[Bar · night service, 20:00]]",
+            "$mission[Serve at the bar, Sat, 12:00]$separator" +
+            "$mission[Bar · night service, Sun, 00:30]]",
         format.format(listOf(item), texts).single().text,
     )
   }
