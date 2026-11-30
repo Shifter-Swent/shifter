@@ -17,8 +17,10 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.notification.MissionLine
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.TeamChange
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.team.hasMember
 import com.swent.shifter.model.team.indexManagerChange
@@ -224,6 +226,7 @@ class MembershipRequestRepositoryFirestore(
    */
   override suspend fun moveToTeam(eventId: String, userId: String, teamId: String) {
     require(teamId.isNotBlank()) { "The team to move '$userId' to is blank" }
+    val senderId = signedInUserId()
     translatingErrors {
       val now = Instant.now()
       val previousTeamId =
@@ -233,9 +236,10 @@ class MembershipRequestRepositoryFirestore(
               .await()
               .getString(MembershipRequestSchema.TEAM_ID)
       val missions = openMissions(eventId, userId, previousTeamId, now)
+      val change = teamChangeOf(db, eventId, senderId, userId)
       val refusal: String? =
           db.runTransaction { transaction ->
-                transaction.move(eventId, userId, teamId, previousTeamId, missions, now)
+                transaction.move(eventId, change, userId, teamId, previousTeamId, missions, now)
               }
               .await()
       refusal?.let { throw MembershipRequestRepositoryException.Unknown(IllegalStateException(it)) }
@@ -267,6 +271,7 @@ class MembershipRequestRepositoryFirestore(
    */
   private fun Transaction.move(
       eventId: String,
+      change: TeamChange,
       userId: String,
       teamId: String,
       previousTeamId: String?,
@@ -285,7 +290,7 @@ class MembershipRequestRepositoryFirestore(
     if (!targetSnapshot.exists()) return "Team '$teamId' of event '$eventId' does not exist"
     val from = snapshot.getString(MembershipRequestSchema.TEAM_ID)
     if (from == teamId) {
-      rejoin(target, targetSnapshot, userId)
+      rejoin(target, targetSnapshot, userId, change)
       return null
     }
     if (from != previousTeamId) return "The team of '$userId' changed meanwhile, try again"
@@ -295,14 +300,29 @@ class MembershipRequestRepositoryFirestore(
       return "'$userId' manages their team and cannot be moved"
     }
     // Read again, so a mission deleted, given to another team, closed or already left meanwhile
-    // is left alone.
-    val assigned = missions.filter { get(it).isOpenMissionOf(userId, from, now) }
+    // is left alone, and named by no notification.
+    val assigned = missions.map { get(it) }.filter { it.isOpenMissionOf(userId, from, now) }
+    // Both managers are told of their own team's change: the one who loses the volunteer, with
+    // the missions this move takes them off, and the one who gains them.
+    if (previousSnapshot?.hasMember(userId) == true) {
+      change.tell(
+          this,
+          previousSnapshot,
+          NotificationData.Value.LEFT,
+          assigned.mapNotNull { it.toMissionLine() },
+      )
+    }
+    if (!targetSnapshot.hasMember(userId)) {
+      change.tell(this, targetSnapshot, NotificationData.Value.JOINED)
+    }
     if (previous != null && previousSnapshot?.exists() == true) {
       leaveTeam(previous, previousSnapshot, userId)
     }
     update(target, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
     update(request, MembershipRequestSchema.TEAM_ID, teamId)
-    assigned.forEach { update(it, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId)) }
+    assigned.forEach {
+      update(it.reference, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId))
+    }
     return null
   }
 
@@ -549,15 +569,18 @@ class MembershipRequestRepositoryFirestore(
 
   /**
    * Puts [userId] back among the members of [team], read as [snapshot] earlier in this transaction,
-   * when their request names it but they are missing from its `memberIds`. Nothing is written when
-   * they are in it already, or when they manage it, since a manager is never one of its members.
+   * when their request names it but they are missing from its `memberIds`, and tells its manager of
+   * the membership it really puts back. Nothing is written when they are in it already, or when
+   * they manage it, since a manager is never one of its members.
    */
   private fun Transaction.rejoin(
       team: DocumentReference,
       snapshot: DocumentSnapshot,
       userId: String,
+      change: TeamChange,
   ) {
     if (snapshot.hasMember(userId) || snapshot.getString(TeamSchema.MANAGER_ID) == userId) return
+    change.tell(this, snapshot, NotificationData.Value.JOINED)
     update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
   }
 
@@ -614,8 +637,9 @@ class MembershipRequestRepositoryFirestore(
      * worked keep showing their check-in. A mission without an end is kept open, as the mapper
      * would reject it anyway.
      *
-     * Read again inside the transaction, the assignees tell whether this move is really what takes
-     * the volunteer off the mission: one they were unassigned from meanwhile is left alone.
+     * Read again inside the transaction, the assignees also tell whether this move is really what
+     * takes the volunteer off the mission: one unassigned meanwhile is left alone, and named by no
+     * notification.
      */
     private fun DocumentSnapshot.isOpenMissionOf(
         userId: String,
@@ -642,6 +666,18 @@ class MembershipRequestRepositoryFirestore(
               // Only around this pure mapping: around an await() it would swallow cancellation.
               null
             }
+
+    /**
+     * This mission as one line of a notification, or null when its times cannot be read: a
+     * malformed mission still leaves the volunteer, rather than failing their move over the wording
+     * of a notification.
+     */
+    private fun DocumentSnapshot.toMissionLine(): MissionLine? {
+      val startAt = getTimestamp(MissionSchema.START_AT)?.toInstant() ?: return null
+      val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return null
+      return if (endAt.isBefore(startAt)) null
+      else MissionLine(id, getString(MissionSchema.TITLE).orEmpty(), startAt, endAt)
+    }
 
     private inline fun <T> translatingErrors(block: () -> T): T =
         try {
