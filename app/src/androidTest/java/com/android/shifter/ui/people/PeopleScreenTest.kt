@@ -111,7 +111,7 @@ class PeopleScreenTest {
   }
 
   @Test
-  fun requestCard_foldsTheChosenShiftsThenListsThemInOrder() {
+  fun requestCard_unfoldsTheChosenShiftsInOrderThenFoldsThem() {
     val zurich = ZoneId.of("Europe/Zurich")
     fun at(day: Int, hour: Int) = LocalDateTime.of(2026, 7, day, hour, 0).atZone(zurich).toInstant()
     // Friday 3 July 2026, 18–20, then Saturday 10–14 (two shifts joined).
@@ -150,6 +150,11 @@ class PeopleScreenTest {
         .assertTextContains("Sat 4: 10h – 14h")
         .assertTextContains("4 hours")
     compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 2)).assertDoesNotExist()
+
+    fold.performClick()
+
+    fold.assertTextContains("6 hours")
+    compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0)).assertDoesNotExist()
   }
 
   @Test

@@ -374,18 +374,7 @@ private fun MembershipRequestsScreenPreview() {
   ShifterTheme {
     MembershipRequestsScreen(
         MembershipRequestUIState(
-            requests =
-                listOf(
-                    MembershipRequestItemUIState(
-                        request,
-                        "Alice Martin",
-                        shifts =
-                            listOf(
-                                AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(7200))
-                            ),
-                        shiftCount = 1,
-                    )
-                ),
+            requests = listOf(MembershipRequestItemUIState(request, "Alice Martin")),
             isLoading = false,
         ),
         {},
