@@ -227,7 +227,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
           .get()
           .await()
           .documents
-          .filter { it.isOpenMissionOf(teamId, now) }
+          .filter { it.isOpenMissionOf(userId, teamId, now) }
           .map { it.reference }
 
   /**
@@ -265,8 +265,9 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
     if (previousSnapshot?.getString(TeamSchema.MANAGER_ID) == userId) {
       return "'$userId' manages their team and cannot be moved"
     }
-    // Read again, so a mission deleted, given to another team or closed meanwhile is left alone.
-    val assigned = missions.filter { get(it).isOpenMissionOf(from, now) }
+    // Read again, so a mission deleted, given to another team, closed or already left meanwhile
+    // is left alone.
+    val assigned = missions.filter { get(it).isOpenMissionOf(userId, from, now) }
     if (previous != null && previousSnapshot?.exists() == true) {
       leaveTeam(previous, previousSnapshot, userId)
     }
@@ -574,13 +575,22 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
         }
 
     /**
-     * Whether this mission exists, belongs to [teamId] and is still open at [now]: neither closed
-     * by hand nor over. A move leaves the volunteer on the others, whose attendance is built from
-     * their assignees, so the missions they already worked keep showing their check-in. A mission
-     * without an end is kept open, as the mapper would reject it anyway.
+     * Whether this mission exists, still lists [userId] among its assignees, belongs to [teamId]
+     * and is still open at [now]: neither closed by hand nor over. A move leaves the volunteer on
+     * the others, whose attendance is built from their assignees, so the missions they already
+     * worked keep showing their check-in. A mission without an end is kept open, as the mapper
+     * would reject it anyway.
+     *
+     * Read again inside the transaction, the assignees tell whether this move is really what takes
+     * the volunteer off the mission: one they were unassigned from meanwhile is left alone.
      */
-    private fun DocumentSnapshot.isOpenMissionOf(teamId: String?, now: Instant): Boolean {
+    private fun DocumentSnapshot.isOpenMissionOf(
+        userId: String,
+        teamId: String?,
+        now: Instant,
+    ): Boolean {
       if (!exists() || getString(MissionSchema.TEAM_ID) != teamId) return false
+      if (userId !in (get(MissionSchema.ASSIGNEE_IDS) as? List<*>).orEmpty()) return false
       val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return true
       return !isCompleted(getBoolean(MissionSchema.COMPLETED) == true, endAt, now)
     }
