@@ -282,17 +282,11 @@ class TeamChangedNotificationsTest {
         assertEquals(Value.JOINED, arrival.data[Key.CHANGE])
         assertEquals(TEAM_ID, departure.data[Key.TEAM_ID])
         assertEquals(OTHER_TEAM_ID, arrival.data[Key.TEAM_ID])
-        // The mission of the new team was not touched, so nothing says they left it, and the
-        // volunteer is still on it.
+        // The mission it names is the one it really freed, and the one of the new team was not
+        // touched, so nothing says they left it.
         assertNull(arrival.data[Key.MISSIONS])
-        signIn(organizer)
-        assertEquals(
-            listOf(volunteer.uid),
-            db.document("$EVENTS/$eventId/$MISSIONS/${kept.id}")
-                .get(Source.SERVER)
-                .await()
-                .get("assigneeIds"),
-        )
+        assertEquals(emptyList<String>(), assigneeIdsOf(left.id))
+        assertEquals(listOf(volunteer.uid), assigneeIdsOf(kept.id))
       }
 
   /**
@@ -389,6 +383,15 @@ class TeamChangedNotificationsTest {
         FirestoreEmulatorAdmin.deleteDocument(InboxDocs.inbox(db, owner.uid).document(it.id).path)
       }
     }
+  }
+
+  /** Who [missionId] is assigned to, read from the server as the organizer, who may read it. */
+  private suspend fun assigneeIdsOf(missionId: String): List<*> {
+    signIn(organizer)
+    return db.document("$EVENTS/$eventId/$MISSIONS/$missionId")
+        .get(Source.SERVER)
+        .await()
+        .get("assigneeIds") as List<*>
   }
 
   /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
