@@ -10,12 +10,14 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.chat.ChatRepositoryException.NotAllowed
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.NotificationData.Key
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.notification.toInboxNotification
 import java.util.UUID
+import kotlin.reflect.KClass
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,11 +69,8 @@ class FirestoreAnnouncementNotificationsTest {
     participant = account()
     outsider = account()
     eventId = "event-" + UUID.randomUUID()
-    create("events/$eventId", mapOf("organizerId" to organizer.uid, "title" to EVENT_TITLE))
-    create(
-        "events/$eventId/teams/$BAR",
-        mapOf("name" to "Bar", "managerId" to manager.uid, "memberIds" to listOf(member.uid)),
-    )
+    createEvent()
+    createBar()
     create("events/$eventId/teams/gate", mapOf("name" to "Gate", "managerId" to otherManager.uid))
     participants(listOf(manager.uid, member.uid, otherManager.uid, participant.uid))
   }
@@ -203,18 +202,62 @@ class FirestoreAnnouncementNotificationsTest {
     assertRefusedWithNothingSent(runCatching { announceInGeneral() })
   }
 
+  @Test
+  fun send_anAnnouncementInADeletedTeamsChannel_failsAsNotAllowed() = emulatorTest {
+    FirestoreEmulatorAdmin.deleteDocument("events/$eventId/teams/$BAR")
+    signIn(manager)
+
+    val failure = runCatching {
+      repository.send(ChatChannelId.Team(eventId, BAR), "Briefing", announcement = true)
+    }
+    // Back, so that its channel can be read and cleaned up.
+    createBar()
+
+    assertRefusedWithNothingSent(failure, NotAllowed::class, "teams/$BAR/messages", told = member)
+  }
+
+  @Test
+  fun send_anAnnouncementInADeletedEvent_failsAsNotAllowed() = emulatorTest {
+    FirestoreEmulatorAdmin.deleteDocument("events/$eventId")
+    signIn(organizer)
+
+    val failure = runCatching { announceInGeneral() }
+    // Back, so that its channels can be read and cleaned up.
+    createEvent()
+
+    assertRefusedWithNothingSent(failure, NotAllowed::class)
+  }
+
   private suspend fun announceInGeneral() =
       repository.send(ChatChannelId.General(eventId), "Gates open", announcement = true)
 
-  /** Checks that [failure] is the one of an announcement refused before anything was written. */
-  private suspend fun assertRefusedWithNothingSent(failure: Result<Unit>) {
+  /**
+   * Checks that [failure] is an [expected] and that nothing was written: no message in [channel],
+   * no notification for [told].
+   */
+  private suspend fun assertRefusedWithNothingSent(
+      failure: Result<Unit>,
+      expected: KClass<out ChatRepositoryException> = ChatRepositoryException.Unknown::class,
+      channel: String = GENERAL,
+      told: Account = participant,
+  ) {
     assertTrue(
-        "Expected Unknown, got ${failure.exceptionOrNull()}",
-        failure.exceptionOrNull() is ChatRepositoryException.Unknown,
+        "Expected ${expected.simpleName}, got ${failure.exceptionOrNull()}",
+        expected.isInstance(failure.exceptionOrNull()),
     )
-    assertTrue(messagesIn(GENERAL).isEmpty())
-    assertTrue(inboxOf(participant).isEmpty())
+    assertTrue(messagesIn(channel).isEmpty())
+    assertTrue(inboxOf(told).isEmpty())
   }
+
+  private suspend fun createEvent() =
+      create("events/$eventId", mapOf("organizerId" to organizer.uid, "title" to EVENT_TITLE))
+
+  /** The bar team, managed by [manager], with [member]. */
+  private suspend fun createBar() =
+      create(
+          "events/$eventId/teams/$BAR",
+          mapOf("name" to "Bar", "managerId" to manager.uid, "memberIds" to listOf(member.uid)),
+      )
 
   /** Makes [userIds] the participants of the event, replacing those set up before. */
   private suspend fun participants(userIds: List<String>) {
