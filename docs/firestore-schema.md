@@ -17,6 +17,7 @@ users/{uid}
   ├── notifications/{id}
   └── blockedUsers/{blockedUid}
 publicProfiles/{uid}
+deletionRequests/{uid}
 events/{eventId}
   ├── teams/{teamId}
   │     └── liveLocations/{uid}
@@ -34,6 +35,7 @@ joinCodes/{code}
 | `users/{uid}/notifications/{id}` | The user's inbox: a notification waiting for their phone | `InboxSchema` |
 | `users/{uid}/blockedUsers/{blockedUid}` | Someone the user blocked, keyed by their uid | `BlockSchema` |
 | `publicProfiles/{uid}` | What any signed-in user may see of a user | `UserRepositoryFirestore` |
+| `deletionRequests/{uid}` | What the administrative cleanup still has to remove for a deleted account | `UserRepositoryFirestore` |
 | `events/{eventId}` | An event created by an organizer | `EventSchema` |
 | `events/{eventId}/teams/{teamId}` | A team of the event | `TeamSchema` |
 | `events/{eventId}/teams/{teamId}/liveLocations/{uid}` | Where a volunteer of the team is, keyed by their uid | `LiveLocationSchema` |
@@ -141,7 +143,21 @@ stays in `users/{uid}`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `displayName` | string | Always the one of `users/{uid}` (checked by the rules) |
+| `displayName` | string | Always the one of `users/{uid}` (checked by the rules), or `Deleted user` once `deleted` |
+| `deleted` | boolean | Absent until the account is deleted, and read as `false` then. `true` marks the tombstone: the private profile is gone, the name is the fixed one, and neither can change again |
+
+### `deletionRequests/{uid}`
+
+What the administrative cleanup (#817) still has to remove for a deleted account: the data the
+rules give to nobody, or to someone else, such as a position left under a deleted team or a name
+copied into another user's inbox. Written by the user being deleted, in the one commit that
+deletes their private profile and writes the tombstone, and never read, changed or removed by a
+client: only the maintainer's script touches it, through the Admin SDK, which does not go through
+the rules.
+
+| Field | Type | Notes |
+|---|---|---|
+| `requestedAt` | timestamp | Server timestamp, equal to `request.time` |
 
 ### `events/{eventId}`
 
@@ -440,11 +456,12 @@ every access to it is denied.
 
 | Path | Read | Write |
 |---|---|---|
-| `users/{uid}` | The user | Create and update by the user. Only `displayName`, `locationSharingEnabled`, `mode` and `notificationSettings` can change; a new `displayName` must be written to the public profile in the same commit, a `mode` must be a known one, and `notificationSettings` changes on its own, with every value a boolean and every key it changes a known `NotificationKind` name (a key already stored may stay, even one the app no longer knows). No delete |
+| `users/{uid}` | The user | Create and update by the user. Only `displayName`, `locationSharingEnabled`, `mode` and `notificationSettings` can change; a new `displayName` must be written to the public profile in the same commit, a `mode` must be a known one, and `notificationSettings` changes on its own, with every value a boolean and every key it changes a known `NotificationKind` name (a key already stored may stay, even one the app no longer knows). No create once the public profile is a tombstone, read as the commit leaves it. Delete by the user only as one of the three writes that start a deletion |
 | `users/{uid}/notifications/{id}` | The user | Create only, by any signed-in user but the owner, with only `kind` (a kind of the inbox), `eventId` and `eventTitle` strings, `senderId` equal to the signed-in user, `data` with known keys and string values, and `createdAt` equal to the request time. No update. Delete by the user |
 | `users/{uid}/blockedUsers/{blockedUid}` | The user | Create and update by the user, never for their own uid, with only `blockedAt` equal to the request time. Delete by the user, even of someone not blocked |
-| `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit. No delete |
-| `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`. Update and delete by the organizer only, never changing `joinCode` |
+| `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit; or the tombstone, as one of the three writes that start a deletion. A stored tombstone refuses every later write, so the deletion is never taken back. No delete |
+| `deletionRequests/{uid}` | Nobody: the cleanup reads it with the Admin SDK | Create by the user, with only `requestedAt` equal to the request time, and only in the commit that deletes their private profile, so a uid whose request the cleanup already handled writes no second one. No update, no delete |
+| `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`, unless the same commit leaves your public profile a tombstone, so a deletion cannot open an event beside itself. Update and delete by the organizer only, never changing `joinCode` |
 | `joinCodes/{code}` | Any signed-in user, one document at a time (`get`): listing is denied | Create only, by the organizer of `eventId`, with only `eventId`, when the event has this `joinCode` after the same commit. Never updated, so a code is never taken over. Delete by the event's organizer |
 | `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), or by the organizer for a `PENDING` request, in the commit that deletes its team |
 | `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit |
