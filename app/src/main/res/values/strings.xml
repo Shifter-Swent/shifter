@@ -11,4 +11,13 @@
     <string name="mission_slot">%1$s–%2$s</string>
     <string name="mission_slot_on_day">%1$s, %2$s–%3$s</string>
     <string name="mission_slot_across_days">%1$s %2$s – %3$s %4$s</string>
+    <!-- A mission's slot then its team, on its card: "08:00–11:00 · Logistics" -->
+    <string name="mission_slot_team">%1$s · %2$s</string>
+    <!-- How many people a mission has, out of those it needs: "2/4" -->
+    <string name="mission_count">%1$d/%2$d</string>
+    <!-- The same count, read by screen readers; the quantity is the people needed -->
+    <plurals name="mission_count_description">
+        <item quantity="one">%1$d of %2$d person</item>
+        <item quantity="other">%1$d of %2$d people</item>
+    </plurals>
 </resources>

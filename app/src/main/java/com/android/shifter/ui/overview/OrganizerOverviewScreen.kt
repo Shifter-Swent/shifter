@@ -605,7 +605,7 @@ private fun MissionHeading(
       Text(
           text =
               stringResource(
-                  R.string.overview_slot_team,
+                  R.string.mission_slot_team,
                   missionSlot(mission.startAt, mission.endAt, day, zone),
                   when {
                     mission.teamId == null -> stringResource(R.string.overview_team_general)
@@ -630,13 +630,13 @@ private fun MissionHeading(
     // Read as "2 of 4 people" rather than "2 slash 4".
     val description =
         pluralStringResource(
-            R.plurals.overview_count_description,
+            R.plurals.mission_count_description,
             mission.volunteersNeeded,
             assigned,
             mission.volunteersNeeded,
         )
     Text(
-        text = stringResource(R.string.overview_count, assigned, mission.volunteersNeeded),
+        text = stringResource(R.string.mission_count, assigned, mission.volunteersNeeded),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = staffing.color,
