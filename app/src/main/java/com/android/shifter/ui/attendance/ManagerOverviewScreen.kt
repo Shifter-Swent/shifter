@@ -314,6 +314,8 @@ fun ManagerOverviewContent(
             teamMissions = teamMissions,
         )
       }
+      // The cards must stay the last items of the list: RevealMission counts their index from the
+      // end, so an item added below them would scroll to the wrong card.
       items(missions, key = { it.id }) { mission ->
         MissionCard(
             mission = mission,

@@ -506,8 +506,8 @@ private fun MissionRow(
     teamName: String?,
     onAssign: () -> Unit,
     onEdit: () -> Unit,
-    revealed: Boolean = false,
-    onRevealed: () -> Unit = {},
+    revealed: Boolean,
+    onRevealed: () -> Unit,
 ) {
   // Asked by a notification: brought into view once its day is shown, then forgotten, so going
   // through the days afterwards leaves the page where it is.
