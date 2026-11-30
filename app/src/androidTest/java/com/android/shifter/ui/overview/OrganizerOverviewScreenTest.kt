@@ -28,6 +28,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,9 +57,10 @@ class OrganizerOverviewScreenTest {
   private fun show(
       state: OrganizerOverviewUiState,
       actions: OrganizerOverviewActions = OrganizerOverviewActions(),
+      zone: ZoneId = ZoneOffset.UTC,
   ) {
     compose.setContent {
-      ShifterTheme { OrganizerOverviewContent(state, actions, now = now, zone = ZoneOffset.UTC) }
+      ShifterTheme { OrganizerOverviewContent(state, actions, now = now, zone = zone) }
     }
   }
 
@@ -332,6 +334,36 @@ class OrganizerOverviewScreenTest {
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "lost"))
         .assertTextEquals("Unnamed volunteer")
+  }
+
+  /** Shows the one mission m1 of Logistics, from [startAt] to [endAt], counted in [zone]. */
+  private fun showSlot(startAt: Instant, endAt: Instant, zone: ZoneId = ZoneOffset.UTC) =
+      show(
+          loaded.copy(
+              missions = listOf(OverviewMission("m1", "Set up", "logistics", false, startAt, endAt))
+          ),
+          zone = zone,
+      )
+
+  @Test
+  fun missionAfterMidnight_isDatedUnderTheEveningBefore() {
+    // 01:00 to 03:00 on Monday in New York, before the event's day ends at 04:00: listed on
+    // Sunday, the day shown, so its date is given. Counted in the device's zone instead (UTC on the
+    // CI, Zurich locally), it would start on Monday morning and not be listed on Sunday at all.
+    showSlot(
+        Instant.parse("2027-06-21T05:00:00Z"),
+        Instant.parse("2027-06-21T07:00:00Z"),
+        zone = ZoneId.of("America/New_York"),
+    )
+
+    compose.onNodeWithText("Mon 21 Jun, 01:00–03:00 · Logistics").assertIsDisplayed()
+  }
+
+  @Test
+  fun missionAcrossMidnight_givesBothDates() {
+    showSlot(Instant.parse("2027-06-20T22:00:00Z"), Instant.parse("2027-06-21T02:00:00Z"))
+
+    compose.onNodeWithText("Sun 20 Jun 22:00 – Mon 21 Jun 02:00 · Logistics").assertIsDisplayed()
   }
 
   @Test
