@@ -111,7 +111,7 @@ app can leave and which is logged.
 | `APPLICATION_DECIDED` | accepting or rejecting (#603) | the volunteer | `decision`: `ACCEPTED` or `REJECTED` |
 | `TEAM_CHANGED` | what changes `memberIds` (#599) | the team's manager | `change`: `JOINED` or `LEFT`, `userName`, `teamId`, `teamName`, and `missions` for `LEFT` only |
 | `MISSION_ASSIGNED` | changing the assignees (#617), accepting a proposed schedule (`addAssignees`, #606: one per volunteer for all their new missions) | the volunteer | `change`: `ADDED` or `REMOVED`, `missions` (earliest first) |
-| `MISSION_CHANGED` | changing a mission (#617) | its assignees | `missions`, `what`: `TIME`, `PLACE` or `TIME_AND_PLACE`, and `address` for the last two only |
+| `MISSION_CHANGED` | changing a mission (#617) | its assignees | `missions`, `what`: `TIME`, `PLACE` or `TIME_AND_PLACE`, and `address` for the last two only, absent when the mission no longer has a place |
 | `ANNOUNCEMENT` | sending an announcement (#618) | the channel's members | `channel`: a `ChannelKind` name, `teamId` for a team's channel only, `senderName`, `preview` |
 
 `missions` holds one mission per line, `id|title|startAt|endAt` with the times in ISO-8601

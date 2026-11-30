@@ -81,7 +81,7 @@ internal constructor(
  * The day shown among [days], kept through a rotation.
  *
  * @param days the days that can be shown, in order, e.g. from [eventDays].
- * @param today the event day it is now, see [eventDay].
+ * @param today the event day it is now, see [com.swent.shifter.model.time.eventDay].
  * @param initialDay the day shown at first, as if picked, e.g. the one a notification asks for;
  *   today when null. A day that is not one of the [days] shows today instead, as a picked one does.
  */
