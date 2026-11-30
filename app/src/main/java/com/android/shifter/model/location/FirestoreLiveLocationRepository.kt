@@ -7,12 +7,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -129,21 +128,11 @@ class FirestoreLiveLocationRepository(
    * cache is left out on purpose.
    */
   override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-      callbackFlow {
-        val registration =
-            liveLocationsOf(eventId, teamId).addSnapshotListener { snapshot, error ->
-              when {
-                error != null -> close(toRepositoryException(error))
-                snapshot != null ->
-                    try {
-                      trySend(snapshot.documents.map { it.toLiveLocation() })
-                    } catch (e: IllegalStateException) {
-                      close(LiveLocationRepositoryException.Unknown(e))
-                    }
-              }
-            }
-        // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-        awaitClose { registration.remove() }
+      liveLocationsOf(eventId, teamId).snapshots(
+          ::toRepositoryException,
+          LiveLocationRepositoryException::Unknown,
+      ) { snapshot ->
+        snapshot.documents.map { it.toLiveLocation() }
       }
 
   /**

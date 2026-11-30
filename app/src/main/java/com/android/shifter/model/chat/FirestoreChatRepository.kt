@@ -8,11 +8,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
+import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.membership.EventParticipantsSchema
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationKind
@@ -25,10 +25,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -76,27 +74,19 @@ class FirestoreChatRepository(
    * emitted twice. Each snapshot is the whole list, so only the latest one is kept for a slow
    * collector.
    */
-  override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> = callbackFlow {
-    val registration =
-        messagesOf(channel)
-            .orderBy(ChatMessageSchema.SENT_AT)
-            .limitToLast(ChatRules.MAX_MESSAGES.toLong())
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-              when {
-                error != null -> close(toRepositoryException(error))
-                snapshot != null ->
-                    try {
-                      trySend(snapshot.documents.map { it.toChatMessage() })
-                    } catch (e: IllegalStateException) {
-                      close(ChatRepositoryException.Unknown(e))
-                    }
-              }
-            }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      .conflate()
-      .distinctUntilChanged()
+  override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
+      messagesOf(channel)
+          .orderBy(ChatMessageSchema.SENT_AT)
+          .limitToLast(ChatRules.MAX_MESSAGES.toLong())
+          .snapshots(
+              ::toRepositoryException,
+              ChatRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) { snapshot ->
+            snapshot.documents.map { it.toChatMessage() }
+          }
+          .conflate()
+          .distinctUntilChanged()
 
   /**
    * Writes the message, then waits for the backend to accept it, for at most [SEND_TIMEOUT_MILLIS].
