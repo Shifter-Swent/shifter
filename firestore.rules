@@ -231,6 +231,33 @@ service cloud.firestore {
       return isOrganizer(eventId) || isParticipant(eventId);
     }
 
+    // Who may use the chat channel of the team teamId: its members, its manager and the event's
+    // organizer, checked on the team as it is now, so someone removed from the team, or who
+    // withdraws, loses access at once. The general channel is open to canReadEventContent.
+    function canUseTeamChannel(eventId, teamId) {
+      let team = get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId)).data;
+      return signedIn()
+        && (request.auth.uid in team.get('memberIds', [])
+            || team.get('managerId', null) == request.auth.uid
+            || isOrganizer(eventId));
+    }
+
+    // Whether the signed-in user manages a team of the event, as the managers index lists it.
+    function managesATeam(eventId) {
+      let entry = /databases/$(database)/documents/events/$(eventId)/managers/$(request.auth.uid);
+      return exists(entry) && get(entry).data.get('teamIds', []).size() > 0;
+    }
+
+    // Who may use the admin channel of the event: its organizer and the managers of its teams,
+    // while they take part in the event. A manager is someone the managers index lists with at
+    // least one team, which is written in the same commit as the team, so a replaced manager loses
+    // access at once and a new one gets it. The index alone is not enough, as it can go stale (a
+    // team written outside the repositories): the manager must still take part in the event, so
+    // someone who withdraws or is rejected loses access at once too.
+    function canUseAdminChannel(eventId) {
+      return isOrganizer(eventId) || (isParticipant(eventId) && managesATeam(eventId));
+    }
+
     // A new chat message, the same in every channel. senderId and sentAt must equal the signed-in
     // user and the server's time, so nobody can send in someone else's name or backdate a message.
     // The text is stored trimmed, so a blank one is refused with the empty one. announcement may
@@ -598,20 +625,12 @@ service cloud.firestore {
           allow delete: if signedIn() && (request.auth.uid == uid || isOrganizer(eventId));
         }
 
-        // messages/{messageId}: the team's chat channel. Its members, its manager and the event's
-        // organizer read and send, checked on the team as it is now, so someone removed from the
-        // team, or who withdraws, loses access at once. The check is on the path and the team, not
-        // on the message, so the whole channel can be queried.
+        // messages/{messageId}: the team's chat channel, which canUseTeamChannel opens to its
+        // members, its manager and the event's organizer. The check is on the path and the team,
+        // not on the message, so the whole channel can be queried.
         match /messages/{messageId} {
           function team() {
             return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId)).data;
-          }
-
-          function canChat() {
-            return signedIn()
-              && (request.auth.uid in team().get('memberIds', [])
-                  || team().get('managerId', null) == request.auth.uid
-                  || isOrganizer(eventId));
           }
 
           // Only the team's manager sends announcements in its channel, not the organizer: a team
@@ -627,8 +646,9 @@ service cloud.firestore {
             return team().get('deleting', false) == true;
           }
 
-          allow read: if canChat();
-          allow create: if canChat() && isValidMessage() && mayAnnounce() && !isBeingDeleted();
+          allow read: if canUseTeamChannel(eventId, teamId);
+          allow create: if canUseTeamChannel(eventId, teamId)
+            && isValidMessage() && mayAnnounce() && !isBeingDeleted();
           // A message is final, so the channel stays a faithful record of what was said, and is
           // never turned into an announcement or back. It is only deleted with its team, by the
           // organizer.
@@ -705,29 +725,16 @@ service cloud.firestore {
       }
 
       // channels/admin/messages/{messageId}: the event's admin channel, where its organizer and the
-      // managers of its teams coordinate. A manager is someone the managers index lists with at
-      // least one team, which is written in the same commit as the team, so a replaced manager
-      // loses access at once and a new one gets it. The index alone is not enough, as it can go
-      // stale (a team written outside the repositories): the manager must still take part in the
-      // event, so someone who withdraws or is rejected loses access at once too. The check is on
-      // the path, not on the message, so the whole channel can be queried.
+      // managers of its teams coordinate, as canUseAdminChannel checks. The check is on the path,
+      // not on the message, so the whole channel can be queried.
       match /channels/admin/messages/{messageId} {
-        function managesATeam() {
-          let entry = /databases/$(database)/documents/events/$(eventId)/managers/$(request.auth.uid);
-          return exists(entry) && get(entry).data.get('teamIds', []).size() > 0;
-        }
-
-        function canAdmin() {
-          return isOrganizer(eventId) || (isParticipant(eventId) && managesATeam());
-        }
-
         // Only the organizer sends announcements here, not the managers.
         function mayAnnounce() {
           return !request.resource.data.get('announcement', false) || isOrganizer(eventId);
         }
 
-        allow read: if canAdmin();
-        allow create: if canAdmin() && isValidMessage() && mayAnnounce();
+        allow read: if canUseAdminChannel(eventId);
+        allow create: if canUseAdminChannel(eventId) && isValidMessage() && mayAnnounce();
         // A message is final, like in the other channels.
         allow update, delete: if false;
       }
