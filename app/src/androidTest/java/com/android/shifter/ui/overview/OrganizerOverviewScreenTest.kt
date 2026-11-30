@@ -44,10 +44,10 @@ class OrganizerOverviewScreenTest {
   private val now = Instant.parse("2027-06-20T12:00:00Z")
   private val missions =
       listOf(
-          OverviewMission("m1", "Set up the collection", "logistics", true, now),
-          OverviewMission("m2", "Serve drinks", "bar", false, now),
-          OverviewMission("m3", "Welcome the volunteers", null, false, now),
-          OverviewMission("m4", "Prepare the counter", "bar", true, now),
+          OverviewMission("m1", "Set up the collection", "logistics", true, now, now.plus(HOUR)),
+          OverviewMission("m2", "Serve drinks", "bar", false, now, now.plus(HOUR)),
+          OverviewMission("m3", "Welcome the volunteers", null, false, now, now.plus(HOUR)),
+          OverviewMission("m4", "Prepare the counter", "bar", true, now, now.plus(HOUR)),
       )
   private val loaded =
       OrganizerOverviewUiState(isLoading = false, teams = teams, missions = missions)
@@ -102,7 +102,17 @@ class OrganizerOverviewScreenTest {
   fun missionOfAnUnknownTeam_isNotShownAsGeneral() {
     show(
         loaded.copy(
-            missions = listOf(OverviewMission("m5", "Guard the entrance", "deleted", false, now))
+            missions =
+                listOf(
+                    OverviewMission(
+                        "m5",
+                        "Guard the entrance",
+                        "deleted",
+                        false,
+                        now,
+                        now.plus(HOUR),
+                    )
+                )
         )
     )
 
@@ -240,7 +250,18 @@ class OrganizerOverviewScreenTest {
     show(
         loaded.copy(
             missions =
-                listOf(OverviewMission("m1", "Set up", "logistics", false, now, 3, listOf("ana")))
+                listOf(
+                    OverviewMission(
+                        "m1",
+                        "Set up",
+                        "logistics",
+                        false,
+                        now,
+                        now.plus(HOUR),
+                        3,
+                        listOf("ana"),
+                    )
+                )
         )
     )
 
@@ -424,10 +445,24 @@ class OrganizerOverviewScreenTest {
       loaded.copy(
           missions =
               listOf(
-                  OverviewMission("s1", "Unload the trucks", "logistics", false, now.minus(DAY)),
-                  OverviewMission("m2", "Serve drinks", "bar", false, now),
-                  OverviewMission("m3", "Welcome the volunteers", null, false, now),
-                  OverviewMission("t1", "Close the bar", "bar", false, now.plus(DAY)),
+                  OverviewMission(
+                      "s1",
+                      "Unload the trucks",
+                      "logistics",
+                      false,
+                      now.minus(DAY),
+                      now.minus(DAY).plus(HOUR),
+                  ),
+                  OverviewMission("m2", "Serve drinks", "bar", false, now, now.plus(HOUR)),
+                  OverviewMission("m3", "Welcome the volunteers", null, false, now, now.plus(HOUR)),
+                  OverviewMission(
+                      "t1",
+                      "Close the bar",
+                      "bar",
+                      false,
+                      now.plus(DAY),
+                      now.plus(DAY).plus(HOUR),
+                  ),
               ),
           eventPeriod = now.minus(DAY)..now.plus(DAY),
       )
@@ -495,5 +530,6 @@ class OrganizerOverviewScreenTest {
 
   private companion object {
     val DAY: Duration = Duration.ofDays(1)
+    val HOUR: Duration = Duration.ofHours(1)
   }
 }

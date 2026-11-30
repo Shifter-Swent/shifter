@@ -32,6 +32,7 @@ class OrganizerOverviewEditMissionTest {
                       teamId = null,
                       isCompleted = false,
                       startAt = now,
+                      endAt = now.plusSeconds(3600),
                   ),
                   OverviewMission(
                       id = "m2",
@@ -39,6 +40,7 @@ class OrganizerOverviewEditMissionTest {
                       teamId = null,
                       isCompleted = true,
                       startAt = now,
+                      endAt = now.plusSeconds(3600),
                   ),
               ),
       )

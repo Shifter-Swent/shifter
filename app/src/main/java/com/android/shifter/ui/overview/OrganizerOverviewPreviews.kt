@@ -11,6 +11,9 @@ import java.time.ZoneOffset
 // Previews of OrganizerOverviewContent, kept apart from the screen itself: they are tooling the IDE
 // renders and no test ever runs, so coverage is told to leave this file alone.
 
+/** How long each mission of the preview lasts. */
+private val HOURS: Duration = Duration.ofHours(2)
+
 @Preview
 @Composable
 private fun OrganizerOverviewContentPreview() {
@@ -23,14 +26,29 @@ private fun OrganizerOverviewContentPreview() {
                 teams = listOf(OverviewTeam("logistics", "Logistics"), OverviewTeam("bar", "Bar")),
                 missions =
                     listOf(
-                        OverviewMission("1", "Set up the collection", "logistics", true, start),
-                        OverviewMission("2", "Prepare the counter", "bar", false, start),
+                        OverviewMission(
+                            "1",
+                            "Set up the collection",
+                            "logistics",
+                            true,
+                            start,
+                            start.plus(HOURS),
+                        ),
+                        OverviewMission(
+                            "2",
+                            "Prepare the counter",
+                            "bar",
+                            false,
+                            start,
+                            start.plus(HOURS),
+                        ),
                         OverviewMission(
                             "3",
                             "Welcome the volunteers",
                             null,
                             false,
                             start.plus(Duration.ofDays(1)),
+                            start.plus(Duration.ofDays(1)).plus(HOURS),
                         ),
                     ),
                 eventPeriod = start..start.plus(Duration.ofDays(2)),

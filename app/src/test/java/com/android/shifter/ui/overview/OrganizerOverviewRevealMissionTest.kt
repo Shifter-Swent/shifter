@@ -41,7 +41,14 @@ class OrganizerOverviewRevealMissionTest {
       )
 
   private fun mission(id: String, startAt: Instant) =
-      OverviewMission(id = id, title = id, teamId = null, isCompleted = false, startAt = startAt)
+      OverviewMission(
+          id = id,
+          title = id,
+          teamId = null,
+          isCompleted = false,
+          startAt = startAt,
+          endAt = startAt.plus(Duration.ofHours(1)),
+      )
 
   private fun show(state: OrganizerOverviewUiState, onMissionRevealed: () -> Unit = {}) {
     compose.setContent {
