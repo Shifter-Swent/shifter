@@ -464,7 +464,7 @@ class MissionManagerRulesTest {
    * organizer accepts. The manager reads the missions of the event as a participant.
    */
   private suspend fun accept(user: Account, teamId: String) {
-    val requests = MembershipRequestRepositoryFirestore(db)
+    val requests = MembershipRequestRepositoryFirestore(db, auth)
     signIn(user)
     paths += "${EventSchema.COLLECTION}/$eventId/membershipRequests/${user.uid}"
     requests.apply(

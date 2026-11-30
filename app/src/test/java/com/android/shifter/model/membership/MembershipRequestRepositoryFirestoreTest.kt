@@ -3,6 +3,8 @@
 package com.swent.shifter.model.membership
 
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -42,7 +44,11 @@ class MembershipRequestRepositoryFirestoreTest {
   private val location = mockk<DocumentReference>()
   private val managerEntry = mockk<DocumentReference>()
   private val shifts = mockk<CollectionReference>()
-  private val repository = MembershipRequestRepositoryFirestore(db)
+  private val auth =
+      mockk<FirebaseAuth> {
+        every { currentUser } returns mockk<FirebaseUser> { every { uid } returns "organizer" }
+      }
+  private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val request =
       MembershipRequest(
           userId = "volunteer",
@@ -76,6 +82,17 @@ class MembershipRequestRepositoryFirestoreTest {
     every { event.collection("managers") } returns managers
     every { managers.document(request.userId) } returns managerEntry
     every { requests.document(request.userId) } returns ref
+    // What a decision reads before its commit, for the notification of a team's change.
+    every { event.get() } returns
+        Tasks.forResult(mockk<DocumentSnapshot> { every { getString("title") } returns "Festival" })
+    val publicProfiles = mockk<CollectionReference>()
+    val publicProfile = mockk<DocumentReference>()
+    every { db.collection("publicProfiles") } returns publicProfiles
+    every { publicProfiles.document(request.userId) } returns publicProfile
+    every { publicProfile.get() } returns
+        Tasks.forResult(
+            mockk<DocumentSnapshot> { every { getString("displayName") } returns "Alice Martin" }
+        )
     // The volunteer is in no shift: the emulator tests cover the shifts.
     val shiftsListing = mockk<Query>()
     every { event.collection("shifts") } returns shifts
@@ -126,6 +143,7 @@ class MembershipRequestRepositoryFirestoreTest {
     // Firestore FieldValue uses identity equality, so verify the factory call and its result.
     val union = FieldValue.arrayUnion(request.userId)
     every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
+    every { transaction.get(team) } returns teamSnapshot(exists = true)
     mockkStatic(FieldValue::class) {
       every { FieldValue.arrayUnion(request.userId) } returns union
       repository.accept("event", request.userId)

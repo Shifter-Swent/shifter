@@ -169,7 +169,7 @@ class EventSubcollectionRulesTest {
     // Their request still exists, and they may not change anyone else's membership.
     assertDenied { team.update("memberIds", FieldValue.arrayRemove(participant.uid)).await() }
     assertDenied { team.update("memberIds", FieldValue.arrayUnion(outsider.uid)).await() }
-    MembershipRequestRepositoryFirestore(db).withdraw(eventId, participant.uid)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, participant.uid)
 
     signIn(organizer)
     assertEquals(emptyList<String>(), team.get(Source.SERVER).await().get("memberIds"))
@@ -189,7 +189,7 @@ class EventSubcollectionRulesTest {
     // Their request still exists, and they may not hand the team over to someone else.
     assertDenied { team.update("managerId", null).await() }
     assertDenied { team.update("managerId", outsider.uid).await() }
-    MembershipRequestRepositoryFirestore(db).withdraw(eventId, participant.uid)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, participant.uid)
 
     signIn(organizer)
     val stored = team.get(Source.SERVER).await()
@@ -276,7 +276,7 @@ class EventSubcollectionRulesTest {
 
   /** Makes [user] a participant through the real flow: they apply, the organizer accepts. */
   private suspend fun acceptAsParticipant(user: Account) {
-    val requests = MembershipRequestRepositoryFirestore(db)
+    val requests = MembershipRequestRepositoryFirestore(db, auth)
     signIn(user)
     paths += "${EventSchema.COLLECTION}/$eventId/membershipRequests/${user.uid}"
     requests.apply(
