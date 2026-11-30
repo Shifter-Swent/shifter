@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events.staff
 
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
@@ -13,6 +14,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Instant
@@ -42,9 +44,12 @@ class ChangeShiftsViewModelTest {
   private val requests =
       FakeMembershipRequestRepository().apply { add(EVENT.id, request(friday18, saturday10)) }
   private var clock = NOW
+  private var userId: String? = UID
 
-  private fun viewModel(requests: MembershipRequestRepository = this.requests) =
-      ChangeShiftsViewModel(events, requests, shifts, { UID }, { clock })
+  private fun viewModel(
+      requests: MembershipRequestRepository = this.requests,
+      shifts: ShiftRepository = this.shifts,
+  ) = ChangeShiftsViewModel(events, requests, shifts, { userId }, { clock })
 
   private suspend fun savedRequest() = requests.getMembershipRequest(EVENT.id, UID)!!
 
@@ -89,6 +94,8 @@ class ChangeShiftsViewModelTest {
 
     viewModel.onShiftPicked(saturday12.id)
     viewModel.onShiftPicked(friday18.id)
+    // A shift the grid does not offer changes nothing.
+    viewModel.onShiftPicked("unknown")
 
     assertEquals(
         setOf(saturday10.id, saturday12.id),
@@ -302,7 +309,7 @@ class ChangeShiftsViewModelTest {
   }
 
   @Test
-  fun close_dropsTheChangesAndALoadStillRunning() = runTest {
+  fun close_dropsTheChanges() = runTest {
     val viewModel = viewModel()
     viewModel.open(EVENT.id)
     advanceUntilIdle()
@@ -310,12 +317,33 @@ class ChangeShiftsViewModelTest {
 
     viewModel.close()
     assertFalse(viewModel.uiState.value.isOpen)
-
-    viewModel.open(EVENT.id)
-    viewModel.close()
+    // Once closed, there is nothing left to save.
+    viewModel.save()
     advanceUntilIdle()
+
     assertFalse(viewModel.uiState.value.isOpen)
     assertEquals(listOf(friday18.id, saturday10.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun close_whileLoading_stopsTheLoadWithoutAnError() = runTest {
+    val answer = CompletableDeferred<Unit>()
+    val slow =
+        object : ShiftRepository by shifts {
+          override suspend fun getShifts(eventId: String): List<Shift> {
+            answer.await()
+            return shifts.getShifts(eventId)
+          }
+        }
+    val viewModel = viewModel(shifts = slow)
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    viewModel.close()
+    answer.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(ChangeShiftsUiState(), viewModel.uiState.value)
   }
 
   @Test
@@ -341,14 +369,68 @@ class ChangeShiftsViewModelTest {
     advanceUntilIdle()
 
     viewModel.close()
+    viewModel.open("other-event")
     viewModel.onShiftPicked(friday18.id)
     assertTrue(viewModel.uiState.value.isSaving)
+    assertEquals(EVENT.id, viewModel.uiState.value.eventId)
     assertTrue(friday18.id in viewModel.uiState.value.shiftPicking.pickedShiftIds)
 
     answer.complete(Unit)
     advanceUntilIdle()
     assertFalse(viewModel.uiState.value.isOpen)
     assertEquals(listOf(friday18.id, saturday10.id, saturday12.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun open_ofAnEventThatIsGone_saysTheShiftsCanNoLongerChange() = runTest {
+    val viewModel = viewModel()
+
+    viewModel.open("deleted-event")
+    advanceUntilIdle()
+
+    assertEquals(ChangeShiftsError.NO_LONGER_PENDING, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun open_withoutASignedInUser_cannotLoad() = runTest {
+    userId = null
+    val viewModel = viewModel()
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    assertEquals(ChangeShiftsError.LOAD_FAILED, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun save_onceSignedOut_keepsTheSheetWithAMessage() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    userId = null
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isOpen)
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertEquals(ChangeShiftsError.SAVE_FAILED, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun factory_createsAViewModelThatPresetsTheRequest() = runTest {
+    val viewModel =
+        ChangeShiftsViewModel.factory(events, requests, shifts) { UID }
+            .create(ChangeShiftsViewModel::class.java, CreationExtras.Empty)
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    // On the real clock every shift of the event has started: only the request's ones are left.
+    val picking = viewModel.uiState.value.shiftPicking
+    assertEquals(listOf(friday18, saturday10), picking.shifts)
+    assertEquals(setOf(friday18.id, saturday10.id), picking.pickedShiftIds)
   }
 
   private fun shift(startAt: String): Shift {
