@@ -27,8 +27,7 @@ class DeviceNotifications(context: Context, repositories: RepositoryProvider) {
           inbox = repositories.notificationInbox,
           preferences = repositories.notificationPreferences,
           users = repositories.userRepository,
-          // Each kind's format comes with the task that writes it: #595, #603, #599, #618.
-          formats = listOf(MissionAssignedFormat(), MissionChangedFormat()),
+          formats = listOf(MissionAssignedFormat(), MissionChangedFormat(), TeamChangedFormat()),
           checks =
               listOf(
                   OpenSpots(repositories.eventRepository, repositories.missionRepository, texts)
