@@ -386,6 +386,10 @@ private fun ShifterNavGraph(
                   remember(entry) {
                     eventRequest<VolunteerEvent, String>(navController, OPEN_TEAM_KEY)
                   }
+              val missionToReveal =
+                  remember(entry) {
+                    eventRequest<VolunteerEvent, String>(navController, REVEAL_MISSION_KEY)
+                  }
               // No session: authState above is already on its way back to sign-in, and nobody is
               // the manager of anything, so no event is loaded on behalf of an empty user.
               if (userId != null) {
@@ -420,6 +424,7 @@ private fun ShifterNavGraph(
                       }
                     },
                     initialTeamId = teamToOpen,
+                    revealMissionId = missionToReveal,
                     volunteerOverview = {
                       VolunteerOverview(
                           planning =
@@ -624,6 +629,13 @@ private fun ShifterNavGraph(
                     eventRequest<OrganizerEvent, String>(navController, OPEN_TEAM_KEY)
                   }
               LaunchedEffect(teamToOpen) { teamToOpen?.let(viewModel::openTeam) }
+              // And about a mission: shown on its day, with every team, once the missions are
+              // read.
+              val missionToReveal =
+                  remember(entry) {
+                    eventRequest<OrganizerEvent, String>(navController, REVEAL_MISSION_KEY)
+                  }
+              LaunchedEffect(missionToReveal) { missionToReveal?.let(viewModel::openMission) }
               // Set by the proposed schedule once saved, and said once here.
               val scheduleSaved by
                   entry.savedStateHandle

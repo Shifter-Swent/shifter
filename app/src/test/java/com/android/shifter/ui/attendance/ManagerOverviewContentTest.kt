@@ -118,6 +118,7 @@ class ManagerOverviewContentTest {
       onAddMission: (() -> Unit)? = null,
       onEditMission: ((String) -> Unit)? = null,
       initialTeamId: String? = null,
+      revealMissionId: String? = null,
   ) {
     compose.setContent {
       ShifterTheme {
@@ -127,6 +128,7 @@ class ManagerOverviewContentTest {
             onRetry = onRetry,
             zone = utc,
             initialTeamId = initialTeamId,
+            revealMissionId = revealMissionId,
             onCheckIn = onCheckIn,
             onViewOnMap = onViewOnMap,
             onUndoCheckIn = onUndoCheckIn,
@@ -1191,6 +1193,61 @@ class ManagerOverviewContentTest {
     compose.onNodeWithText("Close the bar").assertDoesNotExist()
     // The strip is the event's, whatever the team: the 19th, without missions, is still there.
     compose.onNodeWithTag(DayStripTestTags.day(today.minusDays(1))).assertExists()
+  }
+
+  @Test
+  fun revealMission_expandsItsCardInViewWithEveryTeam() {
+    // Below the fold behind other cards, in a team the filter would hide.
+    val others = (1..8).map { setUp.copy(id = "other-$it") }
+    val missed = setUp.copy(id = "missed", teamId = "bar", teamName = "Bar")
+    show(
+        loaded.copy(missions = listOf(setUp) + others + missed),
+        initialTeamId = "logistics",
+        revealMissionId = missed.id,
+    )
+
+    // Scrolled to, without being asked by the test.
+    compose.onNodeWithTag(ManagerOverviewTestTags.mission(missed.id)).assertIsDisplayed()
+    compose.onNodeWithTag(ManagerOverviewTestTags.present(missed.id)).assertExists()
+    // Above it, scrolled out of view: the filter now lists every team.
+    scrollTo(TeamFilterMenuTestTags.MENU).assertTextEquals("All teams")
+  }
+
+  @Test
+  fun revealMission_onAnotherDay_showsThatDay() {
+    show(threeDays, revealMissionId = barTomorrow.id)
+
+    compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
+    compose.onNodeWithText("Close the bar").assertIsDisplayed()
+  }
+
+  @Test
+  fun revealMission_notInTheEvent_leavesTheOverviewAsItIs() {
+    show(threeDays, initialTeamId = "bar", revealMissionId = "deleted")
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assertTextEquals("Bar")
+    compose.onNodeWithTag(DayStripTestTags.day(today)).assertIsSelected()
+  }
+
+  @Test
+  fun revealMission_beforeTheMissionsAreRead_waitsForThem() {
+    var state by mutableStateOf(AttendanceUiState())
+    compose.setContent {
+      ShifterTheme {
+        ManagerOverviewContent(
+            state = state,
+            now = now,
+            onRetry = {},
+            zone = utc,
+            revealMissionId = barTomorrow.id,
+        )
+      }
+    }
+
+    state = threeDays
+
+    compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
+    compose.onNodeWithText("Close the bar").assertIsDisplayed()
   }
 
   @Test

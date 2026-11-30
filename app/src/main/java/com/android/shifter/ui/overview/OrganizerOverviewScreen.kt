@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.RoundedCard
 import com.swent.shifter.ui.components.TeamFilterMenu
@@ -139,6 +142,7 @@ fun OrganizerOverviewScreen(
               onDismissAssign = viewModel::dismissAssign,
               onDeletedMissionShown = viewModel::deletedMissionShown,
               onScheduleSavedShown = onScheduleSavedShown,
+              onMissionRevealed = viewModel::missionRevealed,
           ),
   )
 }
@@ -159,6 +163,7 @@ data class OrganizerOverviewActions(
     val onDismissAssign: () -> Unit = {},
     val onDeletedMissionShown: () -> Unit = {},
     val onScheduleSavedShown: () -> Unit = {},
+    val onMissionRevealed: () -> Unit = {},
 )
 
 /**
@@ -239,6 +244,12 @@ private fun OverviewColumn(
   // From all the missions, not the filtered ones: the strip stays the same when a team is picked.
   val dayPicker =
       rememberEventDayPicker(state.eventPeriod, state.missions.map { it.startAt }, now, zone)
+  // A mission a notification asked for is shown on its day; its row then brings itself into view.
+  LaunchedEffect(state.revealMissionId) {
+    state.missions
+        .firstOrNull { it.id == state.revealMissionId }
+        ?.let { dayPicker.show(it.startAt.eventDay(zone)) }
+  }
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -288,7 +299,7 @@ private fun OverviewColumn(
               }
             } else null,
     )
-    Missions(state, dayPicker, actions.onAssign, actions.onEditMission)
+    Missions(state, dayPicker, actions)
   }
 }
 
@@ -445,8 +456,7 @@ private fun missionsTitle(state: OrganizerOverviewUiState, dayPicker: EventDayPi
 private fun Missions(
     state: OrganizerOverviewUiState,
     dayPicker: EventDayPicker,
-    onAssign: (String) -> Unit,
-    onEdit: (String) -> Unit,
+    actions: OrganizerOverviewActions,
 ) {
   val teamMissions = state.visibleMissions
   val missions = teamMissions.filter { dayPicker.isShown(it.startAt) }
@@ -457,8 +467,10 @@ private fun Missions(
             MissionRow(
                 mission = mission,
                 teamName = state.teamName(mission.teamId),
-                onAssign = { onAssign(mission.id) },
-                onEdit = { onEdit(mission.id) },
+                onAssign = { actions.onAssign(mission.id) },
+                onEdit = { actions.onEditMission(mission.id) },
+                revealed = mission.id == state.revealMissionId,
+                onRevealed = actions.onMissionRevealed,
             )
           }
       // Other days have missions of this team: only this one has none.
@@ -494,10 +506,22 @@ private fun MissionRow(
     teamName: String?,
     onAssign: () -> Unit,
     onEdit: () -> Unit,
+    revealed: Boolean = false,
+    onRevealed: () -> Unit = {},
 ) {
+  // Asked by a notification: brought into view once its day is shown, then forgotten, so going
+  // through the days afterwards leaves the page where it is.
+  val bringIntoView = remember { BringIntoViewRequester() }
+  LaunchedEffect(revealed) {
+    if (revealed) {
+      bringIntoView.bringIntoView()
+      onRevealed()
+    }
+  }
   Row(
       modifier =
           Modifier.fillMaxWidth()
+              .bringIntoViewRequester(bringIntoView)
               .clip(MaterialTheme.shapes.medium)
               .background(MaterialTheme.colorScheme.surfaceVariant)
               // A completed mission can no longer be changed, so it does not open the form.

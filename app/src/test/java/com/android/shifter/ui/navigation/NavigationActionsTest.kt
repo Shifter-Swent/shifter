@@ -352,13 +352,29 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun openTarget_missionOfAManager_opensTheVolunteerEvent() {
+  fun openTarget_missionOfAManager_opensTheVolunteerEventAndAsksForTheMission() {
+    val handle = eventState(VolunteerEvent::class)
+
     nav.openTarget(NotificationTarget.Mission("e1", "Fest", UserMode.VOLUNTEER, "m1"), names)
 
     verifyOrder {
       navController.navigate(Volunteer, any<NavOptionsBuilder.() -> Unit>())
       navController.navigate(VolunteerEvent("e1", "Fest"), any<NavOptionsBuilder.() -> Unit>())
     }
+    assertEquals("m1", handle.get<String>(REVEAL_MISSION_KEY))
+  }
+
+  @Test
+  fun openTarget_missionOfTheOrganizer_asksForTheMissionInTheOrganizerEvent() {
+    val handle = eventState(OrganizerEvent::class)
+
+    nav.openTarget(NotificationTarget.Mission("e1", "Fest", UserMode.ORGANIZER, "m1"), names)
+
+    verifyOrder {
+      navController.navigate(Organizer, any<NavOptionsBuilder.() -> Unit>())
+      navController.navigate(OrganizerEvent("e1", "Fest"), any<NavOptionsBuilder.() -> Unit>())
+    }
+    assertEquals("m1", handle.get<String>(REVEAL_MISSION_KEY))
   }
 
   @Test

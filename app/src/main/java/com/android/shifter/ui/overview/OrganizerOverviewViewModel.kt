@@ -62,6 +62,9 @@ data class OverviewMission(
  * @property assigneeNames the names of the people assigned to the missions, by id: null or no entry
  *   when the name is unknown (no name, or a profile not read), which the screen shows the same way.
  *   A name already read stays when a later read fails.
+ * @property revealMissionId a mission a notification asked to show, one of [missions], with every
+ *   team listed: the screen shows its day and brings it into view, then calls
+ *   [OrganizerOverviewViewModel.missionRevealed].
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -73,6 +76,7 @@ data class OrganizerOverviewUiState(
     val eventPeriod: ClosedRange<Instant>? = null,
     val assignedMissionDeleted: Boolean = false,
     val assigneeNames: Map<String, String?> = emptyMap(),
+    val revealMissionId: String? = null,
 ) {
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
@@ -115,6 +119,10 @@ class OrganizerOverviewViewModel(
   // The load running, cancelled by the next one so an older answer never overwrites a newer one.
   private var loadJob: Job? = null
 
+  // A mission a notification asked to show before the missions were read: the next load that
+  // succeeds shows it if it is one of them, and drops it either way.
+  private var pendingReveal: String? = null
+
   init {
     refresh()
   }
@@ -149,17 +157,21 @@ class OrganizerOverviewViewModel(
         // Read before the missions are shown, so their people never appear without a name first.
         val assigned = missions.flatMap { it.assigneeIds }.toSet()
         val names = userRepository.displayNames(assigned)
+        val reveal = pendingReveal?.takeIf { id -> missions.any { it.id == id } }
+        pendingReveal = null
         _uiState.update { state ->
-          state.copy(
-              isLoading = false,
-              teams = teams,
-              missions = missions,
-              // A profile that cannot be read again keeps the name read before; a read that
-              // succeeded wins, even without a name. People no longer assigned are dropped.
-              assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
-              // A team removed since it was selected leaves nothing to filter on.
-              selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
-          )
+          state
+              .copy(
+                  isLoading = false,
+                  teams = teams,
+                  missions = missions,
+                  // A profile that cannot be read again keeps the name read before; a read that
+                  // succeeded wins, even without a name. People no longer assigned are dropped.
+                  assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
+                  // A team removed since it was selected leaves nothing to filter on.
+                  selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
+              )
+              .revealing(reveal)
         }
       } catch (e: CancellationException) {
         throw e
@@ -347,6 +359,30 @@ class OrganizerOverviewViewModel(
       )
     }
   }
+
+  /**
+   * Shows the mission [missionId], as a notification about it asks: every team is listed, so the
+   * mission is too, and the screen brings it into view on its day. While the missions are read, or
+   * when they could not be, it waits for the next load that succeeds, so Retry still shows it; a
+   * mission that is not one of the event's is ignored, and the Overview stays as it is.
+   */
+  fun openMission(missionId: String) {
+    val state = _uiState.value
+    if (state.isLoading || state.loadFailed) {
+      pendingReveal = missionId
+    } else if (state.missions.any { it.id == missionId }) {
+      _uiState.update { it.revealing(missionId) }
+    }
+  }
+
+  /** Forgets the mission to show, once the screen has brought it into view. */
+  fun missionRevealed() {
+    _uiState.update { it.copy(revealMissionId = null) }
+  }
+
+  /** The state showing [missionId] with every team listed, or as it is when null. */
+  private fun OrganizerOverviewUiState.revealing(missionId: String?) =
+      if (missionId == null) this else copy(revealMissionId = missionId, selectedTeamId = null)
 
   /** Forgets that a save found its mission deleted, once the screen has told it. */
   fun deletedMissionShown() {

@@ -360,6 +360,82 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun openMission_whileTheMissionsLoad_isRevealedOnceTheyAreRead() = runTest {
+    val drinks = addMission("Serve drinks", "bar", hour = 2)
+    create()
+
+    // As a notification about the mission asks, before the missions are read.
+    viewModel.openMission(drinks.id)
+    advanceUntilIdle()
+
+    assertEquals(drinks.id, viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_listsEveryTeam() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    val drinks = addMission("Serve drinks", "bar", hour = 2)
+    open()
+    viewModel.selectTeam("logistics")
+
+    viewModel.openMission(drinks.id)
+
+    assertNull(viewModel.uiState.value.selectedTeamId)
+    assertEquals(drinks.id, viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_ofAMissionNotInTheEvent_isDroppedByTheLoad() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    create()
+
+    viewModel.openMission("deleted")
+    advanceUntilIdle()
+    // Nor shown by a later load.
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_afterAFailedLoad_isKeptForTheRetry() = runTest {
+    val drinks = addMission("Serve drinks", "bar", hour = 2)
+    missions.failure = IllegalStateException("offline")
+    open()
+
+    viewModel.openMission(drinks.id)
+    missions.failure = null
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(drinks.id, viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_onceTheMissionsAreRead_ignoresAnUnknownOne() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+    viewModel.selectTeam("logistics")
+
+    viewModel.openMission("deleted")
+
+    assertNull(viewModel.uiState.value.revealMissionId)
+    assertEquals("logistics", viewModel.uiState.value.selectedTeamId)
+  }
+
+  @Test
+  fun missionRevealed_forgetsTheMission() = runTest {
+    val drinks = addMission("Serve drinks", "bar", hour = 2)
+    open()
+    viewModel.openMission(drinks.id)
+
+    viewModel.missionRevealed()
+
+    assertNull(viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
   fun progress_coversEveryMissionWhateverTheFilter() = runTest {
     addMission("Set up", "logistics", hour = 1)
     addMission("Serve drinks", "bar", hour = 2)

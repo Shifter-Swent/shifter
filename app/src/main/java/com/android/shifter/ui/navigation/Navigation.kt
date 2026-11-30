@@ -503,6 +503,14 @@ const val OPEN_DAY_KEY = "openDay"
  */
 const val OPEN_TEAM_KEY = "openTeam"
 
+/**
+ * The key, in the saved state of an event graph, asking its Overview to show a mission, as a
+ * notification about that mission does: the mission's id. The Overview of a manager or of the
+ * organizer opens on its day, with every team listed, and brings it into view; a volunteer who is
+ * not a manager ignores it.
+ */
+const val REVEAL_MISSION_KEY = "revealMission"
+
 // ── Navigation actions ──────────────────────────────────────────────────────
 
 @Composable
@@ -583,7 +591,10 @@ open class NavigationActions(private val navController: NavHostController) {
         val event = enterEventOf(UserMode.VOLUNTEER, target.eventId, target.eventTitle)
         eventState(event)[OPEN_DAY_KEY] = target.day
       }
-      is NotificationTarget.Mission -> enterEventOf(target.mode, target.eventId, target.eventTitle)
+      is NotificationTarget.Mission -> {
+        val event = enterEventOf(target.mode, target.eventId, target.eventTitle)
+        eventState(event)[REVEAL_MISSION_KEY] = target.missionId
+      }
       is NotificationTarget.Channel -> {
         val event = enterEventOf(target.mode, target.eventId, target.eventTitle)
         // A team's channel is opened without a name, so its bar shows the team's once read.
