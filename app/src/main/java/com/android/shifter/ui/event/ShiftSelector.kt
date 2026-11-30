@@ -21,6 +21,7 @@ import com.swent.shifter.model.shift.formatShiftHours
 import com.swent.shifter.ui.components.days.eventDays
 import com.swent.shifter.ui.components.shifts.ShiftGrid
 import com.swent.shifter.ui.components.shifts.ShiftGridMode
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -46,16 +47,9 @@ internal fun ShiftSelector(
 ) {
   val colors = MaterialTheme.colorScheme
   val shifts = shiftPicking.shifts
-  val firstDay = shiftPicking.pickableFrom?.let { maxOf(it, event.startAt) } ?: event.startAt
-  // The event's days from the first one offered, widened to the day of each shift so that none is
-  // left out of the grid.
   val days =
-      remember(event, shifts, firstDay, zone) {
-        eventDays(
-            firstDay..event.endAt,
-            shifts.map { it.startAt.atZone(zone).toLocalDate() },
-            zone,
-        )
+      remember(event, shifts, shiftPicking.pickableFrom, zone) {
+        pickingDays(event, shiftPicking, zone)
       }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
@@ -89,16 +83,37 @@ internal fun ShiftSelector(
           onSlot = { onShiftPicked(it.shiftId) },
       )
     }
-    PickedSummary(shiftPicking, zone)
+    PickedSummary(
+        shiftPicking,
+        zone,
+        Modifier.testTag(JoinEventScreenTestTags.SHIFTS_PICKED),
+    )
   }
 }
 
 /**
- * How many shifts are picked and when, back-to-back ones joined. Nothing while none is: the line
- * under Apply already asks for one.
+ * The days of the grid [shiftPicking] is picked in: the event's days from the first one offered,
+ * widened to the day of each shift so that none is left out of the grid.
+ */
+internal fun pickingDays(event: Event, shiftPicking: ShiftPicking, zone: ZoneId): List<LocalDate> {
+  val firstDay = shiftPicking.pickableFrom?.let { maxOf(it, event.startAt) } ?: event.startAt
+  return eventDays(
+      firstDay..event.endAt,
+      shiftPicking.shifts.map { it.startAt.atZone(zone).toLocalDate() },
+      zone,
+  )
+}
+
+/**
+ * How many shifts are picked and when, back-to-back ones joined. Nothing while none is: the caller
+ * asks for one, under Apply or Save.
  */
 @Composable
-private fun PickedSummary(shiftPicking: ShiftPicking, zone: ZoneId) {
+internal fun PickedSummary(
+    shiftPicking: ShiftPicking,
+    zone: ZoneId,
+    modifier: Modifier = Modifier,
+) {
   val picked = shiftPicking.picked
   if (picked.isEmpty()) return
   Text(
@@ -112,6 +127,6 @@ private fun PickedSummary(shiftPicking: ShiftPicking, zone: ZoneId) {
       color = MaterialTheme.colorScheme.primary,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
-      modifier = Modifier.testTag(JoinEventScreenTestTags.SHIFTS_PICKED),
+      modifier = modifier,
   )
 }
