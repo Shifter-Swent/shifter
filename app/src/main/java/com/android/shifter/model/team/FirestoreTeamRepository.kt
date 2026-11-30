@@ -34,8 +34,9 @@ import kotlinx.coroutines.tasks.await
  * one exception is [setManager], which rewrites the list, since the previous manager goes back to
  * it: it does so in a transaction, which Firestore retries when the team changes meanwhile.
  *
- * A volunteer joining a team through [addMember] tells its manager in the same commit, sent by the
- * signed-in user that [auth] gives, the organizer who adds them.
+ * A volunteer joining or leaving a team through [addMember] or [removeMember] tells its manager in
+ * the same commit, sent by the signed-in user that [auth] gives, the organizer who makes the
+ * change. [setManager] changes the members too, but to name a manager, not to move a volunteer.
  */
 class FirestoreTeamRepository(
     private val firestore: FirebaseFirestore,
@@ -189,20 +190,33 @@ class FirestoreTeamRepository(
 
   /**
    * Firestore refuses to update a missing document with `NOT_FOUND`, reported as
-   * [TeamRepositoryException.NotFound], the batch below included: a removal from a team that is
-   * gone still fails, and deletes nothing.
+   * [TeamRepositoryException.NotFound], the transaction below included: a removal from a team that
+   * is gone still fails, and deletes nothing.
    *
-   * A batch rather than a plain update, so the position the volunteer shared with this team's
-   * manager goes out together with their membership (#305) instead of in a second write that an
-   * offline device or a killed app would never make. It needs no read, so no transaction either.
+   * One commit, so the position the volunteer shared with this team's manager goes out together
+   * with their membership instead of in a second write that a killed app would never make. A
+   * transaction, because whether the volunteer really leaves, and so whether their manager is told,
+   * depends on the members the write lands on: unlike the batch it replaces, it needs a connection,
+   * so an offline removal now fails instead of landing on reconnection.
    */
   override suspend fun removeMember(eventId: String, teamId: String, userId: String) {
+    val senderId = signedInUserId()
     translatingErrors {
       val document = teamDocument(eventId, teamId)
-      val batch = firestore.batch()
-      batch.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
-      batch.delete(liveLocationOf(document, userId))
-      batch.commit().await()
+      val change = teamChangeOf(firestore, eventId, senderId, userId)
+      firestore
+          .runTransaction { transaction ->
+            val team = transaction.get(document)
+            // Someone who is not a member leaves nothing, so nothing is told; a team that is gone
+            // has no members either, and the update below still fails with NOT_FOUND.
+            if (team.hasMember(userId)) {
+              change.tell(transaction, team, NotificationData.Value.LEFT)
+            }
+            transaction.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
+            transaction.delete(liveLocationOf(document, userId))
+            null
+          }
+          .await()
     }
   }
 

@@ -672,7 +672,7 @@ can only be deleted once its volunteer is no longer a participant, and never onc
     |---|---|---|
     | `MembershipRequestRepository.withdraw` | the volunteer | one transaction, with the request and `memberIds` |
     | `MembershipRequestRepository.reject` of an accepted volunteer | the organizer | the same transaction as the status and `memberIds` |
-    | `TeamRepository.removeMember` | the organizer | one batch, with the `memberIds` update |
+    | `TeamRepository.removeMember` | the organizer | one transaction, with the `memberIds` update |
     | `TeamRepository.setManager`, appointing a member | the organizer | the same transaction that rewrites `memberIds` |
 
     `delete` is therefore allowed to the volunteer **and** to the event's organizer: a removal the
