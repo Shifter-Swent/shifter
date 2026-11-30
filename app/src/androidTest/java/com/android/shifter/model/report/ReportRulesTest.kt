@@ -262,8 +262,9 @@ class ReportRulesTest {
     assertDenied("still open") {
       ref.update(handled() + (ReportSchema.STATUS to ReportSchema.OPEN)).await()
     }
+    // The member reported it as SPAM: writing the same value again changes nothing.
     assertDenied("another reason") {
-      ref.update(handled() + (ReportSchema.REASON to "SPAM")).await()
+      ref.update(handled() + (ReportSchema.REASON to "HARASSMENT")).await()
     }
     assertDenied("another text") { ref.update(handled() + (ReportSchema.TEXT to "Hi")).await() }
 
