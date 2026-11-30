@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.membership
 
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -668,15 +669,16 @@ class MembershipRequestRepositoryFirestore(
             }
 
     /**
-     * This mission as one line of a notification, or null when its times cannot be read: a
-     * malformed mission still leaves the volunteer, rather than failing their move over the wording
-     * of a notification.
+     * This mission as one line of a notification, or null when its times are missing or of another
+     * type: a malformed mission still leaves the volunteer, rather than failing their move over the
+     * wording of a notification. Read with a safe cast for the same reason, as the mappers do,
+     * since the typed getters raise a bare Firebase failure on a field of another type.
      */
     private fun DocumentSnapshot.toMissionLine(): MissionLine? {
-      val startAt = getTimestamp(MissionSchema.START_AT)?.toInstant() ?: return null
-      val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return null
-      return if (endAt.isBefore(startAt)) null
-      else MissionLine(id, getString(MissionSchema.TITLE).orEmpty(), startAt, endAt)
+      val startAt = (get(MissionSchema.START_AT) as? Timestamp)?.toInstant() ?: return null
+      val endAt = (get(MissionSchema.END_AT) as? Timestamp)?.toInstant() ?: return null
+      val title = get(MissionSchema.TITLE) as? String
+      return if (endAt.isBefore(startAt)) null else MissionLine(id, title.orEmpty(), startAt, endAt)
     }
 
     private inline fun <T> translatingErrors(block: () -> T): T =

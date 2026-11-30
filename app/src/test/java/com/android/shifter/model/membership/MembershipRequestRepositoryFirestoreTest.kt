@@ -44,6 +44,8 @@ class MembershipRequestRepositoryFirestoreTest {
   private val location = mockk<DocumentReference>()
   private val managerEntry = mockk<DocumentReference>()
   private val shifts = mockk<CollectionReference>()
+  private val event = mockk<DocumentReference>()
+  private val publicProfile = mockk<DocumentReference>()
   private val auth =
       mockk<FirebaseAuth> {
         every { currentUser } returns mockk<FirebaseUser> { every { uid } returns "organizer" }
@@ -60,7 +62,6 @@ class MembershipRequestRepositoryFirestoreTest {
   @Before
   fun setUp() {
     val events = mockk<CollectionReference>()
-    val event = mockk<DocumentReference>()
     val group = mockk<Query>()
     val participantCollection = mockk<CollectionReference>()
     every { db.collection("eventParticipants") } returns participantCollection
@@ -84,14 +85,17 @@ class MembershipRequestRepositoryFirestoreTest {
     every { requests.document(request.userId) } returns ref
     // What a decision reads before its commit, for the notification of a team's change.
     every { event.get() } returns
-        Tasks.forResult(mockk<DocumentSnapshot> { every { getString("title") } returns "Festival" })
+        Tasks.forResult(
+            mockk<DocumentSnapshot>().also { every { it.get("title") } returns "Festival" }
+        )
     val publicProfiles = mockk<CollectionReference>()
-    val publicProfile = mockk<DocumentReference>()
     every { db.collection("publicProfiles") } returns publicProfiles
     every { publicProfiles.document(request.userId) } returns publicProfile
     every { publicProfile.get() } returns
         Tasks.forResult(
-            mockk<DocumentSnapshot> { every { getString("displayName") } returns "Alice Martin" }
+            mockk<DocumentSnapshot>().also {
+              every { it.get("displayName") } returns "Alice Martin"
+            }
         )
     // The volunteer is in no shift: the emulator tests cover the shifts.
     val shiftsListing = mockk<Query>()
@@ -284,6 +288,11 @@ class MembershipRequestRepositoryFirestoreTest {
     every { transaction.get(ref) } returns statusSnapshot("ACCEPTED", request.teamId)
     every { transaction.get(team) } returns
         teamSnapshot(exists = true, memberIds = listOf(request.userId))
+    // The title and the name a notification would carry are stored as numbers here: what it shows
+    // is read with a safe cast, so a malformed field leaves it poorer and never refuses the
+    // withdrawal, which the typed getters would.
+    every { event.get() } returns Tasks.forResult(malformedField("title"))
+    every { publicProfile.get() } returns Tasks.forResult(malformedField("displayName"))
     mockkStatic(FieldValue::class) {
       every { FieldValue.arrayRemove(request.userId) } returns removal
       repository.withdraw("event", request.userId)
@@ -597,6 +606,10 @@ class MembershipRequestRepositoryFirestoreTest {
     verify { transaction.set(managerEntry, mapOf("teamIds" to removal), SetOptions.merge()) }
   }
 
+  /** A document whose [field] holds a number, where a notification expects a string. */
+  private fun malformedField(field: String): DocumentSnapshot =
+      mockk<DocumentSnapshot>().also { every { it.get(field) } returns 1 }
+
   private fun teamSnapshot(
       exists: Boolean,
       managerId: String? = null,
@@ -604,7 +617,9 @@ class MembershipRequestRepositoryFirestoreTest {
   ): DocumentSnapshot =
       mockk<DocumentSnapshot>().also {
         every { it.exists() } returns exists
+        // leaveTeam and rejoin read it with the typed getter, a notification with a safe cast.
         every { it.getString("managerId") } returns managerId
+        every { it.get("managerId") } returns managerId
         every { it.get("memberIds") } returns memberIds
       }
 

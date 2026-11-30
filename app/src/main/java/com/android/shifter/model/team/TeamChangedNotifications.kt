@@ -18,6 +18,14 @@ import kotlinx.coroutines.tasks.await
  * volunteers in and out of a team, and both tell its manager in the same commit as the change.
  */
 
+/**
+ * The non-blank string stored in [field], or null when it is absent, blank or of another type: what
+ * a notification shows must never refuse the change it tells, which the mappers' strict
+ * [com.swent.shifter.model.firestore.optionalString] and the typed getters would.
+ */
+private fun DocumentSnapshot.shownString(field: String): String? =
+    (get(field) as? String)?.takeIf { it.isNotBlank() }
+
 /** Whether [userId] is one of the members stored in this team, which its manager never is. */
 internal fun DocumentSnapshot.hasMember(userId: String): Boolean =
     (get(TeamSchema.MEMBER_IDS) as? List<*>).orEmpty().contains(userId)
@@ -57,12 +65,12 @@ internal class TeamChange(
       change: String,
       missions: List<MissionLine> = emptyList(),
   ) {
-    val managerId = team.getString(TeamSchema.MANAGER_ID)?.takeIf { it.isNotBlank() } ?: return
+    val managerId = team.shownString(TeamSchema.MANAGER_ID) ?: return
     val data =
         mapOf(
             NotificationData.Key.CHANGE to change,
             NotificationData.Key.TEAM_ID to team.id,
-            NotificationData.Key.TEAM_NAME to team.getString(TeamSchema.NAME).orEmpty(),
+            NotificationData.Key.TEAM_NAME to team.shownString(TeamSchema.NAME).orEmpty(),
         ) +
             listOfNotNull(
                 userName?.let { NotificationData.Key.USER_NAME to it },
@@ -88,8 +96,9 @@ internal class TeamChange(
  * carry: the title of the event, and the volunteer's name, the only thing their public profile
  * holds and all a manager needs to recognise them.
  *
- * An event whose title cannot be read, and a volunteer with no name on show, still have the manager
- * told of the change: neither fails it over the wording of a notification.
+ * A title or a name that is missing, blank or of another type leaves the notification poorer and
+ * tells the manager all the same. A read that fails, offline or refused, fails the change it goes
+ * with, as every read its commit depends on does.
  */
 internal suspend fun teamChangeOf(
     db: FirebaseFirestore,
@@ -101,8 +110,8 @@ internal suspend fun teamChangeOf(
   val profile = db.collection(PUBLIC_PROFILES_COLLECTION).document(userId).get().await()
   return TeamChange(
       eventId = eventId,
-      eventTitle = event.getString(EventSchema.TITLE).orEmpty(),
+      eventTitle = event.shownString(EventSchema.TITLE).orEmpty(),
       senderId = senderId,
-      userName = profile.getString(DISPLAY_NAME)?.takeIf { it.isNotBlank() },
+      userName = profile.shownString(DISPLAY_NAME),
   )
 }
