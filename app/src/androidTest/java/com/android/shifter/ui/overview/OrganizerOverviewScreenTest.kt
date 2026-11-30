@@ -25,6 +25,9 @@ import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.mission.AssigneeSelection
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifter_success
+import com.swent.shifter.ui.theme.shifter_warning
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -364,6 +367,31 @@ class OrganizerOverviewScreenTest {
     showSlot(Instant.parse("2027-06-20T22:00:00Z"), Instant.parse("2027-06-21T02:00:00Z"))
 
     compose.onNodeWithText("Sun 20 Jun 22:00 – Mon 21 Jun 02:00 · Logistics").assertIsDisplayed()
+  }
+
+  private fun mission(completed: Boolean, needed: Int, assignees: List<String>) =
+      OverviewMission(
+          "m1",
+          "Set up",
+          "logistics",
+          completed,
+          now,
+          now.plus(HOUR),
+          needed,
+          assignees,
+      )
+
+  @Test
+  fun missionTone_showsWhatAMissionStillNeeds() {
+    assertEquals(shifter_mutedText, missionTone(mission(false, 3, emptyList())))
+    assertEquals(shifter_warning, missionTone(mission(false, 3, listOf("ana"))))
+    assertEquals(shifter_success, missionTone(mission(false, 1, listOf("ana"))))
+  }
+
+  @Test
+  fun missionTone_ofACompletedMission_isGreyWhateverItsPeople() {
+    assertEquals(shifter_mutedText, missionTone(mission(true, 3, listOf("ana"))))
+    assertEquals(shifter_mutedText, missionTone(mission(true, 1, listOf("ana"))))
   }
 
   @Test

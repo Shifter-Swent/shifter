@@ -536,9 +536,17 @@ private fun staffingOf(mission: OverviewMission): Staffing =
     }
 
 /**
+ * The colour of a mission's count and status, and of its border when amber: grey once it is
+ * completed, as amber and green call for people or say none are needed, which no longer applies.
+ */
+internal fun missionTone(mission: OverviewMission): Color =
+    if (mission.isCompleted) shifter_mutedText else staffingOf(mission).color
+
+/**
  * A mission of the [day] shown: its title, slot and team, how many people it has, a chip per person
  * on it, named from [names], then how many spots are open, with Assign. A mission with some people
- * but not all has its count and border in amber. Tapping it opens its form, unless it is completed.
+ * but not all has its count and border in amber. A completed one keeps its count and status in
+ * grey, as there is nothing left to staff, and does not open its form when tapped.
  */
 @Composable
 private fun MissionCard(
@@ -562,6 +570,7 @@ private fun MissionCard(
     }
   }
   val staffing = staffingOf(mission)
+  val tone = missionTone(mission)
   RoundedCard(
       modifier =
           Modifier.bringIntoViewRequester(bringIntoView)
@@ -574,23 +583,25 @@ private fun MissionCard(
                   onClick = onEdit,
               )
               .testTag(OrganizerOverviewScreenTestTags.mission(mission.id)),
-      borderColor =
-          if (staffing == Staffing.OPEN) shifter_warning else MaterialTheme.colorScheme.outline,
+      borderColor = if (tone == shifter_warning) tone else MaterialTheme.colorScheme.outline,
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      MissionHeading(mission, teamName, staffing, day, zone)
+      MissionHeading(mission, teamName, tone, day, zone)
       if (mission.assigneeIds.isNotEmpty()) MissionPeople(mission, names)
-      MissionFooter(mission, staffing, onAssign)
+      MissionFooter(mission, staffing, tone, onAssign)
     }
   }
 }
 
-/** The mission's title, slot and team, and whether it is completed; its count on the right. */
+/**
+ * The mission's title, slot and team, and whether it is completed; its count on the right, in
+ * [tone].
+ */
 @Composable
 private fun MissionHeading(
     mission: OverviewMission,
     teamName: String?,
-    staffing: Staffing,
+    tone: Color,
     day: LocalDate,
     zone: ZoneId,
 ) {
@@ -639,7 +650,7 @@ private fun MissionHeading(
         text = stringResource(R.string.mission_count, assigned, mission.volunteersNeeded),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = staffing.color,
+        color = tone,
         modifier =
             Modifier.semantics { contentDescription = description }
                 .testTag(OrganizerOverviewScreenTestTags.assignedCount(mission.id)),
@@ -667,7 +678,12 @@ private fun MissionPeople(mission: OverviewMission, names: Map<String, String?>)
 
 /** How many spots are open, in the colour of the count, then Assign. */
 @Composable
-private fun MissionFooter(mission: OverviewMission, staffing: Staffing, onAssign: () -> Unit) {
+private fun MissionFooter(
+    mission: OverviewMission,
+    staffing: Staffing,
+    tone: Color,
+    onAssign: () -> Unit,
+) {
   Row(verticalAlignment = Alignment.CenterVertically) {
     val open = mission.volunteersNeeded - mission.assigneeIds.size
     Text(
@@ -679,7 +695,7 @@ private fun MissionFooter(mission: OverviewMission, staffing: Staffing, onAssign
             },
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = staffing.color,
+        color = tone,
         modifier = Modifier.weight(1f).testTag(OrganizerOverviewScreenTestTags.status(mission.id)),
     )
     TextButton(
