@@ -28,7 +28,13 @@ class DeviceNotifications(context: Context, repositories: RepositoryProvider) {
           inbox = repositories.notificationInbox,
           preferences = repositories.notificationPreferences,
           users = repositories.userRepository,
-          formats = listOf(MissionAssignedFormat(), MissionChangedFormat(), TeamChangedFormat()),
+          formats =
+              listOf(
+                  MissionAssignedFormat(),
+                  MissionChangedFormat(),
+                  TeamChangedFormat(),
+                  AnnouncementFormat(),
+              ),
           checks =
               listOf(
                   OpenSpots(repositories.eventRepository, repositories.missionRepository, texts),

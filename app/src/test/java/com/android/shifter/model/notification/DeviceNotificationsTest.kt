@@ -131,6 +131,22 @@ class DeviceNotificationsTest {
   }
 
   @Test
+  fun handleInbox_showsAnAnnouncement_inTheStatusBar() = runTest {
+    inbox.deliver(
+        listOf(VOLUNTEER),
+        NotificationKind.ANNOUNCEMENT,
+        "e4",
+        "Summer Festival",
+        ORGANIZER,
+        mapOf(Key.CHANNEL to "GENERAL", Key.PREVIEW to "Gates open at 18:00."),
+    )
+
+    DeviceNotifications(context, repositories).engine.handleInbox(VOLUNTEER, NOW)
+
+    assertTrue("ANNOUNCEMENT:e4/GENERAL" in manager.activeNotifications.map { it.tag })
+  }
+
+  @Test
   fun runChecks_showsAVolunteerMissingTheirCheckIn_inTheStatusBar() = runTest {
     val missionId = createMissedMission()
 
