@@ -1,0 +1,115 @@
+# Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+name: Build release bundle
+
+# Builds the app bundle (AAB) signed with the upload key, to upload to the Play Console (#687).
+# Run it by hand from the Actions tab; the upload key's secrets live in the `release` environment,
+# whose reviewer approves each run.
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "versionCode, higher than every bundle uploaded to Play before"
+        required: true
+        type: number
+
+# The job only reads the repository
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Signed release bundle
+    runs-on: ubuntu-latest
+    environment: release
+
+    env:
+      AAB: app/build/outputs/bundle/release/app-release.aab
+      VERSION_CODE: ${{ inputs.version_code }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Grant execute permission for gradlew
+        run: |
+          chmod +x ./gradlew
+
+      # A secret that is not set reads as empty: stop at once, naming it
+      - name: Check the secrets
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_CERT_SHA256: ${{ vars.UPLOAD_CERT_SHA256 }}
+        run: |
+          for name in LOCAL_PROPERTIES UPLOAD_KEYSTORE_BASE64 UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_ALIAS UPLOAD_CERT_SHA256; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the release environment"
+              exit 1
+            fi
+          done
+
+      # local.properties holds MAPS_API_KEY, without which the map stays grey; the keystore goes to
+      # the runner's temporary folder, outside the repository
+      - name: Decode secrets
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          echo "$LOCAL_PROPERTIES" | base64 --decode > ./local.properties
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+
+      # -Pshifter.release=true makes Gradle fail on any missing value instead of building an
+      # unsigned bundle. The passwords only go through the environment, never the command line
+      - name: Build the bundle
+        env:
+          SHIFTER_UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.jks
+          SHIFTER_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          SHIFTER_UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: |
+          ./gradlew bundleRelease -Pshifter.release=true -Pshifter.versionCode="$VERSION_CODE"
+
+      # jarsigner exits 0 on an unsigned file too, so its message is checked; the fingerprint then
+      # proves the bundle was signed with our upload key and not another one
+      - name: Check the signature
+        env:
+          UPLOAD_CERT_SHA256: ${{ vars.UPLOAD_CERT_SHA256 }}
+        run: |
+          if ! jarsigner -verify "$AAB" | grep -q "jar verified."; then
+            echo "::error::The bundle is not signed"
+            exit 1
+          fi
+          normalize() { tr -d ' ' | tr 'a-f' 'A-F'; }
+          actual=$(keytool -J-Duser.language=en -printcert -jarfile "$AAB" | grep -m1 "SHA256:" | sed 's/.*SHA256://' | normalize)
+          expected=$(printf '%s' "$UPLOAD_CERT_SHA256" | normalize)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The bundle is signed with $actual, not the upload key $expected"
+            exit 1
+          fi
+
+      # The mapping turns the crash traces of this exact bundle back into readable code: upload it to
+      # the Play Console with the bundle
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: shifter-release-${{ inputs.version_code }}
+          path: |
+            ${{ env.AAB }}
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Remove the keystore
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/upload.jks" ./local.properties
