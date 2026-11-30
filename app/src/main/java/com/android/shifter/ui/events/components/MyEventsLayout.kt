@@ -43,6 +43,7 @@ import com.swent.shifter.ui.events.MyEventsUiState
  *
  * @param cardAction the action link of each card, or null to hide it.
  * @param cardOpen what tapping each card does, or null for a card that cannot be opened.
+ * @param cardChangeShifts what the Change my shifts button of each card does, or null to hide it.
  * @param onRefresh reloads the cards when the list, or its message, is pulled down.
  * @param snackbarHost shown above the floating buttons, e.g. to confirm a request just sent.
  */
@@ -55,6 +56,7 @@ fun MyEventsLayout(
     cardAction: (EventCardUi) -> EventCardAction?,
     modifier: Modifier = Modifier,
     cardOpen: (EventCardUi) -> (() -> Unit)? = { null },
+    cardChangeShifts: (EventCardUi) -> (() -> Unit)? = { null },
     subtitle: String? = null,
     onRefresh: () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
@@ -120,7 +122,12 @@ fun MyEventsLayout(
                   modifier = Modifier.fillMaxSize().testTag(MyEventsTestTags.EVENT_LIST),
               ) {
                 items(state.visibleEvents, key = { it.id }) { card ->
-                  EventCard(card = card, action = cardAction(card), onOpen = cardOpen(card))
+                  EventCard(
+                      card = card,
+                      action = cardAction(card),
+                      onOpen = cardOpen(card),
+                      onChangeShifts = cardChangeShifts(card),
+                  )
                 }
               }
         }

@@ -77,6 +77,7 @@ import com.swent.shifter.ui.events.StaffEventsLoader
 import com.swent.shifter.ui.events.StaffEventsViewModel
 import com.swent.shifter.ui.events.avatarInitial
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
+import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.location.LiveLocationPublishing
 import com.swent.shifter.ui.location.LocalLocationSharing
@@ -302,11 +303,22 @@ private fun ShifterNavGraph(
                             ),
                     )
             )
+        val changeShiftsViewModel: ChangeShiftsViewModel =
+            viewModel(
+                factory =
+                    ChangeShiftsViewModel.factory(
+                        repositories.eventRepository,
+                        repositories.membershipRequestRepository,
+                        repositories.shiftRepository,
+                        currentUserId,
+                    )
+            )
         RefreshOnReturn(viewModel)
         val snackbarHostState = remember { SnackbarHostState() }
         RequestSentSnackbar(entry.savedStateHandle, snackbarHostState)
         StaffEventsScreen(
             viewModel = viewModel,
+            changeShiftsViewModel = changeShiftsViewModel,
             avatarInitial = remember { avatarInitial(auth.currentUser()) },
             onOpenEvent = { card -> nav.enterEvent(VolunteerEvent(card.id, card.title)) },
             onScanQrClick = { nav.navigateTo(Volunteer.QrApply) },

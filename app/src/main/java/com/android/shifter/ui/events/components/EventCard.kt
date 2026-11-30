@@ -3,6 +3,7 @@ package com.swent.shifter.ui.events.components
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,13 +13,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -66,6 +70,8 @@ data class EventCardAction(val type: EventCardActionType, val onClick: () -> Uni
  *   and a semantics action rather than a [clickable], which would merge the labels of the card into
  *   one node and take the pill and the action link off the accessibility tree; the ripple is added
  *   on its own, as an indication carries no semantics.
+ * @param onChangeShifts what the full-width Change my shifts button under the footer does, or null
+ *   to hide it, as on every card but a pending application with shifts (#601).
  */
 @Composable
 fun EventCard(
@@ -73,6 +79,7 @@ fun EventCard(
     action: EventCardAction?,
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
+    onChangeShifts: (() -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(16.dp)
@@ -148,6 +155,37 @@ fun EventCard(
         )
       }
     }
+
+    if (onChangeShifts != null) {
+      ChangeShiftsButton(onChangeShifts, Modifier.testTag(MyEventsTestTags.changeShifts(card.id)))
+    }
+  }
+}
+
+/** The outlined, full-width "Change my shifts" button of a pending card, with its clock. */
+@Composable
+private fun ChangeShiftsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  OutlinedButton(
+      onClick = onClick,
+      shape = RoundedCornerShape(10.dp),
+      border = BorderStroke(1.dp, colors.outlineVariant),
+      contentPadding = PaddingValues(horizontal = 12.dp),
+      modifier = modifier.fillMaxWidth().height(36.dp),
+  ) {
+    Icon(
+        painter = painterResource(R.drawable.ic_clock),
+        contentDescription = null,
+        tint = colors.primary,
+        modifier = Modifier.size(16.dp),
+    )
+    Text(
+        text = stringResource(R.string.my_events_change_shifts),
+        color = colors.primary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 6.dp),
+    )
   }
 }
 

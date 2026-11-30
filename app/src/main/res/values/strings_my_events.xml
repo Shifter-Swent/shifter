@@ -26,4 +26,17 @@
     <string name="my_events_create_event">Create my event</string>
     <string name="my_events_load_error">Could not load your events</string>
     <string name="my_events_withdraw_error">Could not withdraw from the event. Please try again.</string>
+    <!-- Change my shifts (#601) -->
+    <string name="my_events_change_shifts">Change my shifts</string>
+    <string name="change_shifts_title_loading">Your shifts</string>
+    <string name="change_shifts_title">Your shifts at %1$s</string>
+    <string name="change_shifts_subtitle">You can change them until the organizer answers.</string>
+    <string name="change_shifts_pick_a_shift">Pick at least one shift to save.</string>
+    <string name="change_shifts_save">Save my shifts</string>
+    <string name="change_shifts_load_error">Could not load your shifts. Please try again.</string>
+    <string name="change_shifts_no_longer_pending">The organizer has answered your application: your shifts can no longer change.</string>
+    <string name="change_shifts_event_ended">The event has ended: your shifts can no longer change.</string>
+    <string name="change_shifts_no_shifts">This event has no shifts to pick.</string>
+    <string name="change_shifts_save_error">Could not save your shifts. Please try again.</string>
+    <string name="change_shifts_shift_closed">The organizer just closed a shift you picked. Check your shifts and save again.</string>
 </resources>

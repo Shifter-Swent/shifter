@@ -84,6 +84,23 @@ class EventCardMapperTest {
   }
 
   @Test
+  fun staffCard_withShifts_canChangeThemOnlyWhilePending() {
+    val pending = testEvent().toStaffCard(PENDING, manages = false, now, zone, pickedShifts = true)
+    assertTrue(pending.canChangeShifts)
+
+    val accepted =
+        testEvent().toStaffCard(ACCEPTED, manages = false, now, zone, pickedShifts = true)
+    assertFalse(accepted.canChangeShifts)
+
+    val rejected =
+        testEvent().toStaffCard(REJECTED, manages = false, now, zone, pickedShifts = true)
+    assertFalse(rejected.canChangeShifts)
+
+    val withoutShifts = testEvent().toStaffCard(PENDING, manages = false, now, zone)
+    assertFalse(withoutShifts.canChangeShifts)
+  }
+
+  @Test
   fun staffCard_ofSomeoneManagingATeam_namesThemTheManagerEvenOnceItIsOver() {
     val manager = testEvent().toStaffCard(ACCEPTED, manages = true, now, zone)
     assertEquals(EventBadge.CONFIRMED, manager.badge)

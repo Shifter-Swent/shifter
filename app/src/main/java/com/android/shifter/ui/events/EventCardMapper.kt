@@ -36,17 +36,21 @@ internal fun Event.toOrganizerCard(now: Instant, zone: ZoneId): EventCardUi {
  *
  * @param manages whether they manage one of the teams of the event, which names their role; an
  *   event that is over keeps it, since they did manage it.
+ * @param pickedShifts whether the application names shifts: while it is pending, they can be
+ *   changed. An application to an event with shifts always names one, so one without names none.
  */
 internal fun Event.toStaffCard(
     status: MembershipRequestStatus,
     manages: Boolean,
     now: Instant,
     zone: ZoneId,
+    pickedShifts: Boolean = false,
 ): EventCardUi {
   val role = if (manages) EventCardFooter.MANAGER else EventCardFooter.VOLUNTEER
   return when {
     status == MembershipRequestStatus.PENDING ->
         toCard(EventBadge.PENDING_APPROVAL, EventCardFooter.AWAITING_APPROVAL, zone)
+            .copy(canChangeShifts = pickedShifts)
     status == MembershipRequestStatus.REJECTED ->
         toCard(EventBadge.REJECTED, EventCardFooter.DECLINED, zone)
     isOver(this, now) -> toCard(EventBadge.ENDED, role, zone)
