@@ -90,6 +90,29 @@ class DeviceNotificationsTest {
   }
 
   @Test
+  fun handleInbox_showsATeamChange_inTheStatusBar() = runTest {
+    val delivered =
+        inbox
+            .deliver(
+                listOf(MANAGER),
+                NotificationKind.TEAM_CHANGED,
+                "e3",
+                "Summer Festival",
+                ORGANIZER,
+                mapOf(
+                    Key.CHANGE to Value.JOINED,
+                    Key.USER_NAME to "Alice Martin",
+                    Key.TEAM_NAME to "Bar",
+                ),
+            )
+            .single()
+
+    DeviceNotifications(context, repositories).engine.handleInbox(MANAGER, NOW)
+
+    assertTrue("TEAM_CHANGED:${delivered.id}" in manager.activeNotifications.map { it.tag })
+  }
+
+  @Test
   fun runChecks_inANewProcess_remembersWhatWasShown() = runTest {
     createShortMission()
     DeviceNotifications(context, repositories).engine.runChecks(ORGANIZER, NOW)
@@ -137,6 +160,7 @@ class DeviceNotificationsTest {
   private companion object {
     const val ORGANIZER = "organizer"
     const val VOLUNTEER = "volunteer"
+    const val MANAGER = "manager"
     val NOW: Instant = Instant.parse("2026-11-27T08:00:00Z")
   }
 }
