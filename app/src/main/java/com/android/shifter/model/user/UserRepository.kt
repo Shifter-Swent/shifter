@@ -30,6 +30,10 @@ interface UserRepository {
    * `null`, the mode is left as it is.
    *
    * A newly created profile has [User.createdAt] set to `null`, since the server sets the date.
+   *
+   * @throws UserRepositoryException.DeletionInProgress when the account started being deleted: the
+   *   public profile is a tombstone, so no profile is written and the account is not taken for a
+   *   new one.
    */
   suspend fun getOrCreateUser(
       uid: String,

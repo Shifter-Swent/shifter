@@ -65,8 +65,13 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         db.runTransaction { transaction ->
               // A transaction reads everything before it writes.
               val stored = transaction.get(ref).takeIf { it.exists() }
-              val hasPublicProfile = transaction.get(publicRef).exists()
-              if (stored == null) {
+              val publicProfile = transaction.get(publicRef)
+              val hasPublicProfile = publicProfile.exists()
+              if (publicProfile.optionalBoolean(PUBLIC_PROFILE_ENTITY, DELETED) == true) {
+                // The account is being deleted: the rules refuse a profile again, and signing in
+                // must not turn it into a new one. The caller offers to finish the deletion.
+                Result.failure(UserRepositoryException.DeletionInProgress())
+              } else if (stored == null) {
                 Result.success(
                     transaction.createUser(
                         ref,
@@ -80,7 +85,9 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
               }
             }
             .await()
-    profile.getOrElse { throw UserRepositoryException.Unknown(it) }
+    profile.getOrElse {
+      throw it as? UserRepositoryException ?: UserRepositoryException.Unknown(it)
+    }
   }
 
   /**

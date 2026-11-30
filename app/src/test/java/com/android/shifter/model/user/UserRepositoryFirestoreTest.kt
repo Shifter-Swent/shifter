@@ -276,6 +276,23 @@ class UserRepositoryFirestoreTest {
   }
 
   @Test
+  fun getOrCreateUser_withATombstone_failsAsDeletionInProgressAndWritesNothing() = runTest {
+    // The deletion was started and never finished, so the private profile is gone. Signing in must
+    // not write it again, nor treat the account as a new one.
+    stored(null)
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
+
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is UserRepositoryException.DeletionInProgress)
+    verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+    verify(exactly = 0) { transaction.update(any(), any<Map<String, Any>>()) }
+  }
+
+  @Test
   fun getPublicProfile_ofATombstone_readsItAsDeleted() = runTest {
     storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
 
