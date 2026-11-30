@@ -18,7 +18,6 @@ import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import java.time.Duration
 import java.time.Instant
-import kotlinx.coroutines.flow.first
 
 /**
  * How long after its start a volunteer still not checked in to their mission is told. Also written
@@ -114,7 +113,9 @@ class MissedCheckIn(
       mission.assigneeIds.forEach { seen.forget(missedKey(mission.id, it)) }
       return emptyList()
     }
-    val missing = mission.missingAssignees(checkIns.observeCheckIns(event.id, mission.id).first())
+    // Read once, from the server when it is reachable: a listener's first snapshot may be an older
+    // copy on this phone, missing a volunteer who checked in on their own phone since.
+    val missing = mission.missingAssignees(checkIns.getCheckIns(event.id, mission.id))
     // Forgetting early can at worst tell a volunteer twice, never lose one.
     (mission.assigneeIds - missing.toSet()).forEach { seen.forget(missedKey(mission.id, it)) }
     return missing

@@ -49,6 +49,15 @@ interface CheckInRepository {
   fun observeCheckIns(eventId: String, missionId: String): Flow<List<CheckIn>>
 
   /**
+   * The check-ins of the mission [missionId] of [eventId], read once: from the backend when it can
+   * be reached, so a check-in made on another phone since is counted, else from what this device
+   * has, its check-ins not sent yet included and marked [CheckIn.pending]. Empty when nobody is
+   * checked in. Unlike the first value of [observeCheckIns], it is never an older copy kept on the
+   * device while the backend can be reached.
+   */
+  suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn>
+
+  /**
    * Emits the check-ins of [userId] to every mission of [eventId], then again each time one is
    * added, so Planning can show which missions are done and automatic check-in never tries the same
    * mission twice. Emits an empty list when they have none.

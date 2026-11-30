@@ -27,8 +27,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -324,9 +322,9 @@ class MissedCheckInTest {
     val second = createMission(startAt = now - Duration.ofMinutes(30), title = "Clean the tables")
     val failing =
         object : CheckInRepository by checkInRepository {
-          override fun observeCheckIns(eventId: String, missionId: String): Flow<List<CheckIn>> =
-              if (missionId == second.id) flow { throw IOException("offline") }
-              else checkInRepository.observeCheckIns(eventId, missionId)
+          override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> =
+              if (missionId == second.id) throw IOException("offline")
+              else checkInRepository.getCheckIns(eventId, missionId)
         }
 
     val result = runCatching { check(checkIns = failing).run(MANAGER, now, seen) }

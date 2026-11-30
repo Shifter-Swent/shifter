@@ -72,6 +72,20 @@ class FirestoreCheckInRepository(
       observe(checkInsOf(eventId, missionId)) { it }
 
   /**
+   * A plain `get()`: its default source waits for the server when it is reachable and falls back to
+   * the cache offline, pending writes included. A listener's first snapshot, by contrast, may come
+   * from the cache while online, before the server has answered.
+   */
+  override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> {
+    val snapshot = translatingErrors { checkInsOf(eventId, missionId).get().await() }
+    return try {
+      snapshot.toCheckIns()
+    } catch (e: IllegalStateException) {
+      throw CheckInRepositoryException.Unknown(e)
+    }
+  }
+
+  /**
    * Queries the `checkIns` collection group, the only way to reach every mission at once, then
    * keeps the check-ins of [eventId] here: filtering on the path in the query would need a
    * composite index, and a volunteer only has a handful of check-ins. `firestore.rules` only allow

@@ -110,6 +110,11 @@ class FakeCheckInRepository(
     it.matches(eventId, missionId)
   }
 
+  override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> {
+    failure?.let { throw it }
+    return state.value.filter { it.matches(eventId, missionId) }
+  }
+
   override fun observeMyCheckIns(eventId: String, userId: String): Flow<List<CheckIn>> = observe {
     it.eventId == eventId && it.userId == userId
   }
