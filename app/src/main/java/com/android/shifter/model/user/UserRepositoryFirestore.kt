@@ -67,7 +67,16 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
               val stored = transaction.get(ref).takeIf { it.exists() }
               val publicProfile = transaction.get(publicRef)
               val hasPublicProfile = publicProfile.exists()
-              if (publicProfile.optionalBoolean(PUBLIC_PROFILE_ENTITY, DELETED) == true) {
+              // Guarded around this pure read alone, as the stored profile is: a malformed flag is
+              // a schema problem, reported as one rather than thrown raw. An IllegalStateException
+              // caught around an await() could be a coroutine cancellation instead.
+              val deleted =
+                  try {
+                    publicProfile.optionalBoolean(PUBLIC_PROFILE_ENTITY, DELETED)
+                  } catch (e: IllegalStateException) {
+                    return@runTransaction Result.failure<User>(e)
+                  }
+              if (deleted == true) {
                 // The account is being deleted: the rules refuse a profile again, and signing in
                 // must not turn it into a new one. The caller offers to finish the deletion.
                 Result.failure(UserRepositoryException.DeletionInProgress())

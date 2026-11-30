@@ -293,6 +293,23 @@ class UserRepositoryFirestoreTest {
   }
 
   @Test
+  fun getOrCreateUser_withAMalformedDeletedFlag_reportsItAsUnknown() = runTest {
+    // A malformed flag is a schema problem like any other, not a reason to sign the user in as a
+    // new one, and not a raw IllegalStateException for the caller to make sense of.
+    stored(null)
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Ada", DELETED to "yes"))
+
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is UserRepositoryException.Unknown)
+    assertTrue(thrown!!.cause is IllegalStateException)
+    verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+  }
+
+  @Test
   fun getPublicProfile_ofATombstone_readsItAsDeleted() = runTest {
     storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
 
