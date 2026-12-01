@@ -395,6 +395,14 @@ service cloud.firestore {
           && (resource == null
               || (resource.data.status != 'REJECTED' && !isTeamMemberAfter()))
           && !isParticipantAfter();
+        // A rejected request is kept so the rejection cannot be undone by applying again.
+        // A uid that gave up its identity can never apply anywhere again, so the record protects
+        // nothing: keeping it only retains when the person said they were free and which shifts
+        // they picked.
+        allow delete: if isRequester()
+          && resource != null
+          && resource.data.status == 'REJECTED'
+          && hasDeletionTombstone(uid);
         // A pending request goes with the team it applies to, which the organizer deletes in the
         // same commit (#398). An accepted or rejected one stays: the volunteer is still a
         // participant, or still may not apply again. A request already withdrawn is no longer
