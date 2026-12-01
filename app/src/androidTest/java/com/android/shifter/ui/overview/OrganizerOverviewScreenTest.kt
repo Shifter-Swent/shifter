@@ -412,6 +412,26 @@ class OrganizerOverviewScreenTest {
   }
 
   @Test
+  fun noMissionWithAnyone_pointsToGenerateSchedule() {
+    showMission(needed = 3, assignees = emptyList())
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE)
+        .assertIsDisplayed()
+        .assertTextEquals(
+            "No schedule yet. Generate schedule proposes people for every day, from the shifts " +
+                "they chose."
+        )
+  }
+
+  @Test
+  fun missionWithSomeone_hasNoScheduleBanner() {
+    showMission(needed = 3, assignees = listOf("ana"))
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE).assertDoesNotExist()
+  }
+
+  @Test
   fun tappingAssign_reportsTheMission() {
     val opened = mutableListOf<String>()
     show(loaded, OrganizerOverviewActions(onAssign = { opened += it }))
