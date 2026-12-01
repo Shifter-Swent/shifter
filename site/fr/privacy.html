@@ -57,7 +57,10 @@
             <tr>
               <td>Votre nom et votre adresse email, issus de votre compte Google à la connexion</td>
               <td>Créer votre compte et vous connecter</td>
-              <td>Votre nom : les autres utilisateurs de vos événements. Votre email : vous seul.</td>
+              <td>
+                Votre nom : tout utilisateur connecté de l'app, partout où vous y apparaissez. Votre
+                email : vous seul.
+              </td>
             </tr>
             <tr>
               <td>Vos réglages : mode bénévole ou organisateur, notifications, partage de position</td>
@@ -67,20 +70,28 @@
             <tr>
               <td>Vos candidatures : l'équipe choisie, vos disponibilités, les créneaux choisis</td>
               <td>Pour que l'organisateur puisse vous accepter et vous planifier</td>
-              <td>Vous et l'organisateur de l'événement</td>
+              <td>
+                Vous et l'organisateur de l'événement. Les créneaux choisis : tout utilisateur
+                connecté qui a le code de l'événement, puisque les bénévoles voient les créneaux
+                avant de postuler.
+              </td>
             </tr>
             <tr>
               <td>Les équipes, créneaux et missions auxquels vous êtes assigné</td>
               <td>Organiser l'événement</td>
-              <td>Les participants de l'événement</td>
+              <td>
+                Les équipes (leurs membres et leur manager) et les créneaux : tout utilisateur
+                connecté qui a le code de l'événement, puisque les bénévoles les voient avant de
+                postuler. Les missions : l'organisateur et les participants de l'événement.
+              </td>
             </tr>
             <tr>
-              <td>Vos check-ins : la mission, l'heure, et si vous ou votre responsable l'avez fait</td>
+              <td>Vos check-ins : la mission, l'heure, et si vous ou votre manager d'équipe l'avez fait</td>
               <td>Savoir qui est présent</td>
-              <td>Vous, votre responsable d'équipe et l'organisateur</td>
+              <td>Vous, votre manager d'équipe et l'organisateur</td>
             </tr>
             <tr>
-              <td>Vos messages (canaux d'équipe, général et des organisateurs)</td>
+              <td>Vos messages (canaux d'équipe, général, et des organisateurs et managers)</td>
               <td>Permettre aux participants de se parler</td>
               <td>Les membres du canal</td>
             </tr>
@@ -97,14 +108,19 @@
             <tr>
               <td>Pour les organisateurs : les événements créés, leur adresse et leurs contacts d'urgence (nom, téléphone, rôle)</td>
               <td>Publier l'événement et assurer la sécurité de ses participants</td>
-              <td>Les participants de l'événement</td>
+              <td>
+                Tout utilisateur connecté qui a le code de l'événement, puisque les bénévoles voient
+                l'événement avant de postuler.
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <p>
         Nous n'utilisons pas vos données pour de la publicité, nous ne les vendons pas, et l'app ne
-        contient aucun outil de publicité ou de mesure d'audience.
+        contient aucun outil de publicité, ni de mesure d'audience qui lui soit propre. Les
+        services Google qu'elle utilise collectent eux-mêmes certaines données techniques (voir la
+        section 5).
       </p>
 
       <h2>3. Votre position</h2>
@@ -119,14 +135,17 @@
           coordonnées.
         </li>
         <li>
-          <strong>Partage avec votre responsable.</strong> Seulement si vous l'activez dans les
-          réglages (il est désactivé par défaut). Pendant l'événement, votre dernière position est
-          envoyée à votre responsable d'équipe et à l'organisateur, qui la voient sur une carte.
+          <strong>Partage avec votre manager d'équipe.</strong> Seulement si vous l'activez dans
+          les réglages (il est désactivé par défaut). Pendant l'événement, votre dernière position
+          est envoyée à votre manager d'équipe et à l'organisateur, qui la voient sur une carte.
           Elle n'est plus lisible une heure après la fin de l'événement, et elle est supprimée dès
           que vous désactivez le partage ou quittez l'équipe.
         </li>
       </ul>
-      <p>Vous pouvez refuser l'autorisation de position : votre responsable fait alors votre check-in.</p>
+      <p>
+        Vous pouvez refuser l'autorisation de position : votre manager d'équipe fait alors votre
+        check-in.
+      </p>
 
       <h2>4. Votre caméra</h2>
       <p>
@@ -143,9 +162,23 @@
         </li>
         <li>
           <strong>Google Maps et les services Google Play</strong> affichent les cartes et donnent
-          votre position à l'app.
+          votre position à l'app. Le SDK Maps envoie aussi à Google des informations sur votre
+          appareil, son adresse IP, des rapports de plantage et un identifiant pseudonyme pour
+          compter ses utilisateurs quotidiens
+          (<a href="https://developers.google.com/maps/documentation/android-sdk/play-data-disclosure">déclaration du SDK Maps</a>).
+        </li>
+        <li>
+          <strong>Google ML Kit</strong> lit le QR code d'un événement sur votre téléphone (voir
+          la section 4). Il envoie à Google des informations sur votre appareil et l'app, des
+          mesures de performance et des codes d'erreur, pour le diagnostic et l'analyse
+          d'utilisation ; l'image ne quitte jamais votre téléphone
+          (<a href="https://developers.google.com/ml-kit/android-data-disclosure">déclaration de ML Kit</a>).
         </li>
       </ul>
+      <p>
+        Comme tout service en ligne, Google voit l'adresse IP de votre téléphone chaque fois que
+        l'app s'y connecte.
+      </p>
       <p>
         Google peut accéder aux données depuis d'autres pays, dont les États-Unis, avec les
         garanties de ses conditions de traitement des données. Nous ne donnons vos données à
@@ -168,8 +201,11 @@
           organisateur le supprime.
         </li>
         <li>Vos candidatures : jusqu'à ce que vous les retiriez, ou que votre compte ou l'événement soit supprimé.</li>
-        <li>Votre position partagée : jusqu'à ce que vous désactiviez le partage, quittiez l'équipe ou supprimiez votre compte.</li>
-        <li>Une notification : jusqu'à ce que votre téléphone l'ait affichée, ou que votre compte soit supprimé.</li>
+        <li>
+          Votre position partagée : jusqu'à ce que vous désactiviez le partage, quittiez l'équipe,
+          supprimiez votre compte, ou que l'événement soit supprimé.
+        </li>
+        <li>Une notification : jusqu'à ce que votre téléphone l'ait reçue, ou que votre compte soit supprimé.</li>
         <li>
           Un signalement que vous envoyez : jusqu'à la suppression de l'événement. Un signalement
           vous concernant : jusqu'à son traitement, et pas plus longtemps que nécessaire.
@@ -219,7 +255,7 @@
           bloquées, et ce que l'app garde sur votre téléphone.
         </li>
         <li>
-          <strong>Retirés :</strong> votre place dans les équipes, votre rôle de responsable, vos
+          <strong>Retirés :</strong> votre place dans les équipes, votre rôle de manager, vos
           créneaux, et vos assignations aux missions pas encore commencées où vous n'avez pas fait
           de check-in.
         </li>

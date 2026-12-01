@@ -52,7 +52,10 @@
             <tr>
               <td>Your name and email address, from your Google account when you sign in</td>
               <td>To create your account and sign you in</td>
-              <td>Your name: the other users of your events. Your email: only you.</td>
+              <td>
+                Your name: any signed-in user of the app, wherever you appear in it. Your email:
+                only you.
+              </td>
             </tr>
             <tr>
               <td>Your settings: volunteer or organizer mode, notifications, location sharing</td>
@@ -62,12 +65,19 @@
             <tr>
               <td>Your applications to events: the team you choose, your availability, the shifts you pick</td>
               <td>So that the organizer can accept you and schedule you</td>
-              <td>You and the organizer of the event</td>
+              <td>
+                You and the organizer of the event. The shifts you pick: any signed-in user who has
+                the event's code, since volunteers see the shifts before they apply.
+              </td>
             </tr>
             <tr>
               <td>The teams, shifts and missions you are assigned to</td>
               <td>To organize the event</td>
-              <td>The participants of the event</td>
+              <td>
+                The teams (their members and manager) and the shifts: any signed-in user who has
+                the event's code, since volunteers see them before they apply. The missions: the
+                organizer and the participants of the event.
+              </td>
             </tr>
             <tr>
               <td>Your check-ins: the mission, the time, and whether you or your manager checked you in</td>
@@ -75,7 +85,7 @@
               <td>You, your team manager and the organizer</td>
             </tr>
             <tr>
-              <td>Your chat messages (team, general and organizers' channels)</td>
+              <td>Your chat messages (team, general, and the organizers' and managers' channel)</td>
               <td>To let the participants talk to each other</td>
               <td>The members of the channel</td>
             </tr>
@@ -92,14 +102,18 @@
             <tr>
               <td>For organizers: the events you create, their address, and their emergency contacts (name, phone, role)</td>
               <td>To publish the event and keep its participants safe</td>
-              <td>The participants of the event</td>
+              <td>
+                Any signed-in user who has the event's code, since volunteers see the event before
+                they apply.
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <p>
         We do not use your data for advertising, we do not sell it, and the app contains no
-        advertising or analytics tools.
+        advertising tools, nor analytics of its own. The Google services it relies on collect
+        some technical data of their own (see section 5).
       </p>
 
       <h2>3. Your location</h2>
@@ -138,9 +152,21 @@
         </li>
         <li>
           <strong>Google Maps and Google Play services</strong> show the maps and give your
-          position to the app.
+          position to the app. The Maps SDK also sends Google information about your device, its
+          IP address, crash reports and a pseudonymous identifier to count its daily users
+          (<a href="https://developers.google.com/maps/documentation/android-sdk/play-data-disclosure">Maps SDK data disclosure</a>).
+        </li>
+        <li>
+          <strong>Google ML Kit</strong> reads the QR code of an event on your phone (see section
+          4). It sends Google information about your device and the app, performance metrics and
+          error codes, for diagnostics and usage analytics; the image never leaves your phone
+          (<a href="https://developers.google.com/ml-kit/android-data-disclosure">ML Kit data disclosure</a>).
         </li>
       </ul>
+      <p>
+        Like any online service, Google sees the IP address of your phone whenever the app
+        connects to it.
+      </p>
       <p>
         Google may access data from other countries, including the United States, under the
         safeguards of its data processing terms. We give your data to no one else, unless the law
@@ -162,8 +188,11 @@
           as long as the event exists. It is deleted with the event, when its organizer deletes it.
         </li>
         <li>Your applications: until you withdraw them, or until your account or the event is deleted.</li>
-        <li>Your shared position: until you turn sharing off, leave the team or delete your account.</li>
-        <li>A notification: until your phone has shown it, or until your account is deleted.</li>
+        <li>
+          Your shared position: until you turn sharing off, leave the team, delete your account, or
+          the event is deleted.
+        </li>
+        <li>A notification: until your phone has received it, or until your account is deleted.</li>
         <li>
           A report you send: until the event is deleted. A report about you: until it is handled,
           and no longer than it is needed.
