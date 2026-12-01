@@ -182,7 +182,6 @@ class OrganizerOverviewViewModel(
     // The people whose names were read by this following: the first lists read every name again,
     // later changes only those of the people newly assigned.
     val named = mutableSetOf<String>()
-    var shown = false
     while (true) {
       try {
         coroutineScope {
@@ -194,16 +193,17 @@ class OrganizerOverviewViewModel(
               )
               .collect { (teams, missions) ->
                 show(teams.value, missions.value, named)
-                shown = true
                 offlineNotice?.cancel()
                 offlineNotice = noticeIfCached(teams, missions)
               }
         }
+        // Lists that end, which a listener never does, stay as they were last shown.
         return
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
-        if (!shown) {
+        // Still loading: nothing was shown, so the error and its Retry take the place of the lists.
+        if (_uiState.value.isLoading) {
           _uiState.update { it.copy(isLoading = false, loadFailed = true) }
           return
         }
