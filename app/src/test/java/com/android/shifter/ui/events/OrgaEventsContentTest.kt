@@ -22,7 +22,7 @@ class OrgaEventsContentTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
-  private val managed = mutableListOf<EventCardUi>()
+  private val opened = mutableListOf<EventCardUi>()
   private val selectedTabs = mutableListOf<EventTab>()
   private var createClicks = 0
   private var refreshes = 0
@@ -34,7 +34,7 @@ class OrgaEventsContentTest {
             state = state,
             avatarInitial = "J",
             onTabSelected = { selectedTabs += it },
-            onManageEvent = { managed += it },
+            onOpenEvent = { opened += it },
             onCreateEventClick = { createClicks++ },
             onAvatarClick = {},
             onRefresh = { refreshes++ },
@@ -69,17 +69,25 @@ class OrgaEventsContentTest {
   }
 
   @Test
-  fun manageEvent_reportsTheEventEvenWhenEnded() {
+  fun tappingACard_opensItsEventEvenWhenEnded() {
     val past = SampleMyEvents.organizer.filter { it.badge == EventBadge.ENDED }
     setContent(MyEventsUiState(selectedTab = EventTab.PAST, past = past))
 
-    composeTestRule
-        .onNodeWithTag(MyEventsTestTags.eventAction("volunteer-fair"))
-        .assertTextEquals("Manage event")
-        .performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("volunteer-fair")).performClick()
 
     // The card passes its event, name included, for the top bar of its tabs.
-    assertEquals(past.filter { it.id == "volunteer-fair" }, managed)
+    assertEquals(past.filter { it.id == "volunteer-fair" }, opened)
+  }
+
+  @Test
+  fun organizerCards_haveNoActionLink() {
+    val upcoming = SampleMyEvents.organizer.filter { it.badge != EventBadge.ENDED }
+    setContent(MyEventsUiState(upcoming = upcoming))
+
+    upcoming.forEach {
+      composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(it.id)).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(it.id)).assertDoesNotExist()
+    }
   }
 
   @Test

@@ -117,8 +117,8 @@ class RecruitmentEndToEndTest {
     // ── 3. The organizer plans a mission for the team on the event's Overview ──
     // From the Volunteer sign-in, the organizer still enters the mode saved on their profile.
     app.signInAs(organizer, enters = UserMode.ORGANIZER)
-    app.waitForNode(MyEventsTestTags.eventAction(event.id))
-    app.click(MyEventsTestTags.eventAction(event.id))
+    app.waitForNode(MyEventsTestTags.eventCard(event.id))
+    app.click(MyEventsTestTags.eventCard(event.id))
     app.waitForNode(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS)
     // The team created in Team Setup is offered as a filter of the event's missions.
     app.click(TeamFilterMenuTestTags.MENU)

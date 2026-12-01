@@ -29,8 +29,6 @@ import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.MyEventsViewModel
 import com.swent.shifter.ui.events.SampleMyEvents
-import com.swent.shifter.ui.events.components.EventCardAction
-import com.swent.shifter.ui.events.components.EventCardActionType
 import com.swent.shifter.ui.events.components.MyEventsLayout
 import com.swent.shifter.ui.theme.ShifterTheme
 
@@ -39,7 +37,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 fun OrgaEventsScreen(
     viewModel: MyEventsViewModel,
     avatarInitial: String,
-    onManageEvent: (EventCardUi) -> Unit,
+    onOpenEvent: (EventCardUi) -> Unit,
     onCreateEventClick: () -> Unit,
     onAvatarClick: () -> Unit,
 ) {
@@ -48,7 +46,7 @@ fun OrgaEventsScreen(
       state = state,
       avatarInitial = avatarInitial,
       onTabSelected = viewModel::selectTab,
-      onManageEvent = onManageEvent,
+      onOpenEvent = onOpenEvent,
       onCreateEventClick = onCreateEventClick,
       onAvatarClick = onAvatarClick,
       onRefresh = viewModel::refresh,
@@ -61,7 +59,7 @@ fun OrgaEventsContent(
     state: MyEventsUiState,
     avatarInitial: String,
     onTabSelected: (EventTab) -> Unit,
-    onManageEvent: (EventCardUi) -> Unit,
+    onOpenEvent: (EventCardUi) -> Unit,
     onCreateEventClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onRefresh: () -> Unit = {},
@@ -73,9 +71,9 @@ fun OrgaEventsContent(
       onTabSelected = onTabSelected,
       onAvatarClick = onAvatarClick,
       onRefresh = onRefresh,
-      cardAction = { card ->
-        EventCardAction(EventCardActionType.MANAGE_EVENT) { onManageEvent(card) }
-      },
+      // The organizer opens any of their events, past ones included, by tapping its card.
+      cardAction = { null },
+      cardOpen = { card -> { onOpenEvent(card) } },
       modifier = Modifier.testTag(MyEventsTestTags.ORGANIZER_SCREEN),
   ) {
     CreateEventButton(onCreateEventClick)
@@ -121,7 +119,7 @@ private fun OrgaEventsContentPreview() {
             ),
         avatarInitial = "J",
         onTabSelected = {},
-        onManageEvent = {},
+        onOpenEvent = {},
         onCreateEventClick = {},
         onAvatarClick = {},
     )

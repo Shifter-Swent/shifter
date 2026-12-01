@@ -84,14 +84,14 @@ class MyEventsScreensTest : TestCase() {
   @Test
   fun organizerScreen_showsItsEventsSwitchesTabsAndReportsActions() = run {
     var createClicks = 0
-    val managed = mutableListOf<String>()
+    val opened = mutableListOf<String>()
     val viewModel = MyEventsViewModel(SampleMyEvents.organizerLoader)
     composeTestRule.setContent {
       ShifterTheme {
         OrgaEventsScreen(
             viewModel = viewModel,
             avatarInitial = "J",
-            onManageEvent = { managed += it.id },
+            onOpenEvent = { opened += it.id },
             onCreateEventClick = { createClicks++ },
             onAvatarClick = {},
         )
@@ -110,10 +110,13 @@ class MyEventsScreensTest : TestCase() {
         card("volunteer-fair").assertIsDisplayed()
         card("arts-festival").assertDoesNotExist()
       }
-      step("Manage event and Create my event report their clicks") {
-        action("volunteer-fair").performClick()
+      step("A card has no action link and opens its event") {
+        action("volunteer-fair").assertDoesNotExist()
+        card("volunteer-fair").performClick()
+        assertEquals(listOf("volunteer-fair"), opened)
+      }
+      step("Create my event reports its clicks") {
         createEventButton { performClick() }
-        assertEquals(listOf("volunteer-fair"), managed)
         assertEquals(1, createClicks)
       }
     }
