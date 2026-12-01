@@ -4,6 +4,8 @@ package com.swent.shifter.ui.overview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
@@ -261,19 +264,7 @@ class OrganizerOverviewScreenTest {
   ) =
       show(
           loaded.copy(
-              missions =
-                  listOf(
-                      OverviewMission(
-                          "m1",
-                          "Set up",
-                          "logistics",
-                          false,
-                          now,
-                          now.plus(HOUR),
-                          needed,
-                          assignees,
-                      )
-                  ),
+              missions = listOf(mission("m1", false, needed, assignees)),
               assigneeNames = names,
           )
       )
@@ -369,9 +360,9 @@ class OrganizerOverviewScreenTest {
     compose.onNodeWithText("Sun 20 Jun 22:00 – Mon 21 Jun 02:00 · Logistics").assertIsDisplayed()
   }
 
-  private fun mission(completed: Boolean, needed: Int, assignees: List<String>) =
+  private fun mission(id: String, completed: Boolean, needed: Int, assignees: List<String>) =
       OverviewMission(
-          "m1",
+          id,
           "Set up",
           "logistics",
           completed,
@@ -381,17 +372,43 @@ class OrganizerOverviewScreenTest {
           assignees,
       )
 
-  @Test
-  fun missionTone_showsWhatAMissionStillNeeds() {
-    assertEquals(shifter_mutedText, missionTone(mission(false, 3, emptyList())))
-    assertEquals(shifter_warning, missionTone(mission(false, 3, listOf("ana"))))
-    assertEquals(shifter_success, missionTone(mission(false, 1, listOf("ana"))))
+  /** Shows [missions] together on the day shown. */
+  private fun showMissions(vararg missions: OverviewMission) =
+      show(loaded.copy(missions = missions.toList()))
+
+  /** The colour the count of [missionId] is drawn in, as Compose laid its text out. */
+  private fun countColor(missionId: String): Color {
+    val layouts = mutableListOf<TextLayoutResult>()
+    part(OrganizerOverviewScreenTestTags.assignedCount(missionId))
+        .fetchSemanticsNode()
+        .config[SemanticsActions.GetTextLayoutResult]
+        .action
+        ?.invoke(layouts)
+    return layouts.single().layoutInput.style.color
   }
 
   @Test
-  fun missionTone_ofACompletedMission_isGreyWhateverItsPeople() {
-    assertEquals(shifter_mutedText, missionTone(mission(true, 3, listOf("ana"))))
-    assertEquals(shifter_mutedText, missionTone(mission(true, 1, listOf("ana"))))
+  fun missionCount_isColouredByWhatTheMissionStillNeeds() {
+    showMissions(
+        mission("nobody", false, 3, emptyList()),
+        mission("open", false, 3, listOf("ana")),
+        mission("full", false, 1, listOf("ana")),
+    )
+
+    assertEquals(shifter_mutedText, countColor("nobody"))
+    assertEquals(shifter_warning, countColor("open"))
+    assertEquals(shifter_success, countColor("full"))
+  }
+
+  @Test
+  fun missionCount_ofACompletedMission_isGreyWhateverItsPeople() {
+    showMissions(
+        mission("open", true, 3, listOf("ana")),
+        mission("full", true, 1, listOf("ana")),
+    )
+
+    assertEquals(shifter_mutedText, countColor("open"))
+    assertEquals(shifter_mutedText, countColor("full"))
   }
 
   @Test

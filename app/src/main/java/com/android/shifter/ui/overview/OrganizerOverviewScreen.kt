@@ -539,7 +539,7 @@ private fun staffingOf(mission: OverviewMission): Staffing =
  * The colour of a mission's count and status, and of its border when amber: grey once it is
  * completed, as amber and green call for people or say none are needed, which no longer applies.
  */
-internal fun missionTone(mission: OverviewMission): Color =
+private fun missionTone(mission: OverviewMission): Color =
     if (mission.isCompleted) shifter_mutedText else staffingOf(mission).color
 
 /**
