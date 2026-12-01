@@ -521,6 +521,38 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun noScheduleYet_whileNoMissionHasAnyone() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2)
+    open()
+
+    assertTrue(viewModel.uiState.value.noScheduleYet)
+  }
+
+  @Test
+  fun noScheduleYet_endsWithOnePersonOnAnyTeamsMission() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2, assigneeIds = listOf("ana"))
+    open()
+
+    // The team picked has nobody yet, but the event's schedule has started.
+    viewModel.selectTeam("logistics")
+
+    assertFalse(viewModel.uiState.value.noScheduleYet)
+  }
+
+  @Test
+  fun noScheduleYet_isFalseWithoutMissions() = runTest {
+    create()
+    // Still loading: no missions known yet.
+    assertFalse(viewModel.uiState.value.noScheduleYet)
+
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.noScheduleYet)
+  }
+
+  @Test
   fun failedLoad_isReportedAndRetrySucceeds() = runTest {
     addMission("Set up", "logistics", hour = 1)
     missions.failure = IllegalStateException("offline")
