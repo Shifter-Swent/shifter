@@ -359,14 +359,42 @@ class AutoScheduleScreenTest {
   }
 
   @Test
-  fun nothingToPropose_saysSoAndCannotBeAccepted() {
+  fun nothingToPropose_everyMissionStaffed_saysSoAndHowToStaffMore() {
     val full = park.copy(volunteersNeeded = 1, proposed = emptyList())
     showSchedule(proposal.copy(missions = listOf(full)))
 
     compose.onNodeWithTag(AutoScheduleTestTags.NOTHING_TO_PROPOSE).assertExists()
+    compose.onNodeWithText("Every mission has its people").assertExists()
+    compose
+        .onNodeWithTag(AutoScheduleTestTags.NOTHING_REASON)
+        .assertTextEquals(
+            "Nobody needs to be added. To staff more, add a mission or raise how many people " +
+                "one needs, from the Overview."
+        )
     compose.onNodeWithTag(AutoScheduleTestTags.SUMMARY).assertDoesNotExist()
-    compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertIsNotEnabled()
-    compose.onNodeWithTag(AutoScheduleTestTags.CANCEL).assertIsEnabled()
+    // Nothing to accept: the way back is the only action.
+    compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertDoesNotExist()
+    compose
+        .onNodeWithTag(AutoScheduleTestTags.CANCEL)
+        .assertIsEnabled()
+        .assert(hasText("Back to Overview"))
+        .performClick()
+    assertEquals(listOf("cancel"), calls)
+  }
+
+  @Test
+  fun nothingToPropose_withoutMissions_saysToAddSomeFromTheOverview() {
+    showSchedule(proposal.copy(missions = emptyList()))
+
+    compose.onNodeWithText("No mission to staff").assertExists()
+    compose
+        .onNodeWithTag(AutoScheduleTestTags.NOTHING_REASON)
+        .assertTextEquals(
+            "This event has no mission left to fill. Add missions from the Overview, then " +
+                "generate the schedule again."
+        )
+    compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertDoesNotExist()
+    compose.onNodeWithTag(AutoScheduleTestTags.CANCEL).assert(hasText("Back to Overview"))
   }
 
   @Test

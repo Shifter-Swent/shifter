@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,6 +80,7 @@ object AutoScheduleTestTags {
   const val LOAD_ERROR = "AutoScheduleLoadError"
   const val RETRY = "AutoScheduleRetry"
   const val NOTHING_TO_PROPOSE = "AutoScheduleNothingToPropose"
+  const val NOTHING_REASON = "AutoScheduleNothingReason"
   const val EMPTY_DAY = "AutoScheduleEmptyDay"
   const val SAVE_ERROR = "AutoScheduleSaveError"
   const val SAVE_RELOAD = "AutoScheduleSaveReload"
@@ -195,7 +196,7 @@ fun AutoScheduleContent(
                 strokeWidth = 2.dp,
             )
         state.missions.isEmpty() && state.loadFailed -> LoadError(actions.onRetry)
-        state.nothingToPropose -> NothingToPropose()
+        state.nothingToPropose -> NothingToPropose(allStaffed = state.missions.isNotEmpty())
         else -> {
           // A reload, or one that failed, keeps the proposal already shown under it.
           if (state.isLoading) {
@@ -485,9 +486,12 @@ private fun ToFillByHand(
   }
 }
 
-/** Why there is nothing to accept: every mission is full, or nobody fits the ones left. */
+/**
+ * Why the proposal adds nobody, and what to do next: no mission is left to staff, or every mission
+ * already has its people ([allStaffed]). Nothing was done, so nothing looks like a success.
+ */
 @Composable
-private fun NothingToPropose() {
+private fun NothingToPropose(allStaffed: Boolean) {
   RoundedCard(Modifier.testTag(AutoScheduleTestTags.NOTHING_TO_PROPOSE)) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -498,26 +502,35 @@ private fun NothingToPropose() {
           modifier =
               Modifier.size(48.dp)
                   .clip(CircleShape)
-                  .background(MaterialTheme.shifterColors.successContainer),
+                  .background(MaterialTheme.colorScheme.surfaceVariant),
           contentAlignment = Alignment.Center,
       ) {
         Icon(
-            Icons.Filled.Check,
+            Icons.Outlined.Info,
             contentDescription = null,
-            tint = MaterialTheme.shifterColors.success,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
       Text(
-          text = stringResource(R.string.schedule_nothing_title),
+          text =
+              stringResource(
+                  if (allStaffed) R.string.schedule_nothing_staffed_title
+                  else R.string.schedule_nothing_no_missions_title
+              ),
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
-          text = stringResource(R.string.schedule_nothing_text),
+          text =
+              stringResource(
+                  if (allStaffed) R.string.schedule_nothing_staffed_text
+                  else R.string.schedule_nothing_no_missions_text
+              ),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
+          modifier = Modifier.testTag(AutoScheduleTestTags.NOTHING_REASON),
       )
     }
   }
@@ -538,7 +551,8 @@ private fun LoadError(onRetry: () -> Unit) {
 /**
  * Why the last save failed, if it did, then Accept for every day at once and Cancel below it, as on
  * the mission form, kept above the navigation bar. Accept is on only when
- * [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved.
+ * [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved. With nothing to
+ * propose there is nothing to accept: only the way back is left.
  */
 @Composable
 private fun BottomBar(state: AutoScheduleUiState, actions: AutoScheduleActions, dayCount: Int) {
@@ -551,14 +565,16 @@ private fun BottomBar(state: AutoScheduleUiState, actions: AutoScheduleActions, 
       verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     state.saveError?.let { SaveError(it, actions.onRetry) }
-    FormPrimaryButton(
-        text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
-        onClick = actions.onAccept,
-        testTag = AutoScheduleTestTags.ACCEPT,
-        enabled = state.canAccept,
-        isLoading = state.isSaving,
-        loadingIndicatorTestTag = AutoScheduleTestTags.SAVING,
-    )
+    if (!state.nothingToPropose) {
+      FormPrimaryButton(
+          text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
+          onClick = actions.onAccept,
+          testTag = AutoScheduleTestTags.ACCEPT,
+          enabled = state.canAccept,
+          isLoading = state.isSaving,
+          loadingIndicatorTestTag = AutoScheduleTestTags.SAVING,
+      )
+    }
     OutlinedButton(
         onClick = actions.onCancel,
         enabled = !state.isSaving,
@@ -566,7 +582,10 @@ private fun BottomBar(state: AutoScheduleUiState, actions: AutoScheduleActions, 
         modifier = Modifier.fillMaxWidth().height(44.dp).testTag(AutoScheduleTestTags.CANCEL),
     ) {
       Text(
-          text = stringResource(R.string.schedule_cancel),
+          text =
+              stringResource(
+                  if (state.nothingToPropose) R.string.schedule_back else R.string.schedule_cancel
+              ),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.SemiBold,
       )

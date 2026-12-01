@@ -41,8 +41,11 @@
     <string name="schedule_to_fill_started">This mission has already started.</string>
     <string name="schedule_to_fill_team_gone">Its team no longer exists.</string>
     <string name="schedule_to_fill_general">General missions are never filled automatically.</string>
-    <string name="schedule_nothing_title">Nothing to propose</string>
-    <string name="schedule_nothing_text">Every mission already has its people, or no volunteer\'s team and shifts fit the missions left.</string>
+    <!-- When the proposal adds nobody: why, then what to do next -->
+    <string name="schedule_nothing_no_missions_title">No mission to staff</string>
+    <string name="schedule_nothing_no_missions_text">This event has no mission left to fill. Add missions from the Overview, then generate the schedule again.</string>
+    <string name="schedule_nothing_staffed_title">Every mission has its people</string>
+    <string name="schedule_nothing_staffed_text">Nobody needs to be added. To staff more, add a mission or raise how many people one needs, from the Overview.</string>
     <string name="schedule_load_failed">Could not prepare the proposal.</string>
     <string name="schedule_retry">Retry</string>
     <string name="schedule_save_failed">Could not save the schedule. Try again.</string>
@@ -50,6 +53,8 @@
     <string name="schedule_save_too_large">This event has too many missions to save at once.</string>
     <string name="schedule_reload">Reload</string>
     <string name="schedule_cancel">Cancel</string>
+    <!-- The only action left when nothing is proposed -->
+    <string name="schedule_back">Back to Overview</string>
     <plurals name="schedule_accept">
         <item quantity="one">Accept</item>
         <item quantity="other">Accept all %1$d days</item>
