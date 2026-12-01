@@ -41,11 +41,14 @@ class ChatTintTest {
     }
   }
 
+  // ChatChannelsScreen draws the icon in strong on the tile of soft: the pair that must stay
+  // readable, even where the two differ.
   @Test
-  fun tileBackground_keepsTheTintReadableOnIt() {
-    tints.forEach {
+  fun tileBackground_keepsTheStrongTintReadableOnIt() {
+    DarkShifterColors.chatTints().forEach {
       val contrast =
-          (it.luminance() + 0.05f) / (tileBackground(md_theme_dark_surface, it).luminance() + 0.05f)
+          (it.strong.luminance() + 0.05f) /
+              (tileBackground(md_theme_dark_surface, it.soft).luminance() + 0.05f)
       assertTrue("$it: $contrast", contrast >= 3f)
     }
   }
