@@ -14,6 +14,7 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DELETED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.LOCATION_SHARING_ENABLED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.MODE
@@ -113,6 +114,37 @@ class UserRepositoryFirestoreEmulatorTest {
         step("read public profile") { repository.getPublicProfile(uid) },
     )
     assertNull(step("read public profile") { repository.getPublicProfile("nobody") })
+  }
+
+  @Test
+  fun getOrCreateUser_afterARealDeletion_reportsDeletionInProgress() = emulatorTest {
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS/$uid")
+
+    // The deletion as `firestore.rules` demand it, so the flag the rules accept is the one the
+    // mapper reads: a field renamed on either side fails here rather than in production.
+    step("delete the account") {
+      db.batch()
+          .delete(db.collection(USERS_COLLECTION).document(uid))
+          .set(publicProfile(uid), mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
+          .set(
+              db.collection(DELETION_REQUESTS).document(uid),
+              mapOf("requestedAt" to FieldValue.serverTimestamp()),
+          )
+          .commit()
+          .await()
+    }
+
+    val signIn = runCatching {
+      step("sign in again") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    }
+
+    assertTrue(
+        "Expected DeletionInProgress, got ${signIn.exceptionOrNull()}",
+        signIn.exceptionOrNull() is UserRepositoryException.DeletionInProgress,
+    )
+    // And nothing was written back: the account stays deleted.
+    assertNull(step("read profile") { repository.getUser(uid) })
   }
 
   @Test
@@ -735,6 +767,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   private companion object {
     const val TEAM_ID = "team-bar"
+    const val DELETION_REQUESTS = "deletionRequests"
 
     /** How long to check that a write made offline is not confirmed. */
     const val OFFLINE_WAIT_MILLIS = 2_000L

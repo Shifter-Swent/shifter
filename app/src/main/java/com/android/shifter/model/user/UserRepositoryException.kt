@@ -16,6 +16,19 @@ sealed class UserRepositoryException(message: String, cause: Throwable? = null) 
   class Unavailable(cause: Throwable? = null) :
       UserRepositoryException("The user profile service is unavailable", cause)
 
+  /**
+   * The account started being deleted and the deletion was never finished: the public profile is a
+   * tombstone and the private one is gone. Signing in cannot create a profile again, so the user is
+   * asked to finish the deletion instead.
+   *
+   * Sign-in does not reach this yet: `SignInViewModel` reads the profile with
+   * [UserRepository.getUser] first, and a missing one sends the user to the choice of a mode, where
+   * `ChooseModeViewModel` calls [UserRepository.getOrCreateUser] and this is thrown. #690 moves the
+   * check before that, so the deletion is offered to be finished instead.
+   */
+  class DeletionInProgress(cause: Throwable? = null) :
+      UserRepositoryException("This account is being deleted", cause)
+
   /** Any other failure. */
   class Unknown(cause: Throwable? = null) :
       UserRepositoryException("Unexpected error while accessing the user profile", cause)

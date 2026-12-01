@@ -18,6 +18,7 @@ import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.CREATED_AT
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DELETED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.EMAIL
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.LOCATION_SHARING_ENABLED
@@ -272,6 +273,50 @@ class UserRepositoryFirestoreTest {
 
     assertTrue(thrown is UserRepositoryException.Unknown)
     assertTrue(thrown!!.cause is IllegalStateException)
+  }
+
+  @Test
+  fun getOrCreateUser_withATombstone_failsAsDeletionInProgressAndWritesNothing() = runTest {
+    // The deletion was started and never finished, so the private profile is gone. Signing in must
+    // not write it again, nor treat the account as a new one.
+    stored(null)
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
+
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is UserRepositoryException.DeletionInProgress)
+    verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+    verify(exactly = 0) { transaction.update(any(), any<Map<String, Any>>()) }
+  }
+
+  @Test
+  fun getOrCreateUser_withAMalformedDeletedFlag_reportsItAsUnknown() = runTest {
+    // A malformed flag is a schema problem like any other, not a reason to sign the user in as a
+    // new one, and not a raw IllegalStateException for the caller to make sense of.
+    stored(null)
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Ada", DELETED to "yes"))
+
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is UserRepositoryException.Unknown)
+    assertTrue(thrown!!.cause is IllegalStateException)
+    verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+  }
+
+  @Test
+  fun getPublicProfile_ofATombstone_readsItAsDeleted() = runTest {
+    storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
+
+    assertEquals(
+        PublicProfile(UID, "Deleted user", deleted = true),
+        repository.getPublicProfile(UID),
+    )
   }
 
   @Test

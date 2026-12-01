@@ -55,7 +55,10 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.email is string
         && request.resource.data.locationSharingEnabled == false
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        // A uid that gave up its identity never takes a profile back: the owner may recreate this
+        // document, so a deletion keyed on its absence could be given up and taken back.
+        && !hasDeletionTombstone(uid);
 
       // A new name is also written to the public profile in the same commit, so the two never
       // disagree. The mode can be set or changed, to a known mode only, but never removed. The
@@ -74,7 +77,13 @@ service cloud.firestore {
             || getAfter(/databases/$(database)/documents/publicProfiles/$(uid)).data.displayName
                  == request.resource.data.displayName);
 
-      allow delete: if false;
+      // The first of the three writes that start a deletion: the private profile goes, the
+      // public one becomes a tombstone and the administrative request is created, all in the same
+      // commit. Each of the three rules demands the other two, so no subset of them can commit.
+      allow delete: if isOwner()
+        && getAfter(/databases/$(database)/documents/publicProfiles/$(uid))
+             .data.get('deleted', false) == true
+        && existsAfter(/databases/$(database)/documents/deletionRequests/$(uid));
 
       // notifications/{notificationId}: the user's inbox (#613). The app of the person who acts
       // drops a notification there in the same commit as the action; the owner's phone reads it,
@@ -145,14 +154,60 @@ service cloud.firestore {
                == getAfter(/databases/$(database)/documents/users/$(uid)).data.displayName;
       }
 
+      // The deletion tombstone: the uid gives up its identity and keeps the one fixed name every
+      // screen then shows. It is written only with the two other writes of the deletion, so
+      // the private profile must be gone and the administrative request created in the same
+      // commit. The flag is tested first, off the request alone, so a plain name change leaves
+      // this branch before any document is read.
+      function isTombstone() {
+        return request.resource.data.get('deleted', false) == true
+          && request.resource.data.keys().hasOnly(['displayName', 'deleted'])
+          && request.resource.data.get('displayName', '') == 'Deleted user'
+          && !existsAfter(/databases/$(database)/documents/users/$(uid))
+          && existsAfter(/databases/$(database)/documents/deletionRequests/$(uid));
+      }
+
       allow get: if signedIn();
       allow list: if false;
-      allow create, update: if signedIn() && request.auth.uid == uid && matchesPrivateProfile();
+      allow create: if signedIn() && request.auth.uid == uid
+        && (isTombstone() || matchesPrivateProfile());
+      // A tombstone stored before this commit refuses every write, its own shape included, so the
+      // deletion can never be taken back and the document never changes again.
+      allow update: if signedIn() && request.auth.uid == uid
+        && resource.data.get('deleted', false) == false
+        && (isTombstone() || matchesPrivateProfile());
       allow delete: if false;
+    }
+
+    // deletionRequests/{uid}: what an administrator still has to remove for a deleted account,
+    // which the rules give to nobody or to someone else. Written once, with the tombstone, and
+    // never read, changed or removed by a client: only the maintainer's cleanup touches it,
+    // through the Admin SDK, which does not go through these rules.
+    match /deletionRequests/{uid} {
+      allow read, update, delete: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['requestedAt'])
+        && request.resource.data.requestedAt == request.time
+        // Only the commit that starts the deletion writes it: the private profile is there before
+        // it and gone after it. So a uid whose request the cleanup already handled cannot queue
+        // itself again, and a uid with no profile to delete queues nothing at all.
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && !existsAfter(/databases/$(database)/documents/users/$(uid))
+        && getAfter(/databases/$(database)/documents/publicProfiles/$(uid))
+             .data.get('deleted', false) == true;
     }
 
     function signedIn() {
       return request.auth != null;
+    }
+
+    // Whether uid gave up its identity, as the deletion tombstone records, read as the commit
+    // leaves it. The state before it is not enough: the batch that writes the tombstone
+    // would then still be free to open an event or a profile alongside it, and leave behind
+    // exactly what the refusal is there to prevent.
+    function hasDeletionTombstone(uid) {
+      let profile = /databases/$(database)/documents/publicProfiles/$(uid);
+      return existsAfter(profile) && getAfter(profile).data.get('deleted', false) == true;
     }
 
     function isOrganizer(eventId) {
@@ -224,7 +279,10 @@ service cloud.firestore {
       // and its join code: a volunteer finds an event through joinCodes/{code}.
       allow get: if signedIn();
       allow list: if signedIn() && resource.data.organizerId == request.auth.uid;
-      allow create: if signedIn() && request.resource.data.organizerId == request.auth.uid;
+      // A uid being deleted opens no event: the deletion is refused while the user organizes one,
+      // and this keeps that true from the commit that starts it on.
+      allow create: if signedIn() && request.resource.data.organizerId == request.auth.uid
+        && !hasDeletionTombstone(request.auth.uid);
       // The join code never changes: joinCodes/{code} only trusts it because it stays the one
       // reserved with the event, so another event's code cannot be taken over this way.
       allow update: if signedIn() && resource.data.organizerId == request.auth.uid
@@ -279,7 +337,10 @@ service cloud.firestore {
           // more than 40 days of 2 h slots, which keeps leaving them all in one commit reasonable.
           && request.resource.data.get('shiftIds', []) is list
           && request.resource.data.get('shiftIds', []).size() <= 490
-          && request.resource.data.createdAt is timestamp;
+          && request.resource.data.createdAt is timestamp
+          // A uid that gave up its identity applies nowhere again. Read after the commit, so the
+          // one that starts a deletion cannot send an application in beside itself either.
+          && !hasDeletionTombstone(request.auth.uid);
 
         // A pending volunteer changes the shifts they chose, and so their availability (#601),
         // while the event runs and their team is not being deleted, as when they applied.
