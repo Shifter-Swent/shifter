@@ -120,6 +120,19 @@ service cloud.firestore {
         // A notification is handled once, then deleted, so nothing ever changes it.
         allow update: if false;
       }
+
+      // blockedUsers/{blockedId}: the people the user blocked (#692), keyed by their uid, so a rule
+      // can tell in one read whether someone is blocked. Only the owner reads and writes the list:
+      // the person blocked is never told. Nobody blocks themself. Blocking someone again only
+      // renews the date, and unblocking someone who is not blocked deletes nothing, so both can be
+      // repeated, as a write queued offline may be.
+      match /blockedUsers/{blockedId} {
+        allow read, delete: if isOwner();
+        allow create, update: if isOwner()
+          && blockedId != uid
+          && request.resource.data.keys().hasOnly(['blockedAt'])
+          && request.resource.data.blockedAt == request.time;
+      }
     }
 
     // publicProfiles/{uid}: what any signed-in user may see of a user, for now their name. Read one

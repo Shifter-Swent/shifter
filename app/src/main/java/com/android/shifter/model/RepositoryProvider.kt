@@ -3,6 +3,7 @@
 package com.swent.shifter.model
 
 import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.checkin.CheckInRepository
 import com.swent.shifter.model.event.EventRepository
@@ -46,6 +47,8 @@ class RepositoryProvider(
     /** Each user's notification inbox, read and emptied by the notification engine (#614). */
     val notificationInbox: NotificationInbox,
     val shiftRepository: ShiftRepository,
+    /** The people each user blocked, whose messages the chat hides from them (#692, #693). */
+    val blockRepository: BlockRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a

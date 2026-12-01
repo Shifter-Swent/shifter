@@ -63,6 +63,7 @@ class DeviceNotificationsTest {
           mockk(),
           inbox,
           mockk(),
+          mockk(),
       )
 
   @Before

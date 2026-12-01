@@ -1,0 +1,61 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.model.block
+
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * The people each user blocked. A block holds for the whole app: the chat hides the messages of the
+ * people a user blocked in every channel (#693), and the person blocked is never told. ViewModels
+ * depend on this interface, never on an implementation.
+ *
+ * Rules every implementation enforces:
+ * - Only a user reads and changes their own list: nobody else learns whom they blocked, nor that
+ *   they were blocked.
+ * - Nobody blocks themself.
+ * - A block is recorded with the backend's time, never the phone's.
+ *
+ * [block] and [unblock] are recorded on the phone at once, without waiting for the backend, so they
+ * never block offline: [blocked] shows the change right away, and the backend gets it once the
+ * phone is back online, even after the app was closed. Both can be repeated: blocking someone
+ * already blocked, or unblocking someone who is not, leaves one block or none.
+ *
+ * [blocked] fails with, and [block] and [unblock] throw, a [BlockRepositoryException] when the
+ * operation fails, except for blocking oneself.
+ */
+interface BlockRepository {
+
+  /**
+   * Emits the people [userId] blocked, the most recent block first, then again each time the list
+   * changes. Emits an empty list when there are none. Offline, the list is read from what this
+   * device has cached, and a block made on this phone is emitted at once, with an estimated
+   * [BlockedUser.blockedAt].
+   *
+   * The flow fails with a [BlockRepositoryException.NotAllowed] when the collector is not [userId],
+   * offline too: that is checked before anything is read, even from the cache.
+   */
+  fun blocked(userId: String): Flow<List<BlockedUser>>
+
+  /**
+   * Blocks [blockedId] for [userId], who must be the signed-in user. Blocking someone again only
+   * renews [BlockedUser.blockedAt].
+   *
+   * Returns once the block is recorded on the phone, without waiting for the backend. A block the
+   * backend refuses afterwards, such as one in someone else's list, is not reported: it is taken
+   * out of [blocked] again.
+   *
+   * @throws IllegalArgumentException if [blockedId] is [userId]; nothing is recorded.
+   * @throws BlockRepositoryException.Unknown for an id no user can have, such as an empty one.
+   */
+  suspend fun block(userId: String, blockedId: String)
+
+  /**
+   * Unblocks [blockedId] for [userId], who must be the signed-in user: their messages show again.
+   * Unblocking someone who is not blocked changes nothing.
+   *
+   * Returns once the change is recorded on the phone, without waiting for the backend. One the
+   * backend refuses afterwards is not reported: the block comes back in [blocked].
+   *
+   * @throws BlockRepositoryException.Unknown for an id no user can have, such as an empty one.
+   */
+  suspend fun unblock(userId: String, blockedId: String)
+}
