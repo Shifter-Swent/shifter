@@ -2,6 +2,7 @@
 <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <resources>
     <!-- The proposed schedule of an event, accepted by the organizer -->
+    <string name="schedule_title">Proposed schedule</string>
     <!-- Under the number of people the proposal assigns, e.g. "9" then "new assignments, all 3 days" -->
     <plurals name="schedule_new_assignments">
         <item quantity="one">new assignment</item>

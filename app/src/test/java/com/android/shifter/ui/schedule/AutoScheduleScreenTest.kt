@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.schedule
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,8 +14,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.mission.AssignDialogTestTags
@@ -21,6 +27,7 @@ import com.swent.shifter.ui.mission.AssignState
 import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.mission.AssigneeSelection
+import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -41,6 +48,7 @@ class AutoScheduleScreenTest {
   private val friday = LocalDate.parse("2026-11-20")
   private val festival = at(0, "08:00")..at(2, "23:00")
   private val calls = mutableListOf<String>()
+  private lateinit var view: View
 
   /** [time] on the [day]-th day of a festival from Friday 20 to Sunday 22. */
   private fun at(day: Long, time: String): Instant =
@@ -96,6 +104,7 @@ class AutoScheduleScreenTest {
    */
   private fun showSchedule(state: AutoScheduleUiState, now: Instant = at(1, "07:00")) {
     compose.setContent {
+      view = LocalView.current
       ShifterTheme {
         AutoScheduleContent(
             state = state,
@@ -358,6 +367,44 @@ class AutoScheduleScreenTest {
     compose.onNodeWithTag(AutoScheduleTestTags.SUMMARY).assertDoesNotExist()
     compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertIsNotEnabled()
     compose.onNodeWithTag(AutoScheduleTestTags.CANCEL).assertIsEnabled()
+  }
+
+  @Test
+  fun topBar_showsTheTitle() {
+    showSchedule(proposal)
+
+    compose.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("Proposed schedule")
+  }
+
+  @Test
+  fun back_isReportedAsCancel() {
+    showSchedule(proposal)
+
+    compose.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+
+    assertEquals(listOf("cancel"), calls)
+  }
+
+  @Test
+  fun systemBars_keepTheTopBarAndTheActionsClear() {
+    showSchedule(proposal)
+    val bar = 120
+    compose.runOnIdle {
+      ViewCompat.dispatchApplyWindowInsets(
+          view,
+          WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0))
+              .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bar))
+              .build(),
+      )
+    }
+    val barDp = with(compose.density) { bar.toDp() }
+    val screen = compose.onRoot().getUnclippedBoundsInRoot()
+
+    val title = compose.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).getUnclippedBoundsInRoot()
+    val cancel = compose.onNodeWithTag(AutoScheduleTestTags.CANCEL).getUnclippedBoundsInRoot()
+    assertTrue("the title is under the status bar", title.top >= barDp)
+    assertTrue("Cancel is under the navigation bar", cancel.bottom <= screen.bottom - barDp)
   }
 
   @Test

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,13 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,10 +52,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.EventDayPicker
 import com.swent.shifter.ui.components.days.EventDayStrip
@@ -141,9 +143,10 @@ fun AutoScheduleScreen(
 }
 
 /**
- * Stateless proposed schedule of an event: what the proposal adds over the whole event, then the
- * missions of one day at a time, and the buttons to accept or cancel it. Only the day shown is kept
- * here, across a configuration change.
+ * Stateless proposed schedule of an event, under the app's top bar: what the proposal adds over the
+ * whole event, then the missions of one day at a time, and the buttons to accept or cancel it at
+ * the bottom, as on the mission form. Going back from the top bar cancels, as Cancel does. Only the
+ * day shown is kept here, across a configuration change.
  *
  * The days are picked from a strip, as on the organizer's Overview: it opens on today (the first
  * day before the event, the last one after it), and an event of one day has no strip.
@@ -165,10 +168,21 @@ fun AutoScheduleContent(
   val dayPicker = rememberEventDayPicker(state.eventPeriod, starts, now, zone)
   // An event without days read yet is still accepted as a whole: "Accept", not "Accept all 0 days".
   val dayCount = dayPicker.days.size.coerceAtLeast(1)
-  Column(modifier = Modifier.fillMaxSize().testTag(AutoScheduleTestTags.SCREEN)) {
+  // The app's top bar and bottom actions, as the other screens of an event: each keeps clear of
+  // its system bar, since the app draws edge to edge.
+  Scaffold(
+      topBar = {
+        ShifterTopBar(stringResource(R.string.schedule_title), onBack = actions.onCancel)
+      },
+      bottomBar = { BottomBar(state, actions, dayCount) },
+  ) { padding ->
     Column(
         modifier =
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                .testTag(AutoScheduleTestTags.SCREEN),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       when {
@@ -194,7 +208,6 @@ fun AutoScheduleContent(
         }
       }
     }
-    BottomBar(state, actions, dayCount)
   }
   state.assigning?.let { assigning ->
     AssignDialog(
@@ -523,46 +536,40 @@ private fun LoadError(onRetry: () -> Unit) {
 }
 
 /**
- * Why the last save failed, if it did, then Cancel and Accept for every day at once. Accept is on
- * only when [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved.
+ * Why the last save failed, if it did, then Accept for every day at once and Cancel below it, as on
+ * the mission form, kept above the navigation bar. Accept is on only when
+ * [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved.
  */
 @Composable
 private fun BottomBar(state: AutoScheduleUiState, actions: AutoScheduleActions, dayCount: Int) {
-  Column {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-    Column(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(MaterialTheme.colorScheme.background)
+              .navigationBarsPadding()
+              .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    state.saveError?.let { SaveError(it, actions.onRetry) }
+    FormPrimaryButton(
+        text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
+        onClick = actions.onAccept,
+        testTag = AutoScheduleTestTags.ACCEPT,
+        enabled = state.canAccept,
+        isLoading = state.isSaving,
+        loadingIndicatorTestTag = AutoScheduleTestTags.SAVING,
+    )
+    OutlinedButton(
+        onClick = actions.onCancel,
+        enabled = !state.isSaving,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().height(44.dp).testTag(AutoScheduleTestTags.CANCEL),
     ) {
-      state.saveError?.let { SaveError(it, actions.onRetry) }
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(
-            onClick = actions.onCancel,
-            enabled = !state.isSaving,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).height(52.dp).testTag(AutoScheduleTestTags.CANCEL),
-        ) {
-          Text(stringResource(R.string.schedule_cancel), fontWeight = FontWeight.SemiBold)
-        }
-        Button(
-            onClick = actions.onAccept,
-            enabled = state.canAccept,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).height(52.dp).testTag(AutoScheduleTestTags.ACCEPT),
-        ) {
-          if (state.isSaving) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp).testTag(AutoScheduleTestTags.SAVING),
-                strokeWidth = 2.dp,
-            )
-          } else {
-            Text(
-                text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
-                fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
-      }
+      Text(
+          text = stringResource(R.string.schedule_cancel),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.SemiBold,
+      )
     }
   }
 }
