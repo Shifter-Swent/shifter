@@ -3,6 +3,7 @@ package com.swent.shifter.ui.location
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
@@ -11,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,12 +46,17 @@ fun LocationPermissionGate(
   val activity = LocalActivity.current
   val currentOnRefreshStatus by rememberUpdatedState(onRefreshStatus)
   var requested by rememberSaveable { mutableStateOf(false) }
+  // Read again after the dialog and on each resume: granting the approximate location in the
+  // settings leaves the status denied, so nothing else would show the change (#750).
+  var approximateGranted by remember { mutableStateOf(context.hasApproximateLocation()) }
   val launcher =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         requested = true
+        approximateGranted = context.hasApproximateLocation()
         currentOnRefreshStatus()
       }
   LifecycleResumeEffect(Unit) {
+    approximateGranted = context.hasApproximateLocation()
     currentOnRefreshStatus()
     onPauseOrDispose {}
   }
@@ -64,7 +71,7 @@ fun LocationPermissionGate(
                       activity,
                       Manifest.permission.ACCESS_FINE_LOCATION,
                   ),
-          approximateGranted = context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION),
+          approximateGranted = approximateGranted,
       )
   LocationPermissionCard(
       access = access,
@@ -91,3 +98,6 @@ fun LocationPermissionGate(
       compact = compact,
   )
 }
+
+private fun Context.hasApproximateLocation() =
+    hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
