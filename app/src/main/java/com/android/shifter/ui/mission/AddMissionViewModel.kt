@@ -670,16 +670,32 @@ class AddMissionViewModel(
   }
 
   private fun validate(form: AddMissionUiState): Set<MissionFormError> = buildSet {
+    addTitleError(form)
+    addDescriptionError(form)
+    addScheduleErrors(form)
+    addLocationErrors(form)
+  }
+
+  /** Adds the error of the title of [form], if any. */
+  private fun MutableSet<MissionFormError>.addTitleError(form: AddMissionUiState) {
     when {
       form.title.isBlank() -> add(MissionFormError.TITLE_EMPTY)
       form.title.trim().length > AddMissionUiState.TITLE_MAX_LENGTH ->
           add(MissionFormError.TITLE_TOO_LONG)
     }
+  }
+
+  /** Adds the error of the description of [form], if any. */
+  private fun MutableSet<MissionFormError>.addDescriptionError(form: AddMissionUiState) {
     when {
       form.description.isBlank() -> add(MissionFormError.DESCRIPTION_EMPTY)
       form.description.trim().length > AddMissionUiState.DESCRIPTION_MAX_LENGTH ->
           add(MissionFormError.DESCRIPTION_TOO_LONG)
     }
+  }
+
+  /** Adds the errors of the day and times of [form], including a slot outside the event. */
+  private fun MutableSet<MissionFormError>.addScheduleErrors(form: AddMissionUiState) {
     if (form.day == null) add(MissionFormError.DAY_MISSING)
 
     val start = form.startTime
@@ -692,6 +708,10 @@ class AddMissionViewModel(
       form.day != null && form.event?.containsSlot(form.day, start, end) == false ->
           add(MissionFormError.OUTSIDE_EVENT)
     }
+  }
+
+  /** Adds the errors of the address and coordinates of [form], when it gives a location. */
+  private fun MutableSet<MissionFormError>.addLocationErrors(form: AddMissionUiState) {
     if (form.hasLocation) {
       if (form.address.isBlank()) add(MissionFormError.ADDRESS_MISSING)
       if (parseCoordinate(form.latitude, GeoPosition.LATITUDE_RANGE) == null) {
