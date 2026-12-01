@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
@@ -30,7 +31,8 @@ import org.junit.runner.RunWith
  * Starting a deletion is three writes — the private profile deleted, the public one turned into a
  * tombstone, the administrative request created — and the rules make them inseparable: each one
  * demands the other two in the same commit, so no subset of them ever lands. Once the tombstone is
- * stored the deletion cannot be taken back, and the uid opens no profile and no event again.
+ * stored the deletion cannot be taken back, and the uid opens no profile, no event and no
+ * application again.
  */
 @RunWith(AndroidJUnit4::class)
 class AccountDeletionRulesTest {
@@ -198,7 +200,8 @@ class AccountDeletionRulesTest {
   }
 
   @Test
-  fun tombstonedUser_createsNoProfileAndNoEvent() = emulatorTest {
+  fun tombstonedUser_createsNoProfileNoEventAndNoApplication() = emulatorTest {
+    val eventId = recruitingEvent()
     signIn(user)
     deletionBatch(user).commit().await()
 
@@ -206,6 +209,25 @@ class AccountDeletionRulesTest {
     // than the absence of that document: both doors stay shut while it is there.
     assertDenied { userRef(user).set(profileFields()).await() }
     assertDenied { eventRef().set(mapOf(ORGANIZER_ID to user.uid)).await() }
+    // And the third one #689 asks for: a uid being deleted submits no new application.
+    assertDenied { applicationRef(eventId, user).set(applicationFields(user)).await() }
+  }
+
+  @Test
+  fun deletion_withAnApplicationInTheSameCommit_isDenied() = emulatorTest {
+    val eventId = recruitingEvent()
+    signIn(user)
+
+    // The refusal reads the profile as the commit leaves it, so the deletion cannot send an
+    // application in beside itself and leave one from a uid that no longer answers for it.
+    assertDenied {
+      deletionBatch(user)
+          .set(applicationRef(eventId, user), applicationFields(user))
+          .commit()
+          .await()
+    }
+
+    assertTrue(userRef(user).get(Source.SERVER).await().exists())
   }
 
   @Test
@@ -234,11 +256,12 @@ class AccountDeletionRulesTest {
   }
 
   @Test
-  fun ordinaryProfileWritesAndEventCreation_stillWork() = emulatorTest {
+  fun ordinaryProfileWritesEventAndApplication_stillWork() = emulatorTest {
+    val eventId = recruitingEvent()
     signIn(user)
 
     // The new branches must not cost an ordinary user anything: a rename still writes both
-    // profiles in one commit, and an event is still opened.
+    // profiles in one commit, an event is still opened, and an application still goes through.
     db.batch()
         .update(userRef(user), DISPLAY_NAME, "Ada Lovelace")
         .set(publicRef(user), mapOf(DISPLAY_NAME to "Ada Lovelace"))
@@ -250,6 +273,7 @@ class AccountDeletionRulesTest {
     )
 
     eventRef().set(mapOf(ORGANIZER_ID to user.uid)).await()
+    applicationRef(eventId, user).set(applicationFields(user)).await()
   }
 
   /**
@@ -324,6 +348,38 @@ class AccountDeletionRulesTest {
   private fun eventRef(): DocumentReference =
       db.collection(EVENTS).document().also { paths += it.path }
 
+  /**
+   * An event recruiting for one team, written as an admin so the application rules are checked
+   * without the ones that open an event and its teams. Returns the event id.
+   */
+  private suspend fun recruitingEvent(): String {
+    val eventId = "deletion-${UUID.randomUUID()}"
+    val event = "$EVENTS/$eventId"
+    val team = "$event/$TEAMS/$TEAM"
+    FirestoreEmulatorAdmin.createDocuments(
+        mapOf(event to mapOf(ORGANIZER_ID to other.uid), team to mapOf(DISPLAY_NAME to "Bar"))
+    )
+    paths += listOf(event, team)
+    return eventId
+  }
+
+  private fun applicationRef(eventId: String, account: Account): DocumentReference =
+      db.collection(EVENTS)
+          .document(eventId)
+          .collection(MEMBERSHIP_REQUESTS)
+          .document(account.uid)
+          .also { paths += it.path }
+
+  /** The fields of a pending application of [account] to the team of [recruitingEvent]. */
+  private fun applicationFields(account: Account) =
+      mapOf(
+          "userId" to account.uid,
+          "teamId" to TEAM,
+          "availability" to listOf(mapOf("startAt" to Date(0), "endAt" to Date(7_200_000))),
+          "status" to "PENDING",
+          "createdAt" to FieldValue.serverTimestamp(),
+      )
+
   private suspend fun signIn(account: Account) {
     auth.signInForFirestore { auth.signInWithCredential(account.credential).await() }
   }
@@ -351,6 +407,9 @@ class AccountDeletionRulesTest {
     const val PUBLIC_PROFILES = "publicProfiles"
     const val DELETION_REQUESTS = "deletionRequests"
     const val EVENTS = "events"
+    const val TEAMS = "teams"
+    const val TEAM = "team-1"
+    const val MEMBERSHIP_REQUESTS = "membershipRequests"
     const val DISPLAY_NAME = "displayName"
     const val DELETED = "deleted"
     const val REQUESTED_AT = "requestedAt"
