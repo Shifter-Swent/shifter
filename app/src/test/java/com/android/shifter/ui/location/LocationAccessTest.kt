@@ -45,9 +45,17 @@ class LocationAccessTest {
         LocationAccess.APPROXIMATE_ONLY,
         access(LocationStatus.DENIED, requested = false, rationale = true, approximate = true),
     )
+  }
+
+  @Test
+  fun locationAccess_withOnlyTheApproximateLocationAndNoDialog_isApproximateOnlyForGood() {
     assertEquals(
-        LocationAccess.PERMANENTLY_DENIED,
+        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
         access(LocationStatus.DENIED, requested = false, rationale = false, approximate = true),
+    )
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
+        access(LocationStatus.DENIED, requested = true, rationale = false, approximate = true),
     )
   }
 
@@ -56,10 +64,6 @@ class LocationAccessTest {
     assertEquals(
         LocationAccess.PERMANENTLY_DENIED,
         access(LocationStatus.DENIED, requested = true, rationale = false),
-    )
-    assertEquals(
-        LocationAccess.PERMANENTLY_DENIED,
-        access(LocationStatus.DENIED, requested = true, rationale = false, approximate = true),
     )
   }
 

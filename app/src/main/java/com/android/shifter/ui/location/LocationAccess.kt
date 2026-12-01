@@ -11,8 +11,17 @@ enum class LocationAccess {
   /** The user refused, but the permission can be asked again. */
   DENIED,
 
-  /** Only the approximate location was granted, which cannot tell if one is in a mission's zone. */
+  /**
+   * Only the approximate location was granted, which cannot tell if one is in a mission's zone, and
+   * the dialog can still ask for the precise one.
+   */
   APPROXIMATE_ONLY,
+
+  /**
+   * Only the approximate location was granted and the dialog no longer asks for the precise one:
+   * only the app settings can turn it on.
+   */
+  APPROXIMATE_ONLY_FOR_GOOD,
 
   /** The user refused for good: the dialog no longer shows, only the app settings can grant it. */
   PERMANENTLY_DENIED,
@@ -28,7 +37,7 @@ enum class LocationAccess {
  * Tells which [LocationAccess] to show. Android only says whether to show a rationale, which is
  * false both before the first request and once the user refused for good, so [requested] tells the
  * two apart. A granted approximate location means the user was already asked, so it needs no
- * [requested].
+ * [requested], and it always says that only the precise location is missing (#750).
  *
  * @param requested whether the permission dialog was already shown in this screen.
  * @param shouldShowRationale `shouldShowRequestPermissionRationale` for the precise location.
@@ -45,7 +54,7 @@ fun locationAccess(
       status == LocationStatus.LOCATION_OFF -> LocationAccess.LOCATION_OFF
       approximateGranted ->
           if (shouldShowRationale) LocationAccess.APPROXIMATE_ONLY
-          else LocationAccess.PERMANENTLY_DENIED
+          else LocationAccess.APPROXIMATE_ONLY_FOR_GOOD
       !requested -> LocationAccess.NOT_REQUESTED
       shouldShowRationale -> LocationAccess.DENIED
       else -> LocationAccess.PERMANENTLY_DENIED

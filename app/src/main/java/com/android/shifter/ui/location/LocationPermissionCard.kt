@@ -59,11 +59,16 @@ fun LocationPermissionCard(
   val message = message(access, reason) ?: return
   val content =
       when (access) {
-        LocationAccess.PERMANENTLY_DENIED ->
+        LocationAccess.NOT_REQUESTED,
+        LocationAccess.DENIED,
+        LocationAccess.GRANTED -> CardContent(message, R.string.location_allow, onRequest)
+        LocationAccess.APPROXIMATE_ONLY ->
+            CardContent(message, R.string.location_allow_precise, onRequest)
+        LocationAccess.PERMANENTLY_DENIED,
+        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD ->
             CardContent(message, R.string.location_open_app_settings, onOpenAppSettings)
         LocationAccess.LOCATION_OFF ->
             CardContent(message, R.string.location_open_location_settings, onOpenLocationSettings)
-        else -> CardContent(message, R.string.location_allow, onRequest)
       }
   if (compact) {
     CompactCard(content, modifier)
@@ -102,6 +107,7 @@ private fun message(access: LocationAccess, reason: LocationReason): Int? =
             LocationAccess.NOT_REQUESTED -> R.string.location_not_requested
             LocationAccess.DENIED -> R.string.location_denied
             LocationAccess.APPROXIMATE_ONLY -> R.string.location_approximate_only
+            LocationAccess.APPROXIMATE_ONLY_FOR_GOOD -> R.string.location_approximate_only_for_good
             LocationAccess.PERMANENTLY_DENIED -> R.string.location_permanently_denied
             LocationAccess.LOCATION_OFF -> R.string.location_off
           }
@@ -111,6 +117,8 @@ private fun message(access: LocationAccess, reason: LocationReason): Int? =
             LocationAccess.NOT_REQUESTED -> R.string.map_location_not_requested
             LocationAccess.DENIED -> R.string.map_location_denied
             LocationAccess.APPROXIMATE_ONLY -> R.string.map_location_approximate_only
+            LocationAccess.APPROXIMATE_ONLY_FOR_GOOD ->
+                R.string.map_location_approximate_only_for_good
             LocationAccess.PERMANENTLY_DENIED -> R.string.map_location_permanently_denied
             LocationAccess.LOCATION_OFF -> R.string.map_location_off
           }

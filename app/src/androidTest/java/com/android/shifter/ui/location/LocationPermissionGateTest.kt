@@ -125,10 +125,13 @@ class LocationPermissionGateTest {
   }
 
   @Test
-  fun approximateGranted_beforeAnyRequest_opensTheAppSettings() {
+  fun approximateGranted_beforeAnyRequest_saysSoAndOpensTheAppSettings() {
     grantedPermissions += Manifest.permission.ACCESS_COARSE_LOCATION
     setContent()
 
+    compose
+        .onNodeWithText("Only your approximate location is allowed", substring = true)
+        .assertIsDisplayed()
     compose.onNodeWithText("Open settings").performClick()
 
     assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.single().action)

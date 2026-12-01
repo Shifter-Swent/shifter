@@ -65,13 +65,31 @@ class LocationPermissionCardTest {
   }
 
   @Test
-  fun approximateOnly_showsAccessDeniedAndAsksForThePreciseLocation() {
+  fun approximateOnly_saysThePreciseLocationIsMissingAndAsksForIt() {
     setContent(LocationAccess.APPROXIMATE_ONLY)
 
-    compose.onNodeWithText("approximate location", substring = true).assertIsDisplayed()
-    compose.onNodeWithText("Allow location").performClick()
+    compose
+        .onNodeWithText("Only your approximate location is allowed", substring = true)
+        .assertIsDisplayed()
+    compose.onNodeWithText("Location access denied", substring = true).assertDoesNotExist()
+    compose.onNodeWithText("Allow precise location").performClick()
 
     assertEquals(1, requests)
+  }
+
+  @Test
+  fun approximateOnlyForGood_saysThePreciseLocationIsMissingAndOpensTheSettings() {
+    setContent(LocationAccess.APPROXIMATE_ONLY_FOR_GOOD)
+
+    compose
+        .onNodeWithText("Only your approximate location is allowed", substring = true)
+        .assertIsDisplayed()
+    compose.onNodeWithText("Use precise location", substring = true).assertIsDisplayed()
+    compose.onNodeWithTag(LocationPermissionTestTags.ACTION).assertTextEquals("Open settings")
+    compose.onNodeWithTag(LocationPermissionTestTags.ACTION).performClick()
+
+    assertEquals(1, appSettings)
+    assertEquals(0, requests)
   }
 
   @Test
@@ -140,7 +158,10 @@ class LocationPermissionCardTest {
         mapOf(
             LocationAccess.NOT_REQUESTED to "Allow the location to see where you are.",
             LocationAccess.DENIED to "Location denied: the map cannot show you.",
-            LocationAccess.APPROXIMATE_ONLY to "Allow the precise location to see where you are.",
+            LocationAccess.APPROXIMATE_ONLY to
+                "Approximate location only: allow the precise one to see where you are.",
+            LocationAccess.APPROXIMATE_ONLY_FOR_GOOD to
+                "Approximate location only: turn on precise location in the settings.",
             LocationAccess.PERMANENTLY_DENIED to "Location denied: allow it in the settings.",
             LocationAccess.LOCATION_OFF to "Location is off: the map cannot show you.",
         )
