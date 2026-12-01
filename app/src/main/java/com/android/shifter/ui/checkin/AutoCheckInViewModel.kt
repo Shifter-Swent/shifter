@@ -235,7 +235,7 @@ class AutoCheckInViewModel(
     val missions =
         missionRepository
             .observeMissionsAssignedTo(userId)
-            .flatMapLatest { assigned -> openMissions(assigned) }
+            .flatMapLatest { assigned -> openMissions(assigned.missions) }
             .stateIn(this)
     onMissionsRead()
     // A refusal is about the assignment it was made for: a mission unassigned then assigned again

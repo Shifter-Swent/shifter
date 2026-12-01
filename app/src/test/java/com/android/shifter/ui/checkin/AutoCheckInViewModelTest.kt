@@ -14,6 +14,7 @@ import com.swent.shifter.model.location.FakeLocationProvider
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.location.accurate
+import com.swent.shifter.model.mission.AssignedMissions
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
@@ -876,7 +877,7 @@ class AutoCheckInViewModelTest {
     /** How many times the assigned missions were followed. */
     var observations = 0
 
-    override fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>> {
+    override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> {
       observations++
       return missions.observeMissionsAssignedTo(userId)
     }

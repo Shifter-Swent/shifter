@@ -55,9 +55,11 @@ interface MissionRepository {
   /**
    * Emits the missions [getMissionsAssignedTo] returns, then again each time one is assigned to
    * [userId], unassigned or changed, so automatic check-in follows assignments made while it runs.
-   * A backend failure ends the flow with a [MissionRepositoryException].
+   * Offline, they come from the phone's cache ([AssignedMissions.fromCache]), and are emitted again
+   * once the backend confirms them, even unchanged. A backend failure ends the flow with a
+   * [MissionRepositoryException].
    */
-  fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>>
+  fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions>
 
   /**
    * Replaces the [Mission.assigneeIds] of the mission identified by [missionId] in the event
