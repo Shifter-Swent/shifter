@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.checkin.CheckInRules
+import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.RefreshableList
@@ -164,6 +168,9 @@ private val ExpandedIdsSaver: Saver<Set<String>, ArrayList<String>> =
  *   Overview.
  * @param initialTeamId the team picked at first, as a notification about that team asks; all the
  *   teams when null. It filters only while the menu offers it, as a team picked there does.
+ * @param revealMissionId a mission to show at first, as a notification about it asks: once the
+ *   missions are read, its day is shown with every team, its card expanded and brought into view. A
+ *   mission that is not one of them leaves the Overview as it is.
  */
 @Composable
 fun ManagerOverviewContent(
@@ -182,6 +189,7 @@ fun ManagerOverviewContent(
     onAddMission: (() -> Unit)? = null,
     onEditMission: ((String) -> Unit)? = null,
     initialTeamId: String? = null,
+    revealMissionId: String? = null,
 ) {
   // The teams of the missions the user may watch: no query of its own, and none invented.
   val teams =
@@ -218,6 +226,19 @@ fun ManagerOverviewContent(
   // Without a strip nothing says which day is shown: the date then goes on the cards of any other
   // day than today.
   val cardDay = if (dayPicker.showsStrip) dayPicker.shown else dayPicker.today
+  val listState = rememberLazyListState()
+  RevealMission(
+      missionId = revealMissionId,
+      state = state,
+      shown = missions,
+      dayPicker = dayPicker,
+      zone = zone,
+      listState = listState,
+      onReveal = { id ->
+        pickedTeamId = null
+        expandedMissionIds = expandedMissionIds + id
+      },
+  )
   // By id, so the question survives a configuration change.
   var confirmingMissionId by rememberSaveable { mutableStateOf<String?>(null) }
   // One host for every message of the screen, so they are shown one after the other rather than
@@ -253,6 +274,7 @@ fun ManagerOverviewContent(
       modifier = modifier.fillMaxSize(),
   ) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag(ManagerOverviewTestTags.SCREEN),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -292,6 +314,8 @@ fun ManagerOverviewContent(
             teamMissions = teamMissions,
         )
       }
+      // The cards must stay the last items of the list: RevealMission counts their index from the
+      // end, so an item added below them would scroll to the wrong card.
       items(missions, key = { it.id }) { mission ->
         MissionCard(
             mission = mission,
@@ -507,6 +531,47 @@ private fun MarkCompletedDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         }
       },
   )
+}
+
+/**
+ * Shows the mission [missionId] once, as a notification about it asks. Once [state] has read it,
+ * [onReveal] lists every team and expands its card, [dayPicker] shows its day, and [listState]
+ * scrolls to its card among [shown], the cards of that day. Read before it, it waits, through a
+ * failed load too, so Retry still shows it; a load that comes back without it drops it.
+ *
+ * The cards are the last items of the list, so a card's index is counted from the end: the items
+ * above them, which depend on the role and the state, are not counted again here.
+ */
+@Composable
+private fun RevealMission(
+    missionId: String?,
+    state: AttendanceUiState,
+    shown: List<AttendanceMission>,
+    dayPicker: EventDayPicker,
+    zone: ZoneId,
+    listState: LazyListState,
+    onReveal: (String) -> Unit,
+) {
+  // Kept through a rotation until it is handled, then never asked again.
+  var pending by rememberSaveable { mutableStateOf(missionId) }
+  var scrollTo by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(pending, state.missions, state.isLoaded) {
+    val id = pending ?: return@LaunchedEffect
+    if (!state.isLoaded) return@LaunchedEffect
+    pending = null
+    val mission = state.missions.firstOrNull { it.id == id } ?: return@LaunchedEffect
+    onReveal(id)
+    dayPicker.show(mission.startAt.eventDay(zone))
+    scrollTo = id
+  }
+  LaunchedEffect(scrollTo, shown) {
+    val index = shown.indexOfFirst { it.id == scrollTo }
+    if (index < 0) return@LaunchedEffect
+    // A frame later, the list has been measured with the cards of the day just shown.
+    withFrameNanos {}
+    listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - shown.size + index)
+    scrollTo = null
+  }
 }
 
 /** Whether the load has come back with missions to count: neither running, nor failed. */

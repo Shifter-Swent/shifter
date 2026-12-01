@@ -1842,6 +1842,71 @@ class ShifterNavHostTest {
     assertEquals(1, targetsOpened)
   }
 
+  @Test
+  fun notificationTarget_ofAMission_opensTheOrganizerOverviewOnIt() {
+    val event = createEvent(signIn())
+    saveMode(checkNotNull(AuthEmulator.auth.currentUser).uid, UserMode.ORGANIZER)
+    val bar = createTeam(event, "Bar")
+    val first = createMission(event, "Welcome the volunteers", teamId = null)
+    // On the event's last day, which is not the one the Overview opens on.
+    val last = runBlocking {
+      repositories.missionRepository.createMission(
+          first.copy(
+              id = "",
+              title = "Serve drinks",
+              teamId = bar.id,
+              startAt = event.endAt.minus(Duration.ofMinutes(30)),
+              endAt = event.endAt,
+          )
+      )
+    }
+    createdPaths.add(0, "events/${event.id}/missions/${last.id}")
+
+    showAppTapping(NotificationTarget.Mission(event.id, event.title, UserMode.ORGANIZER, last.id))
+
+    // Once the missions are read, the Overview shows the day of the mission, with it in view.
+    waitForNode(OrganizerOverviewScreenTestTags.mission(last.id))
+    composeTestRule
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.mission(last.id))
+        .assertIsDisplayed()
+    val zone = ZoneId.systemDefault()
+    if (first.startAt.eventDay(zone) != last.startAt.eventDay(zone)) {
+      composeTestRule
+          .onNodeWithTag(OrganizerOverviewScreenTestTags.mission(first.id))
+          .assertDoesNotExist()
+    }
+    assertEquals(1, targetsOpened)
+  }
+
+  @Test
+  fun notificationTarget_ofAMission_opensTheManagerOverviewOnIt() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential("Vera")
+    // Vera manages the event's team. The event runs now: a card only expands once its check-in is
+    // open, so the one under way can only be expanded by the notification.
+    val event = acceptedEvent(asManager = true, organizerAccount, volunteerAccount, running = true)
+    val volunteer = signIn(volunteerAccount)
+    signIn(organizerAccount)
+    val mission =
+        assignedMission(
+            event,
+            volunteer,
+            "Serve drinks",
+            Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MINUTES),
+        )
+    signIn(volunteerAccount)
+    saveMode(volunteer.uid, UserMode.VOLUNTEER)
+
+    showAppTapping(
+        NotificationTarget.Mission(event.id, event.title, UserMode.VOLUNTEER, mission.id)
+    )
+
+    // Once the missions are read, its card is in view and expanded.
+    waitForNode(ManagerOverviewTestTags.present(mission.id))
+    composeTestRule.onNodeWithTag(ManagerOverviewTestTags.mission(mission.id)).assertIsDisplayed()
+    assertEquals(1, targetsOpened)
+  }
+
   /** Creates a mission of [event] at [startAt], for an hour, with [volunteer] assigned to it. */
   private fun assignedMission(
       event: Event,

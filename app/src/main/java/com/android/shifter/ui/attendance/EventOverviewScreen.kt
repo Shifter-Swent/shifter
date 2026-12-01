@@ -44,6 +44,8 @@ import com.swent.shifter.ui.components.time.rememberNow
  *   null.
  * @param initialTeamId the team whose missions a manager's Overview lists at first, as a
  *   notification about that team asks; all of them when null. A volunteer's has no team filter.
+ * @param revealMissionId a mission a manager's Overview shows at first, as a notification about it
+ *   asks, on its day with its card expanded. A volunteer's ignores it.
  */
 @Composable
 fun EventOverviewScreen(
@@ -55,6 +57,7 @@ fun EventOverviewScreen(
     onAddMission: () -> Unit = {},
     onEditMission: ((String) -> Unit)? = null,
     initialTeamId: String? = null,
+    revealMissionId: String? = null,
 ) {
   val state by viewModel.uiState.collectAsState()
   // A check-in still in its undo window is sent when the screen is left or the app goes to the
@@ -83,6 +86,7 @@ fun EventOverviewScreen(
             onAddMission = onAddMission,
             onEditMission = onEditMission,
             initialTeamId = initialTeamId,
+            revealMissionId = revealMissionId,
         )
     false -> volunteerOverview()
     // Not known yet, which a first load that failed also leaves it at: neither screen is shown,
