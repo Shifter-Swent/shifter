@@ -53,7 +53,7 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.shifts.ShiftGrid
 import com.swent.shifter.ui.components.shifts.ShiftGridMode
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.ZoneId
 
 object ShiftsScreenTestTags {
@@ -264,7 +264,7 @@ private fun Header(state: ShiftsUiState, editing: Boolean, onSetMode: (ShiftsMod
                   if (state.showsEmpty) R.string.shifts_empty_subtitle else R.string.shifts_subtitle
               ),
           style = MaterialTheme.typography.bodySmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
     }
     if (state.savingShiftIds.isNotEmpty()) {
@@ -335,7 +335,7 @@ private fun Notice(title: String, body: String, testTag: String) {
     Text(
         text = body,
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         textAlign = TextAlign.Center,
     )
   }

@@ -56,9 +56,7 @@ import com.swent.shifter.model.notification.channelName
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_locationIconBackground
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_signoutOutline
+import com.swent.shifter.ui.theme.shifterColors
 
 object SettingsScreenTestTags {
   const val SCREEN = "SettingsScreen"
@@ -212,7 +210,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
         text = title.uppercase(),
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -302,7 +300,7 @@ private fun NotificationsSection(
     }
     Text(
         text = stringResource(R.string.settings_notifications_help),
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         fontSize = 11.sp,
         lineHeight = 16.sp,
     )
@@ -386,7 +384,7 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
         modifier =
             Modifier.size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(shifter_locationIconBackground),
+                .background(MaterialTheme.shifterColors.locationIconBackground),
         contentAlignment = Alignment.Center,
     ) {
       Image(painter = painterResource(R.drawable.ic_location_target), contentDescription = null)
@@ -439,7 +437,7 @@ private fun SignOutButton(enabled: Boolean, onClick: () -> Unit) {
       modifier =
           Modifier.fillMaxWidth().height(48.dp).testTag(SettingsScreenTestTags.SIGN_OUT_BUTTON),
       shape = RoundedCornerShape(16.dp),
-      border = BorderStroke(1.dp, shifter_signoutOutline),
+      border = BorderStroke(1.dp, MaterialTheme.shifterColors.signoutOutline),
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor = colors.errorContainer,

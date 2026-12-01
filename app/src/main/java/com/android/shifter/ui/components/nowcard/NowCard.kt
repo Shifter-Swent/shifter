@@ -36,8 +36,7 @@ import com.swent.shifter.ui.checkin.NotCheckedIn
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.time.formatDuration
 import com.swent.shifter.ui.components.time.minutesLeft
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -251,7 +250,7 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   message ?: return
   Text(
       text = stringResource(message),
-      color = shifter_warning,
+      color = MaterialTheme.shifterColors.warning,
       fontSize = 13.sp,
       lineHeight = 17.sp,
       // Announced when it appears or changes while the card stays late.
@@ -274,7 +273,7 @@ private val NotCheckedIn.message: Int
 private fun CheckedInLine(checkedInAt: Instant, zone: ZoneId) {
   Text(
       text = stringResource(R.string.now_card_checked_in_at, checkedInAt.formatTime(zone)),
-      color = shifter_success,
+      color = MaterialTheme.shifterColors.success,
       fontSize = 13.sp,
       lineHeight = 17.sp,
   )
@@ -323,7 +322,7 @@ private fun ContactAction(mission: Mission, late: Boolean, onContact: (Mission) 
   val colors =
       if (late) {
         ButtonDefaults.buttonColors(
-            containerColor = shifter_warning,
+            containerColor = MaterialTheme.shifterColors.warning,
             contentColor = MaterialTheme.colorScheme.surface,
         )
       } else {

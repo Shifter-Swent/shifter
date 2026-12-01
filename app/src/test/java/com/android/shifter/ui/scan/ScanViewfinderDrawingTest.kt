@@ -4,6 +4,7 @@ package com.swent.shifter.ui.scan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -22,10 +23,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.ui.theme.DarkShifterColors
+import com.swent.shifter.ui.theme.LocalShifterColors
+import com.swent.shifter.ui.theme.ShifterColors
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.md_theme_dark_onPrimary
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,11 +45,13 @@ import org.robolectric.annotation.GraphicsMode
 class ScanViewfinderDrawingTest {
   @get:Rule val compose = createComposeRule()
 
-  private fun show(state: ViewfinderState) {
+  private fun show(state: ViewfinderState, colors: ShifterColors = DarkShifterColors) {
     compose.setContent {
       ShifterTheme {
-        Box(Modifier.size(400.dp).background(CAMERA).testTag(HOST)) {
-          ScanViewfinder(state, Modifier.testTag(VIEWFINDER_COLUMN))
+        CompositionLocalProvider(LocalShifterColors provides colors) {
+          Box(Modifier.size(400.dp).background(CAMERA).testTag(HOST)) {
+            ScanViewfinder(state, Modifier.testTag(VIEWFINDER_COLUMN))
+          }
         }
       }
     }
@@ -166,7 +170,7 @@ class ScanViewfinderDrawingTest {
 
     val (pixels, frame) = capture()
 
-    assertClose(shifter_success, cornerPixel(pixels, frame, scale = FOUND_SCALE))
+    assertClose(DarkShifterColors.success, cornerPixel(pixels, frame, scale = FOUND_SCALE))
     assertClose(CAMERA, cornerPixel(pixels, frame))
     assertTrue(!hasScanLine(pixels, frame))
   }
@@ -177,7 +181,19 @@ class ScanViewfinderDrawingTest {
 
     val (pixels, frame) = capture()
 
-    assertClose(shifter_warning, cornerPixel(pixels, frame))
+    assertClose(DarkShifterColors.warning, cornerPixel(pixels, frame))
+  }
+
+  @Test
+  fun found_keepsItsGreenWhateverTheTheme() {
+    show(
+        ViewfinderState.FOUND,
+        DarkShifterColors.copy(success = Color.Magenta, warning = Color.Magenta),
+    )
+
+    val (pixels, frame) = capture()
+
+    assertClose(DarkShifterColors.success, cornerPixel(pixels, frame, scale = FOUND_SCALE))
   }
 
   private fun assertClose(expected: Color, actual: Color) {

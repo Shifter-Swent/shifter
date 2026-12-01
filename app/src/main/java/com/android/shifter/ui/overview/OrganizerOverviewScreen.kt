@@ -74,9 +74,8 @@ import com.swent.shifter.ui.components.days.missionSlot
 import com.swent.shifter.ui.components.days.rememberEventDayPicker
 import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.mission.AssignDialog
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.ShifterColors
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -452,7 +451,7 @@ private fun ProgressCard(state: OrganizerOverviewUiState) {
         Text(
             text = stringResource(R.string.overview_progress_scope),
             style = MaterialTheme.typography.labelSmall,
-            color = shifter_mutedText,
+            color = MaterialTheme.shifterColors.mutedText,
         )
       }
     }
@@ -520,7 +519,7 @@ private fun Missions(
                       else R.string.overview_no_team_missions
                   ),
               style = MaterialTheme.typography.bodySmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
               modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS),
           )
     }
@@ -559,11 +558,19 @@ private fun NoScheduleBanner() {
 }
 
 /** How far a mission is from the people it needs, which its count, border and status show. */
-private enum class Staffing(val color: Color) {
-  NOBODY(shifter_mutedText),
-  OPEN(shifter_warning),
-  FULL(shifter_success),
+private enum class Staffing {
+  NOBODY,
+  OPEN,
+  FULL,
 }
+
+/** The color of a mission's count, border and status at this [Staffing]. */
+private fun Staffing.color(colors: ShifterColors): Color =
+    when (this) {
+      Staffing.NOBODY -> colors.mutedText
+      Staffing.OPEN -> colors.warning
+      Staffing.FULL -> colors.success
+    }
 
 private fun staffingOf(mission: OverviewMission): Staffing =
     when {
@@ -576,8 +583,8 @@ private fun staffingOf(mission: OverviewMission): Staffing =
  * The colour of a mission's count and status, and of its border when amber: grey once it is
  * completed, as amber and green call for people or say none are needed, which no longer applies.
  */
-private fun missionTone(mission: OverviewMission): Color =
-    if (mission.isCompleted) shifter_mutedText else staffingOf(mission).color
+private fun missionTone(mission: OverviewMission, colors: ShifterColors): Color =
+    if (mission.isCompleted) colors.mutedText else staffingOf(mission).color(colors)
 
 /**
  * A mission of the [day] shown: its title, slot and team, how many people it has, a chip per person
@@ -607,7 +614,7 @@ private fun MissionCard(
     }
   }
   val staffing = staffingOf(mission)
-  val tone = missionTone(mission)
+  val tone = missionTone(mission, MaterialTheme.shifterColors)
   RoundedCard(
       modifier =
           Modifier.bringIntoViewRequester(bringIntoView)
@@ -620,7 +627,9 @@ private fun MissionCard(
                   onClick = onEdit,
               )
               .testTag(OrganizerOverviewScreenTestTags.mission(mission.id)),
-      borderColor = if (tone == shifter_warning) tone else MaterialTheme.colorScheme.outline,
+      borderColor =
+          if (tone == MaterialTheme.shifterColors.warning) tone
+          else MaterialTheme.colorScheme.outline,
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       MissionHeading(mission, teamName, tone, day, zone)
@@ -662,14 +671,14 @@ private fun MissionHeading(
                   },
               ),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
       if (mission.isCompleted) {
         Text(
             text = stringResource(R.string.overview_mission_completed),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = shifter_success,
+            color = MaterialTheme.shifterColors.success,
             modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.completed(mission.id)),
         )
       }

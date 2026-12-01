@@ -65,8 +65,7 @@ import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.eventDays
 import com.swent.shifter.ui.components.days.groupByDay
 import com.swent.shifter.ui.components.days.rememberDaySelection
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -182,7 +181,7 @@ fun Planning(
           Text(
               text = stringResource(R.string.planning_subtitle),
               style = MaterialTheme.typography.labelSmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
           )
         },
         strip =
@@ -207,7 +206,7 @@ fun Planning(
       Text(
           text = stringResource(R.string.planning_empty),
           style = MaterialTheme.typography.bodySmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           modifier = Modifier.testTag(PlanningTestTags.EMPTY),
       )
       return@Column
@@ -407,7 +406,7 @@ private fun PlanningMissionRow(
                   )
                 },
             style = MaterialTheme.typography.labelSmall,
-            color = shifter_mutedText,
+            color = MaterialTheme.shifterColors.mutedText,
         )
         Text(
             text = mission.title,
@@ -443,7 +442,7 @@ private fun Details(mission: PlanningMission, zone: ZoneId) {
       Text(
           text = it,
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           // Shrinks before the check-in time, which is the more useful of the two.
@@ -455,14 +454,14 @@ private fun Details(mission: PlanningMission, zone: ZoneId) {
       Text(
           text = stringResource(R.string.planning_separator),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
     }
     mission.checkedInAt?.let {
       Text(
           text = stringResource(R.string.planning_checked_in_at, it.formatTime(zone)),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_success,
+          color = MaterialTheme.shifterColors.success,
           maxLines = 1,
           modifier = Modifier.testTag(PlanningTestTags.checkIn(mission.id)),
       )
@@ -478,11 +477,16 @@ private fun CheckInMarker(checkedIn: Boolean) {
       Icon(
           imageVector = Icons.Outlined.CheckCircle,
           contentDescription = null,
-          tint = shifter_success,
+          tint = MaterialTheme.shifterColors.success,
           modifier = Modifier.size(18.dp),
       )
     } else {
-      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(shifter_mutedText))
+      Box(
+          modifier =
+              Modifier.size(6.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.shifterColors.mutedText)
+      )
     }
   }
 }

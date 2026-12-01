@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatTime
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.ZoneId
 
 /**
@@ -106,7 +106,7 @@ internal fun AttendanceCheckInDetails(
     Text(
         text = stringResource(R.string.attendance_manual),
         style = MaterialTheme.typography.labelSmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(manualTestTag),
     )
   }
@@ -115,7 +115,7 @@ internal fun AttendanceCheckInDetails(
     Icon(
         Icons.Filled.CloudOff,
         contentDescription = stringResource(R.string.attendance_not_synced),
-        tint = shifter_mutedText,
+        tint = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.size(14.dp).testTag(pendingTestTag),
     )
   }
@@ -123,7 +123,7 @@ internal fun AttendanceCheckInDetails(
     Text(
         text = it.formatTime(zone),
         style = MaterialTheme.typography.labelSmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
     )
   }
 }

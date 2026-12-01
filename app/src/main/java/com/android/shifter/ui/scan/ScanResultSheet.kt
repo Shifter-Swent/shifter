@@ -31,9 +31,7 @@ import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.event.JoinEventError
 import com.swent.shifter.ui.event.formatEventPeriod
 import com.swent.shifter.ui.event.messageRes
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 
 /**
  * What became of the code read, in a card under the frame: the event found, with Continue, or why
@@ -75,7 +73,7 @@ private fun CodeRead(code: String, found: Boolean) {
       Icon(
           imageVector = Icons.Filled.CheckCircle,
           contentDescription = null,
-          tint = shifter_success,
+          tint = MaterialTheme.shifterColors.success,
           modifier = Modifier.size(ICON_SIZE),
       )
     } else {
@@ -87,7 +85,7 @@ private fun CodeRead(code: String, found: Boolean) {
     }
     Text(
         text = stringResource(R.string.scan_result_code),
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         fontSize = 14.sp,
     )
     Text(
@@ -114,7 +112,7 @@ private fun EventFound(result: ScanResult.Found, onContinue: () -> Unit) {
   )
   Text(
       text = "${formatEventPeriod(event.startAt, event.endAt)} · ${event.location.address}",
-      color = shifter_mutedText,
+      color = MaterialTheme.shifterColors.mutedText,
       fontSize = 14.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -135,7 +133,7 @@ private fun NoEventFound(error: JoinEventError, onScanAgain: () -> Unit) {
     Icon(
         imageVector = Icons.Filled.Warning,
         contentDescription = null,
-        tint = shifter_warning,
+        tint = MaterialTheme.shifterColors.warning,
         modifier = Modifier.size(ICON_SIZE),
     )
     Text(
@@ -149,7 +147,7 @@ private fun NoEventFound(error: JoinEventError, onScanAgain: () -> Unit) {
   if (error == JoinEventError.UNKNOWN_CODE) {
     Text(
         text = stringResource(R.string.scan_unknown_code_help),
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         fontSize = 14.sp,
     )
   }

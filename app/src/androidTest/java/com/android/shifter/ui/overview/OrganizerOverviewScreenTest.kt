@@ -27,10 +27,8 @@ import com.swent.shifter.ui.mission.AssignState
 import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.mission.AssigneeSelection
+import com.swent.shifter.ui.theme.DarkShifterColors
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -395,9 +393,9 @@ class OrganizerOverviewScreenTest {
         mission("full", false, 1, listOf("ana")),
     )
 
-    assertEquals(shifter_mutedText, countColor("nobody"))
-    assertEquals(shifter_warning, countColor("open"))
-    assertEquals(shifter_success, countColor("full"))
+    assertEquals(DarkShifterColors.mutedText, countColor("nobody"))
+    assertEquals(DarkShifterColors.warning, countColor("open"))
+    assertEquals(DarkShifterColors.success, countColor("full"))
   }
 
   @Test
@@ -407,8 +405,8 @@ class OrganizerOverviewScreenTest {
         mission("full", true, 1, listOf("ana")),
     )
 
-    assertEquals(shifter_mutedText, countColor("open"))
-    assertEquals(shifter_mutedText, countColor("full"))
+    assertEquals(DarkShifterColors.mutedText, countColor("open"))
+    assertEquals(DarkShifterColors.mutedText, countColor("full"))
   }
 
   @Test

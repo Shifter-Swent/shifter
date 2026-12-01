@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 
 // Previews of ThenStrip, kept apart from it: they are tooling the IDE renders and no test ever
@@ -39,7 +39,13 @@ private fun ThenStripPreview() {
           startsIn = Duration.ofMinutes(10),
           title = "Welcome desk · 1 of 2 arrived",
           place = null,
-          note = { Text("Short of 1 volunteer", color = shifter_warning, fontSize = 13.sp) },
+          note = {
+            Text(
+                "Short of 1 volunteer",
+                color = MaterialTheme.shifterColors.warning,
+                fontSize = 13.sp,
+            )
+          },
       )
     }
   }

@@ -35,9 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatTime
-import com.swent.shifter.ui.theme.md_theme_dark_surface
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_onPrimaryMuted
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.ZoneId
 
 private val AVATAR = 28.dp
@@ -72,7 +70,7 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
               showsTime = row.endsGroup,
               background = MaterialTheme.colorScheme.primary,
               textColor = MaterialTheme.colorScheme.onPrimary,
-              statusColor = shifter_onPrimaryMuted,
+              statusColor = MaterialTheme.shifterColors.onPrimaryMuted,
               shape = bubbleShape(tail = row.endsGroup, mine = true),
               modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged),
           )
@@ -80,18 +78,18 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
     else -> {
       // Keyed on the id, not the name: two members with the same name keep their own tint, and a
       // renamed member keeps theirs (review of #668).
-      val tint = chatTint(message.senderId)
+      val tint = MaterialTheme.shifterColors.chatTint(message.senderId)
       Row(
           modifier = Modifier.padding(top = top).fillMaxWidth().then(merged),
           verticalAlignment = Alignment.Bottom,
       ) {
-        if (row.endsGroup) Avatar(message.senderName, tint) else Spacer(Modifier.width(AVATAR))
+        if (row.endsGroup) Avatar(message.senderName, tint.soft) else Spacer(Modifier.width(AVATAR))
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.widthIn(max = 264.dp)) {
           if (row.startsGroup) {
             Text(
                 message.senderName ?: stringResource(R.string.chat_unknown_sender),
-                color = tint,
+                color = tint.strong,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 3.dp),
@@ -103,7 +101,7 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
               showsTime = row.endsGroup,
               background = MaterialTheme.colorScheme.surfaceVariant,
               textColor = MaterialTheme.colorScheme.onSurface,
-              statusColor = shifter_mutedText,
+              statusColor = MaterialTheme.shifterColors.mutedText,
               shape = bubbleShape(tail = row.endsGroup, mine = false),
           )
         }
@@ -129,7 +127,7 @@ private fun Avatar(name: String?, tint: Color) {
   ) {
     Text(
         initialOf(name) ?: stringResource(R.string.chat_unknown_initial),
-        color = md_theme_dark_surface,
+        color = MaterialTheme.shifterColors.onChatTint,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
     )

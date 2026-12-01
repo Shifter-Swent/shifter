@@ -71,6 +71,12 @@ Agreed by the team in #334.
 - Keep `strings.xml` for the strings shared by several features (e.g. `app_name`, `content_description_back`).
 - A string reused by a step of the same flow stays in the file of the feature that owns it (e.g. `create_event_title`, also used by the team setup of the event creation); move it to `strings.xml` only when unrelated features use it.
 
+## Colors
+
+- Read every color from the theme: `MaterialTheme.colorScheme.x` for Material's roles, `MaterialTheme.shifterColors.x` for ours (`ui/theme/ShifterColors.kt`), so it follows the dark and light themes. Never a hard-coded `Color(0x…)` or `Color.White` in a screen.
+- A new color is added to `ShifterColors` with a value for each theme, under the name of its variable in the Figma's "Shifter colors" collection.
+- Only what never follows the theme stays a constant: the QR code (`shifter_qrDark` / `shifter_qrLight`), and what is drawn over the camera (the viewfinder, its scrim and its hint, in `ui/scan/ScanViewfinder.kt`), which keeps the dark colors.
+
 ## Packages names
 
 - Only add files in android.shifter, do no create a new package swent.shifter, do not modify existing files about packages names.

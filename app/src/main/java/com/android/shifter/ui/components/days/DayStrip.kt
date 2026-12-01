@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -36,8 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatFullDate
-import com.swent.shifter.ui.theme.shifter_dimmedText
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 
@@ -57,7 +57,8 @@ private val CHIP_WIDTH = 44.dp
 private val CHIP_GAP = 6.dp
 
 /** A day around a short event: half as visible as a day of the event without missions. */
-private val OUTSIDE_DAY_COLOR = shifter_dimmedText.copy(alpha = 0.5f)
+private val outsideDayColor: Color
+  @Composable @ReadOnlyComposable get() = MaterialTheme.shifterColors.dimmedText.copy(alpha = 0.5f)
 
 /**
  * [days] widened with the days just before and after them until [fit] days, the days of the event
@@ -158,15 +159,14 @@ private fun OutsideDayChip(day: LocalDate, isToday: Boolean) {
         text = if (isToday) stringResource(R.string.day_strip_today) else day.formatDayOfWeek(),
         style = MaterialTheme.typography.labelSmall,
         color =
-            if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else OUTSIDE_DAY_COLOR,
+            if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else outsideDayColor,
         maxLines = 1,
     )
     Text(
         text = day.dayOfMonth.toString(),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
-        color = OUTSIDE_DAY_COLOR,
+        color = outsideDayColor,
     )
     // The room of the missions dot, so it is as tall as the other chips.
     Box(modifier = Modifier.size(4.dp))
@@ -194,12 +194,12 @@ private fun DayChip(
       dayColor = colors.primary
     }
     hasMissions -> {
-      labelColor = shifter_mutedText
+      labelColor = MaterialTheme.shifterColors.mutedText
       dayColor = colors.onBackground
     }
     else -> {
-      labelColor = shifter_dimmedText
-      dayColor = shifter_dimmedText
+      labelColor = MaterialTheme.shifterColors.dimmedText
+      dayColor = MaterialTheme.shifterColors.dimmedText
     }
   }
   // Read out instead of the chip's texts, so it says all they and the colors show.

@@ -82,7 +82,7 @@ import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -324,7 +324,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
                     state.assigneeCount,
                 ),
             style = MaterialTheme.typography.bodySmall,
-            color = shifter_mutedText,
+            color = MaterialTheme.shifterColors.mutedText,
             modifier = Modifier.testTag(AddMissionScreenTestTags.ASSIGNED_COUNT),
         )
       } else if (state.event != null) {
@@ -400,7 +400,7 @@ private fun EventContext(state: AddMissionUiState, onRetryLoad: () -> Unit) {
         Text(
             text = formatPeriod(event),
             style = MaterialTheme.typography.labelSmall,
-            color = shifter_mutedText,
+            color = MaterialTheme.shifterColors.mutedText,
             modifier = Modifier.testTag(AddMissionScreenTestTags.EVENT_PERIOD),
         )
       }
@@ -432,7 +432,7 @@ private fun EventContext(state: AddMissionUiState, onRetryLoad: () -> Unit) {
     Text(
         text = stringResource(R.string.add_mission_intro),
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
     )
   }
 }
@@ -442,7 +442,7 @@ private fun Hint(@StringRes text: Int, modifier: Modifier = Modifier) {
   Text(
       text = stringResource(text),
       style = MaterialTheme.typography.labelSmall,
-      color = shifter_mutedText,
+      color = MaterialTheme.shifterColors.mutedText,
       modifier = modifier,
   )
 }
@@ -780,7 +780,7 @@ private fun PickerField(
     Text(
         text = text ?: stringResource(R.string.add_mission_pick_placeholder),
         style = MaterialTheme.typography.bodyMedium,
-        color = if (text != null) colorScheme.onSurface else shifter_mutedText,
+        color = if (text != null) colorScheme.onSurface else MaterialTheme.shifterColors.mutedText,
     )
   }
 }

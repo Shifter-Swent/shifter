@@ -64,13 +64,7 @@ import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatFullDate
 import com.swent.shifter.model.time.formatHour
 import com.swent.shifter.model.time.formatTime
-import com.swent.shifter.ui.theme.shifter_divider
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_onShiftLocked
-import com.swent.shifter.ui.theme.shifter_shiftClosed
-import com.swent.shifter.ui.theme.shifter_shiftJoin
-import com.swent.shifter.ui.theme.shifter_shiftOpen
-import com.swent.shifter.ui.theme.shifter_shiftOpenable
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -198,7 +192,7 @@ fun ShiftGrid(
             Text(
                 text = formatHour(hour),
                 style = MaterialTheme.typography.labelSmall,
-                color = shifter_mutedText,
+                color = MaterialTheme.shifterColors.mutedText,
             )
           }
           Row(
@@ -352,7 +346,7 @@ private fun DayColumnHeader(day: LocalDate, openHours: Long?, width: Dp) {
       Text(
           text = stringResource(R.string.shift_grid_hours_open, openHours),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           maxLines = 1,
       )
     }
@@ -421,7 +415,8 @@ private fun ViewChip(open: Boolean, volunteers: Int, joinedAbove: Boolean, joine
               .height(ROW_HEIGHT)
               .slotChip(
                   blockShape(joinedAbove, joinedBelow, VIEW_END_CORNER, 0.dp),
-                  if (open) shifter_shiftOpen else shifter_shiftClosed,
+                  if (open) MaterialTheme.shifterColors.shiftOpen
+                  else MaterialTheme.shifterColors.shiftClosed,
               ),
       contentAlignment = Alignment.CenterStart,
   ) {
@@ -432,7 +427,10 @@ private fun ViewChip(open: Boolean, volunteers: Int, joinedAbove: Boolean, joine
           modifier =
               Modifier.fillMaxWidth()
                   .height(1.dp)
-                  .background(if (open) shifter_shiftJoin else shifter_divider)
+                  .background(
+                      if (open) MaterialTheme.shifterColors.shiftJoin
+                      else MaterialTheme.shifterColors.divider
+                  )
                   .align(Alignment.TopStart)
       )
     }
@@ -480,10 +478,10 @@ private fun EditChip(
                   shape = shape,
                   fill =
                       when {
-                        outside -> shifter_shiftClosed
+                        outside -> MaterialTheme.shifterColors.shiftClosed
                         locked -> colors.primaryContainer
-                        open -> shifter_shiftOpen
-                        else -> shifter_shiftOpenable
+                        open -> MaterialTheme.shifterColors.shiftOpen
+                        else -> MaterialTheme.shifterColors.shiftOpenable
                       },
                   // Outlined while the organizer can still close it; a locked slot is not.
                   border = if (open && !locked) BorderStroke(1.5.dp, colors.primary) else null,
@@ -500,10 +498,10 @@ private fun EditChip(
             Icon(
                 imageVector = Icons.Outlined.Lock,
                 contentDescription = null,
-                tint = shifter_onShiftLocked,
+                tint = MaterialTheme.shifterColors.onShiftLocked,
                 modifier = Modifier.size(12.dp).testTag(ShiftGridTestTags.LOCK),
             )
-            VolunteerCount(count = volunteers, color = shifter_onShiftLocked)
+            VolunteerCount(count = volunteers, color = MaterialTheme.shifterColors.onShiftLocked)
           }
       open ->
           Icon(
@@ -535,9 +533,9 @@ private fun PickChip(open: Boolean, picked: Boolean) {
                   shape = RoundedCornerShape(CHIP_END_CORNER),
                   fill =
                       when {
-                        !open -> shifter_shiftClosed
+                        !open -> MaterialTheme.shifterColors.shiftClosed
                         picked -> colors.primary
-                        else -> shifter_shiftOpen
+                        else -> MaterialTheme.shifterColors.shiftOpen
                       },
                   // An open slot waiting to be picked is outlined; picked, it is filled instead.
                   border =

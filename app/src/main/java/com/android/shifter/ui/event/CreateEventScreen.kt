@@ -88,8 +88,7 @@ import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -222,7 +221,7 @@ fun CreateEventContent(
       Text(
           text = stringResource(R.string.create_event_intro),
           style = MaterialTheme.typography.bodySmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
       EventTextField(
           value = state.title,
@@ -249,7 +248,7 @@ fun CreateEventContent(
       Text(
           text = stringResource(R.string.create_event_description_hint),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
       EventTextField(
           value = state.address,
@@ -299,13 +298,13 @@ fun CreateEventContent(
               imageVector = Icons.Filled.Warning,
               // The text says it all; the icon only draws the eye.
               contentDescription = null,
-              tint = shifter_warning,
+              tint = MaterialTheme.shifterColors.warning,
               modifier =
                   Modifier.size(16.dp).testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON),
           )
           Text(
               text = stringResource(R.string.create_event_save_unconfirmed),
-              color = shifter_warning,
+              color = MaterialTheme.shifterColors.warning,
               style = MaterialTheme.typography.bodySmall,
               modifier = Modifier.testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED),
           )
@@ -394,7 +393,7 @@ private fun LocationSection(state: CreateEventUiState, actions: CreateEventActio
     Text(
         text = stringResource(R.string.create_event_coordinates_rule),
         style = MaterialTheme.typography.labelSmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(CreateEventScreenTestTags.COORDINATES_RULE),
     )
   }
@@ -450,7 +449,7 @@ private fun ActivityPeriod(
       Text(
           text = summary.joinToString(" · "),
           style = MaterialTheme.typography.bodySmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
     }
     Text(
@@ -560,7 +559,7 @@ private fun DateCard(
                 Text(
                     text = stringResource(R.string.create_event_date_time_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = shifter_mutedText,
+                    color = MaterialTheme.shifterColors.mutedText,
                     maxLines = 1,
                 )
               }

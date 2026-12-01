@@ -63,11 +63,7 @@ import com.swent.shifter.ui.components.days.missionSlot
 import com.swent.shifter.ui.components.days.rememberEventDayPicker
 import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.mission.AssignDialog
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_successContainer
-import com.swent.shifter.ui.theme.shifter_warning
-import com.swent.shifter.ui.theme.shifter_warningContainer
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -263,7 +259,7 @@ private fun Summary(state: AutoScheduleUiState, dayCount: Int) {
                     R.plurals.schedule_missions_to_finish,
                     state.missionsToFinish,
                 ),
-            color = shifter_warning,
+            color = MaterialTheme.shifterColors.warning,
             modifier = Modifier.weight(1f).testTag(AutoScheduleTestTags.MISSIONS_TO_FINISH),
         )
       }
@@ -271,7 +267,7 @@ private fun Summary(state: AutoScheduleUiState, dayCount: Int) {
       Text(
           text = stringResource(R.string.schedule_saving_help),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
     }
   }
@@ -334,7 +330,8 @@ private fun MissionCard(
   val slot = missionSlot(mission.startAt, mission.endAt, day, zone)
   RoundedCard(
       modifier = Modifier.testTag(AutoScheduleTestTags.mission(mission.id)),
-      borderColor = if (short) shifter_warning else MaterialTheme.colorScheme.outline,
+      borderColor =
+          if (short) MaterialTheme.shifterColors.warning else MaterialTheme.colorScheme.outline,
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.Top) {
@@ -356,7 +353,7 @@ private fun MissionCard(
                       },
                   ),
               style = MaterialTheme.typography.labelSmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
           )
         }
         val filled = mission.assigned.size + mission.proposed.size
@@ -376,7 +373,9 @@ private fun MissionCard(
             text = stringResource(R.string.mission_count, filled, mission.volunteersNeeded),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (short) shifter_warning else shifter_success,
+            color =
+                if (short) MaterialTheme.shifterColors.warning
+                else MaterialTheme.shifterColors.success,
             modifier =
                 Modifier.semantics { contentDescription = description }
                     .testTag(AutoScheduleTestTags.count(mission.id)),
@@ -429,7 +428,7 @@ private fun ToFillByHand(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(shifter_warningContainer)
+                .background(MaterialTheme.shifterColors.warningContainer)
                 .padding(start = 12.dp)
                 .testTag(AutoScheduleTestTags.toFill(mission.id)),
         verticalAlignment = Alignment.CenterVertically,
@@ -438,7 +437,7 @@ private fun ToFillByHand(
           text = pluralStringResource(R.plurals.schedule_to_fill, mission.missing, mission.missing),
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
-          color = shifter_warning,
+          color = MaterialTheme.shifterColors.warning,
           modifier = Modifier.weight(1f),
       )
       if (!teamGone) {
@@ -467,7 +466,7 @@ private fun ToFillByHand(
               else -> stringResource(R.string.schedule_to_fill_team, mission.teamName, slot)
             },
         style = MaterialTheme.typography.labelSmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(AutoScheduleTestTags.toFillReason(mission.id)),
     )
   }
@@ -483,10 +482,17 @@ private fun NothingToPropose() {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Box(
-          modifier = Modifier.size(48.dp).clip(CircleShape).background(shifter_successContainer),
+          modifier =
+              Modifier.size(48.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.shifterColors.successContainer),
           contentAlignment = Alignment.Center,
       ) {
-        Icon(Icons.Filled.Check, contentDescription = null, tint = shifter_success)
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = null,
+            tint = MaterialTheme.shifterColors.success,
+        )
       }
       Text(
           text = stringResource(R.string.schedule_nothing_title),

@@ -26,15 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.swent.shifter.ui.theme.shifter_divider
-import com.swent.shifter.ui.theme.shifter_tabInactive
+import com.swent.shifter.ui.theme.shifterColors
 
 /** A row of [UnderlinedTab]s, followed by a full-width divider. */
 @Composable
 fun UnderlinedTabRow(modifier: Modifier = Modifier, tabs: @Composable RowScope.() -> Unit) {
   Column(modifier = modifier.fillMaxWidth()) {
     Row(modifier = Modifier.padding(horizontal = 24.dp), content = tabs)
-    Box(Modifier.fillMaxWidth().height(1.dp).background(shifter_divider))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.shifterColors.divider))
   }
 }
 
@@ -60,7 +59,7 @@ fun UnderlinedTab(
   ) {
     Text(
         text = label,
-        color = if (isSelected) colors.onBackground else shifter_tabInactive,
+        color = if (isSelected) colors.onBackground else MaterialTheme.shifterColors.tabInactive,
         fontSize = 14.sp,
         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
     )
@@ -68,7 +67,7 @@ fun UnderlinedTab(
         Modifier.fillMaxWidth()
             .height(2.dp)
             .clip(RoundedCornerShape(1.dp))
-            .background(if (isSelected) colors.primary else shifter_divider)
+            .background(if (isSelected) colors.primary else MaterialTheme.shifterColors.divider)
     )
   }
 }

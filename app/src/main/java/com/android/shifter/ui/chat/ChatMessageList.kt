@@ -30,7 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDay
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -156,7 +156,7 @@ private fun DayChip(day: LocalDate, today: LocalDate) {
   ) {
     Text(
         label,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         style = MaterialTheme.typography.labelSmall,
         modifier =
             Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)

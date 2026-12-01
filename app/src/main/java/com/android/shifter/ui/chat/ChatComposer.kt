@@ -29,9 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_announcement
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_onAnnouncement
+import com.swent.shifter.ui.theme.shifterColors
 
 /**
  * The field and its round send button, grey until there is text. Those who may announce get a
@@ -62,9 +60,9 @@ internal fun ChatComposer(
           colors =
               IconButtonDefaults.filledIconToggleButtonColors(
                   containerColor = colors.surfaceVariant,
-                  contentColor = shifter_mutedText,
-                  checkedContainerColor = shifter_announcement,
-                  checkedContentColor = shifter_onAnnouncement,
+                  contentColor = MaterialTheme.shifterColors.mutedText,
+                  checkedContainerColor = MaterialTheme.shifterColors.announcement,
+                  checkedContentColor = MaterialTheme.shifterColors.onAnnouncement,
               ),
           modifier = Modifier.size(44.dp).testTag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE),
       ) {
@@ -79,7 +77,9 @@ internal fun ChatComposer(
     TextField(
         value = state.draft,
         onValueChange = onDraftChange,
-        placeholder = { Text(stringResource(placeholder), color = shifter_mutedText) },
+        placeholder = {
+          Text(stringResource(placeholder), color = MaterialTheme.shifterColors.mutedText)
+        },
         maxLines = 4,
         shape = RoundedCornerShape(24.dp),
         colors =
@@ -97,10 +97,13 @@ internal fun ChatComposer(
         shape = CircleShape,
         colors =
             IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (announcing) shifter_announcement else colors.primary,
-                contentColor = if (announcing) shifter_onAnnouncement else colors.onPrimary,
+                containerColor =
+                    if (announcing) MaterialTheme.shifterColors.announcement else colors.primary,
+                contentColor =
+                    if (announcing) MaterialTheme.shifterColors.onAnnouncement
+                    else colors.onPrimary,
                 disabledContainerColor = colors.surfaceVariant,
-                disabledContentColor = shifter_mutedText,
+                disabledContentColor = MaterialTheme.shifterColors.mutedText,
             ),
         modifier = Modifier.size(48.dp).testTag(TeamChatTestTags.SEND_BUTTON),
     ) {

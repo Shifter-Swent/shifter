@@ -40,7 +40,7 @@ import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.planning.PlanningContent
 import com.swent.shifter.ui.planning.PlanningUiState
 import com.swent.shifter.ui.planning.PlanningViewModel
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -200,7 +200,7 @@ private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
                 }
             ),
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.weight(1f).testTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED),
     )
     TextButton(

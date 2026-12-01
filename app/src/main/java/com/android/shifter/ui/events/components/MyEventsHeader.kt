@@ -30,7 +30,7 @@ import com.swent.shifter.ui.events.EventTab
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.location.LocationSharingIndicator
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_avatarBackground
+import com.swent.shifter.ui.theme.shifterColors
 
 /**
  * "My Events" title, an optional [subtitle] such as "Organizer View", and the user's avatar, with
@@ -74,7 +74,7 @@ fun MyEventsTopBar(
           modifier =
               Modifier.size(36.dp)
                   .clip(CircleShape)
-                  .background(shifter_avatarBackground)
+                  .background(MaterialTheme.shifterColors.avatarBackground)
                   .clickable(
                       onClickLabel = stringResource(R.string.my_events_open_profile),
                       onClick = onAvatarClick,
