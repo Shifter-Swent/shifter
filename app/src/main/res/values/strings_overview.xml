@@ -27,6 +27,8 @@
         <item quantity="other">%1$d spots open</item>
     </plurals>
     <string name="overview_status_full">Full</string>
+    <!-- Above the missions while none of them has anyone -->
+    <string name="overview_no_schedule">No schedule yet. Generate schedule proposes people for every day, from the shifts they chose.</string>
     <string name="overview_no_missions">No missions yet. Add the first one above.</string>
     <string name="overview_no_team_missions">No missions in this team yet.</string>
     <string name="overview_load_failed">Could not load the missions.</string>

@@ -95,6 +95,17 @@ data class OrganizerOverviewUiState(
   /** Share of the event's missions that are completed, from 0 to 1; 0 when there is none. */
   val progress: Float
     get() = if (missions.isEmpty()) 0f else completedCount.toFloat() / missions.size
+
+  /**
+   * The event has missions still to come but none of its missions has anyone yet, so the screen
+   * points to Generate schedule. Like the progress, it counts every mission of the event, whatever
+   * the team picked: one person on a mission of another team means a schedule was started. False
+   * without missions to come (nothing left to schedule) and after a failed load (the missions shown
+   * may be out of date).
+   */
+  val noScheduleYet: Boolean
+    get() =
+        !loadFailed && missions.any { !it.isCompleted } && missions.all { it.assigneeIds.isEmpty() }
 }
 
 /**

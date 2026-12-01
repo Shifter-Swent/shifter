@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +97,8 @@ object OrganizerOverviewScreenTestTags {
   const val EMPTY_MISSIONS = "OrganizerOverviewEmptyMissions"
   const val EMPTY_DAY = "OrganizerOverviewEmptyDay"
   const val SNACKBAR = "OrganizerOverviewSnackbar"
+  /** "No schedule yet…", above the missions while none of them has anyone. */
+  const val NO_SCHEDULE = "OrganizerOverviewNoSchedule"
 
   fun teamChip(teamId: String) = "OrganizerOverviewTeamChip_$teamId"
 
@@ -467,7 +471,8 @@ private fun missionsTitle(state: OrganizerOverviewUiState, dayPicker: EventDayPi
 
 /**
  * The missions of the selected team on the day [dayPicker] shows, under the [DayHeader] that counts
- * them; or why there are none.
+ * them; or why there are none. While no mission of the event has anyone, a banner on top points to
+ * Generate schedule, also above a team or a day without missions: it is about the whole event.
  */
 @Composable
 private fun Missions(
@@ -479,6 +484,7 @@ private fun Missions(
   val teamMissions = state.visibleMissions
   val missions = teamMissions.filter { dayPicker.isShown(it.startAt) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (state.noScheduleYet) NoScheduleBanner()
     when {
       missions.isNotEmpty() ->
           missions.forEach { mission ->
@@ -518,6 +524,37 @@ private fun Missions(
               modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS),
           )
     }
+  }
+}
+
+/** Says that no mission has anyone yet, and that Generate schedule proposes people for them. */
+@Composable
+private fun NoScheduleBanner() {
+  val shape = RoundedCornerShape(12.dp)
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clip(shape)
+              .background(MaterialTheme.colorScheme.primaryContainer)
+              .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), shape)
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+              // Read as one message by screen readers, and by tests.
+              .semantics(mergeDescendants = true) {}
+              .testTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Icon(
+        Icons.Filled.EventAvailable,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(18.dp),
+    )
+    Text(
+        text = stringResource(R.string.overview_no_schedule),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
   }
 }
 

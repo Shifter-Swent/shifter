@@ -412,6 +412,40 @@ class OrganizerOverviewScreenTest {
   }
 
   @Test
+  fun noMissionWithAnyone_pointsToGenerateSchedule() {
+    showMission(needed = 3, assignees = emptyList())
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE)
+        .assertIsDisplayed()
+        .assertTextEquals(
+            "No schedule yet. Generate schedule proposes people for every day, from the shifts " +
+                "they chose."
+        )
+  }
+
+  @Test
+  fun teamWithoutMissions_stillShowsTheEventsBanner() {
+    // Nobody on any mission of the event, and the team picked has none of its own.
+    show(
+        loaded.copy(
+            teams = teams + OverviewTeam("security", "Security"),
+            selectedTeamId = "security",
+        )
+    )
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS).assertIsDisplayed()
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE).assertIsDisplayed()
+  }
+
+  @Test
+  fun missionWithSomeone_hasNoScheduleBanner() {
+    showMission(needed = 3, assignees = listOf("ana"))
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE).assertDoesNotExist()
+  }
+
+  @Test
   fun tappingAssign_reportsTheMission() {
     val opened = mutableListOf<String>()
     show(loaded, OrganizerOverviewActions(onAssign = { opened += it }))
