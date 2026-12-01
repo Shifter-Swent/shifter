@@ -182,7 +182,8 @@ class FirestoreTeamRepositoryTest {
 
     val failure = runCatching {
       repository.observeTeamsByEvent(eventId).collect {}
-    }.exceptionOrNull()
+    }
+        .exceptionOrNull()
 
     assertTrue(
         "a malformed team must end the flow with Unknown, but was: $failure",

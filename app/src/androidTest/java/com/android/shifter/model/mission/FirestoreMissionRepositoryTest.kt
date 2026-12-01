@@ -489,7 +489,8 @@ class FirestoreMissionRepositoryTest {
 
     val failure = runCatching {
       repository.observeMissionsByEvent(eventId).collect {}
-    }.exceptionOrNull()
+    }
+        .exceptionOrNull()
 
     assertTrue(
         "a malformed mission must end the flow with Unknown, but was: $failure",
