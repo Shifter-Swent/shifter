@@ -907,6 +907,32 @@ service cloud.firestore {
                   'teamId']);
         }
 
+        // Only a uid whose account is being deleted, and only to take itself off a mission it is
+        // on: the list after is the one before minus their own uid, so nobody else is added,
+        // replaced, reordered or removed, and no other field changes. A uid already off is refused,
+        // so the repository skips a mission it has left rather than sending the write again. This
+        // is not a way to decline a mission, and it cannot be rented, since the tombstone can never
+        // be cleared. A mission that records their attendance keeps them: it is completed, over, or
+        // already holds their check-in, read as the commit leaves it so one cannot be written
+        // beside the unassignment. One with no end is kept too, since nothing tells it apart from
+        // one already over; one under way is freed while it holds no check-in.
+        function isOwnUnassignment() {
+          let me = request.auth.uid;
+          let before = resource.data.get('assigneeIds', []);
+          let end = resource.data.get('endAt', null);
+          let checkIn =
+            /databases/$(database)/documents/events/$(eventId)/missions/$(missionId)/checkIns/$(me);
+          return signedIn()
+            && me in before
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assigneeIds'])
+            && request.resource.data.get('assigneeIds', []) == before.removeAll([me])
+            && resource.data.get('completed', false) != true
+            && end is timestamp
+            && end > request.time
+            && !existsAfter(checkIn)
+            && hasDeletionTombstone(me);
+        }
+
         allow read: if canReadEventContent(eventId);
         allow create: if request.resource.data.completed is bool
           && isValidMission()
@@ -923,6 +949,7 @@ service cloud.firestore {
               || (managesTeam(teamBefore())
                   && managesTeam(teamAfter())
                   && validAssignees(teamAfter(), resource.data.get('assigneeIds', []))));
+        allow update: if isOwnUnassignment();
         allow delete: if isOrganizer(eventId) || managesTeam(teamBefore());
 
         // checkIns/{uid}: the proof that volunteer uid was present at the mission. The document id
