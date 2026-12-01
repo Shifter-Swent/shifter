@@ -2,6 +2,7 @@
 package com.swent.shifter.model.user
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
@@ -13,7 +14,6 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
-import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
@@ -276,6 +276,39 @@ class AccountDeletionRulesTest {
     applicationRef(eventId, user).set(applicationFields(user)).await()
   }
 
+  @Test
+  fun tombstonedUser_deletesTheirRejectedApplication() = emulatorTest {
+    val eventId = recruitingEvent()
+    storedApplication(eventId, user, REJECTED)
+    signIn(user)
+    deletionBatch(user).commit().await()
+
+    applicationRef(eventId, user).delete().await()
+
+    assertFalse(FirestoreEmulatorAdmin.documentExists(applicationRef(eventId, user).path))
+  }
+
+  @Test
+  fun applicationsOutsideTheDeletionPermission_areKept() = emulatorTest {
+    val eventId = recruitingEvent()
+    storedApplication(eventId, user, REJECTED)
+    storedApplication(eventId, other, REJECTED)
+
+    // A live volunteer may not drop their rejection and apply again.
+    signIn(user)
+    assertDenied { applicationRef(eventId, user).delete().await() }
+
+    deletionBatch(user).commit().await()
+    // The deletion drops the applicant's own record, never anyone else's.
+    assertDenied { applicationRef(eventId, other).delete().await() }
+    // And only a rejected one: an accepted request still goes with the participation it stands
+    // for, which the existing rule keeps until the volunteer is no longer a participant.
+    val joined = recruitingEvent()
+    paths += FirestoreEmulatorAdmin.createParticipants(joined, listOf(user.uid))
+    storedApplication(joined, user, ACCEPTED)
+    assertDenied { applicationRef(joined, user).delete().await() }
+  }
+
   /**
    * The batch that starts a deletion, holding only the [writes] asked for: the private profile
    * deleted, the tombstone, and the administrative request, written for [requestOwner] when a test
@@ -370,15 +403,27 @@ class AccountDeletionRulesTest {
           .document(account.uid)
           .also { paths += it.path }
 
-  /** The fields of a pending application of [account] to the team of [recruitingEvent]. */
-  private fun applicationFields(account: Account) =
+  /**
+   * The fields of a pending application of [account] to the team of [recruitingEvent], with
+   * [createdAt] the request's time for a client write, or a stored one for an admin write.
+   */
+  private fun applicationFields(account: Account, createdAt: Any = FieldValue.serverTimestamp()) =
       mapOf(
           "userId" to account.uid,
           "teamId" to TEAM,
-          "availability" to listOf(mapOf("startAt" to Date(0), "endAt" to Date(7_200_000))),
-          "status" to "PENDING",
-          "createdAt" to FieldValue.serverTimestamp(),
+          "availability" to listOf(mapOf("startAt" to EPOCH, "endAt" to Timestamp(7_200, 0))),
+          STATUS to "PENDING",
+          "createdAt" to createdAt,
       )
+
+  /** Stores an application of [account] with [status]: the rules never create a rejected one. */
+  private suspend fun storedApplication(eventId: String, account: Account, status: String) {
+    val path = applicationRef(eventId, account).path
+    FirestoreEmulatorAdmin.createDocument(
+        path,
+        applicationFields(account, EPOCH) + mapOf(STATUS to status),
+    )
+  }
 
   private suspend fun signIn(account: Account) {
     auth.signInForFirestore { auth.signInWithCredential(account.credential).await() }
@@ -410,6 +455,10 @@ class AccountDeletionRulesTest {
     const val TEAMS = "teams"
     const val TEAM = "team-1"
     const val MEMBERSHIP_REQUESTS = "membershipRequests"
+    const val STATUS = "status"
+    const val REJECTED = "REJECTED"
+    const val ACCEPTED = "ACCEPTED"
+    val EPOCH: Timestamp = Timestamp(0, 0)
     const val DISPLAY_NAME = "displayName"
     const val DELETED = "deleted"
     const val REQUESTED_AT = "requestedAt"
