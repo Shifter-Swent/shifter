@@ -309,6 +309,21 @@ class AccountDeletionRulesTest {
     assertDenied { applicationRef(joined, user).delete().await() }
   }
 
+  @Test
+  fun tombstonedUser_deletesTheirOwnManagerIndexEntryOnly() = emulatorTest {
+    val eventId = recruitingEvent()
+    storedManagerEntry(eventId, user)
+    storedManagerEntry(eventId, other)
+    signIn(user)
+    deletionBatch(user).commit().await()
+
+    // A live manager is already refused by ManagerIndexRulesTest.delete_byTheOrganizerOnly.
+    assertDenied { managerRef(eventId, other).delete().await() }
+    managerRef(eventId, user).delete().await()
+
+    assertFalse(FirestoreEmulatorAdmin.documentExists(managerRef(eventId, user).path))
+  }
+
   /**
    * The batch that starts a deletion, holding only the [writes] asked for: the private profile
    * deleted, the tombstone, and the administrative request, written for [requestOwner] when a test
@@ -425,6 +440,18 @@ class AccountDeletionRulesTest {
     )
   }
 
+  private fun managerRef(eventId: String, account: Account): DocumentReference =
+      db.collection(EVENTS).document(eventId).collection(MANAGERS).document(account.uid).also {
+        paths += it.path
+      }
+
+  private suspend fun storedManagerEntry(eventId: String, account: Account) {
+    FirestoreEmulatorAdmin.createDocument(
+        managerRef(eventId, account).path,
+        mapOf("teamIds" to listOf(TEAM)),
+    )
+  }
+
   private suspend fun signIn(account: Account) {
     auth.signInForFirestore { auth.signInWithCredential(account.credential).await() }
   }
@@ -455,6 +482,7 @@ class AccountDeletionRulesTest {
     const val TEAMS = "teams"
     const val TEAM = "team-1"
     const val MEMBERSHIP_REQUESTS = "membershipRequests"
+    const val MANAGERS = "managers"
     const val STATUS = "status"
     const val REJECTED = "REJECTED"
     const val ACCEPTED = "ACCEPTED"
