@@ -222,7 +222,7 @@ class PlanningViewModel(
         checkNotNull(userId) { "No signed-in user" }
         missionRepository
             .observeMissionsAssignedTo(userId)
-            .map { all -> all.filter { it.eventId == eventId } }
+            .map { assigned -> assigned.missions.filter { it.eventId == eventId } }
             .retryWhen { cause, _ ->
               // A failure before the first list shows the error screen and its Retry instead.
               val retry = cause is Exception && missionsRead

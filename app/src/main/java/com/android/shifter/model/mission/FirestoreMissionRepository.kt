@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Transaction
@@ -21,6 +22,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -116,15 +118,20 @@ class FirestoreMissionRepository(
   /**
    * Listens to the query of [getMissionsAssignedTo], so the same rules and indexes apply. A
    * listener error or a malformed mission ends the flow with a [MissionRepositoryException].
+   *
+   * Metadata changes are listened to as well: the backend confirming the missions read from the
+   * cache changes nothing but `isFromCache`, so it would not be emitted otherwise. The other
+   * metadata changes give the same missions again, which are not emitted twice.
    */
-  override fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>> = callbackFlow {
+  override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> = callbackFlow {
     val registration =
-        assignedTo(userId).addSnapshotListener { snapshot, error ->
+        assignedTo(userId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
           when {
             error != null -> close(toRepositoryException(error))
             snapshot != null ->
                 try {
-                  trySend(snapshot.toAssignedMissions())
+                  val missions = snapshot.toAssignedMissions()
+                  trySend(AssignedMissions(missions, snapshot.metadata.isFromCache))
                 } catch (e: IllegalStateException) {
                   close(MissionRepositoryException.Unknown(e))
                 }
@@ -133,6 +140,7 @@ class FirestoreMissionRepository(
     // Keeps the flow open while collected, then removes the listener so Firestore stops it.
     awaitClose { registration.remove() }
   }
+      .distinctUntilChanged()
 
   private fun assignedTo(userId: String): Query =
       firestore

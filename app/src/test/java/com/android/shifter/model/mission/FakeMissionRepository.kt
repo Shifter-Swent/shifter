@@ -48,6 +48,18 @@ class FakeMissionRepository(
       failures.value = value
     }
 
+  private val cacheOnly = MutableStateFlow(false)
+
+  /**
+   * Whether [observeMissionsAssignedTo] reads its missions from the cache, like Firestore offline;
+   * set back to false, the missions are emitted again as confirmed, like Firestore back online.
+   */
+  var fromCache: Boolean
+    get() = cacheOnly.value
+    set(value) {
+      cacheOnly.value = value
+    }
+
   override suspend fun createMission(mission: Mission): Mission {
     failure?.let { throw it }
     requireValidCreation(mission)
@@ -78,10 +90,10 @@ class FakeMissionRepository(
     return missions.assignedTo(userId)
   }
 
-  override fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>> =
-      combine(state, failures) { all, failure ->
+  override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
+      combine(state, failures, cacheOnly) { all, failure, fromCache ->
             failure?.let { throw it }
-            all.assignedTo(userId)
+            AssignedMissions(all.assignedTo(userId), fromCache)
           }
           // A change to someone else's missions leaves the list as is: not emitted, like a
           // Firestore listener that only sees its own query.

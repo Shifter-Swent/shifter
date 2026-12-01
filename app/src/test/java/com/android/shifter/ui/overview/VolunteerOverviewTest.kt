@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.overview
 
 import android.Manifest
+import android.content.Context
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -23,7 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInEligibility
 import com.swent.shifter.model.checkin.CheckInMethod
@@ -40,6 +43,7 @@ import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.checkin.CheckInPause
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -316,9 +320,10 @@ class VolunteerOverviewTest {
   }
 
   @Test
-  fun missionsUnavailable_showsTheNotice_andRetryFollowsThemAgain() {
+  fun missionsFailing_showTheNotice_andRetryFollowsThemAgain() {
     annMission(Duration.ofMinutes(20))
-    show()
+    val location = FakeLocationProvider()
+    show(location = location)
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED).assertDoesNotExist()
 
     // The listener closes while the screen is open, as Firestore does mid-session.
@@ -328,6 +333,8 @@ class VolunteerOverviewTest {
 
     missions.failure = null
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_RETRY).performClick()
+    // The notice goes once the check-in works again, with a position.
+    runBlocking { location.emit(accurate(GeoPosition(46.0, 6.0))) }
     compose.waitForIdle()
 
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED).assertDoesNotExist()
@@ -390,13 +397,15 @@ class VolunteerOverviewTest {
       planning: () -> PlanningUiState,
       location: LocationStatus = LocationStatus.DENIED,
       onRetry: () -> Unit = {},
+      paused: CheckInPause? = null,
+      onRetryCheckIn: () -> Unit = {},
   ) {
     compose.setContent {
       CompositionLocalProvider(LocalActivityResultRegistryOwner provides refusingRegistry) {
         ShifterTheme {
           VolunteerOverviewContent(
               planning = planning(),
-              checkIn = AutoCheckInUiState(locationStatus = location),
+              checkIn = AutoCheckInUiState(locationStatus = location, paused = paused),
               now = noon,
               expandedMissionId = null,
               onMissionClick = {},
@@ -404,11 +413,47 @@ class VolunteerOverviewTest {
               onContact = {},
               onRefreshLocation = {},
               onRetry = onRetry,
+              onRetryCheckIn = onRetryCheckIn,
           )
         }
       }
     }
   }
+
+  @Test
+  fun pausedOffline_saysItResumesOnItsOwn_andRetryTriesAtOnce() {
+    var retries = 0
+    showContent(
+        { PlanningUiState(isLoading = false) },
+        paused = CheckInPause.OFFLINE,
+        onRetryCheckIn = { retries++ },
+    )
+
+    compose
+        .onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED)
+        .assertTextEquals(string(R.string.auto_check_in_paused_offline))
+    compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_RETRY).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun pausedForAnotherReason_saysItWillTryAgain() {
+    showContent({ PlanningUiState(isLoading = false) }, paused = CheckInPause.STOPPED)
+
+    compose
+        .onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED)
+        .assertTextEquals(string(R.string.auto_check_in_paused))
+  }
+
+  @Test
+  fun notPaused_showsNoNotice() {
+    showContent({ PlanningUiState(isLoading = false) })
+
+    compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED).assertDoesNotExist()
+  }
+
+  private fun string(id: Int): String =
+      ApplicationProvider.getApplicationContext<Context>().getString(id)
 
   @Test
   fun loading_showsNoCard_butTheGateAndThePlanningLoading() {

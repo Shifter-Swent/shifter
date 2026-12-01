@@ -23,6 +23,7 @@ import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.mission.AssignedMissions
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
@@ -607,7 +608,7 @@ private class RecordingMissionRepository : MissionRepository {
     userId in it.assigneeIds
   }
 
-  override fun observeMissionsAssignedTo(userId: String): Flow<List<Mission>> =
+  override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
       throw UnsupportedOperationException()
 
   override suspend fun updateAssignees(

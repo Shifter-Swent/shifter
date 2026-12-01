@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.flow
  * [refreshStatus], like a user who changes it in the settings.
  *
  * Like the Android provider, [positions] reads the status again when collected and delivers
- * positions only while it is [LocationStatus.GRANTED].
+ * positions only while it is [LocationStatus.GRANTED]. [positionsFailure] makes it fail, as the
+ * Android provider does when Play services refuse the updates.
  */
 class FakeLocationProvider(initialStatus: LocationStatus = LocationStatus.GRANTED) :
     LocationProvider {
@@ -34,6 +35,18 @@ class FakeLocationProvider(initialStatus: LocationStatus = LocationStatus.GRANTE
     private set
 
   private val updates = MutableSharedFlow<MeasuredPosition>()
+
+  private val positionsFailures = MutableStateFlow<Exception?>(null)
+
+  /**
+   * When set, [positions] being collected, and every new collection, fail with it; cleared, a new
+   * collection delivers positions again.
+   */
+  var positionsFailure: Exception?
+    get() = positionsFailures.value
+    set(value) {
+      positionsFailures.value = value
+    }
 
   /** How many collectors are listening for positions right now, to check the updates stop. */
   val activeCollectors: Int
@@ -56,7 +69,12 @@ class FakeLocationProvider(initialStatus: LocationStatus = LocationStatus.GRANTE
   @OptIn(ExperimentalCoroutinesApi::class)
   override fun positions(): Flow<MeasuredPosition> = flow {
     refreshStatus()
-    emitAll(status.flatMapLatest { if (it == LocationStatus.GRANTED) updates else emptyFlow() })
+    emitAll(
+        positionsFailures.flatMapLatest { failure ->
+          if (failure != null) flow { throw failure }
+          else status.flatMapLatest { if (it == LocationStatus.GRANTED) updates else emptyFlow() }
+        }
+    )
   }
 }
 

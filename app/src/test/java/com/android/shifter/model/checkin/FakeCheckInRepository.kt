@@ -7,10 +7,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
  *
  * @property currentUserId the signed-in user, recorded as [CheckIn.checkedInBy].
  * @property failure when set, every call and every new collection throws it, to simulate a backend
- *   error.
+ *   error. A collection already running goes on: [listenerFailure] ends it.
  * @param missions when set, only a volunteer in the mission's assignees can be checked in, like the
  *   backend does. Left null, tests that do not look at assignments need not create missions.
  * @param clock gives [CheckIn.checkedInAt], as the backend's clock would.
@@ -36,6 +36,19 @@ class FakeCheckInRepository(
 ) : CheckInRepository {
 
   private val state = MutableStateFlow<List<CheckIn>>(emptyList())
+
+  private val listenerFailures = MutableStateFlow<Exception?>(null)
+
+  /**
+   * When set, every flow being collected, and every new one, fails with it, like a Firestore
+   * listener that fails mid-session; cleared, a new collection works again. The calls are left to
+   * [failure].
+   */
+  var listenerFailure: Exception?
+    get() = listenerFailures.value
+    set(value) {
+      listenerFailures.value = value
+    }
 
   /**
    * When set, a check-in is recorded at once as [CheckIn.pending], like a write Firestore queues
@@ -123,7 +136,13 @@ class FakeCheckInRepository(
     failure?.let { throw it }
     // A change elsewhere in [state] leaves the filtered list as is: not emitted, like a Firestore
     // listener that only sees its own query.
-    emitAll(state.map { checkIns -> checkIns.filter(predicate) }.distinctUntilChanged())
+    emitAll(
+        combine(state, listenerFailures) { checkIns, listenerFailure ->
+              listenerFailure?.let { throw it }
+              checkIns.filter(predicate)
+            }
+            .distinctUntilChanged()
+    )
   }
 
   private fun CheckIn.matches(eventId: String, missionId: String) =

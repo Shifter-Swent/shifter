@@ -31,6 +31,7 @@ import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.checkin.CheckInPause
 import com.swent.shifter.ui.checkin.whyNotCheckedIn
 import com.swent.shifter.ui.components.nowcard.NowCard
 import com.swent.shifter.ui.components.nowcard.NowState
@@ -116,7 +117,8 @@ fun VolunteerOverview(
  * @param onOpenMission the card's "View on map" or "View details".
  * @param onContact the card's "Contact your manager" or "Tell your manager".
  * @param onRefreshLocation reads the permission and the location services again.
- * @param onRetryCheckIn follows the missions again for the automatic check-in.
+ * @param onRetryCheckIn follows the missions again at once for the automatic check-in, which also
+ *   tries on its own while it is paused.
  * @param onRetry loads the Planning again after an error.
  */
 @Composable
@@ -164,7 +166,7 @@ fun VolunteerOverviewContent(
           modifier = Modifier.padding(top = 12.dp).testTag(VolunteerOverviewTestTags.LOCATION_GATE),
       )
     }
-    if (checkIn.missionsUnavailable) CheckInStopped(onRetryCheckIn)
+    checkIn.paused?.let { CheckInStopped(it, onRetryCheckIn) }
     PlanningContent(
         state = planning,
         // Follows the clock: a Planning left open moves on to the next day at 04:00.
@@ -178,16 +180,25 @@ fun VolunteerOverviewContent(
   }
 }
 
-/** The automatic check-in no longer follows the missions: no check-in is tried until [onRetry]. */
+/**
+ * The automatic check-in no longer follows the missions, for the reason [pause]: it follows them
+ * again on its own, or at once on [onRetry].
+ */
 @Composable
-private fun CheckInStopped(onRetry: () -> Unit) {
+private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
   Row(
       modifier = Modifier.padding(top = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Text(
-        text = stringResource(R.string.auto_check_in_stopped),
+        text =
+            stringResource(
+                when (pause) {
+                  CheckInPause.OFFLINE -> R.string.auto_check_in_paused_offline
+                  CheckInPause.STOPPED -> R.string.auto_check_in_paused
+                }
+            ),
         style = MaterialTheme.typography.bodySmall,
         color = shifter_mutedText,
         modifier = Modifier.weight(1f).testTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED),

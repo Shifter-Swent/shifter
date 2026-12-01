@@ -384,7 +384,7 @@ class FirestoreMissionRepositoryTest {
 
     val emitted = repository.observeMissionsAssignedTo(uid).first()
 
-    assertEquals(listOf(early, late), emitted)
+    assertEquals(listOf(early, late), emitted.missions)
   }
 
   @Test
@@ -399,12 +399,42 @@ class FirestoreMissionRepositoryTest {
         repository
             .observeMissionsAssignedTo(uid)
             .onEach {
-              if (it.isEmpty()) repository.updateAssignees(eventId, mission.id, listOf(uid))
+              if (it.missions.isEmpty()) {
+                repository.updateAssignees(eventId, mission.id, listOf(uid))
+              }
             }
-            .first { it.isNotEmpty() }
+            .first { it.missions.isNotEmpty() }
 
-    assertEquals(listOf(mission.copy(assigneeIds = listOf(uid))), emitted)
+    assertEquals(listOf(mission.copy(assigneeIds = listOf(uid))), emitted.missions)
   }
+
+  @Test
+  fun observeMissionsAssignedTo_offline_saysTheMissionsComeFromTheCacheUntilTheServerConfirms() =
+      emulatorTest {
+        val uid = signedInUid()
+        val mission = create(assignedMission(newEvent(), startHour = 9, uid))
+        firestore.disableNetwork().await()
+        try {
+          val cached = mutableListOf<AssignedMissions>()
+          // One listener, as the automatic check-in keeps: offline it reads the cache, then the
+          // server confirms the same missions once the network is back.
+          val confirmed =
+              repository
+                  .observeMissionsAssignedTo(uid)
+                  .onEach {
+                    if (it.fromCache) {
+                      cached += it
+                      firestore.enableNetwork().await()
+                    }
+                  }
+                  .first { !it.fromCache }
+
+          assertTrue("offline, the missions must come from the cache", cached.isNotEmpty())
+          assertEquals(listOf(mission), confirmed.missions)
+        } finally {
+          firestore.enableNetwork().await()
+        }
+      }
 
   @Test
   fun observeMissionsAssignedTo_isDeniedForTheMissionsOfAnotherUser() = emulatorTest {
