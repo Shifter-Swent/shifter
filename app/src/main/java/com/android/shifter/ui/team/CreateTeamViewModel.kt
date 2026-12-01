@@ -185,29 +185,47 @@ class CreateTeamViewModel(
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       withContext(NonCancellable) {
         saveMutex.withLock {
+          // Read under the lock, so each save starts from the one confirmed before it.
           val previous = checkNotNull(confirmed)
-          val next =
-              previous.copy(
-                  name =
-                      if (TeamFormField.NAME in invalidFields) previous.name else form.name.trim(),
-                  description =
-                      if (TeamFormField.DESCRIPTION in invalidFields) previous.description
-                      else form.description.trim(),
-                  icon =
-                      if (TeamFormField.ICON in invalidFields) previous.icon
-                      else checkNotNull(form.icon).trim(),
-              )
-          if (next == previous) return@withLock
-          try {
-            teamRepository.updateTeam(eventId, next.id, next.name, next.description, next.icon)
-            confirmed = next
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            _saveFailures.trySend(Unit)
-          }
+          write(previous, mergeValidFields(previous, form, invalidFields))
         }
       }
+    }
+  }
+
+  /**
+   * [previous] with the trimmed values of [form], except for the [invalidFields], which keep their
+   * confirmed value.
+   */
+  private fun mergeValidFields(
+      previous: Team,
+      form: CreateTeamUiState,
+      invalidFields: Set<TeamFormField>,
+  ): Team =
+      previous.copy(
+          name = if (TeamFormField.NAME in invalidFields) previous.name else form.name.trim(),
+          description =
+              if (TeamFormField.DESCRIPTION in invalidFields) previous.description
+              else form.description.trim(),
+          // A valid icon is a non-blank one.
+          icon =
+              if (TeamFormField.ICON in invalidFields) previous.icon
+              else checkNotNull(form.icon).trim(),
+      )
+
+  /**
+   * Writes [next] when it differs from [previous] and makes it the confirmed team. A failed write
+   * keeps [previous] and is reported through [saveFailures].
+   */
+  private suspend fun write(previous: Team, next: Team) {
+    if (next == previous) return
+    try {
+      teamRepository.updateTeam(eventId, next.id, next.name, next.description, next.icon)
+      confirmed = next
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      _saveFailures.trySend(Unit)
     }
   }
 
