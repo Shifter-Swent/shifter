@@ -14,6 +14,8 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
@@ -324,6 +326,105 @@ class AccountDeletionRulesTest {
     assertFalse(FirestoreEmulatorAdmin.documentExists(managerRef(eventId, user).path))
   }
 
+  @Test
+  fun tombstonedUser_freesAnOpenMission() = emulatorTest {
+    val eventId = recruitingEvent()
+    val missionId = storedMission(eventId, listOf(other.uid, user.uid, STRANGER))
+    signIn(user)
+    deletionBatch(user).commit().await()
+
+    missionRef(eventId, missionId).update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid)).await()
+
+    // Only their own place went; the others keep theirs, in their order. Read as the organizer:
+    // off the mission, the volunteer may no longer read it.
+    signIn(other)
+    val assignees = missionRef(eventId, missionId).get(Source.SERVER).await().get(ASSIGNEE_IDS)
+    assertEquals(listOf(other.uid, STRANGER), assignees)
+  }
+
+  @Test
+  fun missionsRecordingAttendance_areNotFreed() = emulatorTest {
+    val eventId = recruitingEvent()
+    val over = storedMission(eventId, listOf(user.uid), endsIn = ONE_HOUR.negated())
+    val closed = storedMission(eventId, listOf(user.uid), completed = true)
+    val endless = storedMission(eventId, listOf(user.uid), endsIn = null)
+    val attended = storedMission(eventId, listOf(user.uid))
+    FirestoreEmulatorAdmin.createDocument(
+        checkInRef(eventId, attended, user).path,
+        checkInFields(user, EPOCH),
+    )
+    signIn(user)
+    deletionBatch(user).commit().await()
+
+    // The missions that keep their assignees: attendance is built from them, so dropping one would
+    // unstaff a mission that is covered. A mission with no end cannot be told apart from those.
+    for (missionId in listOf(over, closed, endless, attended)) {
+      assertDenied {
+        missionRef(eventId, missionId)
+            .update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid))
+            .await()
+      }
+    }
+
+    // The same write on an open, unattended mission is allowed, so each refusal above is its own
+    // clause and not the empty list they all leave behind.
+    val open = storedMission(eventId, listOf(user.uid))
+    missionRef(eventId, open).update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid)).await()
+  }
+
+  @Test
+  fun missionWrites_otherThanOwnUnassignment_areDenied() = emulatorTest {
+    val eventId = recruitingEvent()
+    val missionId = storedMission(eventId, listOf(other.uid, user.uid, STRANGER))
+    val mission = missionRef(eventId, missionId)
+
+    // A live volunteer never drops a mission: the permission is the deletion's alone.
+    signIn(user)
+    assertDenied { mission.update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid)).await() }
+
+    deletionBatch(user).commit().await()
+    // Nor does the permission reach a mission they are not on, even to write what changes nothing.
+    val theirs = missionRef(eventId, storedMission(eventId, listOf(other.uid)))
+    assertDenied { theirs.update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid)).await() }
+    // Their own place only, nothing else: no other assignee dropped, nobody added, no other order
+    // and no other field. A list is the only shape that can equal the one before minus their uid.
+    for (change in
+        listOf(
+            mapOf(ASSIGNEE_IDS to listOf<String>()),
+            mapOf(ASSIGNEE_IDS to listOf(other.uid)),
+            mapOf(ASSIGNEE_IDS to listOf(other.uid, user.uid)),
+            mapOf(ASSIGNEE_IDS to listOf(STRANGER, other.uid)),
+            mapOf(ASSIGNEE_IDS to listOf(other.uid, STRANGER, "newcomer")),
+            mapOf(ASSIGNEE_IDS to other.uid),
+            mapOf(ASSIGNEE_IDS to FieldValue.arrayRemove(user.uid), "title" to "Renamed"),
+        )) {
+      assertDenied { mission.update(change).await() }
+    }
+  }
+
+  @Test
+  fun deletion_checkingInAndFreeingAMissionInOneCommit_isDenied() = emulatorTest {
+    val eventId = recruitingEvent()
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(user.uid))
+    val missionId = storedMission(eventId, listOf(user.uid))
+    signIn(user)
+    deletionBatch(user).commit().await()
+    val checkIn = checkInRef(eventId, missionId, user)
+
+    // Both writes are valid on their own, and the unassignment alone is tombstonedUser_freesAnOpen
+    // Mission. Together they would leave a check-in nothing counts, on a mission reported short of
+    // a volunteer who was there: the check-in is read as the commit leaves it, so neither lands.
+    assertDenied {
+      db.batch()
+          .set(checkIn, checkInFields(user))
+          .update(missionRef(eventId, missionId), ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid))
+          .commit()
+          .await()
+    }
+
+    checkIn.set(checkInFields(user)).await()
+  }
+
   /**
    * The batch that starts a deletion, holding only the [writes] asked for: the private profile
    * deleted, the tombstone, and the administrative request, written for [requestOwner] when a test
@@ -440,6 +541,51 @@ class AccountDeletionRulesTest {
     )
   }
 
+  /**
+   * Stores a mission of the team of [recruitingEvent] assigned to [assignees], ending in [endsIn]
+   * or without an end when it is null, as an admin. Returns its id.
+   */
+  private suspend fun storedMission(
+      eventId: String,
+      assignees: List<String>,
+      endsIn: Duration? = ONE_HOUR,
+      completed: Boolean = false,
+  ): String {
+    val missionId = "mission-${UUID.randomUUID()}"
+    val now = Instant.now()
+    val fields =
+        mapOf(
+            "title" to "Bar",
+            "description" to "",
+            "volunteersNeeded" to assignees.size,
+            "startAt" to now.minus(ONE_HOUR),
+            ASSIGNEE_IDS to assignees,
+            "createdAt" to now.minus(ONE_HOUR),
+            "completed" to completed,
+        ) + (endsIn?.let { mapOf("endAt" to now.plus(it)) } ?: emptyMap())
+    FirestoreEmulatorAdmin.createDocument(missionRef(eventId, missionId).path, fields)
+    return missionId
+  }
+
+  private fun missionRef(eventId: String, missionId: String): DocumentReference =
+      db.collection(EVENTS).document(eventId).collection(MISSIONS).document(missionId).also {
+        paths += it.path
+      }
+
+  private fun checkInRef(eventId: String, missionId: String, account: Account): DocumentReference =
+      missionRef(eventId, missionId).collection(CHECK_INS).document(account.uid).also {
+        paths += it.path
+      }
+
+  /** A check-in of [account] to themself, as the rules require it, at [checkedInAt]. */
+  private fun checkInFields(account: Account, checkedInAt: Any = FieldValue.serverTimestamp()) =
+      mapOf(
+          "userId" to account.uid,
+          "method" to "SELF",
+          "checkedInAt" to checkedInAt,
+          "checkedInBy" to account.uid,
+      )
+
   private fun managerRef(eventId: String, account: Account): DocumentReference =
       db.collection(EVENTS).document(eventId).collection(MANAGERS).document(account.uid).also {
         paths += it.path
@@ -482,10 +628,15 @@ class AccountDeletionRulesTest {
     const val TEAMS = "teams"
     const val TEAM = "team-1"
     const val MEMBERSHIP_REQUESTS = "membershipRequests"
+    const val MISSIONS = "missions"
+    const val CHECK_INS = "checkIns"
     const val MANAGERS = "managers"
+    const val ASSIGNEE_IDS = "assigneeIds"
     const val STATUS = "status"
     const val REJECTED = "REJECTED"
     const val ACCEPTED = "ACCEPTED"
+    const val STRANGER = "someone-else"
+    val ONE_HOUR: Duration = Duration.ofHours(1)
     val EPOCH: Timestamp = Timestamp(0, 0)
     const val DISPLAY_NAME = "displayName"
     const val DELETED = "deleted"
