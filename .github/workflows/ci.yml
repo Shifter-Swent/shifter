@@ -172,7 +172,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       # Cache the Emulator, if the cache does not hit, create the emulator.
-      # API 34 matches targetSdk. compileSdk 37 is only the compile platform. The ATD image is
+      # API 36 matches targetSdk. compileSdk 37 is only the compile platform. The ATD image is
       # made for tests: lighter, with the Google APIs the Maps and sign-in tests use. The key names
       # the image, so a cached AVD of another image is never reused.
       - name: AVD cache
@@ -182,13 +182,13 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-34-google_atd
+          key: avd-36-google_atd
 
       - name: create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_atd
           arch: x86_64
           force-avd-creation: false
@@ -222,7 +222,7 @@ jobs:
       - name: run tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 36
           target: google_atd
           arch: x86_64
           force-avd-creation: false

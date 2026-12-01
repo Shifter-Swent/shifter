@@ -22,7 +22,8 @@ android {
   defaultConfig {
     applicationId = "com.swent.shifter"
     minSdk = 28
-    targetSdk = 34
+    // What Google Play requires of new apps and updates since 31 August 2026 (#683).
+    targetSdk = 36
     versionCode = 1
     versionName = "1.0"
 
