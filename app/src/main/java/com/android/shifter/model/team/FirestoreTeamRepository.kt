@@ -344,7 +344,7 @@ class FirestoreTeamRepository(
       val batch = firestore.batch()
       for (shift in chunk) {
         val leaving =
-            (shift.get(ShiftSchema.VOLUNTEER_IDS) as? List<*>).orEmpty().filter { it in applicants }
+            (shift[ShiftSchema.VOLUNTEER_IDS] as? List<*>).orEmpty().filter { it in applicants }
         batch.update(
             shift.reference,
             ShiftSchema.VOLUNTEER_IDS,
