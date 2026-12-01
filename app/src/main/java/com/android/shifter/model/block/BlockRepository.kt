@@ -30,7 +30,8 @@ interface BlockRepository {
    * device has cached, and a block made on this phone is emitted at once, with an estimated
    * [BlockedUser.blockedAt].
    *
-   * The flow fails with a [BlockRepositoryException.NotAllowed] when the collector is not [userId].
+   * The flow fails with a [BlockRepositoryException.NotAllowed] when the collector is not [userId],
+   * offline too: that is checked before anything is read, even from the cache.
    */
   fun blocked(userId: String): Flow<List<BlockedUser>>
 

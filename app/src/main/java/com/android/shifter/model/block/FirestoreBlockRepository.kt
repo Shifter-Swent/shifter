@@ -2,6 +2,7 @@
 package com.swent.shifter.model.block
 
 import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
@@ -18,12 +19,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * [BlockRepository] backed by Cloud Firestore, storing each block under the user who made it,
  * `users/{uid}/blockedUsers/{blockedUid}`.
  *
- * The rules of [BlockRepository] are enforced by `firestore.rules`, not here: this class only
- * translates what Firestore refuses into [BlockRepositoryException]. The document id is the uid
- * blocked, so blocking twice writes the same document and unblocking deletes it, which keeps both
- * safe to repeat, offline too. [firestore] is injected so tests can point it at the emulator.
+ * The rules of [BlockRepository] are enforced by `firestore.rules`: this class translates what
+ * Firestore refuses into [BlockRepositoryException], and only checks the collector of [blocked]
+ * itself, as Firestore would answer it from its cache before the server refuses. The document id is
+ * the uid blocked, so blocking twice writes the same document and unblocking deletes it, which
+ * keeps both safe to repeat, offline too. [firestore] and [auth] are injected so tests can point
+ * them at the emulators; [auth] tells who collects [blocked].
  */
-class FirestoreBlockRepository(private val firestore: FirebaseFirestore) : BlockRepository {
+class FirestoreBlockRepository(
+    private val firestore: FirebaseFirestore,
+    private val auth: FirebaseAuth,
+) : BlockRepository {
 
   /**
    * The people [userId] blocked. Throws [BlockRepositoryException.Unknown] for an id no document
@@ -60,28 +66,33 @@ class FirestoreBlockRepository(private val firestore: FirebaseFirestore) : Block
   }
 
   /**
-   * Listens to the list. A listener error or a malformed block ends the flow with a
-   * [BlockRepositoryException]. It is sorted here rather than by the query, as a block still
-   * pending has no server time to sort on. Each snapshot is the whole list, so only the latest one
-   * is kept for a slow collector, and the same list is not emitted twice.
+   * Listens to the list, once [auth] shows the collector is [userId]. The rules refuse someone
+   * else's list too, but only once the server answers: until then, offline or not, Firestore emits
+   * what this device cached of it, which an account signed in before may have left.
+   *
+   * A listener error or a malformed block ends the flow with a [BlockRepositoryException]. It is
+   * sorted here rather than by the query, as a block still pending has no server time to sort on.
+   * Each snapshot is the whole list, so only the latest one is kept for a slow collector, and the
+   * same list is not emitted twice.
    */
   override fun blocked(userId: String): Flow<List<BlockedUser>> = callbackFlow {
-    val registration =
-        blockedOf(userId).addSnapshotListener { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null ->
-                try {
-                  trySend(
-                      snapshot.documents
-                          .map { it.toBlockedUser() }
-                          .sortedWith(BlockedUser.MOST_RECENT_FIRST)
-                  )
-                } catch (e: IllegalStateException) {
-                  close(BlockRepositoryException.Unknown(e))
-                }
-          }
-        }
+    val blocks = blockedOf(userId)
+    if (auth.currentUser?.uid != userId) throw BlockRepositoryException.NotAllowed()
+    val registration = blocks.addSnapshotListener { snapshot, error ->
+      when {
+        error != null -> close(toRepositoryException(error))
+        snapshot != null ->
+            try {
+              trySend(
+                  snapshot.documents
+                      .map { it.toBlockedUser() }
+                      .sortedWith(BlockedUser.MOST_RECENT_FIRST)
+              )
+            } catch (e: IllegalStateException) {
+              close(BlockRepositoryException.Unknown(e))
+            }
+      }
+    }
     // Keeps the flow open while collected, then removes the listener so Firestore stops it.
     awaitClose { registration.remove() }
   }

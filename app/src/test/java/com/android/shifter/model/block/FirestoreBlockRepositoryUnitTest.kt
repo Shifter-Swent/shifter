@@ -4,6 +4,8 @@ package com.swent.shifter.model.block
 import android.util.Log
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.Task
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.EventListener
@@ -23,6 +25,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -33,18 +36,19 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * What [FirestoreBlockRepository] does with the failures Firestore reports, on mocks: the listener
- * errors it translates and the refused writes it logs, which the emulator cannot produce on demand.
- * The rest, with the real SDK and rules, is checked on the emulator by
- * `FirestoreBlockRepositoryTest`.
+ * What [FirestoreBlockRepository] does on mocks: the collector it turns away before reading
+ * anything, and the failures Firestore reports, which the emulator cannot produce on demand: the
+ * listener errors it translates and the refused writes it logs. The rest, with the real SDK and
+ * rules, is checked on the emulator by `FirestoreBlockRepositoryTest`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FirestoreBlockRepositoryUnitTest {
 
   private val db = mockk<FirebaseFirestore>()
+  private val auth = mockk<FirebaseAuth>()
   private val blocks = mockk<CollectionReference>()
   private val block = mockk<DocumentReference>()
-  private val repository = FirestoreBlockRepository(db)
+  private val repository = FirestoreBlockRepository(db, auth)
 
   @Before
   fun setUp() {
@@ -54,6 +58,7 @@ class FirestoreBlockRepositoryUnitTest {
     every { users.document(UID) } returns user
     every { user.collection(BlockSchema.COLLECTION) } returns blocks
     every { blocks.document(BLOCKED_ID) } returns block
+    signIn(UID)
     mockkStatic(Log::class)
     every { Log.w(any(), any<String>(), any()) } returns 0
   }
@@ -61,6 +66,19 @@ class FirestoreBlockRepositoryUnitTest {
   @After
   fun tearDown() {
     unmockkStatic(Log::class)
+  }
+
+  @Test
+  fun blocked_whenTheCollectorIsNotTheUser_endsNotAllowedWithoutReading() = runTest {
+    // Someone else, then nobody signed in.
+    for (signedIn in listOf(BLOCKED_ID, null)) {
+      signIn(signedIn)
+
+      val thrown = runCatching { repository.blocked(UID).first() }.exceptionOrNull()
+
+      assertTrue("$signedIn gave $thrown", thrown is BlockRepositoryException.NotAllowed)
+    }
+    verify(exactly = 0) { blocks.addSnapshotListener(any<EventListener<QuerySnapshot>>()) }
   }
 
   @Test
@@ -103,6 +121,12 @@ class FirestoreBlockRepositoryUnitTest {
     onFailure.captured.onFailure(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
 
     verify { Log.w(any(), match<String> { "refused an unblock" in it }, any()) }
+  }
+
+  /** Makes [uid] the signed-in user, or signs out when it is null. */
+  private fun signIn(uid: String?) {
+    val user = uid?.let { id -> mockk<FirebaseUser>().also { every { it.uid } returns id } }
+    every { auth.currentUser } returns user
   }
 
   private fun captureListener() =

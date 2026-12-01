@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 class FirestoreBlockRepositoryTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val repository = FirestoreBlockRepository(db)
+  private val repository = FirestoreBlockRepository(db, auth)
   private val paths = mutableSetOf<String>()
   private lateinit var owner: Account
   private lateinit var other: Account
@@ -173,6 +173,23 @@ class FirestoreBlockRepositoryTest {
     val thrown = runCatching { repository.blocked(owner.uid).first() }.exceptionOrNull()
 
     assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)
+  }
+
+  @Test
+  fun blocked_ofSomeoneElse_offline_endsNotAllowed() = emulatorTest {
+    store(at = T0)
+    signIn(owner)
+    // Caches the owner's list on this device, which Firestore would emit offline to whoever asks.
+    repository.blocked(owner.uid).first()
+    signIn(other)
+    db.disableNetwork().await()
+    try {
+      val thrown = runCatching { repository.blocked(owner.uid).first() }.exceptionOrNull()
+
+      assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)
+    } finally {
+      db.enableNetwork().await()
+    }
   }
 
   @Test

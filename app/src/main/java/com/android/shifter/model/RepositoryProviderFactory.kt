@@ -64,6 +64,6 @@ object RepositoryProviderFactory {
           liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
           notificationInbox = FirestoreNotificationInbox(firestore),
           shiftRepository = FirestoreShiftRepository(firestore),
-          blockRepository = FirestoreBlockRepository(firestore),
+          blockRepository = FirestoreBlockRepository(firestore, auth),
       )
 }
