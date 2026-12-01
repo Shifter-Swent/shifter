@@ -47,8 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 
 /**
  * How much the now card asks for attention, ordered by urgency: the card's content slides up when
@@ -96,10 +95,10 @@ val NowTone.accent: Color
   get() =
       when (this) {
         NowTone.CALM -> MaterialTheme.colorScheme.onSurfaceVariant
-        NowTone.LIVE -> shifter_success
+        NowTone.LIVE -> MaterialTheme.shifterColors.success
         NowTone.SOON -> MaterialTheme.colorScheme.primary
         // ALERT: an else rather than the last tone, so the when has no branch no tone reaches.
-        else -> shifter_warning
+        else -> MaterialTheme.shifterColors.warning
       }
 
 private const val FLASH_ALPHA = 0.45f

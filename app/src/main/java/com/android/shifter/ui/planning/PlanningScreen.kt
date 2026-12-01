@@ -19,7 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 
 object PlanningScreenTestTags {
@@ -66,7 +66,7 @@ fun PlanningContent(
           Text(
               text = stringResource(R.string.planning_check_ins_unavailable),
               style = MaterialTheme.typography.bodySmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
               modifier = Modifier.testTag(PlanningScreenTestTags.CHECK_INS_UNAVAILABLE),
           )
         }
@@ -74,7 +74,7 @@ fun PlanningContent(
           Text(
               text = stringResource(R.string.planning_missions_outdated),
               style = MaterialTheme.typography.bodySmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
               modifier = Modifier.testTag(PlanningScreenTestTags.MISSIONS_OUTDATED),
           )
         }
@@ -107,7 +107,7 @@ private fun LoadError(error: PlanningError, onRetry: () -> Unit) {
                 }
             ),
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.weight(1f).testTag(PlanningScreenTestTags.ERROR),
     )
     TextButton(

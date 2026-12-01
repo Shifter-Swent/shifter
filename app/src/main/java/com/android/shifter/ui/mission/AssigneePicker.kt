@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.FieldLabel
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 object AssigneePickerTestTags {
   const val COUNT = "AssigneePickerCount"
@@ -59,7 +59,7 @@ fun AssigneePicker(
       Text(
           text = stringResource(R.string.assignee_picker_count, selection.selectedIds.size, limit),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           modifier = Modifier.testTag(AssigneePickerTestTags.COUNT),
       )
     }
@@ -88,7 +88,7 @@ fun AssigneePicker(
           Text(
               text = stringResource(R.string.assignee_picker_empty),
               style = MaterialTheme.typography.bodySmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
               modifier = Modifier.testTag(AssigneePickerTestTags.EMPTY),
           )
       else ->

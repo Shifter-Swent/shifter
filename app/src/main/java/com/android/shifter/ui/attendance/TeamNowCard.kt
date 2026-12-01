@@ -46,9 +46,7 @@ import com.swent.shifter.ui.components.nowcard.accent
 import com.swent.shifter.ui.components.time.formatDuration
 import com.swent.shifter.ui.components.time.minutesLeft
 import com.swent.shifter.ui.theme.SatoshiFontFamily
-import com.swent.shifter.ui.theme.shifter_avatarBackground
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -185,7 +183,7 @@ fun TeamNowCard(
     if (body.short > 0) {
       Detail(
           pluralStringResource(R.plurals.attendance_now_short_of, body.short, body.short),
-          shifter_warning,
+          MaterialTheme.shifterColors.warning,
       )
     }
     if (body.others > 0) {
@@ -396,7 +394,7 @@ private fun NextStrip(next: AttendanceMission, now: Instant) {
             {
               Detail(
                   pluralStringResource(R.plurals.attendance_now_short_of, short, short),
-                  shifter_warning,
+                  MaterialTheme.shifterColors.warning,
               )
             }
           } else null,
@@ -458,7 +456,11 @@ private fun VolunteerRow(row: TeamNowRow, now: Instant, onCheckIn: (MissingAssig
               .clip(RoundedCornerShape(14.dp))
               .background(
                   if (checkedIn)
-                      lerp(MaterialTheme.colorScheme.surfaceVariant, shifter_success, GREEN_TINT)
+                      lerp(
+                          MaterialTheme.colorScheme.surfaceVariant,
+                          MaterialTheme.shifterColors.success,
+                          GREEN_TINT,
+                      )
                   else MaterialTheme.colorScheme.surfaceVariant
               )
               .testTag(
@@ -475,7 +477,10 @@ private fun VolunteerRow(row: TeamNowRow, now: Instant, onCheckIn: (MissingAssig
         nameStyle = NAME,
         subtitle = {
           if (checkedIn) {
-            Detail(stringResource(R.string.attendance_now_checked_in), shifter_success)
+            Detail(
+                stringResource(R.string.attendance_now_checked_in),
+                MaterialTheme.shifterColors.success,
+            )
           } else {
             Detail(
                 stringResource(
@@ -483,7 +488,7 @@ private fun VolunteerRow(row: TeamNowRow, now: Instant, onCheckIn: (MissingAssig
                     assignee.mission.title,
                     formatDuration(Duration.between(assignee.mission.startAt, now)),
                 ),
-                shifter_warning,
+                MaterialTheme.shifterColors.warning,
             )
           }
         },
@@ -493,7 +498,7 @@ private fun VolunteerRow(row: TeamNowRow, now: Instant, onCheckIn: (MissingAssig
         Icon(
             imageVector = Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = shifter_success,
+            tint = MaterialTheme.shifterColors.success,
             modifier = Modifier.size(22.dp),
         )
       } else {
@@ -523,7 +528,7 @@ private fun Avatar(volunteer: AttendanceVolunteer) {
       modifier =
           Modifier.size(36.dp)
               .clip(CircleShape)
-              .background(shifter_avatarBackground)
+              .background(MaterialTheme.shifterColors.avatarBackground)
               .clearAndSetSemantics {},
       contentAlignment = Alignment.Center,
   ) {
@@ -564,7 +569,8 @@ private fun AssigneeRow(volunteer: AttendanceVolunteer, attendanceKnown: Boolean
               if (arrived) R.string.attendance_now_volunteer_arrived
               else R.string.attendance_now_volunteer_expected
           ),
-          if (arrived) shifter_success else MaterialTheme.colorScheme.onSurfaceVariant,
+          if (arrived) MaterialTheme.shifterColors.success
+          else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
   }

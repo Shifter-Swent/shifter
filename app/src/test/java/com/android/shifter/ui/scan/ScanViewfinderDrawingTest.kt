@@ -22,10 +22,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.ui.theme.DarkShifterColors
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.md_theme_dark_onPrimary
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -166,7 +165,7 @@ class ScanViewfinderDrawingTest {
 
     val (pixels, frame) = capture()
 
-    assertClose(shifter_success, cornerPixel(pixels, frame, scale = FOUND_SCALE))
+    assertClose(DarkShifterColors.success, cornerPixel(pixels, frame, scale = FOUND_SCALE))
     assertClose(CAMERA, cornerPixel(pixels, frame))
     assertTrue(!hasScanLine(pixels, frame))
   }
@@ -177,7 +176,7 @@ class ScanViewfinderDrawingTest {
 
     val (pixels, frame) = capture()
 
-    assertClose(shifter_warning, cornerPixel(pixels, frame))
+    assertClose(DarkShifterColors.warning, cornerPixel(pixels, frame))
   }
 
   private fun assertClose(expected: Color, actual: Color) {

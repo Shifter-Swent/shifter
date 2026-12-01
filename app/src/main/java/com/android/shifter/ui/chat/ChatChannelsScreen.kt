@@ -35,8 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.ui.team.TeamIcon
-import com.swent.shifter.ui.theme.shifter_avatarBackground
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 object ChatChannelsTestTags {
   const val LOADING = "chatChannelsLoading"
@@ -149,7 +148,7 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
         ChannelRow(
             admin,
             rememberVectorPainter(Icons.Outlined.Lock),
-            ChannelTint(shifter_avatarBackground, colors.onSurfaceVariant),
+            ChannelTint(MaterialTheme.shifterColors.avatarBackground, colors.onSurfaceVariant),
             ChatChannelsTestTags.ADMIN,
         ) {
           onOpenChannel(ChannelKind.ADMIN, null, admin)
@@ -188,12 +187,12 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
     }
     items(state.channels, key = { it.teamId }) { channel ->
       // Keyed on the team's id, so a renamed team keeps its colour.
-      val tint = chatTint(channel.teamId)
+      val tint = MaterialTheme.shifterColors.chatTint(channel.teamId)
       ChannelRow(
           channel.name,
           TeamIcon.fromId(channel.icon)?.let { painterResource(it.drawable) }
               ?: rememberVectorPainter(Icons.Outlined.Groups),
-          ChannelTint(tileBackground(tint), tint),
+          ChannelTint(tileBackground(MaterialTheme.colorScheme.surface, tint.soft), tint.strong),
           ChatChannelsTestTags.channel(channel.teamId),
       ) {
         onOpenChannel(ChannelKind.TEAM, channel.teamId, channel.name)
@@ -206,7 +205,7 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
 private fun Message(@StringRes text: Int, tag: String) {
   Text(
       text = stringResource(text),
-      color = shifter_mutedText,
+      color = MaterialTheme.shifterColors.mutedText,
       textAlign = TextAlign.Center,
       // The full width, so the text is centered even on a single line.
       modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(tag),

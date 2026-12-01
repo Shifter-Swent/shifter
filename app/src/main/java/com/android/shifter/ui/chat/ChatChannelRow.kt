@@ -31,8 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.swent.shifter.ui.theme.shifter_avatarBackground
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 /** The colours of a channel's tile: its [background] and its [icon]. */
 internal data class ChannelTint(val background: Color, val icon: Color)
@@ -42,7 +41,7 @@ internal data class ChannelTint(val background: Color, val icon: Color)
 internal fun GroupHeader(text: String, tag: String) {
   Text(
       text,
-      color = shifter_mutedText,
+      color = MaterialTheme.shifterColors.mutedText,
       style = MaterialTheme.typography.labelLarge,
       modifier =
           Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp)
@@ -112,7 +111,10 @@ internal fun NoTeamCard(@StringRes title: Int, @StringRes text: Int, tag: String
   ) {
     ChannelTile(
         rememberVectorPainter(Icons.Outlined.Groups),
-        ChannelTint(shifter_avatarBackground, shifter_mutedText),
+        ChannelTint(
+            MaterialTheme.shifterColors.avatarBackground,
+            MaterialTheme.shifterColors.mutedText,
+        ),
     )
     Column {
       Text(
@@ -123,7 +125,7 @@ internal fun NoTeamCard(@StringRes title: Int, @StringRes text: Int, tag: String
       )
       Text(
           stringResource(text),
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           style = MaterialTheme.typography.bodySmall,
       )
     }

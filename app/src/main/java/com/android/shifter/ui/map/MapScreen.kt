@@ -55,9 +55,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import kotlinx.coroutines.launch
 
 object MapScreenTestTags {
@@ -342,7 +340,9 @@ internal fun recenterZoom(camera: CameraPosition, isMoving: Boolean, target: Geo
  */
 @Composable
 internal fun MissionLabel(marker: MapMarker) {
-  val accent = if (marker.highlighted) shifter_warning else MaterialTheme.colorScheme.primary
+  val accent =
+      if (marker.highlighted) MaterialTheme.shifterColors.warning
+      else MaterialTheme.colorScheme.primary
   Column(
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -418,7 +418,8 @@ private const val MINUTES_PER_HOUR = 60L
  */
 @Composable
 internal fun VolunteerLabel(marker: MapMarker, isStale: Boolean) {
-  val accent = if (isStale) shifter_mutedText else shifter_success
+  val accent =
+      if (isStale) MaterialTheme.shifterColors.mutedText else MaterialTheme.shifterColors.success
   Column(
       modifier =
           Modifier.testTag(

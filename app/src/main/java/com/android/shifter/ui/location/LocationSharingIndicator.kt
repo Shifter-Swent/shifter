@@ -50,9 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationTarget
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 
 object LocationSharingTestTags {
   const val INDICATOR = "LocationSharingIndicator"
@@ -148,7 +146,9 @@ private fun LocationIcon(look: StateLook, contentDescription: String?) {
         imageVector = if (crossedOut) Icons.Outlined.LocationOff else Icons.Outlined.LocationOn,
         contentDescription = contentDescription,
         modifier = Modifier.size(20.dp).align(Alignment.Center),
-        tint = if (crossedOut) shifter_mutedText else MaterialTheme.colorScheme.onSurface,
+        tint =
+            if (crossedOut) MaterialTheme.shifterColors.mutedText
+            else MaterialTheme.colorScheme.onSurface,
     )
     look.dot?.let { color ->
       Box(Modifier.size(9.dp).align(Alignment.TopEnd).background(color, CircleShape))
@@ -281,7 +281,7 @@ private fun TargetRow(
       }
     }
     Spacer(Modifier.width(8.dp))
-    val dotColor = look.dot ?: shifter_mutedText
+    val dotColor = look.dot ?: MaterialTheme.shifterColors.mutedText
     Box(Modifier.size(7.dp).background(dotColor, CircleShape))
     Spacer(Modifier.width(6.dp))
     Text(text = stringResource(look.targetLabel), color = dotColor, fontSize = 12.sp)
@@ -305,7 +305,7 @@ private fun LiveLocationSharingState.look(): StateLook =
     when (this) {
       LiveLocationSharingState.SHARED ->
           StateLook(
-              dot = shifter_success,
+              dot = MaterialTheme.shifterColors.success,
               description = R.string.location_sharing_shared_description,
               title = R.string.location_sharing_shared_title,
               body = R.string.location_sharing_shared_body,
@@ -313,7 +313,7 @@ private fun LiveLocationSharingState.look(): StateLook =
           )
       LiveLocationSharingState.WAITING ->
           StateLook(
-              dot = shifter_warning,
+              dot = MaterialTheme.shifterColors.warning,
               description = R.string.location_sharing_waiting_description,
               title = R.string.location_sharing_waiting_title,
               body = R.string.location_sharing_waiting_body,

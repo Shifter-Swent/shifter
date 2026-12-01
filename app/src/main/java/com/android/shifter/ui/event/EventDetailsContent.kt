@@ -45,8 +45,7 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.ShifterTopBar
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -289,7 +288,9 @@ private fun ApplyBar(
                     if (pickAShift) R.string.join_event_pick_a_shift
                     else R.string.event_details_apply_hint
                 ),
-            color = if (pickAShift) shifter_warning else shifter_mutedText,
+            color =
+                if (pickAShift) MaterialTheme.shifterColors.warning
+                else MaterialTheme.shifterColors.mutedText,
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
             modifier =

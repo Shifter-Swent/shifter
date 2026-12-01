@@ -77,9 +77,7 @@ import com.swent.shifter.ui.components.days.missionSlot
 import com.swent.shifter.ui.components.days.rememberEventDayPicker
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.components.time.formatDuration
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -407,7 +405,7 @@ private fun MissionsHeader(
               Text(
                   text = pluralStringResource(R.plurals.attendance_mission_count, it, it),
                   style = MaterialTheme.typography.labelSmall,
-                  color = shifter_mutedText,
+                  color = MaterialTheme.shifterColors.mutedText,
                   modifier = Modifier.testTag(ManagerOverviewTestTags.MISSION_COUNT),
               )
             }
@@ -588,7 +586,7 @@ private fun Header() {
     Text(
         text = stringResource(R.string.attendance_subtitle_organizer),
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(ManagerOverviewTestTags.SUBTITLE),
     )
   }
@@ -607,13 +605,13 @@ private fun PendingBanner(count: Int) {
     Icon(
         Icons.Filled.CloudOff,
         contentDescription = null,
-        tint = shifter_warning,
+        tint = MaterialTheme.shifterColors.warning,
         modifier = Modifier.size(16.dp),
     )
     Text(
         text = pluralStringResource(R.plurals.attendance_pending_check_ins, count, count),
         style = MaterialTheme.typography.bodySmall,
-        color = shifter_warning,
+        color = MaterialTheme.shifterColors.warning,
         modifier = Modifier.testTag(ManagerOverviewTestTags.PENDING_BANNER),
     )
   }
@@ -624,7 +622,7 @@ private fun EmptyMessage(text: Int) {
   Text(
       text = stringResource(text),
       style = MaterialTheme.typography.bodySmall,
-      color = shifter_mutedText,
+      color = MaterialTheme.shifterColors.mutedText,
       modifier = Modifier.testTag(ManagerOverviewTestTags.EMPTY),
   )
 }
@@ -715,7 +713,7 @@ private fun MissionCard(
                     missionSlot(mission.startAt, mission.endAt, day, zone),
                 ),
             style = MaterialTheme.typography.labelSmall,
-            color = shifter_mutedText,
+            color = MaterialTheme.shifterColors.mutedText,
         )
       }
       // A button of its own, so tapping it opens the form without expanding the card.
@@ -737,7 +735,7 @@ private fun MissionCard(
             imageVector =
                 if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
-            tint = shifter_mutedText,
+            tint = MaterialTheme.shifterColors.mutedText,
         )
       }
     }
@@ -748,7 +746,7 @@ private fun MissionCard(
           text = stringResource(R.string.attendance_live_check_in),
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.SemiBold,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           letterSpacing = 1.sp,
       )
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -814,7 +812,7 @@ private fun MissionPeople(
       label = stringResource(R.string.attendance_present, mission.presentCount),
       people = mission.presentAssignees,
       icon = Icons.Filled.Check,
-      tint = shifter_success,
+      tint = MaterialTheme.shifterColors.success,
       zone = zone,
       testTag = ManagerOverviewTestTags.present(mission.id),
       missionId = mission.id,
@@ -838,7 +836,9 @@ private fun MissionPeople(
             ),
         people = mission.missingAssignees,
         icon = Icons.Filled.RadioButtonUnchecked,
-        tint = if (early) shifter_mutedText else shifter_warning,
+        tint =
+            if (early) MaterialTheme.shifterColors.mutedText
+            else MaterialTheme.shifterColors.warning,
         zone = zone,
         testTag =
             if (early) ManagerOverviewTestTags.expected(mission.id)
@@ -856,7 +856,7 @@ private fun StatusLabel(status: AttendanceStatus, testTag: String) {
   when (status) {
     AttendanceStatus.NOT_OPEN -> {
       label = R.string.attendance_check_in_not_open
-      color = shifter_mutedText
+      color = MaterialTheme.shifterColors.mutedText
     }
     AttendanceStatus.FAILED -> {
       label = R.string.attendance_unavailable
@@ -864,20 +864,20 @@ private fun StatusLabel(status: AttendanceStatus, testTag: String) {
     }
     AttendanceStatus.WAITING -> {
       label = R.string.attendance_waiting
-      color = shifter_mutedText
+      color = MaterialTheme.shifterColors.mutedText
     }
     AttendanceStatus.EARLY -> {
       label = R.string.attendance_check_in_open
-      color = shifter_mutedText
+      color = MaterialTheme.shifterColors.mutedText
     }
     AttendanceStatus.COMPLETED -> {
       label = R.string.attendance_completed
-      color = shifter_success
+      color = MaterialTheme.shifterColors.success
       icon = Icons.Filled.Check
     }
     AttendanceStatus.UNDERSTAFFED -> {
       label = R.string.attendance_understaffed
-      color = shifter_warning
+      color = MaterialTheme.shifterColors.warning
       icon = Icons.Filled.Warning
     }
     AttendanceStatus.STAFFED -> return
@@ -915,14 +915,14 @@ private fun People(
         text = label,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
     )
     // Once for the section rather than on every name; each name still says it to screen readers.
     if (hint != null) {
       Text(
           text = stringResource(hint),
           style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
       )
     }
     people.forEach { volunteer ->

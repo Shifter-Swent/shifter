@@ -61,8 +61,7 @@ import com.swent.shifter.ui.components.BackButton
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.membershipStatusColors
-import com.swent.shifter.ui.theme.shifter_inputBackground
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 object JoinEventScreenTestTags {
   const val JOIN_CODE_FIELD = "JoinEventCodeField"
@@ -209,7 +208,7 @@ private fun JoinCodeStep(
       )
       Text(
           text = stringResource(R.string.join_event_intro),
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           fontSize = 14.sp,
       )
       JoinCodeField(
@@ -310,7 +309,7 @@ private fun CodeBox(joinCode: String, index: Int, width: Dp) {
       modifier =
           Modifier.width(width)
               .aspectRatio(CODE_BOX_ASPECT_RATIO)
-              .background(shifter_inputBackground, CODE_BOX_SHAPE)
+              .background(MaterialTheme.shifterColors.inputBackground, CODE_BOX_SHAPE)
               .border(if (border != null) 2.dp else 1.dp, border ?: colors.outline, CODE_BOX_SHAPE),
   ) {
     Text(

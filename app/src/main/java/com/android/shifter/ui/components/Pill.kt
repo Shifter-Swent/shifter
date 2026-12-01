@@ -14,10 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_successContainer
-import com.swent.shifter.ui.theme.shifter_warning
-import com.swent.shifter.ui.theme.shifter_warningContainer
+import com.swent.shifter.ui.theme.shifterColors
 
 /** The content and container colors of a [Pill]. */
 data class PillColors(val content: Color, val container: Color)
@@ -49,8 +46,16 @@ fun Pill(text: String, colors: PillColors, modifier: Modifier = Modifier, large:
 @Composable
 fun membershipStatusColors(status: MembershipRequestStatus): PillColors =
     when (status) {
-      MembershipRequestStatus.PENDING -> PillColors(shifter_warning, shifter_warningContainer)
-      MembershipRequestStatus.ACCEPTED -> PillColors(shifter_success, shifter_successContainer)
+      MembershipRequestStatus.PENDING ->
+          PillColors(
+              MaterialTheme.shifterColors.warning,
+              MaterialTheme.shifterColors.warningContainer,
+          )
+      MembershipRequestStatus.ACCEPTED ->
+          PillColors(
+              MaterialTheme.shifterColors.success,
+              MaterialTheme.shifterColors.successContainer,
+          )
       MembershipRequestStatus.REJECTED ->
           PillColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer)
     }

@@ -65,8 +65,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_warning
+import com.swent.shifter.ui.theme.shifterColors
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -107,8 +106,8 @@ fun ScanViewfinder(
   val cornerColor =
       animateColorAsState(
           targetValue =
-              if (state == ViewfinderState.FOUND) shifter_success
-              else if (state == ViewfinderState.UNKNOWN) shifter_warning
+              if (state == ViewfinderState.FOUND) MaterialTheme.shifterColors.success
+              else if (state == ViewfinderState.UNKNOWN) MaterialTheme.shifterColors.warning
               else MaterialTheme.colorScheme.onPrimary,
           animationSpec =
               if (animate) tween(COLOR_MILLIS, easing = FastOutSlowInEasing) else snap(),
@@ -242,7 +241,9 @@ private fun ViewfinderHint(state: ViewfinderState, animate: Boolean) {
 private fun HintText(state: ViewfinderState) {
   Text(
       text = stringResource(hintText(state)),
-      color = if (state == ViewfinderState.UNKNOWN) shifter_warning else Color.White,
+      color =
+          if (state == ViewfinderState.UNKNOWN) MaterialTheme.shifterColors.warning
+          else Color.White,
       fontSize = 15.sp,
       textAlign = TextAlign.Center,
       modifier = Modifier.fillMaxWidth(),

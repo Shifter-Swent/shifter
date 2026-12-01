@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_avatarBackground
+import com.swent.shifter.ui.theme.shifterColors
 
 /** Whether a [PersonChip] shows someone proposed for a mission, or already assigned to it. */
 enum class PersonChipState {
@@ -67,7 +67,9 @@ fun PersonChip(
         modifier =
             Modifier.size(24.dp)
                 .clip(CircleShape)
-                .background(if (proposed) colors.primary else shifter_avatarBackground)
+                .background(
+                    if (proposed) colors.primary else MaterialTheme.shifterColors.avatarBackground
+                )
                 .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {

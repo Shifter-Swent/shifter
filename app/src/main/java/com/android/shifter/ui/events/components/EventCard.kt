@@ -48,12 +48,7 @@ import com.swent.shifter.ui.events.EventCardFooter
 import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_divider
-import com.swent.shifter.ui.theme.shifter_mutedText
-import com.swent.shifter.ui.theme.shifter_success
-import com.swent.shifter.ui.theme.shifter_successContainer
-import com.swent.shifter.ui.theme.shifter_warning
-import com.swent.shifter.ui.theme.shifter_warningContainer
+import com.swent.shifter.ui.theme.shifterColors
 
 /** The kinds of action link an event card can show at the bottom right. */
 enum class EventCardActionType {
@@ -136,7 +131,7 @@ fun EventCard(
     ) {
       Text(
           text = stringResource(card.footer.labelRes),
-          color = shifter_mutedText,
+          color = MaterialTheme.shifterColors.mutedText,
           fontSize = 12.sp,
       )
       if (action != null) {
@@ -190,10 +185,18 @@ fun StatusPill(badge: EventBadge, modifier: Modifier = Modifier) {
   val pillColors =
       when (badge) {
         EventBadge.CONFIRMED,
-        EventBadge.ONGOING -> PillColors(shifter_success, shifter_successContainer)
-        EventBadge.PENDING_APPROVAL -> PillColors(shifter_warning, shifter_warningContainer)
+        EventBadge.ONGOING ->
+            PillColors(
+                MaterialTheme.shifterColors.success,
+                MaterialTheme.shifterColors.successContainer,
+            )
+        EventBadge.PENDING_APPROVAL ->
+            PillColors(
+                MaterialTheme.shifterColors.warning,
+                MaterialTheme.shifterColors.warningContainer,
+            )
         EventBadge.IN_PREPARATION -> PillColors(colors.primary, colors.primaryContainer)
-        EventBadge.ENDED -> PillColors(colors.onSurfaceVariant, shifter_divider)
+        EventBadge.ENDED -> PillColors(colors.onSurfaceVariant, MaterialTheme.shifterColors.divider)
       }
   Pill(
       text = stringResource(R.string.my_events_status_pill, stringResource(badge.labelRes)),

@@ -36,7 +36,7 @@ import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.rememberCopyJoinCode
 import com.swent.shifter.ui.theme.ShifterTheme
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 object EventCreatedScreenTestTags {
   const val LOADING_INDICATOR = "EventCreatedLoadingIndicator"
@@ -125,14 +125,14 @@ fun EventCreatedContent(state: EventCreatedUiState, onRetry: () -> Unit, onDone:
           Text(
               text = state.eventTitle,
               style = MaterialTheme.typography.bodySmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
               modifier = Modifier.testTag(EventCreatedScreenTestTags.EVENT_TITLE),
           )
           JoinCodeCard(state.joinCode, onCopy = { copyJoinCode(state.joinCode) })
           Text(
               text = stringResource(R.string.event_created_code_hint),
               style = MaterialTheme.typography.labelSmall,
-              color = shifter_mutedText,
+              color = MaterialTheme.shifterColors.mutedText,
           )
         }
       }

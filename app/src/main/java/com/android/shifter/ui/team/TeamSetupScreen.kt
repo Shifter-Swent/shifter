@@ -57,7 +57,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.ShifterTopBar
-import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifterColors
 
 /** Tags of the team setup step: its states, the teams it lists and the two actions under them. */
 object TeamSetupScreenTestTags {
@@ -317,7 +317,7 @@ private fun SectionHeading() {
     Text(
         text = stringResource(R.string.team_setup_subtitle),
         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-        color = shifter_mutedText,
+        color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(TeamSetupScreenTestTags.SUBTITLE),
     )
   }

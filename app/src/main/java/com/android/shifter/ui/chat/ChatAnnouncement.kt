@@ -25,11 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_announcement
-import com.swent.shifter.ui.theme.shifter_announcementBorder
-import com.swent.shifter.ui.theme.shifter_announcementContainer
-import com.swent.shifter.ui.theme.shifter_announcementMuted
-import com.swent.shifter.ui.theme.shifter_onAnnouncementContainer
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.ZoneId
 
 private val CardShape = RoundedCornerShape(18.dp)
@@ -61,8 +57,8 @@ internal fun AnnouncementCard(
               // Read as one message by TalkBack: the megaphone, author, text and time together.
               .semantics(mergeDescendants = true) {}
               .testTag(TeamChatTestTags.message(message.id))
-              .background(shifter_announcementContainer, shape)
-              .border(Dp.Hairline, shifter_announcementBorder, shape)
+              .background(MaterialTheme.shifterColors.announcementContainer, shape)
+              .border(Dp.Hairline, MaterialTheme.shifterColors.announcementBorder, shape)
               .padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 8.dp),
   ) {
     AnnouncementAuthor(
@@ -71,13 +67,13 @@ internal fun AnnouncementCard(
     )
     Text(
         message.text,
-        color = shifter_onAnnouncementContainer,
+        color = MaterialTheme.shifterColors.onAnnouncementContainer,
         style = MaterialTheme.typography.bodyMedium,
     )
     MessageStatus(
         message,
         zone,
-        color = shifter_announcementMuted,
+        color = MaterialTheme.shifterColors.announcementMuted,
         modifier = Modifier.align(Alignment.End),
     )
   }
@@ -100,12 +96,12 @@ internal fun AnnouncementAuthor(message: ChatMessageItem, modifier: Modifier = M
     Icon(
         Icons.Filled.Campaign,
         contentDescription = stringResource(R.string.chat_announcement_tag),
-        tint = shifter_announcement,
+        tint = MaterialTheme.shifterColors.announcement,
         modifier = Modifier.size(16.dp),
     )
     Text(
         author,
-        color = shifter_announcement,
+        color = MaterialTheme.shifterColors.announcement,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
     )
