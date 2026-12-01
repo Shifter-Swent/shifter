@@ -680,7 +680,11 @@ service cloud.firestore {
                   && teamsAfter().removeAll(teamsBefore()).size() == 0
                   && exists(/databases/$(database)/documents/events/$(eventId))))
           && isValidChange();
-        allow delete: if isOrganizer(eventId);
+        // The organizer takes a manager out, and so does the manager themself while their account
+        // is being deleted. The entry only ever granted its own user the admin channel, so giving
+        // it up grants nothing.
+        allow delete: if isOrganizer(eventId)
+          || (signedIn() && request.auth.uid == uid && hasDeletionTombstone(uid));
       }
 
       // channels/general/messages/{messageId}: the event's general channel. Its organizer and its
