@@ -76,12 +76,15 @@ private val chatTintAmber = Color(0xFFF2D28C)
 private val chatTintPurple = Color(0xFFD3B8F2)
 private val chatTintTeal = Color(0xFF9EDCDC)
 
+/** The amber of warnings, shared in dark by the announcements. */
+private val amber = Color(0xFFF5A623)
+
 /** The app's own colors in the dark theme. */
 val DarkShifterColors =
     ShifterColors(
         success = Color(0xFF34D399),
         successContainer = Color(0xFF0D3D24),
-        warning = Color(0xFFF5A623),
+        warning = amber,
         warningContainer = Color(0xFF2A2000),
         inputBackground = Color(0xFF101722),
         mutedText = Color(0xFF6B85A1),
@@ -98,10 +101,10 @@ val DarkShifterColors =
         shiftJoin = Color(0xFF15294A),
         onShiftLocked = Color(0xFFCFE0FF),
         chatBackground = Color(0xFF10171F),
-        announcement = Color(0xFFF5A623),
-        onAnnouncement = Color(0xFF151D27),
+        announcement = amber,
+        onAnnouncement = md_theme_dark_surface,
         announcementContainer = Color(0xFF342C1C),
-        announcementBorder = Color(0xFFF5A623).copy(alpha = 0.15f),
+        announcementBorder = amber.copy(alpha = 0.15f),
         announcementMuted = Color(0xFFA8916A),
         onAnnouncementContainer = Color(0xFFF7F9FF),
         chatTintPink = chatTintPink,
@@ -117,7 +120,7 @@ val DarkShifterColors =
         chatTintAmberStrong = chatTintAmber,
         chatTintPurpleStrong = chatTintPurple,
         chatTintTealStrong = chatTintTeal,
-        onChatTint = Color(0xFF151D27),
+        onChatTint = md_theme_dark_surface,
     )
 
 /** The [ShifterColors] of the theme around, dark outside a [ShifterTheme]. */
