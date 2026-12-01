@@ -252,6 +252,24 @@ class OrganizerOverviewScreenTest {
     compose.runOnIdle { assertTrue(retried) }
   }
 
+  @Test
+  fun offline_saysTheDataMayBeIncomplete_andKeepsTheMissions() {
+    show(loaded.copy(offline = true))
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.OFFLINE_NOTICE)
+        .assertIsDisplayed()
+        .assertTextEquals("Offline: showing saved data, it may be incomplete.")
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.LOAD_ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun online_hasNoOfflineNotice() {
+    show(loaded)
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.OFFLINE_NOTICE).assertDoesNotExist()
+  }
+
   /**
    * Shows the one mission m1, needing [needed] people, with [assignees] on it and their [names].
    */

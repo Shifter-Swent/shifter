@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.overview
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -27,10 +28,15 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -776,7 +782,7 @@ class OrganizerOverviewViewModelTest {
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
     viewModel.toggleAssignee("ana")
-    missions.failure = IllegalStateException("offline")
+    repository.saveFailure = IllegalStateException("offline")
 
     viewModel.saveAssignees()
     advanceUntilIdle()
@@ -1001,7 +1007,7 @@ class OrganizerOverviewViewModelTest {
     open()
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
-    missions.failure = MissionRepositoryException.NotFound()
+    repository.saveFailure = MissionRepositoryException.NotFound()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
@@ -1064,7 +1070,7 @@ class OrganizerOverviewViewModelTest {
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
     // Refused for a reason the dialog cannot fix, such as someone listed twice.
-    missions.failure = IllegalArgumentException()
+    repository.saveFailure = IllegalArgumentException()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
@@ -1192,6 +1198,91 @@ class OrganizerOverviewViewModelTest {
 
     assertEquals(listOf("logistics"), viewModel.uiState.value.teams.map { it.id })
   }
+
+  @Test
+  fun teamsFromAPartialCache_sayItAndShowTheTeamsOnceTheServerAnswers() = runTest {
+    // #809: offline, the cache holds the missions a notification's check read, but no team.
+    addMission("Serve drinks", "bar", hour = 1)
+    val serverTeams = teams.teams.toList()
+    teams.teams.clear()
+    teams.fromCache = true
+    missions.eventMissionsFromCache = true
+
+    open()
+
+    val cached = viewModel.uiState.value
+    assertEquals(listOf("Serve drinks"), cached.missions.map { it.title })
+    assertNull(cached.teamName("bar"))
+    assertTrue("the screen must say the data may be incomplete", cached.offline)
+
+    // The backend answers once the network is back.
+    teams.teams += serverTeams
+    teams.fromCache = false
+    missions.eventMissionsFromCache = false
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    val confirmed = viewModel.uiState.value
+    assertEquals("Bar", confirmed.teamName("bar"))
+    assertFalse(confirmed.offline)
+  }
+
+  @Test
+  fun cacheAnsweringFirstForAMoment_doesNotSayOffline() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+    create()
+    advanceTimeBy(OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS - 500)
+
+    missions.eventMissionsFromCache = false
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(listOf("Set up"), viewModel.uiState.value.missions.map { it.title })
+  }
+
+  @Test
+  fun missionAddedElsewhere_showsWithoutReload() = runTest {
+    open()
+
+    addMission("Set up", "logistics", hour = 1)
+    advanceUntilIdle()
+
+    assertEquals(listOf("Set up"), viewModel.uiState.value.missions.map { it.title })
+  }
+
+  @Test
+  fun teamRenamedElsewhere_showsWithoutReload() = runTest {
+    addMission("Serve drinks", "bar", hour = 1)
+    open()
+
+    teams.updateTeam(eventId, "bar", name = "Drinks", description = "", icon = "truck")
+    advanceUntilIdle()
+
+    assertEquals("Drinks", viewModel.uiState.value.teamName("bar"))
+  }
+
+  @Test
+  fun listenerFailure_afterTheLists_keepsThemWithTheNotice_andFollowsThemAgain() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+
+    missions.failure = IllegalStateException("listener lost")
+    runCurrent()
+
+    val failed = viewModel.uiState.value
+    assertTrue(failed.offline)
+    assertFalse("the lists shown stay usable", failed.loadFailed)
+    assertEquals(listOf("Set up"), failed.missions.map { it.title })
+
+    missions.failure = null
+    addMission("Serve drinks", "bar", hour = 2)
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+
+    val followed = viewModel.uiState.value
+    assertFalse(followed.offline)
+    assertEquals(listOf("Set up", "Serve drinks"), followed.missions.map { it.title })
+  }
 }
 
 /** Delegates to [events], and lets a test hold the read of the event, as a slow network would. */
@@ -1208,7 +1299,8 @@ private class SlowEventRepository(private val events: FakeEventRepository) :
 
 /**
  * Delegates to [missions], and lets a test hold the reload of the missions or the save of the
- * assignees, as a slow network would.
+ * assignees, as a slow network would, or fail the save alone with [saveFailure]: the fake's own
+ * failure would end the missions followed too.
  */
 private class SlowMissionRepository(private val missions: FakeMissionRepository) :
     MissionRepository by missions {
@@ -1216,8 +1308,15 @@ private class SlowMissionRepository(private val missions: FakeMissionRepository)
   var reload: CompletableDeferred<Unit>? = null
   var save: CompletableDeferred<Unit>? = null
 
+  var saveFailure: Exception? = null
+
   /** How many saves of the assignees were asked for. */
   var saves = 0
+
+  override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> = flow {
+    reload?.await()
+    emitAll(missions.observeMissionsByEvent(eventId))
+  }
 
   override suspend fun getMissionsByEvent(eventId: String): List<Mission> {
     reload?.await()
@@ -1231,6 +1330,7 @@ private class SlowMissionRepository(private val missions: FakeMissionRepository)
   ) {
     saves++
     save?.await()
+    saveFailure?.let { throw it }
     missions.updateAssignees(eventId, missionId, assigneeIds)
   }
 }

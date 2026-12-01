@@ -20,4 +20,6 @@
         <item quantity="one">%1$d of %2$d person</item>
         <item quantity="other">%1$d of %2$d people</item>
     </plurals>
+    <!-- While a screen shows what the phone saved, the backend being out of reach -->
+    <string name="offline_saved_data">Offline: showing saved data, it may be incomplete.</string>
 </resources>
