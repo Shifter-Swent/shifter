@@ -65,7 +65,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifterColors
+import com.swent.shifter.ui.theme.DarkShifterColors
+import com.swent.shifter.ui.theme.md_theme_dark_onPrimary
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -106,9 +107,8 @@ fun ScanViewfinder(
   val cornerColor =
       animateColorAsState(
           targetValue =
-              if (state == ViewfinderState.FOUND) MaterialTheme.shifterColors.success
-              else if (state == ViewfinderState.UNKNOWN) MaterialTheme.shifterColors.warning
-              else MaterialTheme.colorScheme.onPrimary,
+              if (state == ViewfinderState.FOUND) CORNER_FOUND
+              else if (state == ViewfinderState.UNKNOWN) CORNER_UNKNOWN else CORNER_IDLE,
           animationSpec =
               if (animate) tween(COLOR_MILLIS, easing = FastOutSlowInEasing) else snap(),
           label = "corner colour",
@@ -241,9 +241,7 @@ private fun ViewfinderHint(state: ViewfinderState, animate: Boolean) {
 private fun HintText(state: ViewfinderState) {
   Text(
       text = stringResource(hintText(state)),
-      color =
-          if (state == ViewfinderState.UNKNOWN) MaterialTheme.shifterColors.warning
-          else Color.White,
+      color = if (state == ViewfinderState.UNKNOWN) CORNER_UNKNOWN else HINT_COLOR,
       fontSize = 15.sp,
       textAlign = TextAlign.Center,
       modifier = Modifier.fillMaxWidth(),
@@ -352,6 +350,13 @@ internal const val CORNER_ARM_RATIO = 40f / 260f
 internal const val CORNER_RADIUS_RATIO = 25.5f / 260f
 internal val CORNER_STROKE = 5.dp
 private val SCRIM_COLOR = Color(0xCC0B1018)
+
+// Drawn over the camera and its dark scrim, not over our surface: always the dark theme's colors,
+// whatever the theme.
+private val CORNER_IDLE = md_theme_dark_onPrimary
+private val CORNER_FOUND = DarkShifterColors.success
+private val CORNER_UNKNOWN = DarkShifterColors.warning
+private val HINT_COLOR = Color.White
 private const val SCRIM_REACH = 10_000f
 
 /** How far from the frame's edges the scan line stays, as a part of its side. */
