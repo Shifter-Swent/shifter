@@ -167,7 +167,10 @@ class AutoCheckInViewModel(
 
   /**
    * Follows the missions again at once while [AutoCheckInUiState.paused], without waiting for the
-   * next try on its own, which then comes [RETRY_DELAY_MILLIS] after a new failure.
+   * next try on its own, which then comes [RETRY_DELAY_MILLIS] after a new failure. It also works
+   * while the missions are followed again but the check-in does not work yet, e.g. offline with the
+   * missions read from the cache: they are followed again from the start. Asked when not paused, it
+   * does nothing.
    */
   fun retry() {
     retries.trySend(Unit)
@@ -188,6 +191,11 @@ class AutoCheckInViewModel(
                   }
               )
             } ?: break
+        // Retry while still paused: follow again at once, keeping the pause and why.
+        if (failure is RetryAsked) {
+          retryIn = RETRY_DELAY_MILLIS
+          continue
+        }
         // Nothing is evaluated any more: the reasons would no longer follow the volunteer.
         _uiState.update { it.copy(notCheckedIn = emptyMap(), paused = pauseOf(failure)) }
         // A retry asked while the missions were followed is not one for this failure.
@@ -232,6 +240,9 @@ class AutoCheckInViewModel(
     onTimeout(millis) { false }
   }
 
+  /** Ends a following that does not work yet, when [retry] is asked during the pause. */
+  private class RetryAsked : Exception()
+
   /** Why the automatic check-in pauses after [failure]. */
   private fun pauseOf(failure: Exception): CheckInPause =
       when (failure) {
@@ -269,8 +280,16 @@ class AutoCheckInViewModel(
             .flatMapLatest { events -> checkInsTo(events, userId) }
             .stateIn(this, SharingStarted.Eagerly, KnownCheckIns())
     val positionCame = MutableStateFlow(false)
+    // Until the check-in works again, a Retry asked during the pause follows again from the start.
+    val retryDuringPause = launch {
+      while (true) {
+        retries.receive()
+        if (_uiState.value.paused != null) throw RetryAsked()
+      }
+    }
     launch {
-      isWorking(assigned, missions, known, positionCame).first { it }
+      isWorking(assigned, known, positionCame).first { it }
+      retryDuringPause.cancel()
       onWorkingAgain()
     }
     // Positions are only read while there is a mission to check in to. When they stop, null drops
@@ -297,26 +316,30 @@ class AutoCheckInViewModel(
 
   /**
    * Whether the automatic check-in works: the [assigned] missions confirmed by the backend, the
-   * [known] check-ins of the events of the [open] missions read, and, when there is an open mission
+   * [known] check-ins of the events of their open missions read, and, when there is an open mission
    * and the location can give positions, a position that came ([positionCame]). Reading the
    * missions alone is not enough: the check-ins or the positions may still fail, and offline, the
    * missions come from the cache.
+   *
+   * The open missions are taken from the same snapshot of [assigned] as
+   * [AssignedMissions.fromCache], not from the open missions followed elsewhere, which come a
+   * moment later: a new mission from the backend would otherwise be judged against the previous
+   * list, without it.
    */
   private fun isWorking(
       assigned: Flow<AssignedMissions>,
-      open: Flow<List<Mission>>,
       known: Flow<KnownCheckIns>,
       positionCame: Flow<Boolean>,
   ): Flow<Boolean> =
-      combine(assigned, open, known, positionCame, locationProvider.status) {
+      combine(assigned, known, positionCame, locationProvider.status) {
           missions,
-          openMissions,
           checkIns,
           positioned,
           status ->
+        val open = missions.missions.filter { it.isOpen() }
         !missions.fromCache &&
-            openMissions.all { it.eventId in checkIns.events } &&
-            (openMissions.isEmpty() || positioned || status != LocationStatus.GRANTED)
+            open.all { it.eventId in checkIns.events } &&
+            (open.isEmpty() || positioned || status != LocationStatus.GRANTED)
       }
 
   /**
@@ -355,15 +378,17 @@ class AutoCheckInViewModel(
    */
   private fun openMissions(assigned: List<Mission>): Flow<List<Mission>> = flow {
     while (true) {
-      val open = assigned.filter {
-        !it.completed && it.isGeoTimed && now() <= it.checkInWindow().endInclusive
-      }
+      val open = assigned.filter { it.isOpen() }
       emit(open)
       val nextEnd = open.minOfOrNull { it.checkInWindow().endInclusive } ?: break
       // Just past the end, as a mission is still open at the end itself.
       delay(Duration.between(now(), nextEnd).toMillis() + 1)
     }
   }
+
+  /** Whether this mission can still be checked in to: not closed, and its window not over. */
+  private fun Mission.isOpen(): Boolean =
+      !completed && isGeoTimed && now() <= checkInWindow().endInclusive
 
   private fun checkInsTo(events: Set<String>, userId: String): Flow<KnownCheckIns> =
       if (events.isEmpty()) flowOf(KnownCheckIns())

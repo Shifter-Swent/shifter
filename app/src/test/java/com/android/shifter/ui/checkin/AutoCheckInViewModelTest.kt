@@ -28,6 +28,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -806,6 +807,51 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
+  fun newOpenMissionFromTheBackend_afterAnEmptyCache_keepsThePauseUntilAPositionComes() = runTest {
+    val scripted = ScriptedAssignments(missions)
+    val mission = addMission()
+    open(missionRepository = scripted)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    // The next try reads the cache, offline, which has no mission.
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+
+    // The backend answers with a mission that is open: one snapshot, confirmed and with it.
+    scripted.assigned.value = AssignedMissions(listOf(mission), fromCache = false)
+    runCurrent()
+
+    // Judged against the previous list of open missions, empty, the check-in would look working.
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    moveTo(FAR)
+    assertNull(state.paused)
+  }
+
+  @Test
+  fun retry_whileTheMissionsComeFromTheCache_followsThemAgainAtOnce() = runTest {
+    val counting = CountsObservations(missions)
+    addMission()
+    open(missionRepository = counting)
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    // The next try follows the missions again, but only from the cache: still paused.
+    missions.fromCache = true
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    val following = counting.observations
+
+    viewModel.retry()
+    runCurrent()
+
+    assertEquals(following + 1, counting.observations)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    // Followed again, the backend confirming the missions ends the pause as before.
+    missions.fromCache = false
+    moveTo(FAR)
+    assertNull(state.paused)
+  }
+
+  @Test
   fun checkInsStillFailing_keepThePause_andAreTriedLessOften() = runTest {
     val counting = CountsObservations(missions)
     addMission()
@@ -971,6 +1017,23 @@ class AutoCheckInViewModelTest {
   }
 
   /** Delegates to [missions], counting how many times the missions are followed: one per try. */
+  /**
+   * Fails the first following of the assigned missions, as offline, then answers with [assigned],
+   * which a test sets as a whole: the cache, then the backend's snapshot in one change.
+   */
+  private class ScriptedAssignments(missions: MissionRepository) : MissionRepository by missions {
+    val assigned = MutableStateFlow(AssignedMissions(emptyList(), fromCache = true))
+    private var failed = false
+
+    override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> = flow {
+      if (!failed) {
+        failed = true
+        throw MissionRepositoryException.Unavailable()
+      }
+      emitAll(assigned)
+    }
+  }
+
   private class CountsObservations(private val missions: MissionRepository) :
       MissionRepository by missions {
     /** How many times the assigned missions were followed. */
