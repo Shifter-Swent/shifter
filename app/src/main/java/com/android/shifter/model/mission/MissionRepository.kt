@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.model.mission
 
+import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -34,6 +35,14 @@ interface MissionRepository {
 
   /** Returns every mission of the event [eventId], or an empty list when there is none. */
   suspend fun getMissionsByEvent(eventId: String): List<Mission>
+
+  /**
+   * Follows the missions of the event [eventId], as [getMissionsByEvent] reads them, emitting them
+   * again on every change. Offline, they come from the cache, marked [Synced.fromCache], and come
+   * again once the backend confirms them, changed or not. A failure, or a malformed mission, ends
+   * the flow with a [MissionRepositoryException].
+   */
+  fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>>
 
   /**
    * Returns the missions of the event [eventId] attached to one of [teamIds], in no particular

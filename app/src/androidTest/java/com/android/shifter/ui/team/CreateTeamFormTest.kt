@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -24,6 +25,8 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -69,6 +72,9 @@ class CreateTeamFormTest {
     override suspend fun getTeam(eventId: String, teamId: String): Team? = null
 
     override suspend fun getTeamsByEvent(eventId: String): List<Team> = emptyList()
+
+    override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
+        flowOf(Synced(emptyList()))
 
     override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> = emptyList()
 

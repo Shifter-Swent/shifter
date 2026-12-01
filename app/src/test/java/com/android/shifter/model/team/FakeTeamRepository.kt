@@ -2,11 +2,21 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.swent.shifter.model.Synced
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+
 /**
  * In-memory [TeamRepository] for unit tests.
  *
  * Ids are assigned in creation order, so a test can assert on them. Setting [failure] makes every
  * call throw it, to exercise error handling.
+ *
+ * [observeTeamsByEvent] follows the fake's own writes, and [failure] or [fromCache] set while it is
+ * collected, like a Firestore listener. A test editing [teams] directly calls [teamsChanged] for
+ * the change to reach it.
  *
  * It deliberately does not repeat the argument checks of [FirestoreTeamRepository], which the
  * emulator tests already cover: this fake answers what a ViewModel asks of a backend, it is not a
@@ -19,7 +29,31 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
   /** Every team the fake holds: the ones it was seeded with, then those created, in order. */
   val teams: MutableList<Team> = initialTeams.toMutableList()
 
-  var failure: Exception? = null
+  /** A flow, so that a failure set while the teams are followed ends the flow, like a listener. */
+  private val failures = MutableStateFlow<Exception?>(null)
+
+  var failure: Exception?
+    get() = failures.value
+    set(value) {
+      failures.value = value
+    }
+
+  /** Whether the teams followed come from the cache, as offline. */
+  private val cacheOnly = MutableStateFlow(false)
+
+  var fromCache: Boolean
+    get() = cacheOnly.value
+    set(value) {
+      cacheOnly.value = value
+    }
+
+  /** Bumped by every change of [teams], so their followers read them again. */
+  private val version = MutableStateFlow(0)
+
+  /** Tells the followers of the teams that [teams] was edited directly. */
+  fun teamsChanged() {
+    version.value++
+  }
 
   /** Counts creations only, so a seeded team can never take the id of a created one. */
   private var createdCount = 0
@@ -28,6 +62,7 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     failure?.let { throw it }
     val persisted = team.copy(id = "team-${++createdCount}")
     teams += persisted
+    teamsChanged()
     return persisted
   }
 
@@ -40,6 +75,15 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     failure?.let { throw it }
     return teams.filter { it.eventId == eventId }
   }
+
+  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
+      combine(version, failures, cacheOnly) { _, failure, cached ->
+            failure?.let { throw it }
+            Synced(teams.filter { it.eventId == eventId }, cached)
+          }
+          // A change to another event's teams leaves them as they are: not emitted, like a
+          // Firestore listener that only sees its own query.
+          .distinctUntilChanged()
 
   override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> {
     failure?.let { throw it }
@@ -89,6 +133,7 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
   override suspend fun deleteTeam(eventId: String, teamId: String) {
     failure?.let { throw it }
     teams.removeAll { it.eventId == eventId && it.id == teamId }
+    teamsChanged()
   }
 
   /**
@@ -102,5 +147,6 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     val index = teams.indexOfFirst { it.eventId == eventId && it.id == teamId }
     if (index < 0) throw TeamRepositoryException.NotFound()
     teams[index] = change(teams[index])
+    teamsChanged()
   }
 }

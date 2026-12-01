@@ -12,6 +12,8 @@ import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -119,6 +121,49 @@ class FirestoreTeamRepositoryTest {
     // A fresh id no team was ever created under, so "no teams" cannot be confused with "the other
     // tests' teams were cleaned up".
     assertEquals(emptyList<Team>(), repository.getTeamsByEvent(newEvent()))
+  }
+
+  @Test
+  fun observeTeamsByEvent_emitsTheEventsTeamsThenTheOneAdded() = emulatorTest {
+    val eventId = newEvent()
+    val logistics = create(richTeam(eventId).copy(name = "Logistics"))
+    create(richTeam(newEvent()))
+    var bar: Team? = null
+
+    // Adds a team once the listener has emitted the first one, then waits for it to see both.
+    val emitted =
+        repository
+            .observeTeamsByEvent(eventId)
+            .onEach { if (bar == null) bar = create(richTeam(eventId).copy(name = "Bar")) }
+            .first { it.value.size == 2 }
+
+    assertEquals(setOf(logistics, bar), emitted.value.toSet())
+  }
+
+  @Test
+  fun observeTeamsByEvent_offline_saysTheyComeFromTheCacheUntilTheServerConfirms() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+    firestore.disableNetwork().await()
+    try {
+      val cached = mutableListOf<List<Team>>()
+      // One listener, as the Overview keeps: offline it reads the cache, then the server
+      // confirms the same teams once the network is back.
+      val confirmed =
+          repository
+              .observeTeamsByEvent(team.eventId)
+              .onEach {
+                if (it.fromCache) {
+                  cached += it.value
+                  firestore.enableNetwork().await()
+                }
+              }
+              .first { !it.fromCache }
+
+      assertEquals(listOf(listOf(team)), cached.distinct())
+      assertEquals(listOf(team), confirmed.value)
+    } finally {
+      firestore.enableNetwork().await()
+    }
   }
 
   @Test

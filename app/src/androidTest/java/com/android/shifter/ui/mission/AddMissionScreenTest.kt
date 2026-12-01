@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -38,6 +39,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -611,6 +613,9 @@ private class RecordingMissionRepository : MissionRepository {
   override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
       throw UnsupportedOperationException()
 
+  override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> =
+      throw UnsupportedOperationException()
+
   override suspend fun updateAssignees(
       eventId: String,
       missionId: String,
@@ -658,6 +663,9 @@ private class EventTeams(private val teams: List<Team>) : TeamRepository {
   override suspend fun getTeamsByEvent(eventId: String): List<Team> = teams.filter {
     it.eventId == eventId
   }
+
+  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
+      flowOf(Synced(teams.filter { it.eventId == eventId }))
 
   override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> =
       teams.filter {
