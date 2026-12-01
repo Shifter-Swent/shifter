@@ -531,13 +531,43 @@ class OrganizerOverviewViewModelTest {
 
   @Test
   fun noScheduleYet_endsWithOnePersonOnAnyTeamsMission() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2)
+    open()
+    assertTrue(viewModel.uiState.value.noScheduleYet)
+
+    viewModel.openAssign(setUp.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+    // The team picked has nobody yet, but the event's schedule has started.
+    viewModel.selectTeam("bar")
+
+    assertFalse(viewModel.uiState.value.noScheduleYet)
+  }
+
+  @Test
+  fun noScheduleYet_isFalseOnceEveryMissionIsOver() = runTest {
     addMission("Set up", "logistics", hour = 1)
-    addMission("Serve drinks", "bar", hour = 2, assigneeIds = listOf("ana"))
+    addMission("Serve drinks", "bar", hour = 2)
+    clock = start.plus(Duration.ofHours(4))
     open()
 
-    // The team picked has nobody yet, but the event's schedule has started.
-    viewModel.selectTeam("logistics")
+    assertFalse(viewModel.uiState.value.noScheduleYet)
+  }
 
+  @Test
+  fun noScheduleYet_isFalseAfterAFailedRefresh() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+
+    teams.failure = IllegalStateException("offline")
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    // The missions kept may be out of date: no claim about the schedule.
+    assertTrue(viewModel.uiState.value.loadFailed)
     assertFalse(viewModel.uiState.value.noScheduleYet)
   }
 

@@ -471,8 +471,8 @@ private fun missionsTitle(state: OrganizerOverviewUiState, dayPicker: EventDayPi
 
 /**
  * The missions of the selected team on the day [dayPicker] shows, under the [DayHeader] that counts
- * them; or why there are none. While no mission of the event has anyone, a banner above them points
- * to Generate schedule.
+ * them; or why there are none. While no mission of the event has anyone, a banner on top points to
+ * Generate schedule, also above a team or a day without missions: it is about the whole event.
  */
 @Composable
 private fun Missions(

@@ -425,6 +425,20 @@ class OrganizerOverviewScreenTest {
   }
 
   @Test
+  fun teamWithoutMissions_stillShowsTheEventsBanner() {
+    // Nobody on any mission of the event, and the team picked has none of its own.
+    show(
+        loaded.copy(
+            teams = teams + OverviewTeam("security", "Security"),
+            selectedTeamId = "security",
+        )
+    )
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS).assertIsDisplayed()
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE).assertIsDisplayed()
+  }
+
+  @Test
   fun missionWithSomeone_hasNoScheduleBanner() {
     showMission(needed = 3, assignees = listOf("ana"))
 
