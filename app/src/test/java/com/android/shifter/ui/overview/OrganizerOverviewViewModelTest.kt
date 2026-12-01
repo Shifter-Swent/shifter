@@ -15,6 +15,7 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
@@ -31,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -1225,6 +1227,38 @@ class OrganizerOverviewViewModelTest {
     val confirmed = viewModel.uiState.value
     assertEquals("Bar", confirmed.teamName("bar"))
     assertFalse(confirmed.offline)
+  }
+
+  @Test
+  fun listsThatEnd_stayAsTheyWereLastShown() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    val oneTeam = teams.teams.filter { it.eventId == eventId }
+    // Lists that end after one answer, which a Firestore listener never does.
+    val finiteMissions =
+        object : MissionRepository by repository {
+          override fun observeMissionsByEvent(eventId: String) = flowOf(Synced(listOf(mission)))
+        }
+    val finiteTeams =
+        object : TeamRepository by teams {
+          override fun observeTeamsByEvent(eventId: String) = flowOf(Synced(oneTeam))
+        }
+    viewModel =
+        OrganizerOverviewViewModel(
+            eventId,
+            finiteMissions,
+            finiteTeams,
+            candidates,
+            eventReads,
+            users,
+            now = { clock },
+        )
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.isLoading)
+    assertFalse(state.loadFailed)
+    assertEquals(listOf("Set up"), state.missions.map { it.title })
+    assertEquals("Logistics", state.teamName("logistics"))
   }
 
   @Test

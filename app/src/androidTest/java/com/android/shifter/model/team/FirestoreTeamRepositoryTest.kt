@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
+import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
@@ -164,6 +165,29 @@ class FirestoreTeamRepositoryTest {
     } finally {
       firestore.enableNetwork().await()
     }
+  }
+
+  @Test
+  fun observeTeamsByEvent_withAMalformedTeam_failsWithUnknown() = emulatorTest {
+    val eventId = newEvent()
+    val document = teamDocument(eventId, "malformed-" + UUID.randomUUID())
+    createdDocuments += document
+    // As an admin: the rules refuse a team without a name.
+    step("write") {
+      FirestoreEmulatorAdmin.createDocument(
+          document.path,
+          richTeam(eventId).toFirestoreMap() - TeamSchema.NAME,
+      )
+    }
+
+    val failure = runCatching {
+      repository.observeTeamsByEvent(eventId).collect {}
+    }.exceptionOrNull()
+
+    assertTrue(
+        "a malformed team must end the flow with Unknown, but was: $failure",
+        failure is TeamRepositoryException.Unknown,
+    )
   }
 
   @Test

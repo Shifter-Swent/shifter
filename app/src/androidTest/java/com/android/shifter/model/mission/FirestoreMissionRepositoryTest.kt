@@ -484,6 +484,20 @@ class FirestoreMissionRepositoryTest {
       }
 
   @Test
+  fun observeMissionsByEvent_withAMalformedMission_failsWithUnknown() = emulatorTest {
+    val (eventId, _) = writeRawMission { it - MissionSchema.TITLE }
+
+    val failure = runCatching {
+      repository.observeMissionsByEvent(eventId).collect {}
+    }.exceptionOrNull()
+
+    assertTrue(
+        "a malformed mission must end the flow with Unknown, but was: $failure",
+        failure is MissionRepositoryException.Unknown,
+    )
+  }
+
+  @Test
   fun observeMissionsAssignedTo_isDeniedForTheMissionsOfAnotherUser() = emulatorTest {
     val other = "someone-else-" + UUID.randomUUID()
     create(assignedMission(newEvent(), startHour = 9, other))
