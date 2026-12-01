@@ -473,10 +473,38 @@ class OrganizerOverviewViewModelTest {
         OrganizerOverviewUiState(
             missions =
                 listOf(
-                    OverviewMission("1", "A", null, isCompleted = true, startAt = start),
-                    OverviewMission("2", "B", null, isCompleted = false, startAt = start),
-                    OverviewMission("3", "C", null, isCompleted = true, startAt = start),
-                    OverviewMission("4", "D", null, isCompleted = false, startAt = start),
+                    OverviewMission(
+                        "1",
+                        "A",
+                        null,
+                        isCompleted = true,
+                        startAt = start,
+                        endAt = start,
+                    ),
+                    OverviewMission(
+                        "2",
+                        "B",
+                        null,
+                        isCompleted = false,
+                        startAt = start,
+                        endAt = start,
+                    ),
+                    OverviewMission(
+                        "3",
+                        "C",
+                        null,
+                        isCompleted = true,
+                        startAt = start,
+                        endAt = start,
+                    ),
+                    OverviewMission(
+                        "4",
+                        "D",
+                        null,
+                        isCompleted = false,
+                        startAt = start,
+                        endAt = start,
+                    ),
                 )
         )
 
@@ -1031,6 +1059,18 @@ class OrganizerOverviewViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(start..start.plus(Duration.ofDays(1)), state.eventPeriod)
     assertEquals(listOf(start.plus(Duration.ofHours(26))), state.missions.map { it.startAt })
+  }
+
+  @Test
+  fun init_keepsWhenEachMissionEnds_forItsSlot() = runTest {
+    addMission("Set up", "logistics", hour = 2)
+
+    open()
+
+    assertEquals(
+        listOf(start.plus(Duration.ofHours(3))),
+        viewModel.uiState.value.missions.map { it.endAt },
+    )
   }
 
   @Test

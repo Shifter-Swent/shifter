@@ -1,11 +1,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Groups
@@ -43,29 +45,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.PersonChip
+import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.RoundedCardShape
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.EventDayPicker
 import com.swent.shifter.ui.components.days.EventDayStrip
+import com.swent.shifter.ui.components.days.missionSlot
 import com.swent.shifter.ui.components.days.rememberEventDayPicker
 import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.mission.AssignDialog
 import com.swent.shifter.ui.theme.shifter_mutedText
 import com.swent.shifter.ui.theme.shifter_success
+import com.swent.shifter.ui.theme.shifter_warning
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -94,6 +105,12 @@ object OrganizerOverviewScreenTestTags {
   fun completed(missionId: String) = "OrganizerOverviewCompleted_$missionId"
 
   fun assignButton(missionId: String) = "OrganizerOverviewAssignButton_$missionId"
+
+  /** "Nobody assigned yet", "2 spots open" or "Full", at the foot of the mission. */
+  fun status(missionId: String) = "OrganizerOverviewStatus_$missionId"
+
+  /** The chip of the person [userId] on the mission [missionId]. */
+  fun person(missionId: String, userId: String) = "OrganizerOverviewPerson_${missionId}_$userId"
 }
 
 /**
@@ -299,7 +316,7 @@ private fun OverviewColumn(
               }
             } else null,
     )
-    Missions(state, dayPicker, actions)
+    Missions(state, dayPicker, zone, actions)
   }
 }
 
@@ -456,6 +473,7 @@ private fun missionsTitle(state: OrganizerOverviewUiState, dayPicker: EventDayPi
 private fun Missions(
     state: OrganizerOverviewUiState,
     dayPicker: EventDayPicker,
+    zone: ZoneId,
     actions: OrganizerOverviewActions,
 ) {
   val teamMissions = state.visibleMissions
@@ -464,9 +482,12 @@ private fun Missions(
     when {
       missions.isNotEmpty() ->
           missions.forEach { mission ->
-            MissionRow(
+            MissionCard(
                 mission = mission,
                 teamName = state.teamName(mission.teamId),
+                names = state.assigneeNames,
+                day = dayPicker.shown,
+                zone = zone,
                 onAssign = { actions.onAssign(mission.id) },
                 onEdit = { actions.onEditMission(mission.id) },
                 revealed = mission.id == state.revealMissionId,
@@ -500,10 +521,40 @@ private fun Missions(
   }
 }
 
+/** How far a mission is from the people it needs, which its count, border and status show. */
+private enum class Staffing(val color: Color) {
+  NOBODY(shifter_mutedText),
+  OPEN(shifter_warning),
+  FULL(shifter_success),
+}
+
+private fun staffingOf(mission: OverviewMission): Staffing =
+    when {
+      mission.assigneeIds.isEmpty() -> Staffing.NOBODY
+      mission.assigneeIds.size < mission.volunteersNeeded -> Staffing.OPEN
+      else -> Staffing.FULL
+    }
+
+/**
+ * The colour of a mission's count and status, and of its border when amber: grey once it is
+ * completed, as amber and green call for people or say none are needed, which no longer applies.
+ */
+private fun missionTone(mission: OverviewMission): Color =
+    if (mission.isCompleted) shifter_mutedText else staffingOf(mission).color
+
+/**
+ * A mission of the [day] shown: its title, slot and team, how many people it has, a chip per person
+ * on it, named from [names], then how many spots are open, with Assign. A mission with some people
+ * but not all has its count and border in amber. A completed one keeps its count and status in
+ * grey, as there is nothing left to staff, and does not open its form when tapped.
+ */
 @Composable
-private fun MissionRow(
+private fun MissionCard(
     mission: OverviewMission,
     teamName: String?,
+    names: Map<String, String?>,
+    day: LocalDate,
+    zone: ZoneId,
     onAssign: () -> Unit,
     onEdit: () -> Unit,
     revealed: Boolean,
@@ -518,12 +569,12 @@ private fun MissionRow(
       onRevealed()
     }
   }
-  Row(
+  val staffing = staffingOf(mission)
+  val tone = missionTone(mission)
+  RoundedCard(
       modifier =
-          Modifier.fillMaxWidth()
-              .bringIntoViewRequester(bringIntoView)
-              .clip(MaterialTheme.shapes.medium)
-              .background(MaterialTheme.colorScheme.surfaceVariant)
+          Modifier.bringIntoViewRequester(bringIntoView)
+              .clip(RoundedCardShape)
               // A completed mission can no longer be changed, so it does not open the form.
               .clickable(
                   enabled = !mission.isCompleted,
@@ -531,10 +582,30 @@ private fun MissionRow(
                   role = Role.Button,
                   onClick = onEdit,
               )
-              .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
               .testTag(OrganizerOverviewScreenTestTags.mission(mission.id)),
-      verticalAlignment = Alignment.CenterVertically,
+      borderColor = if (tone == shifter_warning) tone else MaterialTheme.colorScheme.outline,
   ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      MissionHeading(mission, teamName, tone, day, zone)
+      if (mission.assigneeIds.isNotEmpty()) MissionPeople(mission, names)
+      MissionFooter(mission, staffing, tone, onAssign)
+    }
+  }
+}
+
+/**
+ * The mission's title, slot and team, and whether it is completed; its count on the right, in
+ * [tone].
+ */
+@Composable
+private fun MissionHeading(
+    mission: OverviewMission,
+    teamName: String?,
+    tone: Color,
+    day: LocalDate,
+    zone: ZoneId,
+) {
+  Row(verticalAlignment = Alignment.Top) {
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
           text = mission.title,
@@ -544,24 +615,17 @@ private fun MissionRow(
       )
       Text(
           text =
-              when {
-                mission.teamId == null -> stringResource(R.string.overview_team_general)
-                // Its team was not found, e.g. deleted: not shown as General, which means no team.
-                else -> teamName ?: stringResource(R.string.overview_team_unknown)
-              },
-          style = MaterialTheme.typography.labelSmall,
-          color = shifter_mutedText,
-      )
-      Text(
-          text =
               stringResource(
-                  R.string.assignee_picker_count,
-                  mission.assigneeIds.size,
-                  mission.volunteersNeeded,
+                  R.string.mission_slot_team,
+                  missionSlot(mission.startAt, mission.endAt, day, zone),
+                  when {
+                    mission.teamId == null -> stringResource(R.string.overview_team_general)
+                    // Its team was not found, e.g. deleted: not shown as General, which means none.
+                    else -> teamName ?: stringResource(R.string.overview_team_unknown)
+                  },
               ),
           style = MaterialTheme.typography.labelSmall,
           color = shifter_mutedText,
-          modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.assignedCount(mission.id)),
       )
       if (mission.isCompleted) {
         Text(
@@ -573,11 +637,77 @@ private fun MissionRow(
         )
       }
     }
+    val assigned = mission.assigneeIds.size
+    // Read as "2 of 4 people" rather than "2 slash 4".
+    val description =
+        pluralStringResource(
+            R.plurals.mission_count_description,
+            mission.volunteersNeeded,
+            assigned,
+            mission.volunteersNeeded,
+        )
+    Text(
+        text = stringResource(R.string.mission_count, assigned, mission.volunteersNeeded),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = tone,
+        modifier =
+            Modifier.semantics { contentDescription = description }
+                .testTag(OrganizerOverviewScreenTestTags.assignedCount(mission.id)),
+    )
+  }
+}
+
+/** A chip per person on the mission, in the order they were assigned; unknown names say so. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MissionPeople(mission: OverviewMission, names: Map<String, String?>) {
+  FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    mission.assigneeIds.forEach { id ->
+      PersonChip(
+          name = names[id],
+          state = PersonChipState.ASSIGNED,
+          modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.person(mission.id, id)),
+      )
+    }
+  }
+}
+
+/** How many spots are open, in the colour of the count, then Assign. */
+@Composable
+private fun MissionFooter(
+    mission: OverviewMission,
+    staffing: Staffing,
+    tone: Color,
+    onAssign: () -> Unit,
+) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    val open = mission.volunteersNeeded - mission.assigneeIds.size
+    Text(
+        text =
+            when (staffing) {
+              Staffing.NOBODY -> stringResource(R.string.overview_status_nobody)
+              Staffing.OPEN -> pluralStringResource(R.plurals.overview_status_open, open, open)
+              Staffing.FULL -> stringResource(R.string.overview_status_full)
+            },
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = tone,
+        modifier = Modifier.weight(1f).testTag(OrganizerOverviewScreenTestTags.status(mission.id)),
+    )
     TextButton(
         onClick = onAssign,
         modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.assignButton(mission.id)),
     ) {
       Text(stringResource(R.string.overview_assign), fontWeight = FontWeight.SemiBold)
+      Icon(
+          Icons.AutoMirrored.Filled.KeyboardArrowRight,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+      )
     }
   }
 }

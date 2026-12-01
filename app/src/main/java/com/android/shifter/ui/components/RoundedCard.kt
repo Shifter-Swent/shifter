@@ -19,6 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
+/** The shape of a [RoundedCard], to clip what a tappable card draws on a tap to its corners. */
+internal val RoundedCardShape = RoundedCornerShape(18.dp)
+
 /**
  * A rounded, outlined block of a screen, as on the organizer's Overview and the proposed schedule.
  *
@@ -30,14 +33,13 @@ fun RoundedCard(
     borderColor: Color = MaterialTheme.colorScheme.outline,
     content: @Composable () -> Unit,
 ) {
-  val shape = RoundedCornerShape(18.dp)
   Box(
       modifier =
           modifier
               .fillMaxWidth()
-              .clip(shape)
+              .clip(RoundedCardShape)
               .background(MaterialTheme.colorScheme.surfaceVariant)
-              .border(1.dp, borderColor, shape)
+              .border(1.dp, borderColor, RoundedCardShape)
               .padding(16.dp)
   ) {
     content()

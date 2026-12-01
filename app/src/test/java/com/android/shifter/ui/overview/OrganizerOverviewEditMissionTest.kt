@@ -32,6 +32,7 @@ class OrganizerOverviewEditMissionTest {
                       teamId = null,
                       isCompleted = false,
                       startAt = now,
+                      endAt = now.plusSeconds(3600),
                   ),
                   OverviewMission(
                       id = "m2",
@@ -39,12 +40,13 @@ class OrganizerOverviewEditMissionTest {
                       teamId = null,
                       isCompleted = true,
                       startAt = now,
+                      endAt = now.plusSeconds(3600),
                   ),
               ),
       )
 
   @Test
-  fun missionRow_click_opensItsEditForm() {
+  fun missionCard_click_opensItsEditForm() {
     val edited = mutableListOf<String>()
     compose.setContent {
       ShifterTheme {
@@ -63,7 +65,7 @@ class OrganizerOverviewEditMissionTest {
   }
 
   @Test
-  fun missionRow_ofACompletedMission_doesNotOpenTheForm() {
+  fun missionCard_ofACompletedMission_doesNotOpenTheForm() {
     val edited = mutableListOf<String>()
     compose.setContent {
       ShifterTheme {

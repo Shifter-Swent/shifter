@@ -35,6 +35,7 @@ data class OverviewTeam(val id: String, val name: String)
  *
  * @property teamId id of the team the mission belongs to, or null for "General", no team.
  * @property startAt when the mission starts, which decides the day of the event it is listed on.
+ * @property endAt when the mission ends, shown with [startAt] as its slot.
  * @property volunteersNeeded how many people the mission needs, the most that can be assigned.
  * @property assigneeIds ids of the people assigned to the mission.
  */
@@ -44,6 +45,7 @@ data class OverviewMission(
     val teamId: String?,
     val isCompleted: Boolean,
     val startAt: Instant,
+    val endAt: Instant,
     val volunteersNeeded: Int = 1,
     val assigneeIds: List<String> = emptyList(),
 )
@@ -150,6 +152,7 @@ class OrganizerOverviewViewModel(
                       teamId = it.teamId,
                       isCompleted = isCompleted(it.completed, it.endAt, now()),
                       startAt = it.startAt,
+                      endAt = it.endAt,
                       volunteersNeeded = it.volunteersNeeded,
                       assigneeIds = it.assigneeIds,
                   )

@@ -1558,7 +1558,7 @@ class ShifterNavHostTest {
         .performScrollTo()
         .performClick()
 
-    // Back on the Overview, whose row of the mission shows the new title.
+    // Back on the Overview, whose card of the mission shows the new title.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule
           .onAllNodes(

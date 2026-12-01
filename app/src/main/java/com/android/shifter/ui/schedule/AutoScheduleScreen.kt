@@ -348,7 +348,7 @@ private fun MissionCard(
           Text(
               text =
                   stringResource(
-                      R.string.schedule_slot_team,
+                      R.string.mission_slot_team,
                       slot,
                       when {
                         mission.isGeneral -> stringResource(R.string.schedule_team_general)
@@ -362,7 +362,7 @@ private fun MissionCard(
         val filled = mission.assigned.size + mission.proposed.size
         val people =
             pluralStringResource(
-                R.plurals.schedule_count_description,
+                R.plurals.mission_count_description,
                 mission.volunteersNeeded,
                 filled,
                 mission.volunteersNeeded,
@@ -373,7 +373,7 @@ private fun MissionCard(
             if (short) stringResource(R.string.schedule_count_to_fill, people, mission.missing)
             else people
         Text(
-            text = stringResource(R.string.schedule_count, filled, mission.volunteersNeeded),
+            text = stringResource(R.string.mission_count, filled, mission.volunteersNeeded),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (short) shifter_warning else shifter_success,

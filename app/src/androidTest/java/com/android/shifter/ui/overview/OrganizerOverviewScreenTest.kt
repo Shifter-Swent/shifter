@@ -4,6 +4,9 @@ package com.swent.shifter.ui.overview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
@@ -24,9 +28,13 @@ import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.mission.AssigneeSelection
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.theme.shifter_mutedText
+import com.swent.shifter.ui.theme.shifter_success
+import com.swent.shifter.ui.theme.shifter_warning
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,10 +52,10 @@ class OrganizerOverviewScreenTest {
   private val now = Instant.parse("2027-06-20T12:00:00Z")
   private val missions =
       listOf(
-          OverviewMission("m1", "Set up the collection", "logistics", true, now),
-          OverviewMission("m2", "Serve drinks", "bar", false, now),
-          OverviewMission("m3", "Welcome the volunteers", null, false, now),
-          OverviewMission("m4", "Prepare the counter", "bar", true, now),
+          OverviewMission("m1", "Set up the collection", "logistics", true, now, now.plus(HOUR)),
+          OverviewMission("m2", "Serve drinks", "bar", false, now, now.plus(HOUR)),
+          OverviewMission("m3", "Welcome the volunteers", null, false, now, now.plus(HOUR)),
+          OverviewMission("m4", "Prepare the counter", "bar", true, now, now.plus(HOUR)),
       )
   private val loaded =
       OrganizerOverviewUiState(isLoading = false, teams = teams, missions = missions)
@@ -55,9 +63,10 @@ class OrganizerOverviewScreenTest {
   private fun show(
       state: OrganizerOverviewUiState,
       actions: OrganizerOverviewActions = OrganizerOverviewActions(),
+      zone: ZoneId = ZoneOffset.UTC,
   ) {
     compose.setContent {
-      ShifterTheme { OrganizerOverviewContent(state, actions, now = now, zone = ZoneOffset.UTC) }
+      ShifterTheme { OrganizerOverviewContent(state, actions, now = now, zone = zone) }
     }
   }
 
@@ -94,20 +103,30 @@ class OrganizerOverviewScreenTest {
           .performScrollTo()
           .assertIsDisplayed()
     }
-    // A mission of no team is shown as "General".
-    compose.onNodeWithText("General").performScrollTo().assertIsDisplayed()
+    // A mission of no team is shown as "General", after its slot.
+    compose.onNodeWithText("12:00–13:00 · General").performScrollTo().assertIsDisplayed()
   }
 
   @Test
   fun missionOfAnUnknownTeam_isNotShownAsGeneral() {
     show(
         loaded.copy(
-            missions = listOf(OverviewMission("m5", "Guard the entrance", "deleted", false, now))
+            missions =
+                listOf(
+                    OverviewMission(
+                        "m5",
+                        "Guard the entrance",
+                        "deleted",
+                        false,
+                        now,
+                        now.plus(HOUR),
+                    )
+                )
         )
     )
 
-    compose.onNodeWithText("Unknown team").assertIsDisplayed()
-    compose.onNodeWithText("General").assertDoesNotExist()
+    compose.onNodeWithText("12:00–13:00 · Unknown team").assertIsDisplayed()
+    compose.onNodeWithText("General", substring = true).assertDoesNotExist()
   }
 
   @Test
@@ -235,18 +254,161 @@ class OrganizerOverviewScreenTest {
     compose.runOnIdle { assertTrue(retried) }
   }
 
+  /**
+   * Shows the one mission m1, needing [needed] people, with [assignees] on it and their [names].
+   */
+  private fun showMission(
+      needed: Int,
+      assignees: List<String>,
+      names: Map<String, String?> = emptyMap(),
+  ) =
+      show(
+          loaded.copy(
+              missions = listOf(mission("m1", false, needed, assignees)),
+              assigneeNames = names,
+          )
+      )
+
+  private fun part(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+
   @Test
-  fun missionRow_showsTheAssignedCount() {
-    show(
-        loaded.copy(
-            missions =
-                listOf(OverviewMission("m1", "Set up", "logistics", false, now, 3, listOf("ana")))
-        )
+  fun missionWithNobody_saysSo() {
+    showMission(needed = 3, assignees = emptyList())
+
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1")).assertTextEquals("0/3")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("Nobody assigned yet")
+  }
+
+  @Test
+  fun missionWithSpotsOpen_countsThemAndNamesItsPeople() {
+    showMission(needed = 3, assignees = listOf("ana"), names = mapOf("ana" to "Ana Lima"))
+
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1"))
+        .assertTextEquals("1/3")
+        .assertContentDescriptionEquals("1 of 3 people")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("2 spots open")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ana"))
+        .assertTextEquals("Ana Lima")
+  }
+
+  @Test
+  fun missionWithOneSpotOpen_saysItInTheSingular() {
+    showMission(needed = 2, assignees = listOf("ana"))
+
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("1 spot open")
+  }
+
+  @Test
+  fun fullMission_saysSoAndShowsEveryone() {
+    showMission(
+        needed = 2,
+        assignees = listOf("ana", "ben"),
+        names = mapOf("ana" to "Ana Lima", "ben" to "Ben Keller"),
     )
 
+    part(OrganizerOverviewScreenTestTags.assignedCount("m1")).assertTextEquals("2/2")
+    part(OrganizerOverviewScreenTestTags.status("m1")).assertTextEquals("Full")
     compose
-        .onNodeWithTag(OrganizerOverviewScreenTestTags.assignedCount("m1"), useUnmergedTree = true)
-        .assertTextEquals("Assigned: 1/3")
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ana"))
+        .assertTextEquals("Ana Lima")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "ben"))
+        .assertTextEquals("Ben Keller")
+  }
+
+  @Test
+  fun personWithoutAName_isShownAsUnnamed() {
+    // "gone" has no name, "lost" could not be read: the screen says the same for both.
+    showMission(needed = 3, assignees = listOf("gone", "lost"), names = mapOf("gone" to null))
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "gone"))
+        .assertTextEquals("Unnamed volunteer")
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.person("m1", "lost"))
+        .assertTextEquals("Unnamed volunteer")
+  }
+
+  /** Shows the one mission m1 of Logistics, from [startAt] to [endAt], counted in [zone]. */
+  private fun showSlot(startAt: Instant, endAt: Instant, zone: ZoneId = ZoneOffset.UTC) =
+      show(
+          loaded.copy(
+              missions = listOf(OverviewMission("m1", "Set up", "logistics", false, startAt, endAt))
+          ),
+          zone = zone,
+      )
+
+  @Test
+  fun missionAfterMidnight_isDatedUnderTheEveningBefore() {
+    // 01:00 to 03:00 on Monday in New York, before the event's day ends at 04:00: listed on
+    // Sunday, the day shown, so its date is given. Counted in the device's zone instead (UTC on the
+    // CI, Zurich locally), it would start on Monday morning and not be listed on Sunday at all.
+    showSlot(
+        Instant.parse("2027-06-21T05:00:00Z"),
+        Instant.parse("2027-06-21T07:00:00Z"),
+        zone = ZoneId.of("America/New_York"),
+    )
+
+    compose.onNodeWithText("Mon 21 Jun, 01:00–03:00 · Logistics").assertIsDisplayed()
+  }
+
+  @Test
+  fun missionAcrossMidnight_givesBothDates() {
+    showSlot(Instant.parse("2027-06-20T22:00:00Z"), Instant.parse("2027-06-21T02:00:00Z"))
+
+    compose.onNodeWithText("Sun 20 Jun 22:00 – Mon 21 Jun 02:00 · Logistics").assertIsDisplayed()
+  }
+
+  private fun mission(id: String, completed: Boolean, needed: Int, assignees: List<String>) =
+      OverviewMission(
+          id,
+          "Set up",
+          "logistics",
+          completed,
+          now,
+          now.plus(HOUR),
+          needed,
+          assignees,
+      )
+
+  /** Shows [missions] together on the day shown. */
+  private fun showMissions(vararg missions: OverviewMission) =
+      show(loaded.copy(missions = missions.toList()))
+
+  /** The colour the count of [missionId] is drawn in, as Compose laid its text out. */
+  private fun countColor(missionId: String): Color {
+    val layouts = mutableListOf<TextLayoutResult>()
+    part(OrganizerOverviewScreenTestTags.assignedCount(missionId))
+        .fetchSemanticsNode()
+        .config[SemanticsActions.GetTextLayoutResult]
+        .action
+        ?.invoke(layouts)
+    return layouts.single().layoutInput.style.color
+  }
+
+  @Test
+  fun missionCount_isColouredByWhatTheMissionStillNeeds() {
+    showMissions(
+        mission("nobody", false, 3, emptyList()),
+        mission("open", false, 3, listOf("ana")),
+        mission("full", false, 1, listOf("ana")),
+    )
+
+    assertEquals(shifter_mutedText, countColor("nobody"))
+    assertEquals(shifter_warning, countColor("open"))
+    assertEquals(shifter_success, countColor("full"))
+  }
+
+  @Test
+  fun missionCount_ofACompletedMission_isGreyWhateverItsPeople() {
+    showMissions(
+        mission("open", true, 3, listOf("ana")),
+        mission("full", true, 1, listOf("ana")),
+    )
+
+    assertEquals(shifter_mutedText, countColor("open"))
+    assertEquals(shifter_mutedText, countColor("full"))
   }
 
   @Test
@@ -424,10 +586,24 @@ class OrganizerOverviewScreenTest {
       loaded.copy(
           missions =
               listOf(
-                  OverviewMission("s1", "Unload the trucks", "logistics", false, now.minus(DAY)),
-                  OverviewMission("m2", "Serve drinks", "bar", false, now),
-                  OverviewMission("m3", "Welcome the volunteers", null, false, now),
-                  OverviewMission("t1", "Close the bar", "bar", false, now.plus(DAY)),
+                  OverviewMission(
+                      "s1",
+                      "Unload the trucks",
+                      "logistics",
+                      false,
+                      now.minus(DAY),
+                      now.minus(DAY).plus(HOUR),
+                  ),
+                  OverviewMission("m2", "Serve drinks", "bar", false, now, now.plus(HOUR)),
+                  OverviewMission("m3", "Welcome the volunteers", null, false, now, now.plus(HOUR)),
+                  OverviewMission(
+                      "t1",
+                      "Close the bar",
+                      "bar",
+                      false,
+                      now.plus(DAY),
+                      now.plus(DAY).plus(HOUR),
+                  ),
               ),
           eventPeriod = now.minus(DAY)..now.plus(DAY),
       )
@@ -495,5 +671,6 @@ class OrganizerOverviewScreenTest {
 
   private companion object {
     val DAY: Duration = Duration.ofDays(1)
+    val HOUR: Duration = Duration.ofHours(1)
   }
 }

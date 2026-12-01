@@ -20,6 +20,13 @@
     <string name="overview_missions_count">Missions (%1$d)</string>
     <string name="overview_team_general">General</string>
     <string name="overview_team_unknown">Unknown team</string>
+    <!-- At the foot of a mission, next to Assign -->
+    <string name="overview_status_nobody">Nobody assigned yet</string>
+    <plurals name="overview_status_open">
+        <item quantity="one">%1$d spot open</item>
+        <item quantity="other">%1$d spots open</item>
+    </plurals>
+    <string name="overview_status_full">Full</string>
     <string name="overview_no_missions">No missions yet. Add the first one above.</string>
     <string name="overview_no_team_missions">No missions in this team yet.</string>
     <string name="overview_load_failed">Could not load the missions.</string>
