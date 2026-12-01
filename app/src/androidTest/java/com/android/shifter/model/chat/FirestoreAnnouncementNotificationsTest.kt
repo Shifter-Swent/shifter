@@ -216,6 +216,11 @@ class FirestoreAnnouncementNotificationsTest {
     assertRefusedWithNothingSent(failure, NotAllowed::class, "teams/$BAR/messages", told = member)
   }
 
+  /**
+   * Refused by the rules: the participants are only readable through `isOrganizer`, whose `get` of
+   * the missing event fails, so `eventTitle()` is never reached. Its check only guards an event
+   * deleted between the two reads.
+   */
   @Test
   fun send_anAnnouncementInADeletedEvent_failsAsNotAllowed() = emulatorTest {
     FirestoreEmulatorAdmin.deleteDocument("events/$eventId")
