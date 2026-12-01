@@ -92,6 +92,7 @@ class BlockRulesTest {
     assertDenied {
       blockOf(owner, blocked).set(mapOf(BlockSchema.BLOCKED_AT to Timestamp.now())).await()
     }
+    blockOf(owner, blocked).set(newBlock()).await()
   }
 
   @Test
@@ -99,6 +100,7 @@ class BlockRulesTest {
     signIn(owner)
 
     assertDenied { blockOf(owner, blocked).set(emptyMap<String, Any>()).await() }
+    blockOf(owner, blocked).set(newBlock()).await()
   }
 
   @Test
@@ -106,15 +108,18 @@ class BlockRulesTest {
     signIn(owner)
 
     assertDenied { blockOf(owner, blocked).set(newBlock() + ("reason" to "spam")).await() }
+    blockOf(owner, blocked).set(newBlock()).await()
   }
 
   @Test
   fun update_byTheOwner_renewsTheBlock() = emulatorTest {
     val ref = blockedByOwner()
+    val before = blockedAtOf(ref)
 
     ref.set(newBlock()).await()
 
-    assertTrue(ref.get(Source.SERVER).await().exists())
+    val after = blockedAtOf(ref)
+    assertTrue("$after is not after $before", after > before)
   }
 
   @Test
@@ -156,6 +161,10 @@ class BlockRulesTest {
     signIn(owner)
     return blockOf(owner, blocked).also { it.set(newBlock()).await() }
   }
+
+  /** When [ref] was blocked, as the server stored it. */
+  private suspend fun blockedAtOf(ref: DocumentReference): Timestamp =
+      checkNotNull(ref.get(Source.SERVER).await().getTimestamp(BlockSchema.BLOCKED_AT))
 
   private fun blocksOf(user: Account): CollectionReference =
       db.collection("users").document(user.uid).collection(BlockSchema.COLLECTION)

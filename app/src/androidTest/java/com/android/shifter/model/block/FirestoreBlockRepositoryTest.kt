@@ -199,8 +199,8 @@ class FirestoreBlockRepositoryTest {
 
     // Recorded on the phone without asking the server, so it does not throw.
     repository.block(owner.uid, target)
-    // Done once the server has refused the write, which it reports as a failure.
-    runCatching { db.waitForPendingWrites().await() }
+    // Returns once the server has settled the write, here by refusing it.
+    db.waitForPendingWrites().await()
 
     // The refusal itself is checked by BlockRulesTest.
     assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(target)))
