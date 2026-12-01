@@ -718,7 +718,7 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
-  fun missionsRead_afterFailures_bringTheWaitBackToTheFirstOne() = runTest {
+  fun workingAgain_afterFailures_bringsTheWaitBackToTheFirstOne() = runTest {
     val counting = CountsObservations(missions)
     addMission()
     open(missionRepository = counting)
@@ -728,6 +728,7 @@ class AutoCheckInViewModelTest {
     advanceTimeBy(15_000 + 1)
     missions.failure = null
     advanceTimeBy(20_000)
+    moveTo(FAR)
     assertNull(state.paused)
 
     missions.failure = MissionRepositoryException.Unavailable()
@@ -736,6 +737,104 @@ class AutoCheckInViewModelTest {
     advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
 
     assertEquals(failed + 1, counting.observations)
+  }
+
+  @Test
+  fun missionsBack_withNoOpenMission_endThePause() = runTest {
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+
+    // No mission to check in to: no position is waited for.
+    assertNull(state.paused)
+  }
+
+  @Test
+  fun missionsBack_withTheLocationOff_endThePauseWithoutAPosition() = runTest {
+    addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    location.setStatus(LocationStatus.LOCATION_OFF)
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+
+    // No position can come: the location notice says why, not the pause.
+    assertNull(state.paused)
+  }
+
+  @Test
+  fun missionsBack_untilAPositionComes_keepThePause() = runTest {
+    addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+
+    moveTo(FAR)
+
+    assertNull(state.paused)
+  }
+
+  @Test
+  fun missionsFromTheCache_checkInButKeepTheOfflinePause_untilTheBackendConfirmsThem() = runTest {
+    val mission = addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    // Firestore answers the next try from its cache, while still offline.
+    missions.fromCache = true
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(NEAR)
+    assertTrue(isCheckedIn(mission))
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+
+    // Back online, the same missions are confirmed by the backend.
+    missions.fromCache = false
+    runCurrent()
+
+    assertNull(state.paused)
+  }
+
+  @Test
+  fun checkInsStillFailing_keepThePause_andAreTriedLessOften() = runTest {
+    val counting = CountsObservations(missions)
+    addMission()
+    open(missionRepository = counting)
+    checkIns.listenerFailure = CheckInRepositoryException.Unavailable()
+    runCurrent()
+    val first = counting.observations
+
+    // The missions are read at each try, but the check-ins still fail: 5 s, 10 s, 20 s, 40 s, then
+    // 60 s, as when the missions fail.
+    advanceTimeBy(135_000 + 1)
+
+    assertEquals(first + 5, counting.observations)
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+  }
+
+  @Test
+  fun positionsStillFailing_keepThePause_andAreTriedLessOften() = runTest {
+    val counting = CountsObservations(missions)
+    addMission()
+    open(missionRepository = counting)
+    location.positionsFailure = IllegalStateException("Play services refused the updates")
+    runCurrent()
+    val first = counting.observations
+
+    advanceTimeBy(135_000 + 1)
+
+    assertEquals(first + 5, counting.observations)
+    assertEquals(CheckInPause.STOPPED, state.paused)
   }
 
   @Test

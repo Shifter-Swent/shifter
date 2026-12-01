@@ -322,7 +322,8 @@ class VolunteerOverviewTest {
   @Test
   fun missionsFailing_showTheNotice_andRetryFollowsThemAgain() {
     annMission(Duration.ofMinutes(20))
-    show()
+    val location = FakeLocationProvider()
+    show(location = location)
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED).assertDoesNotExist()
 
     // The listener closes while the screen is open, as Firestore does mid-session.
@@ -332,6 +333,8 @@ class VolunteerOverviewTest {
 
     missions.failure = null
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_RETRY).performClick()
+    // The notice goes once the check-in works again, with a position.
+    runBlocking { location.emit(accurate(GeoPosition(46.0, 6.0))) }
     compose.waitForIdle()
 
     compose.onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED).assertDoesNotExist()
@@ -434,12 +437,12 @@ class VolunteerOverviewTest {
   }
 
   @Test
-  fun pausedForAnotherReason_saysTheMissionsCouldNotBeRead() {
+  fun pausedForAnotherReason_saysItWillTryAgain() {
     showContent({ PlanningUiState(isLoading = false) }, paused = CheckInPause.STOPPED)
 
     compose
         .onNodeWithTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED)
-        .assertTextEquals(string(R.string.auto_check_in_stopped))
+        .assertTextEquals(string(R.string.auto_check_in_paused))
   }
 
   @Test

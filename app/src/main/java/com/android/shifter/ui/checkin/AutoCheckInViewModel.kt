@@ -15,6 +15,7 @@ import com.swent.shifter.model.checkin.checkInWindow
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.location.MeasuredPosition
+import com.swent.shifter.model.mission.AssignedMissions
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -91,8 +93,10 @@ private val Mission.key
  * @property notCheckedIn why each open mission is not checked in yet, by its [MissionKey]; read it
  *   with [whyNotCheckedIn]. A mission checked in, or no longer open, has no entry.
  * @property paused why the missions could not be followed, or null while they are: no check-in is
- *   tried until they are read again, which the automatic check-in tries on its own. It stays until
- *   then, through the tries that fail.
+ *   tried until they are followed again, which the automatic check-in tries on its own. It stays
+ *   through the tries that fail, until the check-in works again: the missions confirmed by the
+ *   backend, not only read from the cache, the check-ins of their events read, and a position when
+ *   one is needed.
  */
 data class AutoCheckInUiState(
     val locationStatus: LocationStatus = LocationStatus.GRANTED,
@@ -119,7 +123,7 @@ fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? = notChe
  * When the missions, the check-ins or the positions fail, it is [AutoCheckInUiState.paused], then
  * follows them again on its own: [RETRY_DELAY_MILLIS] after the first failure, then twice as long
  * after each failure that follows, up to [MAX_RETRY_DELAY_MILLIS], and [RETRY_DELAY_MILLIS] again
- * once the missions are read. [retry] tries at once.
+ * once the check-in works again, as [AutoCheckInUiState.paused] says. [retry] tries at once.
  *
  * Each mission is checked in to at most once: a mission the volunteer is already checked in to is
  * skipped, and new positions are ignored for a mission whose check-in is in flight.
@@ -171,34 +175,21 @@ class AutoCheckInViewModel(
 
   private suspend fun watch() {
     coroutineScope {
-      launch {
-        locationProvider.status.collect { status ->
-          _uiState.update {
-            // Without positions, the last one says nothing about where the volunteer is now.
-            val notCheckedIn =
-                if (status == LocationStatus.GRANTED) it.notCheckedIn
-                else it.notCheckedIn.filterValues { reason -> reason != NotCheckedIn.OUTSIDE_ZONE }
-            it.copy(locationStatus = status, notCheckedIn = notCheckedIn)
-          }
-        }
-      }
+      launch { followLocationStatus() }
       var retryIn = RETRY_DELAY_MILLIS
       while (true) {
-        try {
-          // The pause stays until the missions are read again, not only tried.
-          checkInWhenEligible(
-              onMissionsRead = {
-                retryIn = RETRY_DELAY_MILLIS
-                _uiState.update { it.copy(paused = null) }
-              }
-          )
-          break
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          // Nothing is evaluated any more: the reasons would no longer follow the volunteer.
-          _uiState.update { it.copy(notCheckedIn = emptyMap(), paused = pauseOf(e)) }
-        }
+        val failure =
+            failureOf {
+              // The pause stays until the check-in works again, not only until it is tried.
+              checkInWhenEligible(
+                  onWorkingAgain = {
+                    retryIn = RETRY_DELAY_MILLIS
+                    _uiState.update { it.copy(paused = null) }
+                  }
+              )
+            } ?: break
+        // Nothing is evaluated any more: the reasons would no longer follow the volunteer.
+        _uiState.update { it.copy(notCheckedIn = emptyMap(), paused = pauseOf(failure)) }
         // A retry asked while the missions were followed is not one for this failure.
         retries.tryReceive()
         val askedByUser = waitForRetry(retryIn)
@@ -207,6 +198,30 @@ class AutoCheckInViewModel(
       }
     }
   }
+
+  /** Follows whether positions can be read. */
+  private suspend fun followLocationStatus() {
+    locationProvider.status.collect { status ->
+      _uiState.update {
+        // Without positions, the last one says nothing about where the volunteer is now.
+        val notCheckedIn =
+            if (status == LocationStatus.GRANTED) it.notCheckedIn
+            else it.notCheckedIn.filterValues { reason -> reason != NotCheckedIn.OUTSIDE_ZONE }
+        it.copy(locationStatus = status, notCheckedIn = notCheckedIn)
+      }
+    }
+  }
+
+  /** Runs [block], and returns what it failed with, or null once it returns. */
+  private suspend fun failureOf(block: suspend () -> Unit): Exception? =
+      try {
+        block()
+        null
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        e
+      }
 
   /**
    * Waits [millis], or less if [retry] is called meanwhile. Returns whether [retry] ended the wait.
@@ -227,17 +242,13 @@ class AutoCheckInViewModel(
 
   /**
    * Checks the volunteer in to their open missions as they become eligible, until a failure.
-   * [onMissionsRead] is called with the first list of missions.
+   * [onWorkingAgain] is called once, when [isWorking] first says so.
    */
   @OptIn(ExperimentalCoroutinesApi::class)
-  private suspend fun checkInWhenEligible(onMissionsRead: () -> Unit) = coroutineScope {
-    val userId = currentUserId() ?: return@coroutineScope onMissionsRead()
-    val missions =
-        missionRepository
-            .observeMissionsAssignedTo(userId)
-            .flatMapLatest { assigned -> openMissions(assigned.missions) }
-            .stateIn(this)
-    onMissionsRead()
+  private suspend fun checkInWhenEligible(onWorkingAgain: () -> Unit) = coroutineScope {
+    val userId = currentUserId() ?: return@coroutineScope onWorkingAgain()
+    val assigned = missionRepository.observeMissionsAssignedTo(userId).stateIn(this)
+    val missions = assigned.flatMapLatest { openMissions(it.missions) }.stateIn(this)
     // A refusal is about the assignment it was made for: a mission unassigned then assigned again
     // is tried again.
     launch {
@@ -257,6 +268,11 @@ class AutoCheckInViewModel(
             .distinctUntilChanged()
             .flatMapLatest { events -> checkInsTo(events, userId) }
             .stateIn(this, SharingStarted.Eagerly, KnownCheckIns())
+    val positionCame = MutableStateFlow(false)
+    launch {
+      isWorking(assigned, missions, known, positionCame).first { it }
+      onWorkingAgain()
+    }
     // Positions are only read while there is a mission to check in to. When they stop, null drops
     // the last one, which says nothing about where the volunteer is when a mission comes next.
     val positions: Flow<MeasuredPosition?> =
@@ -269,6 +285,7 @@ class AutoCheckInViewModel(
     combine(positions, known) { position, checkIns -> position to checkIns }
         .collect { (position, checkIns) ->
           if (position == null) return@collect
+          positionCame.value = true
           val time = now()
           missions.value
               // Before the check-ins of a mission's event are known, a position could check in to
@@ -277,6 +294,30 @@ class AutoCheckInViewModel(
               .forEach { mission -> evaluate(mission, time, position, checkIns, userId, known) }
         }
   }
+
+  /**
+   * Whether the automatic check-in works: the [assigned] missions confirmed by the backend, the
+   * [known] check-ins of the events of the [open] missions read, and, when there is an open mission
+   * and the location can give positions, a position that came ([positionCame]). Reading the
+   * missions alone is not enough: the check-ins or the positions may still fail, and offline, the
+   * missions come from the cache.
+   */
+  private fun isWorking(
+      assigned: Flow<AssignedMissions>,
+      open: Flow<List<Mission>>,
+      known: Flow<KnownCheckIns>,
+      positionCame: Flow<Boolean>,
+  ): Flow<Boolean> =
+      combine(assigned, open, known, positionCame, locationProvider.status) {
+          missions,
+          openMissions,
+          checkIns,
+          positioned,
+          status ->
+        !missions.fromCache &&
+            openMissions.all { it.eventId in checkIns.events } &&
+            (openMissions.isEmpty() || positioned || status != LocationStatus.GRANTED)
+      }
 
   /**
    * Checks [mission] against the volunteer's [position] at [time]: checks them in when eligible,

@@ -196,7 +196,7 @@ private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
             stringResource(
                 when (pause) {
                   CheckInPause.OFFLINE -> R.string.auto_check_in_paused_offline
-                  CheckInPause.STOPPED -> R.string.auto_check_in_stopped
+                  CheckInPause.STOPPED -> R.string.auto_check_in_paused
                 }
             ),
         style = MaterialTheme.typography.bodySmall,
