@@ -24,17 +24,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,8 +73,7 @@ object SettingsScreenTestTags {
 /**
  * [SettingsScreen] wired to its [SettingsViewModel]: signs the user out, then calls [onSignedOut]
  * so the caller can leave the signed-in graph, or changes their mode, then calls [onModeChanged]
- * with the new one. A failed sign-out is shown as a toast, a failed change of mode in a Snackbar
- * with Retry.
+ * with the new one. A failed sign-out is shown as a toast.
  */
 @Composable
 fun SettingsRoute(
@@ -91,30 +85,11 @@ fun SettingsRoute(
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsState()
-  val snackbarHostState = remember { SnackbarHostState() }
-  val modeChangeError = stringResource(R.string.settings_change_mode_error)
-  val retry = stringResource(R.string.settings_retry)
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
       onModeChanged(it)
       viewModel.onModeChangeHandled()
-    }
-  }
-
-  LaunchedEffect(uiState.modeChangeFailed) {
-    if (uiState.modeChangeFailed) {
-      // Reported once dismissed: resetting the flag earlier would restart this effect, cancelling
-      // the Snackbar.
-      // Long: offline, the user needs time to get the network back before tapping Retry.
-      val result =
-          snackbarHostState.showSnackbar(
-              modeChangeError,
-              actionLabel = retry,
-              duration = SnackbarDuration.Long,
-          )
-      viewModel.onModeChangeErrorShown()
-      if (result == SnackbarResult.ActionPerformed) viewModel.changeMode()
     }
   }
 
@@ -139,7 +114,6 @@ fun SettingsRoute(
       onSignOut = { viewModel.signOut(credentialManager) },
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
-      snackbarHostState = snackbarHostState,
   )
 }
 
@@ -160,13 +134,11 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   Scaffold(
       modifier = modifier.fillMaxSize().testTag(SettingsScreenTestTags.SCREEN),
       containerColor = MaterialTheme.colorScheme.background,
       topBar = { ShifterTopBar(title = stringResource(R.string.settings_title), onBack = onBack) },
-      snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->
     Column(
         modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),

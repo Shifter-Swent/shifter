@@ -25,8 +25,8 @@ import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the location sharing setting has to tell the volunteer, under its switch. */
@@ -66,12 +65,13 @@ data class SettingsUiState(
     val errorMsg: String? = null,
     /** One-shot event: set once signed out, reset once the screen has navigated. */
     val signedOut: Boolean = false,
-    /** Waiting for the server to confirm a change of mode. */
+    /**
+     * True once a change of mode has started: Settings leaves for the new mode, so the button stays
+     * disabled until it has left.
+     */
     val changingMode: Boolean = false,
-    /** One-shot event: the mode changed to, set once confirmed, reset once the screen has left. */
+    /** One-shot event: the mode changed to, reset once the screen has navigated. */
     val modeChanged: UserMode? = null,
-    /** The last change of mode failed or timed out, until the screen has shown it. */
-    val modeChangeFailed: Boolean = false,
     /** Whether the volunteer shares their location, `null` until it is read. */
     val locationSharing: Boolean? = null,
     /** True while a change of [locationSharing] is being saved: the switch waits for it. */
@@ -118,9 +118,11 @@ class SettingsViewModel(
   }
 
   /**
-   * Saves the other mode on the profile, then raises [SettingsUiState.modeChanged]. The screen only
-   * changes once the server has confirmed: offline, the write would only answer on reconnection, so
-   * it stops waiting after [MODE_CHANGE_TIMEOUT_MILLIS] and reports a failure, the mode unchanged.
+   * Saves the other mode on the profile and raises [SettingsUiState.modeChanged] at once, online
+   * and offline, without waiting for the server (#842). The mode grants no rights, and Firestore
+   * applies the write on this phone at once, so the app also reopens in the new mode offline, then
+   * sends it on reconnection. Settings has left by the time the server answers, so a refusal is
+   * only logged.
    */
   fun changeMode() {
     val state = _uiState.value
@@ -128,50 +130,25 @@ class SettingsViewModel(
     if (state.changingMode || uid == null) return
     val target = if (state.mode == UserMode.VOLUNTEER) UserMode.ORGANIZER else UserMode.VOLUNTEER
 
-    viewModelScope.launch {
-      _uiState.update { it.copy(changingMode = true, modeChangeFailed = false) }
-      try {
-        withTimeout(MODE_CHANGE_TIMEOUT_MILLIS.milliseconds) { userRepository.setMode(uid, target) }
-      } catch (e: TimeoutCancellationException) {
-        // The write stays queued and would reach the server on reconnection: queue the current
-        // mode after it, so the profile ends where the user still is.
-        viewModelScope.launch { restoreMode(uid, state.mode) }
-        failModeChange(e)
-        return@launch
-      } catch (e: CancellationException) {
-        _uiState.update { it.copy(changingMode = false) }
-        throw e
-      } catch (e: Exception) {
-        failModeChange(e)
-        return@launch
+    // Undispatched, so the write reaches Firestore before Settings leaves and cancels
+    // viewModelScope: Firestore then keeps it, and NonCancellable still waits for the answer.
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      withContext(NonCancellable) {
+        try {
+          userRepository.setMode(uid, target)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Could not change the mode", e)
+        }
       }
-      _uiState.update { it.copy(mode = target, changingMode = false, modeChanged = target) }
     }
+    _uiState.update { it.copy(changingMode = true, modeChanged = target) }
   }
 
   /** Marks the change of mode as handled, so the screen does not navigate again. */
   fun onModeChangeHandled() {
     _uiState.update { it.copy(modeChanged = null) }
-  }
-
-  /** Marks the failed change of mode as shown. */
-  fun onModeChangeErrorShown() {
-    _uiState.update { it.copy(modeChangeFailed = false) }
-  }
-
-  private suspend fun restoreMode(uid: String, mode: UserMode) {
-    try {
-      userRepository.setMode(uid, mode)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Log.w(TAG, "Could not restore the mode after a timeout", e)
-    }
-  }
-
-  private fun failModeChange(e: Exception) {
-    Log.w(TAG, "Could not change the mode", e)
-    _uiState.update { it.copy(changingMode = false, modeChangeFailed = true) }
   }
 
   private fun loadLocationSharing() {
@@ -410,9 +387,6 @@ class SettingsViewModel(
 
   companion object {
     private const val TAG = "SettingsViewModel"
-
-    /** How long a change of mode may wait for the server before it is reported as failed. */
-    const val MODE_CHANGE_TIMEOUT_MILLIS = 10_000L
 
     /**
      * How long to wait for the server to confirm a change of location sharing before keeping it as
