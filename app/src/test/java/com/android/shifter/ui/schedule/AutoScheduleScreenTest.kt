@@ -398,8 +398,8 @@ class AutoScheduleScreenTest {
     compose
         .onNodeWithTag(AutoScheduleTestTags.NOTHING_REASON)
         .assertTextEquals(
-            "This event has no mission left to fill. Add missions from the Overview, then " +
-                "generate the schedule again."
+            "This event has no mission left to fill: none was added yet, or all of them are " +
+                "over. Add missions from the Overview, then generate the schedule again."
         )
     compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertDoesNotExist()
     compose.onNodeWithTag(AutoScheduleTestTags.CANCEL).assert(hasText("Back to Overview"))

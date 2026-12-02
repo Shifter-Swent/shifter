@@ -43,7 +43,7 @@
     <string name="schedule_to_fill_general">General missions are never filled automatically.</string>
     <!-- When the proposal adds nobody: why, then what to do next -->
     <string name="schedule_nothing_no_missions_title">No mission to staff</string>
-    <string name="schedule_nothing_no_missions_text">This event has no mission left to fill. Add missions from the Overview, then generate the schedule again.</string>
+    <string name="schedule_nothing_no_missions_text">This event has no mission left to fill: none was added yet, or all of them are over. Add missions from the Overview, then generate the schedule again.</string>
     <string name="schedule_nothing_staffed_title">Every mission has its people</string>
     <string name="schedule_nothing_staffed_text">Nobody needs to be added. To staff more, add a mission or raise how many people one needs, from the Overview.</string>
     <string name="schedule_load_failed">Could not prepare the proposal.</string>
