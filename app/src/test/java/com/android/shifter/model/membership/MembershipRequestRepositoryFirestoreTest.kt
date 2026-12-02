@@ -206,6 +206,27 @@ class MembershipRequestRepositoryFirestoreTest {
   }
 
   @Test
+  fun apply_whenTheClosedCheckFailsAfterTheCommit_reportsTheCommitFailure() = runTest {
+    val shift = shiftOf(SHIFT_ID, existsOnEachRead = listOf(true))
+    every { shift.get(Source.SERVER) } returnsMany
+        listOf(
+            Tasks.forResult(mockk<DocumentSnapshot> { every { exists() } returns true }),
+            Tasks.forException(FirebaseFirestoreException("offline", Code.UNAVAILABLE)),
+        )
+    val error = FirebaseFirestoreException("gone", Code.NOT_FOUND)
+    every { db.runTransaction(any<Transaction.Function<DocumentSnapshot?>>()) } returns
+        Tasks.forException(error)
+
+    val failure = runCatching {
+      repository.apply("event", request.copy(shiftIds = listOf(SHIFT_ID)))
+    }
+        .exceptionOrNull()
+
+    assertTrue(failure is MembershipRequestRepositoryException.Unknown)
+    assertSame(error, failure?.cause)
+  }
+
+  @Test
   fun apply_withMoreThanTheShiftsARequestHolds_isRefused() = runTest {
     val shiftIds = (0L until 491L).map { (it * 7_200_000L).toString() }
 
