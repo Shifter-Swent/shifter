@@ -149,7 +149,9 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
 
   override suspend fun deleteAccountData(uid: String) {
     failure?.let { throw it }
-    if (uid in deleted) throw UserRepositoryException.PermissionDenied()
+    // Like the rules, which require the private profile the commit deletes to be there: a uid
+    // already deleted no longer has one, so this refuses a second deletion as well.
+    if (uid !in users) throw UserRepositoryException.PermissionDenied()
     users -= uid
     deleted += uid
   }
