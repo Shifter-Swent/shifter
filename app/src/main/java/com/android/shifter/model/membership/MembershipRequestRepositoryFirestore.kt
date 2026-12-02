@@ -24,6 +24,7 @@ import com.swent.shifter.model.notification.MissionLine
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.ManagerIndexSchema
 import com.swent.shifter.model.team.TeamChange
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.team.hasMember
@@ -259,6 +260,94 @@ class MembershipRequestRepositoryFirestore(
           .await()
     }
   }
+
+  override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) {
+    if (auth.currentUser?.uid != userId) {
+      throw MembershipRequestRepositoryException.PermissionDenied()
+    }
+    translatingErrors {
+      db.waitForPendingWrites().await()
+      val requested =
+          db.collectionGroup(MembershipRequestSchema.COLLECTION)
+              .whereEqualTo(MembershipRequestSchema.USER_ID, userId)
+              .get(Source.SERVER)
+              .await()
+              .documents
+              .mapNotNull { it.reference.parent.parent?.id }
+      (requested + alsoLeaving).toSet().forEach { leaveEvent(it, userId) }
+    }
+  }
+
+  /**
+   * Leaves [eventId] in one commit. The teams and the shifts are found first, as a transaction
+   * cannot run a query, and read again inside it: one left or deleted meanwhile is skipped.
+   *
+   * One commit, never several: the request is the only thing a later run finds this event by once
+   * no mission of it is assigned, and the rules only let a team be left after that request is gone,
+   * so splitting the work would leave the rest unreachable. The five hundred writes a commit holds
+   * are the bound, the request, the participants and the index, two per team and one per shift, so
+   * the 490 shifts the rules allow leave room for three teams. Beyond that the commit is refused
+   * and nothing is written, which the caller sees as a failure, not a half deletion.
+   *
+   * The participants are written without being read, which the rules do not allow this user to do:
+   * `arrayRemove` leaves the next list to the server, and a merging set writes the empty list when
+   * the event has no such document, which an organizer assigning someone who never joined leaves.
+   * It is skipped for a request still pending, the one state with no participation to take.
+   */
+  private suspend fun leaveEvent(eventId: String, userId: String) {
+    val request = requests(eventId).document(userId)
+    val listing = shiftsListing(eventId, userId, Source.SERVER)
+    val teams = teamsOf(eventId, userId)
+    db.runTransaction { transaction ->
+          val snapshot = transaction.get(request)
+          // Read before any write, as a transaction requires, and read now rather than trusted
+          // from the search: the status may have changed since.
+          val snapshots = teams.map { it to transaction.get(it) }
+          val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
+          val pending =
+              snapshot.getString(MembershipRequestSchema.STATUS) ==
+                  MembershipRequestStatus.PENDING.name
+          if (!pending) {
+            transaction.set(
+                participants(eventId),
+                mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayRemove(userId)),
+                SetOptions.merge(),
+            )
+          }
+          snapshots.forEach { (team, teamSnapshot) ->
+            if (teamSnapshot.exists()) {
+              transaction.leaveTeam(team, teamSnapshot, userId, mirrorIndex = false)
+            }
+          }
+          // Deleted outright, not mirrored: nothing of it is left to agree with, and a team the
+          // deletion cannot reach is for the administrative cleanup.
+          transaction.delete(managerIndexEntry(eventId, userId))
+          if (snapshot.exists()) transaction.delete(request)
+          shifts.forEach { transaction.leave(it, userId) }
+          null
+        }
+        .await()
+  }
+
+  /**
+   * The teams of [eventId] that [userId] is in or manages, read from the server: any signed-in user
+   * reads an event's teams, so the deletion finds the ones its request does not name.
+   */
+  private suspend fun teamsOf(eventId: String, userId: String): List<DocumentReference> =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
+          .collection(TeamSchema.COLLECTION)
+          .get(Source.SERVER)
+          .await()
+          .documents
+          .filter { it.hasMember(userId) || it.getString(TeamSchema.MANAGER_ID) == userId }
+          .map { it.reference }
+
+  private fun managerIndexEntry(eventId: String, userId: String): DocumentReference =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
+          .collection(ManagerIndexSchema.COLLECTION)
+          .document(userId)
 
   /**
    * The missions are found before the transaction, which cannot run a query: the open missions of

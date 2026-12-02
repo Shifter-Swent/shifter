@@ -89,6 +89,27 @@ interface MembershipRequestRepository {
   suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean = true)
 
   /**
+   * Takes [userId] out of every event they are still part of, for an account deletion, telling
+   * nobody: a departure would copy the name being deleted into a manager's inbox. The events are
+   * the ones their requests name, plus [alsoLeaving], reached only through a mission their
+   * attendance preserves, from `MissionRepository.assignedMissionEvents`, read before this. The
+   * missions themselves are left after it, since a check-in needs the volunteer to still be a
+   * participant.
+   *
+   * Each event is left in one commit: the request deleted whatever its status, the participants,
+   * every team of it they are in or manage, the positions shared with those teams, their chosen
+   * shifts and their entry in the event's manager index. An event with nothing left to take is left
+   * alone, so running this again finishes a sweep that stopped halfway. The requests are read from
+   * the server, with this device's queued writes settled first.
+   *
+   * @throws MembershipRequestRepositoryException.PermissionDenied when [userId] is not the
+   *   signed-in user, or when the backend refuses: only an account being deleted may do this.
+   * @throws MembershipRequestRepositoryException when an event cannot be read or left; the events
+   *   already left stay left, and calling it again finishes the job.
+   */
+  suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String> = emptySet())
+
+  /**
    * Moves [userId], an accepted volunteer of [eventId], into the team [teamId], in one write: they
    * leave the team their request names, when it still exists, and the missions of that team they
    * are assigned to that are neither completed nor over, so the missions they already worked keep
