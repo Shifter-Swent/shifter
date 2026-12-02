@@ -49,26 +49,4 @@ class ReportTest {
     assertEquals("event-1", subject.eventId)
     assertEquals("sender-1", subject.reportedUserId)
   }
-
-  @Test
-  fun mostRecentFirst_putsTheLatestFirst_thenOrdersByIdAtTheSameTime() {
-    val subject =
-        ReportSubject.Message(
-            ChatChannelId.General("event-1"),
-            "message-1",
-            "sender-1",
-            "Hello",
-            Instant.parse("2026-11-29T09:00:00Z"),
-        )
-    fun report(id: String, createdAt: String) =
-        Report(id, subject, "reporter-$id", ReportReason.SPAM, null, Instant.parse(createdAt))
-    val older = report("a", "2026-11-29T10:00:00Z")
-    val laterB = report("b", "2026-11-29T11:00:00Z")
-    val laterC = report("c", "2026-11-29T11:00:00Z")
-
-    assertEquals(
-        listOf(laterB, laterC, older),
-        listOf(laterC, older, laterB).sortedWith(Report.MOST_RECENT_FIRST),
-    )
-  }
 }

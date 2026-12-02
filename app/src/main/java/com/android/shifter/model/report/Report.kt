@@ -29,13 +29,7 @@ data class Report(
     val reason: ReportReason,
     val details: String?,
     val createdAt: Instant,
-) {
-  internal companion object {
-    /** The order of the organizer's list: the most recent report first, then by id. */
-    val MOST_RECENT_FIRST: Comparator<Report> =
-        compareByDescending<Report> { it.createdAt }.thenBy { it.id }
-  }
-}
+)
 
 /**
  * What a [Report] is about. Two reports of the same thing have equal subjects, so the organizer's
