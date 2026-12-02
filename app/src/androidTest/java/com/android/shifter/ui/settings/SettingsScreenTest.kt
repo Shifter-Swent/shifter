@@ -281,9 +281,7 @@ class SettingsScreenTest {
   fun changeMode_offersTheOtherMode() {
     setScreen(SettingsUiState(mode = UserMode.ORGANIZER))
 
-    composeTestRule
-        .onNodeWithText(context.getString(R.string.settings_switch_to_volunteer))
-        .assertIsDisplayed()
+    text(R.string.settings_switch_to_volunteer).assertIsDisplayed()
   }
 
   @Test
