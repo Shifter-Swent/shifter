@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import android.util.Log
@@ -8,12 +9,14 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Source
 import com.swent.shifter.model.user.USERS_COLLECTION
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.tasks.await
 
 /**
  * [BlockRepository] backed by Cloud Firestore, storing each block under the user who made it,
@@ -119,6 +122,25 @@ class FirestoreBlockRepository(
     }
   }
 
+  /**
+   * Reads the list from the server and deletes it in batches of at most [MAX_BATCH_WRITES], waiting
+   * for each, so a refusal fails the call rather than being logged. It needs no local check that
+   * [userId] is signed in, unlike [blocked]: the read goes to the server, which answers with the
+   * rules before the cache can.
+   */
+  override suspend fun deleteAll(userId: String) {
+    val blocks = blockedOf(userId)
+    try {
+      for (chunk in blocks.get(Source.SERVER).await().documents.chunked(MAX_BATCH_WRITES)) {
+        val batch = firestore.batch()
+        chunk.forEach { batch.delete(it.reference) }
+        batch.commit().await()
+      }
+    } catch (e: FirebaseFirestoreException) {
+      throw toRepositoryException(e)
+    }
+  }
+
   /** Translates a Firestore error into the [BlockRepositoryException] callers handle. */
   private fun toRepositoryException(e: FirebaseFirestoreException): BlockRepositoryException =
       when (e.code) {
@@ -131,5 +153,8 @@ class FirestoreBlockRepository(
 
   private companion object {
     const val TAG = "FirestoreBlockRepository"
+
+    /** What one Firestore batch may write. */
+    const val MAX_BATCH_WRITES = 500
   }
 }

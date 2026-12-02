@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import kotlinx.coroutines.flow.Flow
@@ -58,4 +59,17 @@ interface BlockRepository {
    * @throws BlockRepositoryException.Unknown for an id no user can have, such as an empty one.
    */
   suspend fun unblock(userId: String, blockedId: String)
+
+  /**
+   * Unblocks everyone [userId] blocked, who must be the signed-in user. Unlike [unblock] it reads
+   * from the server and waits for every delete, so an account being deleted leaves no list behind.
+   * It empties what the backend holds when it is called.
+   *
+   * @throws BlockRepositoryException when the list cannot be read, offline included, or when a
+   *   delete is refused; some of it may already be gone, and calling it again finishes the job. A
+   *   sweep that loses the network after the read does not return until it reconnects, and a caller
+   *   that resumes one confirms from the server, never from [blocked], which reads the cache and
+   *   already shows deletes the backend may never have seen.
+   */
+  suspend fun deleteAll(userId: String)
 }
