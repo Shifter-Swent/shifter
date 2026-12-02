@@ -21,10 +21,12 @@ class NavigationRoutesTest {
           ChoosingMode.Choice,
           Volunteer.Events,
           Volunteer.ProfileSettings,
+          Volunteer.BlockedPeople,
           Volunteer.QrApply,
           Volunteer.Scan,
           Organizer.Events,
           Organizer.ProfileSettings,
+          Organizer.BlockedPeople,
           Organizer.CreateEvent,
           Organizer.EventCreated("e3"),
       )

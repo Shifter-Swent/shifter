@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +30,7 @@ import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +43,7 @@ class SettingsScreenTest {
   private var backClicks = 0
   private var signOutClicks = 0
   private var changeModeClicks = 0
+  private var blockedPeopleClicks = 0
 
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -72,6 +75,7 @@ class SettingsScreenTest {
               onSignOut = { signOutClicks++ },
               onLocationSharingChange = { sharingChanges += it },
               onNotificationChange = { kind, enabled -> notificationChanges += kind to enabled },
+              onOpenBlockedPeople = { blockedPeopleClicks++ },
           )
         }
       }
@@ -208,6 +212,19 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun blockedPeople_isInThePrivacySectionAndOpensTheList() {
+    setScreen()
+
+    text(R.string.settings_blocked_people_explanation).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.BLOCKED_PEOPLE)
+        .performScrollTo()
+        .performClick()
+
+    assertEquals(1, blockedPeopleClicks)
+  }
+
+  @Test
   fun locationSharingClick_asksForTheOtherValue() {
     setScreen(SettingsUiState(locationSharing = false))
 
@@ -264,7 +281,27 @@ class SettingsScreenTest {
         .performClick()
 
     assertEquals(listOf(LegalPage.PRIVACY_POLICY.url, LegalPage.TERMS_OF_USE.url), openedLinks)
-    assertEquals(0, backClicks + signOutClicks + changeModeClicks)
+    assertEquals(0, backClicks + signOutClicks + changeModeClicks + blockedPeopleClicks)
+  }
+
+  @Test
+  fun locationSharingNotice_showsUnderItsSwitch_aboveTheBlockedPeople() {
+    setScreen(
+        SettingsUiState(
+            locationSharing = false,
+            locationSharingNotice = LocationSharingNotice.SAVED_OFFLINE,
+        )
+    )
+
+    val notice =
+        composeTestRule
+            .onNodeWithTag(SettingsScreenTestTags.LOCATION_SHARING_NOTICE)
+            .getUnclippedBoundsInRoot()
+    val blockedPeople =
+        composeTestRule
+            .onNodeWithTag(SettingsScreenTestTags.BLOCKED_PEOPLE)
+            .getUnclippedBoundsInRoot()
+    assertTrue("$notice should end above $blockedPeople", notice.bottom <= blockedPeople.top)
   }
 
   @Test

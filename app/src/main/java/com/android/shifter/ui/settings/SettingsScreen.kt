@@ -4,6 +4,7 @@ package com.swent.shifter.ui.settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +69,7 @@ object SettingsScreenTestTags {
   const val NOTIFICATIONS_NOTICE = "SettingsNotificationsNotice"
   const val PRIVACY_POLICY = "SettingsPrivacyPolicy"
   const val TERMS_OF_USE = "SettingsTermsOfUse"
+  const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -74,13 +79,15 @@ object SettingsScreenTestTags {
 /**
  * [SettingsScreen] wired to its [SettingsViewModel]: signs the user out, then calls [onSignedOut]
  * so the caller can leave the signed-in graph, or changes their mode, then calls [onModeChanged]
- * with the new one. A failed sign-out is shown as a toast.
+ * with the new one. A failed sign-out is shown as a toast. [onOpenBlockedPeople] opens the list of
+ * the people the user blocked.
  */
 @Composable
 fun SettingsRoute(
     onBack: () -> Unit,
     onSignedOut: () -> Unit,
     onModeChanged: (UserMode) -> Unit,
+    onOpenBlockedPeople: () -> Unit,
     viewModel: SettingsViewModel,
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
 ) {
@@ -115,14 +122,15 @@ fun SettingsRoute(
       onSignOut = { viewModel.signOut(credentialManager) },
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
+      onOpenBlockedPeople = onOpenBlockedPeople,
   )
 }
 
 /**
  * Profile & Settings screen (Figma "Shifter · Settings"): the Notifications section, with one
- * switch per kind of notification of the mode, then the Privacy and location section, with the
- * location sharing switch, then the About section, with the privacy policy and the terms of use,
- * then the change of mode and the Sign out action.
+ * switch per kind of notification of the mode, then the Privacy and safety section, with the
+ * location sharing switch and the people blocked, then the About section, with the privacy policy
+ * and the terms of use, then the change of mode and the Sign out action.
  *
  * Stateless: the caller changes the mode, signs the user out and navigates, and saves the switches.
  */
@@ -135,6 +143,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
+    onOpenBlockedPeople: () -> Unit = {},
 ) {
   Scaffold(
       modifier = modifier.fillMaxSize().testTag(SettingsScreenTestTags.SCREEN),
@@ -148,7 +157,7 @@ fun SettingsScreen(
       NotificationsSection(state, onNotificationChange)
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
-      PrivacySection(state, onLocationSharingChange)
+      PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
       AboutSection()
       ChangeModeButton(mode = state.mode, enabled = !state.changingMode, onClick = onChangeMode)
       // Signing out while a change of location sharing is saved would make its remaining reads
@@ -226,18 +235,24 @@ private fun SettingsNotice(
   )
 }
 
-/** Figma "Settings section" Privacy and location: the location sharing switch and its notice. */
+/**
+ * Figma "Settings section" Privacy and safety: the location sharing switch, then the row that opens
+ * the people blocked.
+ */
 @Composable
-private fun PrivacySection(state: SettingsUiState, onLocationSharingChange: (Boolean) -> Unit) {
+private fun PrivacySection(
+    state: SettingsUiState,
+    onLocationSharingChange: (Boolean) -> Unit,
+    onOpenBlockedPeople: () -> Unit,
+) {
   SettingsSection(stringResource(R.string.settings_privacy_section)) {
-    SettingsCard { LocationSharingRow(state, onLocationSharingChange) }
-    state.locationSharingNotice?.let { notice ->
-      SettingsNotice(
-          message = stringResource(notice.message),
-          isError = notice != LocationSharingNotice.SAVED_OFFLINE,
-          testTag = SettingsScreenTestTags.LOCATION_SHARING_NOTICE,
+    SettingsCard {
+      LocationSharingRow(state, onLocationSharingChange)
+      HorizontalDivider(
           modifier = Modifier.padding(horizontal = 14.dp),
+          color = MaterialTheme.colorScheme.outlineVariant,
       )
+      BlockedPeopleRow(onOpenBlockedPeople)
     }
   }
 }
@@ -351,7 +366,11 @@ private fun NotificationRow(
   }
 }
 
-/** Figma "Settings row" Location: an icon, the setting and its explanation, then the switch. */
+/**
+ * Figma "Settings row" Location: an icon, the setting, its explanation and its notice, then the
+ * switch. The notice stays under the switch, as a notification's does, rather than below the card,
+ * where it would read as one about the people blocked.
+ */
 @Composable
 private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Unit) {
   IconSettingsRow(
@@ -365,6 +384,15 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
             tint = MaterialTheme.shifterColors.locationIcon,
         )
       },
+      notice = {
+        state.locationSharingNotice?.let { notice ->
+          SettingsNotice(
+              message = stringResource(notice.message),
+              isError = notice != LocationSharingNotice.SAVED_OFFLINE,
+              testTag = SettingsScreenTestTags.LOCATION_SHARING_NOTICE,
+          )
+        }
+      },
   ) {
     Switch(
         checked = state.locationSharing == true,
@@ -375,9 +403,36 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
   }
 }
 
+/** Figma "Settings row" Blocked people: an icon, what it holds, and a chevron to open the list. */
+@Composable
+private fun BlockedPeopleRow(onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  IconSettingsRow(
+      tileColor = colors.errorContainer,
+      title = stringResource(R.string.settings_blocked_people),
+      explanation = stringResource(R.string.settings_blocked_people_explanation),
+      modifier =
+          Modifier.clickable(onClick = onClick).testTag(SettingsScreenTestTags.BLOCKED_PEOPLE),
+      icon = {
+        Icon(
+            Icons.Outlined.Block,
+            contentDescription = null,
+            tint = colors.error,
+            modifier = Modifier.size(18.dp),
+        )
+      },
+  ) {
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = colors.onSurfaceVariant,
+    )
+  }
+}
+
 /**
- * Figma "Settings row" with an icon: the [icon] on its tile of [tileColor], the setting and its
- * explanation, then [trailing], such as a switch or a chevron.
+ * Figma "Settings row" with an icon: the [icon] on its tile of [tileColor], the setting, its
+ * explanation and any [notice], then [trailing], such as a switch or a chevron.
  */
 @Composable
 private fun IconSettingsRow(
@@ -386,6 +441,7 @@ private fun IconSettingsRow(
     explanation: String,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    notice: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit,
 ) {
   Row(
@@ -413,6 +469,7 @@ private fun IconSettingsRow(
           fontSize = 11.sp,
           lineHeight = 16.sp,
       )
+      notice()
     }
     trailing()
   }
