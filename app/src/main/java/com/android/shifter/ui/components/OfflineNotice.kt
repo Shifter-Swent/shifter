@@ -22,8 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
-import com.swent.shifter.ui.theme.shifter_warning
-import com.swent.shifter.ui.theme.shifter_warningContainer
+import com.swent.shifter.ui.theme.shifterColors
 
 /**
  * Says that what a screen shows was saved on the phone and may be out of date or incomplete, while
@@ -39,7 +38,7 @@ fun OfflineNotice(modifier: Modifier = Modifier) {
           modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(12.dp))
-              .background(shifter_warningContainer)
+              .background(MaterialTheme.shifterColors.warningContainer)
               .padding(horizontal = 14.dp, vertical = 12.dp)
               .semantics(mergeDescendants = true) {},
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -48,14 +47,14 @@ fun OfflineNotice(modifier: Modifier = Modifier) {
     Icon(
         Icons.Outlined.CloudOff,
         contentDescription = null,
-        tint = shifter_warning,
+        tint = MaterialTheme.shifterColors.warning,
         modifier = Modifier.size(20.dp),
     )
     Text(
         text = stringResource(R.string.offline_saved_data),
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Medium,
-        color = shifter_warning,
+        color = MaterialTheme.shifterColors.warning,
     )
   }
 }
