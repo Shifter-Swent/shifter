@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
 import java.time.Instant
@@ -98,6 +99,11 @@ class FakeNotificationInbox(
     state.update { s ->
       s.copy(inboxes = s.inboxes + (userId to s.of(userId).filterNot { it.id in ids }))
     }
+  }
+
+  override suspend fun deleteAll(userId: String) {
+    state.value.failure?.let { throw it }
+    state.update { it.copy(inboxes = it.inboxes - userId) }
   }
 
   private data class State(

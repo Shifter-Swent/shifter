@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
 import android.util.Log
@@ -8,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,7 +25,8 @@ import kotlinx.coroutines.tasks.await
  * translates what Firestore refuses into [NotificationInboxException]. A notification this app
  * cannot read is skipped and left in place, so it never blocks the others: one of a kind it does
  * not know, which it shows once updated, or a malformed one, which the rules keep the app from
- * writing and which is logged. [firestore] is injected so tests can point it at the emulator.
+ * writing and which is logged. [deleteAll] is the exception: emptying an inbox for an account
+ * deletion takes those too. [firestore] is injected so tests can point it at the emulator.
  */
 class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : NotificationInbox {
 
@@ -88,6 +91,25 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
       batch.commit().addOnFailureListener { e ->
         Log.w(TAG, "The server refused to delete ${chunk.size} notifications", e)
       }
+    }
+  }
+
+  /**
+   * Reads the collection itself from the server, unordered, so one without a `createdAt` is not
+   * left behind as [pending] leaves it, and deletes it in batches of at most [MAX_BATCH_WRITES],
+   * waiting for each, so a refusal fails the call rather than being logged. A notification written
+   * after the read stays: the sweep empties what it saw.
+   */
+  override suspend fun deleteAll(userId: String) {
+    val inbox = inboxOf(userId)
+    try {
+      for (chunk in inbox.get(Source.SERVER).await().documents.chunked(MAX_BATCH_WRITES)) {
+        val batch = firestore.batch()
+        chunk.forEach { batch.delete(it.reference) }
+        batch.commit().await()
+      }
+    } catch (e: FirebaseFirestoreException) {
+      throw toInboxException(e)
     }
   }
 
