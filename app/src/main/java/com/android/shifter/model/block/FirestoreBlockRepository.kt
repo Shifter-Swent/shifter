@@ -10,12 +10,13 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.firestore.deleteAllOnServer
+import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.user.USERS_COLLECTION
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /**
  * [BlockRepository] backed by Cloud Firestore, storing each block under the user who made it,
@@ -77,26 +78,17 @@ class FirestoreBlockRepository(
    * Each snapshot is the whole list, so only the latest one is kept for a slow collector, and the
    * same list is not emitted twice.
    */
-  override fun blocked(userId: String): Flow<List<BlockedUser>> = callbackFlow {
+  override fun blocked(userId: String): Flow<List<BlockedUser>> =
+  // Built when collected, so an id no user can have, or someone else collecting, fails the
+  // flow rather than the call.
+  flow {
     val blocks = blockedOf(userId)
     if (auth.currentUser?.uid != userId) throw BlockRepositoryException.NotAllowed()
-    val registration = blocks.addSnapshotListener { snapshot, error ->
-      when {
-        error != null -> close(toRepositoryException(error))
-        snapshot != null ->
-            try {
-              trySend(
-                  snapshot.documents
-                      .map { it.toBlockedUser() }
-                      .sortedWith(BlockedUser.MOST_RECENT_FIRST)
-              )
-            } catch (e: IllegalStateException) {
-              close(BlockRepositoryException.Unknown(e))
-            }
-      }
-    }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
+    emitAll(
+        blocks.snapshots(::toRepositoryException, BlockRepositoryException::Unknown) { snapshot ->
+          snapshot.documents.map { it.toBlockedUser() }.sortedWith(BlockedUser.MOST_RECENT_FIRST)
+        }
+    )
   }
       .conflate()
       .distinctUntilChanged()
