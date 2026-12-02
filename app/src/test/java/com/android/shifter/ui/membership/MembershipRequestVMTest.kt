@@ -16,13 +16,19 @@ import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -42,6 +48,12 @@ class MembershipRequestVMTest {
   private val eventRepository = mockk<EventRepository>()
   private val requests = listOf(request("alice"), request("bob"))
 
+  /**
+   * What the listener of the event's requests emits: a test sets a new list, or a failure, which
+   * stays until it sets a list again, as a backend that is still down.
+   */
+  private val listener = MutableStateFlow(Result.success(requests))
+
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
@@ -50,7 +62,8 @@ class MembershipRequestVMTest {
           val uid = firstArg<String>()
           PublicProfile(uid = uid, displayName = "$uid Smith")
         }
-    coEvery { repository.getMembershipRequestsByEId("event") } returns requests
+    every { repository.observeMembershipRequestsByEId("event") } returns
+        listener.map { it.getOrThrow() }
     coEvery { eventRepository.getEvent("event") } returns null
     coEvery { repository.accept("event", any()) } returns Unit
     coEvery { repository.reject("event", any()) } returns Unit
@@ -62,38 +75,16 @@ class MembershipRequestVMTest {
   }
 
   @Test
-  fun loadRequests_initiallyLoadsAndPreventsOverlappingLoads() =
+  fun init_followsTheRequestsWithTheirNames() =
       runTest(dispatcher) {
         val vm = vm()
         assertTrue(vm.uiState.value.isLoading)
-        vm.loadRequests()
         advanceUntilIdle()
         assertEquals(items(requests), vm.uiState.value.requests)
         assertFalse(vm.uiState.value.isLoading)
-        coVerify(exactly = 1) { repository.getMembershipRequestsByEId("event") }
+        verify(exactly = 1) { repository.observeMembershipRequestsByEId("event") }
         coVerify(exactly = 1) { userRepository.getPublicProfile("alice") }
         coVerify(exactly = 1) { userRepository.getPublicProfile("bob") }
-      }
-
-  @Test
-  fun loadRequests_onFailure_keepsDataAndCanBeClearedAndRetried() =
-      runTest(dispatcher) {
-        val vm = vm()
-        advanceUntilIdle()
-        coEvery { repository.getMembershipRequestsByEId("event") } throws
-            MembershipRequestRepositoryException.Unavailable()
-        vm.loadRequests()
-        advanceUntilIdle()
-        assertEquals(items(requests), vm.uiState.value.requests)
-        assertFalse(vm.uiState.value.isLoading)
-        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
-        vm.clearError()
-        assertNull(vm.uiState.value.errorMsg)
-        coEvery { repository.getMembershipRequestsByEId("event") } returns emptyList()
-        vm.loadRequests()
-        advanceUntilIdle()
-        assertTrue(vm.uiState.value.requests.isEmpty())
-        assertNull(vm.uiState.value.errorMsg)
       }
 
   @Test
@@ -121,7 +112,7 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun simultaneousDecisions_preserveBothResultsAndBlockDoubleClicksAndDelayTheReload() =
+  fun simultaneousDecisions_preserveBothResultsAndBlockDoubleClicks() =
       runTest(dispatcher) {
         val alice = CompletableDeferred<Unit>()
         val bob = CompletableDeferred<Unit>()
@@ -133,26 +124,22 @@ class MembershipRequestVMTest {
         vm.accept("alice")
         vm.reject("alice")
         vm.reject("bob")
-        vm.loadRequests()
         runCurrent()
         assertEquals(setOf("alice", "bob"), vm.uiState.value.processingRequestIds)
         bob.complete(Unit)
         runCurrent()
         assertEquals(setOf("alice"), vm.uiState.value.processingRequestIds)
-        coVerify(exactly = 1) { repository.getMembershipRequestsByEId("event") }
+        alice.complete(Unit)
+        advanceUntilIdle()
         val decided =
             listOf(
                 requests[0].copy(status = MembershipRequestStatus.ACCEPTED),
                 requests[1].copy(status = MembershipRequestStatus.REJECTED),
             )
-        coEvery { repository.getMembershipRequestsByEId("event") } returns decided
-        alice.complete(Unit)
-        advanceUntilIdle()
         assertEquals(items(decided), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
         coVerify(exactly = 1) { repository.accept("event", "alice") }
         coVerify(exactly = 0) { repository.reject("event", "alice") }
-        coVerify(exactly = 2) { repository.getMembershipRequestsByEId("event") }
       }
 
   @Test
@@ -166,152 +153,118 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun decision_duringAReload_isAppliedThenReloadsOnceWritten() =
+  fun requestSent_whileTheListIsShown_appearsWithItsName() =
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        val stale = CompletableDeferred<List<MembershipRequest>>()
-        coEvery { repository.getMembershipRequestsByEId("event") } coAnswers { stale.await() }
-        vm.loadRequests()
-        runCurrent()
 
-        val written = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers { written.await() }
-        vm.accept("alice")
-        stale.complete(requests)
-        runCurrent()
-        assertEquals(MembershipRequestStatus.PENDING, vm.uiState.value.requests[0].request.status)
-
-        // A request received meanwhile shows once the decision is written.
-        val updated =
-            listOf(requests[0].copy(status = MembershipRequestStatus.ACCEPTED), requests[1]) +
-                request("carol")
-        coEvery { repository.getMembershipRequestsByEId("event") } returns updated
-        written.complete(Unit)
+        val updated = requests + request("carol")
+        listener.value = Result.success(updated)
         advanceUntilIdle()
 
         assertEquals(items(updated), vm.uiState.value.requests)
+        // Only the new applicant's name is read.
+        coVerify(exactly = 1) { userRepository.getPublicProfile("alice") }
+        coVerify(exactly = 1) { userRepository.getPublicProfile("carol") }
+        verify(exactly = 1) { repository.observeMembershipRequestsByEId("event") }
+      }
+
+  @Test
+  fun requestWithdrawnOrDecidedElsewhere_whileTheListIsShown_showsTheChange() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+
+        // Bob withdrew, and Alice was rejected on another phone.
+        val changed = listOf(requests[0].copy(status = MembershipRequestStatus.REJECTED))
+        listener.value = Result.success(changed)
+        advanceUntilIdle()
+
+        assertEquals(items(changed), vm.uiState.value.requests)
+      }
+
+  @Test
+  fun listenerFailure_afterTheList_keepsItWithANoticeAndFollowsAgain() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        val outdated = "The requests could not be updated. They may be out of date."
+
+        listener.value = Result.failure(MembershipRequestRepositoryException.Unavailable())
+        runCurrent()
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertEquals(outdated, vm.uiState.value.errorMsg)
         assertFalse(vm.uiState.value.isLoading)
-        coVerify(exactly = 3) { repository.getMembershipRequestsByEId("event") }
+
+        // Still down at the first retry: the notice stays.
+        advanceTimeBy(MembershipRequestVM.RETRY_DELAY_MILLIS)
+        runCurrent()
+        assertEquals(outdated, vm.uiState.value.errorMsg)
+
+        val updated = requests + request("carol")
+        listener.value = Result.success(updated)
+        advanceTimeBy(MembershipRequestVM.RETRY_DELAY_MILLIS)
+        runCurrent()
+        assertEquals(items(updated), vm.uiState.value.requests)
+        assertNull(vm.uiState.value.errorMsg)
       }
 
   @Test
-  fun decisions_duringAReload_reloadOnceAfterTheLastOneEvenIfItDidNotCancelIt() =
+  fun decision_whileTheListIsOutdated_keepsTheNotice() =
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.getMembershipRequestsByEId("event") } coAnswers
-            {
-              CompletableDeferred<List<MembershipRequest>>().await()
-            }
-        vm.loadRequests()
+        listener.value = Result.failure(MembershipRequestRepositoryException.Unavailable())
         runCurrent()
-        val alice = CompletableDeferred<Unit>()
-        val bob = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers { alice.await() }
-        coEvery { repository.accept("event", "bob") } coAnswers { bob.await() }
-        // Alice's decision cancels the reload, Bob's finds none to cancel and finishes last.
-        vm.accept("alice")
-        vm.accept("bob")
-        runCurrent()
-        coEvery { repository.getMembershipRequestsByEId("event") } returns requests
-        alice.complete(Unit)
-        runCurrent()
-        coVerify(exactly = 2) { repository.getMembershipRequestsByEId("event") }
 
-        bob.complete(Unit)
-        advanceUntilIdle()
-        coVerify(exactly = 3) { repository.getMembershipRequestsByEId("event") }
+        vm.reject("bob")
+        runCurrent()
+
+        assertEquals(MembershipRequestStatus.REJECTED, vm.uiState.value.requests[1].request.status)
+        assertEquals(
+            "The requests could not be updated. They may be out of date.",
+            vm.uiState.value.errorMsg,
+        )
+        // Back up, so the retries end before runTest waits for the work left.
+        listener.value = Result.success(requests)
       }
 
   @Test
-  fun failedDecision_keepsItsErrorAndLeavesTheReloadForTheNextCall() =
+  fun listenerRefused_afterTheList_showsTheRefusalWithoutFollowingAgain() =
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        val stale = CompletableDeferred<List<MembershipRequest>>()
-        coEvery { repository.getMembershipRequestsByEId("event") } coAnswers { stale.await() }
-        vm.loadRequests()
-        runCurrent()
+
+        listener.value = Result.failure(MembershipRequestRepositoryException.PermissionDenied())
+        advanceUntilIdle()
+
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.errorMsg!!.contains("permission"))
+        assertFalse(vm.uiState.value.isLoading)
+        // No longer followed: a later list only shows after a Retry.
+        listener.value = Result.success(requests + request("carol"))
+        advanceUntilIdle()
+        assertEquals(items(requests), vm.uiState.value.requests)
+      }
+
+  @Test
+  fun failedDecision_keepsItsErrorWhenANewListArrives() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
         coEvery { repository.accept("event", "alice") } throws
             MembershipRequestRepositoryException.Unavailable()
         vm.accept("alice")
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
-        assertFalse(vm.uiState.value.isLoading)
-        coVerify(exactly = 2) { repository.getMembershipRequestsByEId("event") }
 
-        coEvery { repository.accept("event", "alice") } returns Unit
-        coEvery { repository.getMembershipRequestsByEId("event") } returns requests
-        vm.accept("alice")
+        val updated = requests + request("carol")
+        listener.value = Result.success(updated)
         advanceUntilIdle()
+
+        assertEquals(items(updated), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
+        vm.clearError()
         assertNull(vm.uiState.value.errorMsg)
-        coVerify(exactly = 3) { repository.getMembershipRequestsByEId("event") }
-      }
-
-  @Test
-  fun decision_duringALoad_isLoadingUntilTheReloadEnds() =
-      runTest(dispatcher) {
-        val vm = vm()
-        advanceUntilIdle()
-        val stale = CompletableDeferred<List<MembershipRequest>>()
-        coEvery { repository.getMembershipRequestsByEId("event") } coAnswers { stale.await() }
-        vm.loadRequests()
-        runCurrent()
-        val written = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers { written.await() }
-
-        vm.accept("alice")
-        runCurrent()
-        assertTrue(vm.uiState.value.isLoading)
-
-        coEvery { repository.getMembershipRequestsByEId("event") } returns requests
-        written.complete(Unit)
-        advanceUntilIdle()
-        assertFalse(vm.uiState.value.isLoading)
-      }
-
-  @Test
-  fun loadRequests_duringADecision_isLoadingUntilTheReloadEnds() =
-      runTest(dispatcher) {
-        val vm = vm()
-        advanceUntilIdle()
-        val written = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers { written.await() }
-        vm.accept("alice")
-        runCurrent()
-
-        vm.loadRequests()
-        assertTrue(vm.uiState.value.isLoading)
-
-        written.complete(Unit)
-        advanceUntilIdle()
-        assertFalse(vm.uiState.value.isLoading)
-        coVerify(exactly = 2) { repository.getMembershipRequestsByEId("event") }
-      }
-
-  @Test
-  fun loadRequests_duringADecisionThatFails_stopsLoadingAndKeepsTheError() =
-      runTest(dispatcher) {
-        val vm = vm()
-        advanceUntilIdle()
-        val written = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers
-            {
-              written.await()
-              throw MembershipRequestRepositoryException.Unavailable()
-            }
-        vm.accept("alice")
-        runCurrent()
-
-        vm.loadRequests()
-        assertTrue(vm.uiState.value.isLoading)
-
-        written.complete(Unit)
-        advanceUntilIdle()
-        assertFalse(vm.uiState.value.isLoading)
-        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
-        coVerify(exactly = 1) { repository.getMembershipRequestsByEId("event") }
       }
 
   @Test
@@ -320,7 +273,8 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
         val answer = CompletableDeferred<List<MembershipRequest>>()
-        coEvery { repository.getMembershipRequestsByEId("event") } coAnswers { answer.await() }
+        every { repository.observeMembershipRequestsByEId("event") } returns
+            flow { emit(answer.await()) }
 
         vm.loadRequests()
         runCurrent()
@@ -336,11 +290,15 @@ class MembershipRequestVMTest {
   @Test
   fun loadRequests_afterAFirstFailure_isLoadingOnRetry() =
       runTest(dispatcher) {
-        coEvery { repository.getMembershipRequestsByEId("event") } throws
-            MembershipRequestRepositoryException.Unavailable()
+        listener.value = Result.failure(MembershipRequestRepositoryException.Unavailable())
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.getMembershipRequestsByEId("event") } returns requests
+        // Before the list, a failure shows its error, and waits for Retry instead of retrying.
+        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
+        assertFalse(vm.uiState.value.isLoading)
+        listener.value = Result.success(requests)
+        runCurrent()
+        assertFalse(vm.uiState.value.hasLoaded)
 
         vm.loadRequests()
         assertTrue(vm.uiState.value.isLoading)
@@ -349,12 +307,13 @@ class MembershipRequestVMTest {
         assertFalse(vm.uiState.value.isLoading)
         assertTrue(vm.uiState.value.hasLoaded)
         assertEquals(items(requests), vm.uiState.value.requests)
+        assertNull(vm.uiState.value.errorMsg)
       }
 
   @Test
   fun loadRequests_afterAnEmptyList_isStillLoaded() =
       runTest(dispatcher) {
-        coEvery { repository.getMembershipRequestsByEId("event") } returns emptyList()
+        listener.value = Result.success(emptyList())
         val vm = vm()
         advanceUntilIdle()
 
@@ -391,15 +350,9 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun cancellation_doesNotBecomeAnErrorAndReleasesBusyState() =
+  fun cancelledDecision_doesNotBecomeAnErrorAndReleasesBusyState() =
       runTest(dispatcher) {
-        coEvery { repository.getMembershipRequestsByEId("event") } throws CancellationException()
         val vm = vm()
-        advanceUntilIdle()
-        assertFalse(vm.uiState.value.isLoading)
-        assertNull(vm.uiState.value.errorMsg)
-        coEvery { repository.getMembershipRequestsByEId("event") } returns requests
-        vm.loadRequests()
         advanceUntilIdle()
         coEvery { repository.accept("event", "alice") } throws CancellationException()
         vm.accept("alice")
@@ -448,19 +401,19 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
         assertEquals("Alice Smith", vm.uiState.value.requests[0].displayName)
         assertNull(vm.uiState.value.errorMsg)
+        // Retry reads every name again, Bob's too, in case one changed.
+        coVerify(exactly = 2) { userRepository.getPublicProfile("bob") }
       }
 
   @Test
-  fun loadRequests_onProfileCancellation_keepsPreviousDataAndReleasesLoading() =
+  fun loadRequests_onProfileCancellation_stopsLoadingWithoutAnError() =
       runTest(dispatcher) {
+        coEvery { userRepository.getPublicProfile("bob") } throws CancellationException()
         val vm = vm()
         advanceUntilIdle()
-        coEvery { userRepository.getPublicProfile("bob") } throws CancellationException()
-        vm.loadRequests()
-        advanceUntilIdle()
-        assertEquals(items(requests), vm.uiState.value.requests)
-        assertNull(vm.uiState.value.errorMsg)
+
         assertFalse(vm.uiState.value.isLoading)
+        assertNull(vm.uiState.value.errorMsg)
       }
 
   // ── An event that has ended (#409) ──
@@ -551,7 +504,7 @@ class MembershipRequestVMTest {
         val alice =
             request("alice")
                 .copy(availability = listOf(saturday10, friday18), shiftIds = listOf("a", "b", "c"))
-        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
+        listener.value = Result.success(listOf(alice))
         val vm = vm()
         advanceUntilIdle()
 
@@ -567,7 +520,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val alice =
             request("alice").copy(availability = listOf(friday18), shiftIds = listOf("a", "a"))
-        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
+        listener.value = Result.success(listOf(alice))
         val vm = vm()
         advanceUntilIdle()
 
