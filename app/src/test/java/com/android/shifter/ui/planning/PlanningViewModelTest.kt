@@ -257,6 +257,24 @@ class PlanningViewModelTest {
   }
 
   @Test
+  fun checkIn_replacedByAManagersWhilePending_isNotSentOnceBackOnline() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+    val confirmation = CompletableDeferred<Unit>()
+    checkInOffline(mission, confirmation)
+
+    // The manager checks the volunteer in over their own check-in still waiting: Firestore
+    // replaces the document, so the list never goes empty in between.
+    val byManager = START + PlanningViewModel.SENT_LATE_AFTER + Duration.ofSeconds(1)
+    checkIns.add(CheckIn(mission.eventId, mission.id, USER, byManager, CheckInMethod.MANAGER, "m"))
+    confirmation.completeExceptionally(CheckInRepositoryException.AlreadyCheckedIn())
+    runCurrent()
+
+    assertEquals(byManager, viewModel.uiState.value.missions.single().checkedInAt)
+    assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+  }
+
+  @Test
   fun load_whenOffline_showsTheOfflineError() {
     missions.failure = MissionRepositoryException.Unavailable()
 

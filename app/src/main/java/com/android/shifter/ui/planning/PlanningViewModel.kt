@@ -319,7 +319,10 @@ class PlanningViewModel(
         checkIns
             .filter { checkIn ->
               val writtenAt = checkInsWrittenAt[checkIn.missionId]
+              // A manager may check the volunteer in over their own check-in still waiting: the
+              // same document then holds the manager's, which is not the automatic one sent late.
               !checkIn.pending &&
+                  checkIn.method == CheckInMethod.SELF &&
                   writtenAt != null &&
                   Duration.between(writtenAt, checkIn.checkedInAt) > SENT_LATE_AFTER
             }
