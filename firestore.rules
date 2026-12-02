@@ -1266,12 +1266,13 @@ service cloud.firestore {
         && (request.resource.data.participantIds.size() == 0
             || (request.resource.data.participantIds.size() == 1
                 && hasStatus(request.resource.data.participantIds[0], 'ACCEPTED')));
-      // A volunteer leaves on their own, deleting their request in the same commit.
+      // A volunteer leaves on their own, deleting their request in the same commit. The next list
+      // must be the stored one without them and nothing else, as arrayRemove writes it, so leaving
+      // cannot duplicate, drop or reorder another participant along the way.
       function isWithdrawal() {
         let previous = resource.data.participantIds;
-        let next = request.resource.data.participantIds;
-        return previous.removeAll(next) == [request.auth.uid]
-          && next.removeAll(previous).size() == 0
+        return request.auth.uid in previous
+          && request.resource.data.participantIds == previous.removeAll([request.auth.uid])
           && !existsAfter(
                /databases/$(database)/documents/events/$(eventId)/membershipRequests/$(request.auth.uid));
       }
