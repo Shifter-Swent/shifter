@@ -11,6 +11,8 @@ import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.user.PUBLIC_PROFILES_COLLECTION
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 /*
@@ -99,20 +101,21 @@ internal class TeamChange(
  *
  * A title or a name that is missing, blank or of another type leaves the notification poorer and
  * tells the manager all the same. A read that fails, offline or refused, fails the change it goes
- * with, as every read its commit depends on does.
+ * with, as every read its commit depends on does: neither read waits for the other, and the first
+ * to fail cancels its sibling and is the one the caller translates.
  */
 internal suspend fun teamChangeOf(
     db: FirebaseFirestore,
     eventId: String,
     senderId: String,
     userId: String,
-): TeamChange {
-  val event = db.collection(EventSchema.COLLECTION).document(eventId).get().await()
-  val profile = db.collection(PUBLIC_PROFILES_COLLECTION).document(userId).get().await()
-  return TeamChange(
+): TeamChange = coroutineScope {
+  val event = async { db.collection(EventSchema.COLLECTION).document(eventId).get().await() }
+  val profile = async { db.collection(PUBLIC_PROFILES_COLLECTION).document(userId).get().await() }
+  TeamChange(
       eventId = eventId,
-      eventTitle = event.shownString(EventSchema.TITLE).orEmpty(),
+      eventTitle = event.await().shownString(EventSchema.TITLE).orEmpty(),
       senderId = senderId,
-      userName = profile.shownString(DISPLAY_NAME),
+      userName = profile.await().shownString(DISPLAY_NAME),
   )
 }
