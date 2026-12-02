@@ -538,7 +538,7 @@ private fun ShifterNavGraph(
         OrgaEventsScreen(
             viewModel = viewModel,
             avatarInitial = remember { avatarInitial(auth.currentUser()) },
-            onManageEvent = { card -> nav.enterEvent(OrganizerEvent(card.id, card.title)) },
+            onOpenEvent = { card -> nav.enterEvent(OrganizerEvent(card.id, card.title)) },
             onCreateEventClick = { nav.navigateTo(Organizer.CreateEvent) },
             onAvatarClick = { nav.navigateTo(Organizer.ProfileSettings) },
         )

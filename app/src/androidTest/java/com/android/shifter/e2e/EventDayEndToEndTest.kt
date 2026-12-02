@@ -130,7 +130,7 @@ class EventDayEndToEndTest {
 
     // ── 3. The organizer accepts both, and appoints the manager of the team ──
     app.signInAs(organizer, enters = UserMode.ORGANIZER)
-    app.click(MyEventsTestTags.eventAction(event.id))
+    app.click(MyEventsTestTags.eventCard(event.id))
     app.click(OrganizerTabs.People.testTag)
     app.click(PeopleScreenTestTags.REQUESTS_TAB)
     for (id in listOf(managerId, volunteerId)) {

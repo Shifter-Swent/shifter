@@ -1129,7 +1129,7 @@ class ShifterNavHostTest {
     val event = createEvent(signIn())
     showSignedInApp(UserMode.ORGANIZER)
     waitForNode(MyEventsTestTags.eventCard(event.id))
-    composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(event.id)).performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).performClick()
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON).performClick()
     // The form reads the event it adds the mission to.
     waitForNode(AddMissionScreenTestTags.EVENT_TITLE)
@@ -1498,12 +1498,12 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun organizerEvents_showTheOrganizedEventAndManageOpensIt() {
+  fun organizerEvents_showTheOrganizedEventAndTappingItsCardOpensIt() {
     val event = createEvent(signIn())
     showSignedInApp(UserMode.ORGANIZER)
 
     waitForNode(MyEventsTestTags.eventCard(event.id))
-    composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(event.id)).performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).performClick()
 
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(event.title)
     // Once the attendance is loaded, the name is still only in the top bar.

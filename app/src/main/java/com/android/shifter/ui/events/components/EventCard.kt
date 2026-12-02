@@ -53,7 +53,6 @@ import com.swent.shifter.ui.theme.shifterColors
 /** The kinds of action link an event card can show at the bottom right. */
 enum class EventCardActionType {
   WITHDRAW,
-  MANAGE_EVENT,
 }
 
 /** The action link of an event card. Its label and color follow from [type]. */
@@ -140,7 +139,6 @@ fun EventCard(
             color =
                 when (action.type) {
                   EventCardActionType.WITHDRAW -> colors.error
-                  EventCardActionType.MANAGE_EVENT -> colors.primary
                 },
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -256,7 +254,6 @@ private val EventCardActionType.labelRes: Int
   get() =
       when (this) {
         EventCardActionType.WITHDRAW -> R.string.my_events_action_withdraw
-        EventCardActionType.MANAGE_EVENT -> R.string.my_events_action_manage_event
       }
 
 @Preview

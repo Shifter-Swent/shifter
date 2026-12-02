@@ -18,28 +18,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
-import com.swent.shifter.ui.events.EventBadge
 import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.EventTab
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.MyEventsViewModel
-import com.swent.shifter.ui.events.SampleMyEvents
-import com.swent.shifter.ui.events.components.EventCardAction
-import com.swent.shifter.ui.events.components.EventCardActionType
 import com.swent.shifter.ui.events.components.MyEventsLayout
-import com.swent.shifter.ui.theme.ShifterTheme
 
 /** [OrgaEventsContent] driven by [viewModel], which owns the cards and the selected tab. */
 @Composable
 fun OrgaEventsScreen(
     viewModel: MyEventsViewModel,
     avatarInitial: String,
-    onManageEvent: (EventCardUi) -> Unit,
+    onOpenEvent: (EventCardUi) -> Unit,
     onCreateEventClick: () -> Unit,
     onAvatarClick: () -> Unit,
 ) {
@@ -48,7 +42,7 @@ fun OrgaEventsScreen(
       state = state,
       avatarInitial = avatarInitial,
       onTabSelected = viewModel::selectTab,
-      onManageEvent = onManageEvent,
+      onOpenEvent = onOpenEvent,
       onCreateEventClick = onCreateEventClick,
       onAvatarClick = onAvatarClick,
       onRefresh = viewModel::refresh,
@@ -61,7 +55,7 @@ fun OrgaEventsContent(
     state: MyEventsUiState,
     avatarInitial: String,
     onTabSelected: (EventTab) -> Unit,
-    onManageEvent: (EventCardUi) -> Unit,
+    onOpenEvent: (EventCardUi) -> Unit,
     onCreateEventClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onRefresh: () -> Unit = {},
@@ -73,9 +67,9 @@ fun OrgaEventsContent(
       onTabSelected = onTabSelected,
       onAvatarClick = onAvatarClick,
       onRefresh = onRefresh,
-      cardAction = { card ->
-        EventCardAction(EventCardActionType.MANAGE_EVENT) { onManageEvent(card) }
-      },
+      // The organizer opens any of their events, past ones included, by tapping its card.
+      cardAction = { null },
+      cardOpen = { card -> { onOpenEvent(card) } },
       modifier = Modifier.testTag(MyEventsTestTags.ORGANIZER_SCREEN),
   ) {
     CreateEventButton(onCreateEventClick)
@@ -108,22 +102,4 @@ private fun BoxScope.CreateEventButton(onClick: () -> Unit) {
               .height(56.dp)
               .testTag(MyEventsTestTags.CREATE_EVENT_BUTTON),
   )
-}
-
-@Preview
-@Composable
-private fun OrgaEventsContentPreview() {
-  ShifterTheme {
-    OrgaEventsContent(
-        state =
-            MyEventsUiState(
-                upcoming = SampleMyEvents.organizer.filter { it.badge != EventBadge.ENDED }
-            ),
-        avatarInitial = "J",
-        onTabSelected = {},
-        onManageEvent = {},
-        onCreateEventClick = {},
-        onAvatarClick = {},
-    )
-  }
 }

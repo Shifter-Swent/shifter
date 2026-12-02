@@ -150,7 +150,7 @@ class MyEventsComponentsTest {
             avatarInitial = "J",
             onTabSelected = {},
             onAvatarClick = {},
-            cardAction = { EventCardAction(EventCardActionType.MANAGE_EVENT) {} },
+            cardAction = { EventCardAction(EventCardActionType.WITHDRAW) {} },
         ) {
           Text("Floating", Modifier.testTag("floating"))
         }
@@ -170,9 +170,7 @@ class MyEventsComponentsTest {
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).assertIsSelected()
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("past")).assertExists()
-    composeTestRule
-        .onNodeWithTag(MyEventsTestTags.eventAction("past"))
-        .assertTextEquals("Manage event")
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction("past")).assertTextEquals("Withdraw")
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("upcoming")).assertDoesNotExist()
     composeTestRule.onNodeWithTag("floating").assertIsDisplayed()
   }
@@ -245,7 +243,7 @@ class MyEventsComponentsTest {
         Column {
           EventCard(
               card("organizer", EventBadge.ONGOING).copy(footer = EventCardFooter.ORGANIZER),
-              EventCardAction(EventCardActionType.MANAGE_EVENT) {},
+              EventCardAction(EventCardActionType.WITHDRAW) {},
           )
           EventCard(
               card("pending", EventBadge.PENDING_APPROVAL)
@@ -259,7 +257,7 @@ class MyEventsComponentsTest {
     composeTestRule.onNodeWithText("Role: Organizer").assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.eventAction("organizer"))
-        .assertTextEquals("Manage event")
+        .assertTextEquals("Withdraw")
     composeTestRule.onNodeWithText("Awaiting organizer approval").assertIsDisplayed()
   }
 
