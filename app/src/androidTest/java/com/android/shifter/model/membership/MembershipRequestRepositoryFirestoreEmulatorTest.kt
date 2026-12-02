@@ -29,6 +29,8 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.toFirestoreMap
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.*
@@ -242,6 +244,47 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     signIn(organizer)
     assertEquals(listOf(one), repository.getMembershipRequestsByEId(first))
     assertTrue(repository.getMembershipRequestsByEId(event()).isEmpty())
+  }
+
+  @Test
+  fun observeMembershipRequestsByEId_emitsAgainWhenARequestIsDecidedThenRemoved() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    val statuses = mutableListOf<MembershipRequestStatus>()
+
+    // Rejects the request once the listener has emitted it, then deletes it, as a withdrawal does,
+    // once the listener has seen the rejection, and waits for the listener to see the list empty.
+    repository
+        .observeMembershipRequestsByEId(eventId)
+        .onEach { requests ->
+          val status = requests.singleOrNull()?.status ?: return@onEach
+          statuses += status
+          when (status) {
+            MembershipRequestStatus.PENDING -> repository.reject(eventId, volunteer.uid)
+            MembershipRequestStatus.REJECTED ->
+                FirestoreEmulatorAdmin.deleteDocument(requestRef(eventId, volunteer).path)
+            MembershipRequestStatus.ACCEPTED -> Unit
+          }
+        }
+        .first { it.isEmpty() }
+
+    assertEquals(
+        listOf(MembershipRequestStatus.PENDING, MembershipRequestStatus.REJECTED),
+        statuses.distinct(),
+    )
+  }
+
+  @Test
+  fun observeMembershipRequestsByEId_isDeniedToAVolunteer() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+
+    // Collects until the flow ends: the listener may first emit the request this client just wrote,
+    // from its local cache, before the server's refusal closes the flow.
+    val failure = runCatching { repository.observeMembershipRequestsByEId(eventId).collect {} }
+
+    assertDenied { failure.getOrThrow() }
   }
 
   @Test

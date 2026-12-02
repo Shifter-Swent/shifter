@@ -31,7 +31,10 @@ import com.swent.shifter.model.team.teamChangeOf
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -543,10 +546,20 @@ class MembershipRequestRepositoryFirestore(
 
   override suspend fun getMembershipRequestsByEId(eventId: String): List<MembershipRequest> =
       translatingErrors {
-        requests(eventId).get().await().documents.mapNotNull {
-          runCatching { it.toMembershipRequest() }
-              .getOrElse { e -> if (e is IllegalStateException) null else throw e }
-        }
+        requests(eventId).get().await().documents.toReadableRequests()
+      }
+
+  override fun observeMembershipRequestsByEId(eventId: String): Flow<List<MembershipRequest>> =
+      callbackFlow {
+        val registration =
+            requests(eventId).addSnapshotListener { snapshot, error ->
+              when {
+                error != null -> close(toRepositoryException(error))
+                snapshot != null -> trySend(snapshot.documents.toReadableRequests())
+              }
+            }
+        // Keeps the flow open while collected, then removes the listener so Firestore stops it.
+        awaitClose { registration.remove() }
       }
 
   override suspend fun getMembershipRequestsByUId(userId: String): Map<String, MembershipRequest> =
@@ -774,5 +787,14 @@ class MembershipRequestRepositoryFirestore(
         } catch (e: IllegalStateException) {
           throw MembershipRequestRepositoryException.Unknown(e)
         }
+
+    /**
+     * Maps the stored requests, leaving out one that does not match the schema, so one malformed
+     * document does not hide the others from the organizer.
+     */
+    private fun List<DocumentSnapshot>.toReadableRequests(): List<MembershipRequest> = mapNotNull {
+      runCatching { it.toMembershipRequest() }
+          .getOrElse { e -> if (e is IllegalStateException) null else throw e }
+    }
   }
 }

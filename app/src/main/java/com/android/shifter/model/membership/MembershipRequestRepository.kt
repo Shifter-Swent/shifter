@@ -2,6 +2,8 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.model.membership
 
+import kotlinx.coroutines.flow.Flow
+
 /**
  * Access to the requests volunteers send to join an event. ViewModels depend on this interface,
  * never on an implementation.
@@ -147,6 +149,14 @@ interface MembershipRequestRepository {
    * [MembershipRequestRepositoryException.Unavailable].
    */
   suspend fun getMembershipRequestsByEId(eventId: String): List<MembershipRequest>
+
+  /**
+   * Emits the requests [getMembershipRequestsByEId] returns, then again each time one is sent,
+   * decided, withdrawn or changed, so the organizer sees them without reloading. A request that
+   * cannot be read is left out the same way. A backend failure ends the flow with a
+   * [MembershipRequestRepositoryException].
+   */
+  fun observeMembershipRequestsByEId(eventId: String): Flow<List<MembershipRequest>>
 
   /**
    * Returns all requests from [userId] across events, keyed by the parent event ID, or an empty map

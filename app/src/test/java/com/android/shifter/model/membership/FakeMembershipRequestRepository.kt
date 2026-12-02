@@ -2,6 +2,8 @@
 package com.swent.shifter.model.membership
 
 import com.swent.shifter.model.team.TeamRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /**
  * In-memory [MembershipRequestRepository] for unit tests.
@@ -127,6 +129,12 @@ class FakeMembershipRequestRepository(
     failure?.let { throw it }
     return requests[eventId]?.values?.toList().orEmpty()
   }
+
+  /** Emits the requests of [eventId] once: this fake does not follow later changes. */
+  override fun observeMembershipRequestsByEId(eventId: String): Flow<List<MembershipRequest>> =
+      flow {
+        emit(getMembershipRequestsByEId(eventId))
+      }
 
   override suspend fun getMembershipRequestsByUId(userId: String): Map<String, MembershipRequest> {
     failure?.let { throw it }
