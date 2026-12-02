@@ -142,6 +142,17 @@ class MembershipRequestRepositoryFirestoreTest {
     verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
   }
 
+  /** One writer stands for all of them: they share the repository's signed-in user reading. */
+  @Test
+  fun accept_whenNobodyIsSignedIn_isNotAllowedWithoutReading() = runTest {
+    every { auth.currentUser } returns null
+
+    val thrown = runCatching { repository.accept("event", request.userId) }.exceptionOrNull()
+
+    assertTrue("Got $thrown", thrown is MembershipRequestRepositoryException.PermissionDenied)
+    verify(exactly = 0) { db.collection(any()) }
+  }
+
   @Test
   fun accept_atomicallyUpdatesStatusAndUnionsParticipantsAndTeamMembers() = runTest {
     // Firestore FieldValue uses identity equality, so verify the factory call and its result.
