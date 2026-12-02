@@ -38,6 +38,7 @@ import com.swent.shifter.ui.components.nowcard.NowState
 import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.planning.PlanningContent
+import com.swent.shifter.ui.planning.PlanningMission
 import com.swent.shifter.ui.planning.PlanningUiState
 import com.swent.shifter.ui.planning.PlanningViewModel
 import com.swent.shifter.ui.theme.shifterColors
@@ -148,13 +149,15 @@ fun VolunteerOverviewContent(
     val state = planning.now
     // Not known yet, or the missions failed to load: the Planning below says which.
     if (state != null) {
+      val checkInMission = planning.checkInMission(state)
       NowCard(
           state = state,
           now = now,
-          checkedInAt = planning.checkedInAt(state),
+          checkedInAt = checkInMission?.checkedInAt,
           notCheckedIn = (state as? NowState.Late)?.let { checkIn.whyNotCheckedIn(it.current) },
           onOpenMission = onOpenMission,
           onContact = onContact,
+          checkedInOnceBackOnline = checkInMission?.checkedInOnceBackOnline == true,
       )
     }
     // Called from here only, whether the card is shown or not, so the gate keeps its state (a
@@ -213,16 +216,16 @@ private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
 }
 
 /**
- * When the volunteer was checked in to the mission [state] is about, from the check-in records, so
- * a check-in by GPS or by a manager both count: the running mission, or the next one after an early
- * check-in.
+ * The Planning's mission [state] is about when the volunteer may be checked in to it, which tells
+ * when from the check-in records, so a check-in by GPS or by a manager both count: the running
+ * mission, or the next one after an early check-in.
  */
-private fun PlanningUiState.checkedInAt(state: NowState): Instant? {
+private fun PlanningUiState.checkInMission(state: NowState): PlanningMission? {
   val missionId =
       when (state) {
         is NowState.Ongoing -> state.current.id
         is NowState.Soon -> state.next.id
         else -> return null
       }
-  return missions.firstOrNull { it.id == missionId }?.checkedInAt
+  return missions.firstOrNull { it.id == missionId }
 }

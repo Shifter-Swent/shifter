@@ -6,6 +6,8 @@
     <string name="auto_check_in_not_allowed">The check-in was refused: ask your manager to check you in.</string>
     <string name="auto_check_in_offline">Could not reach the server. Check your connection.</string>
     <string name="auto_check_in_unexpected">Something went wrong with the automatic check-in.</string>
+    <!-- On a late mission, while the automatic check-in is paused offline -->
+    <string name="auto_check_in_waiting_for_connection">Waiting for the connection to check you in.</string>
     <!-- Under the now card, while the missions can no longer be followed: offline, or another failure -->
     <string name="auto_check_in_paused_offline">No connection: automatic check-in resumes on its own once you\'re back online.</string>
     <string name="auto_check_in_paused">Automatic check-in paused: it will try again.</string>

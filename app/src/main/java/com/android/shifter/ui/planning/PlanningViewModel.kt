@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.checkin.CheckIn
+import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.CheckInRepository
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.Mission
@@ -115,6 +116,13 @@ class PlanningViewModel(
 
   /** The load in progress, which follows the missions and their check-ins. */
   private var loading: Job? = null
+
+  /**
+   * The missions whose own check-in was seen waiting for the backend ([CheckIn.pending]), so that
+   * once confirmed it shows as sent once back online. Kept across loads, for as long as the
+   * ViewModel lives, and dropped with the check-in, e.g. when the backend refuses it.
+   */
+  private val checkInsSeenPending = mutableSetOf<String>()
 
   /**
    * What one load gives [nowStates]: its [missions] and the ids of the missions checked in to, each
@@ -300,6 +308,12 @@ class PlanningViewModel(
 
   private fun show(missions: List<Mission>, checkIns: List<CheckIn>) {
     val checkedInAt = checkIns.associate { it.missionId to it.checkedInAt }
+    checkInsSeenPending.retainAll(checkedInAt.keys)
+    checkIns
+        .filter { it.pending && it.method == CheckInMethod.SELF }
+        .forEach { checkInsSeenPending += it.missionId }
+    val onceBackOnline =
+        checkIns.filter { !it.pending && it.missionId in checkInsSeenPending }.map { it.missionId }
     _uiState.update {
       it.copy(
           missions =
@@ -312,6 +326,7 @@ class PlanningViewModel(
                     address = mission.location?.address,
                     checkedInAt = checkedInAt[mission.id],
                     description = mission.description,
+                    checkedInOnceBackOnline = mission.id in onceBackOnline,
                 )
               },
           isLoading = false,

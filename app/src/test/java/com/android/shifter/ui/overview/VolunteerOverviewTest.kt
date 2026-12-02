@@ -445,6 +445,54 @@ class VolunteerOverviewTest {
         .assertTextEquals(string(R.string.auto_check_in_paused))
   }
 
+  /** A mission that started 6 minutes ago, for a card in [NowState.Late] or [NowState.Ongoing]. */
+  private val startedMission = soonMission.copy(id = "started", startAt = noon.minusSeconds(6 * 60))
+
+  private fun planningOf(state: NowState, checkedInAt: Instant? = null) =
+      PlanningUiState(
+          missions =
+              listOf(
+                  PlanningMission(
+                      startedMission.id,
+                      startedMission.title,
+                      startedMission.startAt,
+                      startedMission.endAt,
+                      checkedInAt = checkedInAt,
+                      checkedInOnceBackOnline = checkedInAt != null,
+                  )
+              ),
+          isLoading = false,
+          now = state,
+      )
+
+  @Test
+  fun pausedOffline_onALateMission_saysItWaitsForTheConnection() {
+    showContent(
+        { planningOf(NowState.Late(startedMission, null)) },
+        location = LocationStatus.GRANTED,
+        paused = CheckInPause.OFFLINE,
+    )
+
+    compose
+        .onNodeWithTag(NowCardTestTags.REASON, useUnmergedTree = true)
+        .assertTextEquals(string(R.string.auto_check_in_waiting_for_connection))
+  }
+
+  @Test
+  fun checkInSentOnceBackOnline_isShownOnTheCard() {
+    val at = noon.minusSeconds(60)
+    showContent({ planningOf(NowState.Ongoing(startedMission, null), checkedInAt = at) })
+
+    val time = at.atZone(ZoneId.systemDefault())
+    compose
+        .onNodeWithText(
+            "Checked in automatically at %02d:%02d, once back online"
+                .format(time.hour, time.minute),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+  }
+
   @Test
   fun notPaused_showsNoNotice() {
     showContent({ PlanningUiState(isLoading = false) })

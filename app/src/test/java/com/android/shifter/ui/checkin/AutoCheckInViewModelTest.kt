@@ -510,7 +510,8 @@ class AutoCheckInViewModelTest {
     missions.failure = MissionRepositoryException.Unavailable()
     runCurrent()
 
-    assertNull(state.whyNotCheckedIn(mission))
+    // The reason recorded before is dropped; the pause gives its own (pausedOffline_* below).
+    assertNull(state.notCheckedIn[MissionKey(mission.eventId, mission.id)])
   }
 
   @Test
@@ -670,6 +671,88 @@ class AutoCheckInViewModelTest {
     runCurrent()
 
     assertEquals(CheckInPause.STOPPED, state.paused)
+  }
+
+  @Test
+  fun pausedOffline_isWhyAMissionWaits() = runTest {
+    val mission = addMission()
+    open()
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    assertEquals(NotCheckedIn.WAITING_FOR_CONNECTION, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun pausedOffline_withTheLocationOff_givesNoReason() = runTest {
+    val mission = addMission()
+    open()
+    location.setStatus(LocationStatus.LOCATION_OFF)
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    assertNull(state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun pausedStopped_givesNoReason() = runTest {
+    val mission = addMission()
+    open()
+
+    missions.failure = MissionRepositoryException.PermissionDenied()
+    runCurrent()
+
+    assertNull(state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun pausedOffline_keepsAReasonThatIsNotTheConnection() = runTest {
+    val mission = addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    // Firestore answers the next try from its cache, while still offline.
+    missions.fromCache = true
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(FAR)
+
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    assertEquals(NotCheckedIn.OUTSIDE_ZONE, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun pausedOffline_tellsAFailedCheckInAsWaiting() = runTest {
+    val mission = addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    missions.fromCache = true
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    checkIns.failure = CheckInRepositoryException.Unavailable()
+    moveTo(NEAR)
+
+    assertEquals(NotCheckedIn.WAITING_FOR_CONNECTION, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun backOnline_dropsTheWaitingReason() = runTest {
+    val mission = addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    moveTo(FAR)
+
+    assertNull(state.paused)
+    assertEquals(NotCheckedIn.OUTSIDE_ZONE, state.whyNotCheckedIn(mission))
   }
 
   @Test

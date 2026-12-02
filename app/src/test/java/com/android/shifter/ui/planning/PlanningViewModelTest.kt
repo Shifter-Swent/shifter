@@ -188,6 +188,55 @@ class PlanningViewModelTest {
     assertEquals(CHECKED_IN_AT, viewModel.uiState.value.missions.single().checkedInAt)
   }
 
+  /** Checks the volunteer in to [mission] offline: pending until [confirmation] completes. */
+  private fun TestScope.checkInOffline(mission: Mission, confirmation: CompletableDeferred<Unit>) {
+    checkIns.confirmation = confirmation
+    backgroundScope.launch {
+      runCatching { checkIns.checkIn(mission.eventId, mission.id, USER, CheckInMethod.SELF) }
+    }
+    runCurrent()
+  }
+
+  @Test
+  fun checkIn_confirmedOnceBackOnline_saysSo() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+    val confirmation = CompletableDeferred<Unit>()
+    checkInOffline(mission, confirmation)
+    assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+
+    confirmation.complete(Unit)
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+  }
+
+  @Test
+  fun checkIn_confirmedAtOnce_isNotSentOnceBackOnline() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+
+    checkIn(mission, CHECKED_IN_AT)
+
+    assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+  }
+
+  @Test
+  fun checkIn_refusedOnceBackOnline_isForgotten() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+    val confirmation = CompletableDeferred<Unit>()
+    checkInOffline(mission, confirmation)
+    confirmation.completeExceptionally(CheckInRepositoryException.AlreadyCheckedIn())
+    runCurrent()
+
+    // Checked in again later, confirmed at once.
+    checkIn(mission, CHECKED_IN_AT)
+
+    assertEquals(CHECKED_IN_AT, viewModel.uiState.value.missions.single().checkedInAt)
+    assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+  }
+
   @Test
   fun load_whenOffline_showsTheOfflineError() {
     missions.failure = MissionRepositoryException.Unavailable()
