@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- md_theme_dark_background, the window shows it before the app draws. -->
+    <color name="shifter_background">#FF151D27</color>
+</resources>
