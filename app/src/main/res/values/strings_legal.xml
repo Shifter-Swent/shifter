@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
+<resources>
+    <!-- The terms of use and the privacy policy (#682), shown in Settings and at sign-in (#684). -->
+    <string name="legal_privacy_policy">Privacy policy</string>
+    <string name="legal_privacy_policy_summary">What we collect, why, and your rights</string>
+    <string name="legal_terms_of_use">Terms of use</string>
+    <string name="legal_terms_of_use_summary">The rules of the chat, reports and blocking</string>
+    <string name="legal_opens_in_browser">open in the browser</string>
+    <string name="legal_cannot_open">No app on this phone can open the page.</string>
+</resources>

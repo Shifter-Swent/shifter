@@ -1,9 +1,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
@@ -43,6 +47,16 @@ class SettingsScreenTest {
   private val sharingChanges = mutableListOf<Boolean>()
   private val notificationChanges = mutableListOf<Pair<NotificationKind, Boolean>>()
 
+  /** The links the screen asked to open in the browser. */
+  private val openedLinks = mutableListOf<String>()
+
+  private val uriHandler =
+      object : UriHandler {
+        override fun openUri(uri: String) {
+          openedLinks += uri
+        }
+      }
+
   /** What the screen shows: a test changes it after [setScreen] to have the screen recompose. */
   private var state by mutableStateOf(SettingsUiState())
 
@@ -50,14 +64,16 @@ class SettingsScreenTest {
     state = initial
     composeTestRule.setContent {
       ShifterTheme {
-        SettingsScreen(
-            state = state,
-            onBack = { backClicks++ },
-            onChangeMode = { changeModeClicks++ },
-            onSignOut = { signOutClicks++ },
-            onLocationSharingChange = { sharingChanges += it },
-            onNotificationChange = { kind, enabled -> notificationChanges += kind to enabled },
-        )
+        CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+          SettingsScreen(
+              state = state,
+              onBack = { backClicks++ },
+              onChangeMode = { changeModeClicks++ },
+              onSignOut = { signOutClicks++ },
+              onLocationSharingChange = { sharingChanges += it },
+              onNotificationChange = { kind, enabled -> notificationChanges += kind to enabled },
+          )
+        }
       }
     }
   }
@@ -231,6 +247,27 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun about_opensThePrivacyPolicyAndTheTermsOfUse() {
+    setScreen()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_about_section).uppercase())
+        .performScrollTo()
+        .assertIsDisplayed()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.PRIVACY_POLICY)
+        .performScrollTo()
+        .performClick()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.TERMS_OF_USE)
+        .performScrollTo()
+        .performClick()
+
+    assertEquals(listOf(LegalPage.PRIVACY_POLICY.url, LegalPage.TERMS_OF_USE.url), openedLinks)
+    assertEquals(0, backClicks + signOutClicks + changeModeClicks)
+  }
+
+  @Test
   fun changeModeClick_callsOnChangeModeOnly() {
     setScreen()
 
@@ -244,9 +281,7 @@ class SettingsScreenTest {
   fun changeMode_offersTheOtherMode() {
     setScreen(SettingsUiState(mode = UserMode.ORGANIZER))
 
-    composeTestRule
-        .onNodeWithText(context.getString(R.string.settings_switch_to_volunteer))
-        .assertIsDisplayed()
+    text(R.string.settings_switch_to_volunteer).assertIsDisplayed()
   }
 
   @Test

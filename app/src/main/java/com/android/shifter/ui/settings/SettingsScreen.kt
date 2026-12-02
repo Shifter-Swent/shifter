@@ -55,6 +55,8 @@ import com.swent.shifter.model.notification.channelDescriptionArgs
 import com.swent.shifter.model.notification.channelName
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.legal.LegalPage
+import com.swent.shifter.ui.legal.LegalPageRow
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 
@@ -65,6 +67,8 @@ object SettingsScreenTestTags {
   const val LOCATION_SHARING_SWITCH = "SettingsLocationSharingSwitch"
   const val LOCATION_SHARING_NOTICE = "SettingsLocationSharingNotice"
   const val NOTIFICATIONS_NOTICE = "SettingsNotificationsNotice"
+  const val PRIVACY_POLICY = "SettingsPrivacyPolicy"
+  const val TERMS_OF_USE = "SettingsTermsOfUse"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -142,7 +146,8 @@ fun SettingsRoute(
 /**
  * Profile & Settings screen (Figma "Shifter · Settings"): the Notifications section, with one
  * switch per kind of notification of the mode, then the Privacy and location section, with the
- * location sharing switch, then the change of mode and the Sign out action.
+ * location sharing switch, then the About section, with the privacy policy and the terms of use,
+ * then the change of mode and the Sign out action.
  *
  * Stateless: the caller changes the mode, signs the user out and navigates, and saves the switches.
  */
@@ -171,6 +176,7 @@ fun SettingsScreen(
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange)
+      AboutSection()
       ChangeModeButton(mode = state.mode, enabled = !state.changingMode, onClick = onChangeMode)
       // Signing out while a change of location sharing is saved would make its remaining reads
       // fail before anything is written, with the error shown on a screen already left. Waiting is
@@ -410,6 +416,29 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
         enabled = state.locationSharing != null && !state.savingLocationSharing,
         modifier = Modifier.testTag(SettingsScreenTestTags.LOCATION_SHARING_SWITCH),
     )
+  }
+}
+
+/**
+ * Figma "Settings section" About: the privacy policy and the terms of use, opened in the browser.
+ */
+@Composable
+private fun AboutSection() {
+  SettingsSection(stringResource(R.string.settings_about_section)) {
+    SettingsCard {
+      LegalPageRow(
+          LegalPage.PRIVACY_POLICY,
+          modifier = Modifier.testTag(SettingsScreenTestTags.PRIVACY_POLICY),
+      )
+      HorizontalDivider(
+          modifier = Modifier.padding(horizontal = 14.dp),
+          color = MaterialTheme.colorScheme.outlineVariant,
+      )
+      LegalPageRow(
+          LegalPage.TERMS_OF_USE,
+          modifier = Modifier.testTag(SettingsScreenTestTags.TERMS_OF_USE),
+      )
+    }
   }
 }
 
