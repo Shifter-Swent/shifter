@@ -68,7 +68,9 @@ class TeamFirestoreMapperTest {
   fun tearDown() = emulatorTest {
     step("cleanup") {
       createdTeamIds.forEach { teams.document(it).delete().await() }
-      // After its teams: once the event is gone, the rules refuse to delete them.
+      // After its teams: once the event is gone, the rules refuse to delete them. Marked first, as
+      // the deletion of an event must be (#799).
+      event.update("deleting", true).await()
       event.delete().await()
     }
     createdTeamIds.clear()

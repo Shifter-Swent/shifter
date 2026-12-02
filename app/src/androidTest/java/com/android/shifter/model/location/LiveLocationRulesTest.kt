@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -336,6 +337,8 @@ class LiveLocationRulesTest {
     locationRef(volunteer).set(location()).await()
 
     signIn(organizer)
+    // Marked first, as the deletion of an event must be (#799).
+    db.collection(EVENTS).document(eventId).update("deleting", true).await()
     db.collection(EVENTS).document(eventId).delete().await()
     // Deleting a document leaves its subcollections behind, so the team and the position are both
     // still stored under an event that is gone.

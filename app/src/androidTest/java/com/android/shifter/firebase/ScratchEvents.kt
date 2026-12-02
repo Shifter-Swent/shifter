@@ -16,7 +16,8 @@ import kotlinx.coroutines.tasks.await
  * the event's other fields. The shift rules also read its period.
  *
  * Delete the event after its subcollection documents: once it is gone, nobody is its organizer and
- * the rules refuse to delete what is left under it.
+ * the rules refuse to delete what is left under it. Delete it with [delete], which marks it first,
+ * as the rules require (#799).
  */
 object ScratchEvents {
 
@@ -36,6 +37,20 @@ object ScratchEvents {
         .await()
     return event
   }
+
+  /**
+   * Deletes [document], as the signed-in organizer. An event is marked as being deleted first: the
+   * rules only let its organizer delete it once marked (#799). Any other document is just deleted.
+   */
+  suspend fun delete(document: DocumentReference) {
+    if (document.parent.id == EventSchema.COLLECTION) {
+      document.update(DELETING, true).await()
+    }
+    document.delete().await()
+  }
+
+  /** The field that marks an event as being deleted, which only the rules read so far. */
+  private const val DELETING = "deleting"
 
   /** The title of every scratch event, unless [create] is given another. */
   private const val TITLE = "Scratch event"

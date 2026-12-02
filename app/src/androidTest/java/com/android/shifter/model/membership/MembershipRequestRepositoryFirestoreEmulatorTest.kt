@@ -438,6 +438,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     assertDenied { event.update("organizerId", other.uid).await() }
     event.update("title", "Updated title").await()
     assertEquals("Updated title", event.get(Source.SERVER).await().getString("title"))
+    // Marked first, as the deletion of an event must be (#799).
+    event.update("deleting", true).await()
     event.delete().await()
   }
 
