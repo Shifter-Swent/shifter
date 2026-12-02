@@ -50,7 +50,10 @@ class PlanningViewModelTest {
   // Its clock lets a mission of START be changed, as before it starts.
   private val missions =
       FakeMissionRepository(Clock.fixed(START.minus(Duration.ofHours(1)), ZoneOffset.UTC))
-  private val checkIns = FakeCheckInRepository(currentUserId = USER)
+  /** The time the fake backend gives a check-in it records or confirms. */
+  private var backendTime: Instant = START
+
+  private val checkIns = FakeCheckInRepository(currentUserId = USER, clock = { backendTime })
   private val events = FakeEventRepository()
 
   private val clock = FakeMinuteClock(START.minus(Duration.ofHours(1)))
@@ -188,7 +191,7 @@ class PlanningViewModelTest {
     assertEquals(CHECKED_IN_AT, viewModel.uiState.value.missions.single().checkedInAt)
   }
 
-  /** Checks the volunteer in to [mission] offline: pending until [confirmation] completes. */
+  /** Checks the volunteer in to [mission], pending until [confirmation] completes. */
   private fun TestScope.checkInOffline(mission: Mission, confirmation: CompletableDeferred<Unit>) {
     checkIns.confirmation = confirmation
     backgroundScope.launch {
@@ -205,10 +208,26 @@ class PlanningViewModelTest {
     checkInOffline(mission, confirmation)
     assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
 
+    backendTime = START + PlanningViewModel.SENT_LATE_AFTER + Duration.ofSeconds(1)
     confirmation.complete(Unit)
     runCurrent()
 
     assertTrue(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
+  }
+
+  @Test
+  fun checkIn_pendingThenConfirmedSoonAfter_isNotSentOnceBackOnline() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+    val confirmation = CompletableDeferred<Unit>()
+    // Online too, Firestore shows the write before the backend confirms it.
+    checkInOffline(mission, confirmation)
+
+    backendTime = START.plusMillis(300)
+    confirmation.complete(Unit)
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.missions.single().checkedInOnceBackOnline)
   }
 
   @Test

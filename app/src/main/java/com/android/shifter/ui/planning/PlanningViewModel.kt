@@ -18,6 +18,7 @@ import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.model.time.runsOnEventDay
 import com.swent.shifter.ui.components.nowcard.NowState
 import com.swent.shifter.ui.components.nowcard.nowStates
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -118,11 +119,13 @@ class PlanningViewModel(
   private var loading: Job? = null
 
   /**
-   * The missions whose own check-in was seen waiting for the backend ([CheckIn.pending]), so that
-   * once confirmed it shows as sent once back online. Kept across loads, for as long as the
-   * ViewModel lives, and dropped with the check-in, e.g. when the backend refuses it.
+   * When each mission's own check-in was written, as estimated while it was seen waiting for the
+   * backend ([CheckIn.pending]). Firestore shows every write before the backend confirms it, online
+   * too, so it is the confirmation coming [SENT_LATE_AFTER] later that tells a check-in sent once
+   * back online. Kept across loads, for as long as the ViewModel lives, and dropped with the
+   * check-in, e.g. when the backend refuses it.
    */
-  private val checkInsSeenPending = mutableSetOf<String>()
+  private val checkInsWrittenAt = mutableMapOf<String, Instant>()
 
   /**
    * What one load gives [nowStates]: its [missions] and the ids of the missions checked in to, each
@@ -308,12 +311,19 @@ class PlanningViewModel(
 
   private fun show(missions: List<Mission>, checkIns: List<CheckIn>) {
     val checkedInAt = checkIns.associate { it.missionId to it.checkedInAt }
-    checkInsSeenPending.retainAll(checkedInAt.keys)
+    checkInsWrittenAt.keys.retainAll(checkedInAt.keys)
     checkIns
         .filter { it.pending && it.method == CheckInMethod.SELF }
-        .forEach { checkInsSeenPending += it.missionId }
+        .forEach { checkInsWrittenAt.putIfAbsent(it.missionId, it.checkedInAt) }
     val onceBackOnline =
-        checkIns.filter { !it.pending && it.missionId in checkInsSeenPending }.map { it.missionId }
+        checkIns
+            .filter { checkIn ->
+              val writtenAt = checkInsWrittenAt[checkIn.missionId]
+              !checkIn.pending &&
+                  writtenAt != null &&
+                  Duration.between(writtenAt, checkIn.checkedInAt) > SENT_LATE_AFTER
+            }
+            .map { it.missionId }
     _uiState.update {
       it.copy(
           missions =
@@ -337,6 +347,13 @@ class PlanningViewModel(
   companion object {
     /** How long the missions wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
+
+    /**
+     * How much later than its writing the backend must confirm a check-in for it to have waited for
+     * the connection: as long as the automatic check-in waits for a write before calling it offline
+     * (`AutoCheckInViewModel.CHECK_IN_TIMEOUT_MILLIS`). Online, it is confirmed within a second.
+     */
+    val SENT_LATE_AFTER: Duration = Duration.ofSeconds(10)
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
