@@ -9,6 +9,7 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.firebase.FirestoreEmulator
@@ -31,8 +32,8 @@ import org.junit.runner.RunWith
  * The `firestore.rules` of the account deletion state, written with the raw SDK so they are checked
  * on their own, whatever a repository does.
  *
- * Starting a deletion is three writes â€” the private profile deleted, the public one turned into a
- * tombstone, the administrative request created â€” and the rules make them inseparable: each one
+ * Starting a deletion is three writes — the private profile deleted, the public one turned into a
+ * tombstone, the administrative request created — and the rules make them inseparable: each one
  * demands the other two in the same commit, so no subset of them ever lands. Once the tombstone is
  * stored the deletion cannot be taken back, and the uid opens no profile, no event and no
  * application again.
@@ -437,6 +438,45 @@ class AccountDeletionRulesTest {
     }
 
     checkIn.set(checkInFields(user)).await()
+  }
+
+  /**
+   * The participants of an event hold the uids of its accepted volunteers, and nobody but their
+   * organizer reads them. A uid giving up its identity still takes itself out of that list, and out
+   * of nothing when it is not on it, so an event it only reaches through a mission, or a sweep that
+   * runs again, is not refused. It may touch no other participant, and only with the tombstone.
+   */
+  @Test
+  fun tombstonedUser_takesOnlyItselfOffTheParticipants() = emulatorTest {
+    // The organizer of the event is `other`: this is the volunteer's own write.
+    signIn(user)
+    val eventId = recruitingEvent()
+    val roster = participantsRef(eventId)
+    FirestoreEmulatorAdmin.createDocument(roster.path, mapOf(PARTICIPANT_IDS to listOf(other.uid)))
+
+    // Without the tombstone, even taking out nothing is refused.
+    assertDenied { roster.update(PARTICIPANT_IDS, FieldValue.arrayRemove(user.uid)).await() }
+    deletionBatch(user).commit().await()
+    for (next in
+        listOf(
+            listOf(other.uid, user.uid),
+            listOf<String>(),
+            listOf(other.uid, other.uid),
+        )) {
+      assertDenied { roster.update(PARTICIPANT_IDS, next).await() }
+    }
+    roster.update(PARTICIPANT_IDS, FieldValue.arrayRemove(user.uid)).await()
+    FirestoreEmulatorAdmin.deleteDocument(roster.path)
+    // No document at all: only the empty list, and only under an event that exists.
+    assertDenied { roster.set(mapOf(PARTICIPANT_IDS to listOf(other.uid))).await() }
+    assertDenied {
+      participantsRef("no-such-event").set(mapOf(PARTICIPANT_IDS to emptyList<String>())).await()
+    }
+    roster
+        .set(mapOf(PARTICIPANT_IDS to FieldValue.arrayRemove(user.uid)), SetOptions.merge())
+        .await()
+
+    assertEquals(emptyList<String>(), stored(roster))
   }
 
   /**
