@@ -66,7 +66,8 @@ class TeamChatViewModelTest {
       text: String,
       announcement: Boolean = false,
       channel: ChatChannelId = CHANNEL,
-  ) = chat.add(channel, ChatMessage(id, from, text, SENT_AT, announcement = announcement))
+      sentAt: Instant = SENT_AT,
+  ) = chat.add(channel, ChatMessage(id, from, text, sentAt, announcement = announcement))
 
   @Test
   fun generalChannel_showsAndSendsItsOwnMessages() = runTest {
@@ -384,6 +385,56 @@ class TeamChatViewModelTest {
     assertEquals("", state.draft)
     assertFalse(state.sendFailed)
     assertTrue(state.messages.single().isPending)
+  }
+
+  @Test
+  fun send_notConfirmedInTime_showsTheMessageAsSentOnceDelivered() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    // The connection is back: the backend gets the message it still had queued.
+    chat.confirmPending()
+
+    val state = viewModel.uiState.value
+    assertEquals("", state.draft)
+    assertFalse(state.messages.single().isPending)
+  }
+
+  @Test
+  fun send_deliveredAfterGivingUp_doesNotComeBackAsPending() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+    chat.confirmPending()
+
+    // Newer than the message, sent a minute after SENT_AT, and enough that the channel stops
+    // listing it.
+    val later = SENT_AT.plusSeconds(120)
+    repeat(ChatRules.MAX_MESSAGES) { receive("new-$it", OTHER, "Hello", sentAt = later) }
+
+    val messages = viewModel.uiState.value.messages
+    assertEquals(ChatRules.MAX_MESSAGES, messages.size)
+    assertTrue(messages.none { it.isPending })
+  }
+
+  @Test
+  fun load_withAMessageStillQueued_showsItPendingUntilDelivered() = runTest {
+    // Sent offline before the channel was opened again, and still queued.
+    chat.add(CHANNEL, ChatMessage("1", ME, "On my way", SENT_AT, pending = true))
+    val viewModel = viewModel()
+
+    assertTrue(viewModel.uiState.value.messages.single().isPending)
+
+    chat.confirmPending()
+
+    assertFalse(viewModel.uiState.value.messages.single().isPending)
   }
 
   @Test

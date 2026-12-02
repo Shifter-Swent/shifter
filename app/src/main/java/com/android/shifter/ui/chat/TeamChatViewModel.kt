@@ -93,14 +93,17 @@ data class TeamChatUiState(
  * Shows the chat [channel] in real time, a team's or one of the event's, with the senders' names,
  * and sends the user's messages.
  *
- * A message sent stays pending until [ChatRepository.send] returns, i.e. until the server has
- * confirmed it. Offline, the repository already lists it: that message is the one shown as pending.
+ * A message is shown pending until the server has confirmed it, as [ChatMessage.pending] says once
+ * the channel lists it, even for one queued before the channel was opened. Until the channel lists
+ * it, a message sent is shown from what was sent.
  *
  * When [ChatRepository.send] gives up with [ChatRepositoryException.Unavailable], the message is
  * not confirmed but still queued, and the backend sends it once the connection is back: it stays
- * pending and its text is not given back, since sending it again would post it twice. Any other
- * failure means it was not sent: its text goes back into the draft, as an announcement if it was
- * one, so a refused announcement is never posted as a normal message without the user seeing it.
+ * pending until the channel lists it confirmed, and its text is not given back, since sending it
+ * again would post it twice. If the backend refuses it once online, such as from someone removed
+ * from the team meanwhile, it is never listed and stays pending (#860). Any other failure means it
+ * was not sent: its text goes back into the draft, as an announcement if it was one, so a refused
+ * announcement is never posted as a normal message without the user seeing it.
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
@@ -156,6 +159,10 @@ class TeamChatViewModel(
       try {
         chatRepository.messages(channel).collect { messages ->
           received = messages
+          // A message the backend confirmed is sent, even after send gave up waiting. Kept, it
+          // would show up again as being sent once the channel only lists newer messages.
+          val listed = listed(currentUserId())
+          sending = sending.filterNot { listed[it]?.pending == false }
           show(isLoading = false)
           loadNames(messages)
         }
@@ -209,7 +216,8 @@ class TeamChatViewModel(
       } catch (e: CancellationException) {
         throw e
       } catch (e: ChatRepositoryException.Unavailable) {
-        // Not confirmed, but still queued: it stays pending and is not offered to be sent again.
+        // Not confirmed, but still queued: it stays pending until the channel lists it confirmed,
+        // and is not offered to be sent again.
         return@launch
       } catch (e: Exception) {
         giveBack(message, refused = announcement && e is ChatRepositoryException.NotAllowed)
@@ -287,18 +295,33 @@ class TeamChatViewModel(
     }
   }
 
+  /**
+   * The message of the channel that each message being sent stands for, once the channel lists it:
+   * the first new one of [me] with the same text and kind, each listed message standing for one at
+   * most.
+   */
+  private fun listed(me: String?): Map<Sending, ChatMessage> {
+    val waiting = sending.toMutableList()
+    return buildMap {
+      for (message in received) {
+        if (message.senderId != me) continue
+        val match =
+            waiting.firstOrNull {
+              it.text == message.text &&
+                  it.announcement == message.announcement &&
+                  message.id !in it.knownIds
+            } ?: continue
+        waiting -= match
+        put(match, message)
+      }
+    }
+  }
+
   private fun show(isLoading: Boolean = _uiState.value.isLoading) {
     val me = currentUserId()
-    val waiting = sending.toMutableList()
+    val listed = listed(me)
     val items = received.map { message ->
       val mine = message.senderId == me
-      val match = waiting.firstOrNull {
-        mine &&
-            it.text == message.text &&
-            it.announcement == message.announcement &&
-            message.id !in it.knownIds
-      }
-      if (match != null) waiting -= match
       ChatMessageItem(
           id = message.id,
           text = message.text,
@@ -306,23 +329,27 @@ class TeamChatViewModel(
           senderName = names[message.senderId],
           sentAt = message.sentAt,
           isMine = mine,
-          isPending = match != null,
+          // As the backend says: still queued, also after send gave up or from a previous visit.
+          isPending = mine && message.pending,
           isAnnouncement = message.announcement,
       )
     }
     // The messages being sent that the channel does not list yet.
-    val notListed = waiting.map {
-      ChatMessageItem(
-          id = "sending_${it.localId}",
-          text = it.text,
-          senderId = me.orEmpty(),
-          senderName = me?.let { uid -> names[uid] },
-          sentAt = null,
-          isMine = true,
-          isPending = true,
-          isAnnouncement = it.announcement,
-      )
-    }
+    val notListed =
+        sending
+            .filter { it !in listed }
+            .map {
+              ChatMessageItem(
+                  id = "sending_${it.localId}",
+                  text = it.text,
+                  senderId = me.orEmpty(),
+                  senderName = me?.let { uid -> names[uid] },
+                  sentAt = null,
+                  isMine = true,
+                  isPending = true,
+                  isAnnouncement = it.announcement,
+              )
+            }
     _uiState.update { it.copy(messages = items + notListed, isLoading = isLoading) }
   }
 
