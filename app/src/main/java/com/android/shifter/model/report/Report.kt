@@ -7,13 +7,13 @@ import java.time.Instant
 
 /**
  * A report a user made of what someone else posted in an event, for the event's organizer to
- * handle. Only the open reports are read: once handled, a report leaves the organizer's list.
+ * handle. Handling a report deletes it, so every report read is still open.
  *
  * The model stays free of Firebase types so it can be used by ViewModels and tested without a
  * backend.
  *
- * @property id the report's id, unique in its event. A user reports a subject only once, so two
- *   reports of the same subject are always by two different people.
+ * @property id the report's id, unique in its event. A user reports a subject only once until it is
+ *   handled, so two open reports of the same subject are always by two different people.
  * @property subject what is reported, as it was when it was reported.
  * @property reporterId id of the user who made the report.
  * @property reason why it was reported.

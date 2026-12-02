@@ -5,7 +5,8 @@ import com.swent.shifter.model.chat.ChannelKind
 
 /**
  * Names of the reports subcollection of each `/events/{eventId}` document and of every field of a
- * report. The event is carried by the path, and the subject is copied into the report.
+ * report. The event is carried by the path, and the subject is copied into the report. A report has
+ * no status: the organizer handles it by deleting it.
  */
 internal object ReportSchema {
   const val COLLECTION = "reports"
@@ -29,14 +30,5 @@ internal object ReportSchema {
   /** Absent when the reporter added nothing. */
   const val DETAILS = "details"
 
-  /** [OPEN], then [HANDLED] once the organizer dealt with it. */
-  const val STATUS = "status"
-
   const val CREATED_AT = "createdAt"
-
-  /** Absent until the report is handled. */
-  const val HANDLED_AT = "handledAt"
-
-  const val OPEN = "OPEN"
-  const val HANDLED = "HANDLED"
 }

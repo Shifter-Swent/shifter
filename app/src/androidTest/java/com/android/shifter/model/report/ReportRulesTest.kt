@@ -15,6 +15,7 @@ import com.swent.shifter.model.report.ReportScene.Companion.signIn
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -57,7 +58,7 @@ class ReportRulesTest {
     assertEquals(scene.member.uid, stored.getString(ReportSchema.REPORTER_ID))
     assertEquals("Sells tickets", stored.getString(ReportSchema.DETAILS))
     assertTrue(stored.get(ReportSchema.CREATED_AT) is Timestamp)
-    assertEquals(listOf(ref.id), openReports().get(Source.SERVER).await().documents.map { it.id })
+    assertEquals(listOf(ref.id), reports().get(Source.SERVER).await().documents.map { it.id })
   }
 
   @Test
@@ -167,7 +168,6 @@ class ReportRulesTest {
         mapOf(
             "unknown reason" to base + (ReportSchema.REASON to "IMPERSONATION"),
             "no reason" to base - ReportSchema.REASON,
-            "handled already" to base + (ReportSchema.STATUS to ReportSchema.HANDLED),
             "the phone's time" to base + (ReportSchema.CREATED_AT to Timestamp.now()),
             "extra field" to base + ("priority" to "high"),
             "empty details" to base + (ReportSchema.DETAILS to ""),
@@ -214,7 +214,7 @@ class ReportRulesTest {
     for (user in listOf(scene.member, scene.manager, scene.otherTeamMember, scene.outsider)) {
       signIn(user)
       assertDenied { ref.get(Source.SERVER).await() }
-      assertDenied { openReports().get(Source.SERVER).await() }
+      assertDenied { reports().get(Source.SERVER).await() }
     }
 
     signIn(scene.organizer)
@@ -222,64 +222,53 @@ class ReportRulesTest {
   }
 
   @Test
-  fun handle_byTheOrganizer_closesTheReport_evenTwice() = emulatorTest {
+  fun handle_byTheOrganizer_deletesTheReport_evenTwice() = emulatorTest {
     val ref = reportedByMember()
     signIn(scene.organizer)
 
-    ref.update(handled()).await()
-    ref.update(handled()).await()
+    ref.delete().await()
+    ref.delete().await()
 
-    val stored = ref.get(Source.SERVER).await()
-    assertEquals(ReportSchema.HANDLED, stored.getString(ReportSchema.STATUS))
-    assertTrue(stored.get(ReportSchema.HANDLED_AT) is Timestamp)
-    assertEquals(
-        emptyList<String>(),
-        openReports().get(Source.SERVER).await().documents.map { it.id },
-    )
+    assertFalse(ref.get(Source.SERVER).await().exists())
+    assertEquals(emptyList<String>(), reports().get(Source.SERVER).await().documents.map { it.id })
   }
 
   @Test
   fun handle_byAnyoneButTheOrganizer_isDenied() = emulatorTest {
     val ref = reportedByMember()
 
+    // Not even the reporter takes their report back.
     for (user in listOf(scene.member, scene.manager)) {
-      signIn(user)
-      assertDenied { ref.update(handled()).await() }
-    }
-
-    signIn(scene.organizer)
-    ref.update(handled()).await()
-  }
-
-  @Test
-  fun handle_changingAnythingButItsStatusAndTime_isDenied() = emulatorTest {
-    val ref = reportedByMember()
-    signIn(scene.organizer)
-
-    assertDenied("the phone's time") {
-      ref.update(handled() + (ReportSchema.HANDLED_AT to Timestamp.now())).await()
-    }
-    assertDenied("still open") {
-      ref.update(handled() + (ReportSchema.STATUS to ReportSchema.OPEN)).await()
-    }
-    // The member reported it as SPAM: writing the same value again changes nothing.
-    assertDenied("another reason") {
-      ref.update(handled() + (ReportSchema.REASON to "HARASSMENT")).await()
-    }
-    assertDenied("another text") { ref.update(handled() + (ReportSchema.TEXT to "Hi")).await() }
-
-    ref.update(handled()).await()
-    assertDenied("reopened") { ref.update(mapOf(ReportSchema.STATUS to ReportSchema.OPEN)).await() }
-  }
-
-  @Test
-  fun delete_byAnyone_isDenied() = emulatorTest {
-    val ref = reportedByMember()
-
-    for (user in listOf(scene.member, scene.organizer)) {
       signIn(user)
       assertDenied { ref.delete().await() }
     }
+
+    signIn(scene.organizer)
+    ref.delete().await()
+  }
+
+  @Test
+  fun update_evenByTheOrganizer_isDenied() = emulatorTest {
+    val ref = reportedByMember()
+    signIn(scene.organizer)
+
+    assertDenied("another reason") { ref.update(ReportSchema.REASON, "HARASSMENT").await() }
+    assertDenied("a status") { ref.update("status", "HANDLED").await() }
+
+    ref.delete().await()
+  }
+
+  @Test
+  fun create_afterTheReportWasHandled_isAllowedAgain() = emulatorTest {
+    val ref = reportedByMember()
+    signIn(scene.organizer)
+    ref.delete().await()
+
+    signIn(scene.member)
+    ref.set(report(scene.teamMessage, scene.member)).await()
+
+    signIn(scene.organizer)
+    assertTrue(ref.get(Source.SERVER).await().exists())
   }
 
   /** The member reports the team's message, which also shows they can, and returns the report. */
@@ -294,12 +283,9 @@ class ReportRulesTest {
   private fun reportRef(message: ReportSubject.Message, reporter: ReportTestUser) =
       db.document(scene.reportPath("${message.messageId}_${reporter.uid}"))
 
-  /** The query the organizer's list is read with. */
-  private fun openReports() =
-      db.collection("events")
-          .document(scene.eventId)
-          .collection(ReportSchema.COLLECTION)
-          .whereEqualTo(ReportSchema.STATUS, ReportSchema.OPEN)
+  /** The organizer's list: every report of the event, as a handled one is deleted. */
+  private fun reports() =
+      db.collection("events").document(scene.eventId).collection(ReportSchema.COLLECTION)
 
   /** A new report of [message] by [reporter] as the rules require it, with no details. */
   private fun report(message: ReportSubject.Message, reporter: ReportTestUser): Map<String, Any> =
@@ -318,15 +304,8 @@ class ReportRulesTest {
         put(ReportSchema.TEXT, message.text)
         put(ReportSchema.SENT_AT, timestampOf(message))
         put(ReportSchema.REASON, "SPAM")
-        put(ReportSchema.STATUS, ReportSchema.OPEN)
         put(ReportSchema.CREATED_AT, FieldValue.serverTimestamp())
       }
-
-  private fun handled(): Map<String, Any> =
-      mapOf(
-          ReportSchema.STATUS to ReportSchema.HANDLED,
-          ReportSchema.HANDLED_AT to FieldValue.serverTimestamp(),
-      )
 
   private fun timestampOf(message: ReportSubject.Message, plusSeconds: Long = 0) =
       Timestamp(message.sentAt.epochSecond + plusSeconds, message.sentAt.nano)
