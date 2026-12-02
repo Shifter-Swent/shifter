@@ -57,9 +57,16 @@ fun LocationPermissionGate(
     rationale = activity.preciseRationale()
     currentOnRefreshStatus()
   }
+  // Whether the dialog was shown with only the approximate location granted: the card tries it
+  // once before sending the user to the settings, as Android does not say whether it still shows.
+  // Saved, so a recomposition or a rotation while the dialog is open keeps what it was asked for.
+  var askingForPrecise by rememberSaveable { mutableStateOf(false) }
+  var preciseRequested by rememberSaveable { mutableStateOf(false) }
   val launcher =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         requested = true
+        // Set once answered, so the card does not offer the settings while the dialog is open.
+        preciseRequested = preciseRequested || askingForPrecise
         readPermissions()
       }
   LifecycleResumeEffect(Unit) {
@@ -73,11 +80,13 @@ fun LocationPermissionGate(
           requested = requested,
           shouldShowRationale = rationale,
           approximateGranted = approximateGranted,
+          preciseRequested = preciseRequested,
       )
   LocationPermissionCard(
       access = access,
       // Android 12+ ignores a request for the precise location without the approximate one.
       onRequest = {
+        askingForPrecise = approximateGranted
         launcher.launch(
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,

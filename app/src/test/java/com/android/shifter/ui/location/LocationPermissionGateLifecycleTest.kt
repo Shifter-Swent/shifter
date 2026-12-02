@@ -109,4 +109,27 @@ class LocationPermissionGateLifecycleTest {
 
     compose.onNodeWithText("Open settings").assertIsDisplayed()
   }
+
+  @Test
+  fun request_approximateChosen_offersThePreciseDialog() {
+    setContent()
+
+    // "Approximate" in the first dialog: no rationale, but Android still asks for the precise one.
+    inTheDialog = { shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION) }
+    compose.onNodeWithText("Allow location").performClick()
+
+    compose.onNodeWithText("Allow precise location").assertIsDisplayed()
+  }
+
+  @Test
+  fun request_keepingTheApproximateLocation_opensTheSettingsNext() {
+    shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    setContent()
+    compose.onNodeWithText("Allow precise location").assertIsDisplayed()
+
+    // "Keep approximate location" in the dialog for the precise one.
+    compose.onNodeWithText("Allow precise location").performClick()
+
+    compose.onNodeWithText("Open settings").assertIsDisplayed()
+  }
 }

@@ -48,14 +48,43 @@ class LocationAccessTest {
   }
 
   @Test
-  fun locationAccess_withOnlyTheApproximateLocationAndNoDialog_isApproximateOnlyForGood() {
+  fun locationAccess_withPreciseNeverAsked_isApproximateOnly() {
+    // Without a rationale after "Approximate", Android still shows the dialog for the precise one.
     assertEquals(
-        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
+        LocationAccess.APPROXIMATE_ONLY,
         access(LocationStatus.DENIED, requested = false, rationale = false, approximate = true),
     )
     assertEquals(
-        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
+        LocationAccess.APPROXIMATE_ONLY,
         access(LocationStatus.DENIED, requested = true, rationale = false, approximate = true),
+    )
+  }
+
+  @Test
+  fun locationAccess_withPreciseAskedAndNoDialog_isApproximateOnlyForGood() {
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
+        access(
+            LocationStatus.DENIED,
+            requested = true,
+            rationale = false,
+            approximate = true,
+            precise = true,
+        ),
+    )
+  }
+
+  @Test
+  fun locationAccess_withPreciseAskedAndADialog_isApproximateOnly() {
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY,
+        access(
+            LocationStatus.DENIED,
+            requested = true,
+            rationale = true,
+            approximate = true,
+            precise = true,
+        ),
     )
   }
 
@@ -72,5 +101,6 @@ class LocationAccessTest {
       requested: Boolean,
       rationale: Boolean = false,
       approximate: Boolean = false,
-  ) = locationAccess(status, requested, rationale, approximate)
+      precise: Boolean = false,
+  ) = locationAccess(status, requested, rationale, approximate, precise)
 }
