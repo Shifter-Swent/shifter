@@ -176,6 +176,8 @@ class ReportRulesTest {
                 base + (ReportSchema.DETAILS to "a".repeat(ReportRules.MAX_DETAILS_LENGTH + 1)),
             "details not text" to base + (ReportSchema.DETAILS to 42),
             "no team" to base - ReportSchema.TEAM_ID,
+            "a slash in the team" to base + (ReportSchema.TEAM_ID to "team-1/x"),
+            "a slash after a line break" to base + (ReportSchema.TEAM_ID to "team-1\n/x"),
             "unknown channel" to base + (ReportSchema.CHANNEL to "DIRECT"),
         )
     for ((case, fields) in invalid) {
@@ -192,6 +194,18 @@ class ReportRulesTest {
     signIn(member)
     val longest = "a".repeat(ReportRules.MAX_DETAILS_LENGTH)
     reportRef(message, member).set(base + (ReportSchema.DETAILS to longest)).await()
+  }
+
+  @Test
+  fun create_inATeamBeingDeleted_isDenied() = emulatorTest {
+    // The same report is allowed until the team is marked.
+    val ref = reportedByMember()
+    signIn(scene.organizer)
+    ref.delete().await()
+    scene.markTeamBeingDeleted()
+
+    signIn(scene.member)
+    assertDenied { ref.set(report(scene.teamMessage, scene.member)).await() }
   }
 
   @Test

@@ -52,6 +52,16 @@ private constructor(
     FirestoreEmulatorAdmin.createDocument(path, fields)
   }
 
+  /**
+   * Marks the team [TEAM_ID] as being deleted (#398), as its organizer does before deleting it,
+   * whatever the rules say.
+   */
+  suspend fun markTeamBeingDeleted() {
+    val path = "events/$eventId/teams/$TEAM_ID"
+    FirestoreEmulatorAdmin.deleteDocument(path)
+    FirestoreEmulatorAdmin.createDocument(path, team() + ("deleting" to true))
+  }
+
   /** Deletes everything the scene and its tests stored, in one commit. */
   suspend fun cleanUp() {
     FirestoreEmulatorAdmin.deleteDocuments(paths.distinct())
@@ -62,8 +72,7 @@ private constructor(
     val documents =
         mapOf(
             event to mapOf("organizerId" to organizer.uid, "title" to "Festival"),
-            "$event/teams/$TEAM_ID" to
-                mapOf("managerId" to manager.uid, "memberIds" to listOf(member.uid)),
+            "$event/teams/$TEAM_ID" to team(),
             "$event/teams/$OTHER_TEAM_ID" to
                 mapOf("managerId" to null, "memberIds" to listOf(otherTeamMember.uid)),
             "eventParticipants/$eventId" to
@@ -82,6 +91,10 @@ private constructor(
     paths += documents.keys
     FirestoreEmulatorAdmin.createDocuments(documents)
   }
+
+  /** The team [TEAM_ID], led by [manager], with [member] in it. */
+  private fun team(): Map<String, Any?> =
+      mapOf("managerId" to manager.uid, "memberIds" to listOf(member.uid))
 
   private fun message(channel: ChatChannelId, sender: ReportTestUser, text: String) =
       ReportSubject.Message(channel, "message-${UUID.randomUUID()}", sender.uid, text, SENT_AT)

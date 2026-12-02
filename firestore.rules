@@ -763,17 +763,26 @@ service cloud.firestore {
             : eventMessage(data.channel.lower(), data.messageId).data;
         }
 
+        // Set by the organizer before they delete the team and its channel (#398): the channel then
+        // takes no new report, as it takes no new message.
+        function isTeamBeingDeleted(teamId) {
+          return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId)).data
+            .get('deleting', false) == true;
+        }
+
         function canUseChannel(data) {
           return data.channel == 'TEAM'
-            ? canUseTeamChannel(eventId, data.teamId)
+            ? canUseTeamChannel(eventId, data.teamId) && !isTeamBeingDeleted(data.teamId)
             : data.channel == 'GENERAL' ? canReadEventContent(eventId) : canUseAdminChannel(eventId);
         }
 
-        // Only a team's channel names a team, by an id that is one segment of a path.
+        // Only a team's channel names a team, by an id that is one segment of a path. (?s) lets .
+        // match a line break too, so no slash hides after one.
         function hasValidChannel(data) {
           return data.channel in ['TEAM', 'GENERAL', 'ADMIN']
             && (data.channel == 'TEAM') == ('teamId' in data)
-            && (!('teamId' in data) || (data.teamId is string && !data.teamId.matches('.*/.*')));
+            && (!('teamId' in data)
+                || (data.teamId is string && !data.teamId.matches('(?s).*/.*')));
         }
 
         // The details are optional, and stored trimmed like the text of a message.
