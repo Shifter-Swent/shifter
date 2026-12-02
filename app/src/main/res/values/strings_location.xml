@@ -4,7 +4,7 @@
     <string name="location_denied">Location access denied. Without it you cannot be checked in automatically: ask your manager to check you in.</string>
     <!-- Only the approximate location is allowed: the location was granted, only its precision is missing (#750). -->
     <string name="location_approximate_only">Only your approximate location is allowed. It cannot tell if you are at your mission: allow the precise location to be checked in automatically.</string>
-    <string name="location_approximate_only_for_good">Only your approximate location is allowed. To be checked in automatically, turn on Use precise location in Shifter\'s location permission, in the app settings.</string>
+    <string name="location_approximate_only_for_good">Only your approximate location is allowed. To be checked in automatically, turn on “Use precise location” in Shifter\'s location permission, in the app settings.</string>
     <string name="location_allow_precise">Allow precise location</string>
     <string name="location_permanently_denied">Location access denied. To be checked in automatically, allow the precise location in the app settings.</string>
     <string name="location_off">Location is turned off. Turn it on to be checked in automatically.</string>
