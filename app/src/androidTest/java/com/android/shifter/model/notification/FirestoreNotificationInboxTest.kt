@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -174,6 +175,34 @@ class FirestoreNotificationInboxTest {
     assertTrue(FirestoreEmulatorAdmin.documentExists(pathOf(id)))
   }
 
+  @Test
+  fun deleteAll_emptiesTheInbox_includingWhatCannotBeRead() = emulatorTest {
+    val readable = store(at = T0)
+    val unknownKind = store(at = T0, kind = "SHIFT_SWAPPED")
+    val malformed = store(at = T0, withSender = false)
+    // A date is what pending() orders by, so one without it is not in its query at all; only a
+    // write outside the app leaves such a document, and the sweep must still take it.
+    val undated = store(at = T0, withCreatedAt = false)
+    signIn(owner)
+    // What pending() leaves out is exactly what a deletion must not leave behind.
+    assertEquals(listOf(readable), inbox.pending(owner.uid).map { it.id })
+
+    inbox.deleteAll(owner.uid)
+
+    awaitDeletedOnTheServer(readable, unknownKind, malformed, undated)
+  }
+
+  @Test
+  fun deleteAll_ofSomeoneElsesInbox_isNotAllowed() = emulatorTest {
+    val id = store(at = T0)
+    signIn(other)
+
+    val thrown = runCatching { inbox.deleteAll(owner.uid) }.exceptionOrNull()
+
+    assertTrue("Got $thrown", thrown is NotificationInboxException.NotAllowed)
+    assertTrue(FirestoreEmulatorAdmin.documentExists(pathOf(id)))
+  }
+
   /**
    * Stores a notification of [other] in the owner's inbox, created at [at], as the rules would
    * store it, or without its sender unless [withSender], and returns its id.
@@ -182,6 +211,7 @@ class FirestoreNotificationInboxTest {
       at: Instant,
       kind: String = NotificationKind.NEW_APPLICATION.name,
       withSender: Boolean = true,
+      withCreatedAt: Boolean = true,
   ): String {
     val id = UUID.randomUUID().toString()
     val fields =
@@ -195,7 +225,9 @@ class FirestoreNotificationInboxTest {
         )
     FirestoreEmulatorAdmin.createDocument(
         pathOf(id).also { paths += it },
-        if (withSender) fields else fields - InboxSchema.SENDER_ID,
+        (if (withSender) fields else fields - InboxSchema.SENDER_ID).let {
+          if (withCreatedAt) it else it - InboxSchema.CREATED_AT
+        },
     )
     return id
   }
@@ -210,7 +242,7 @@ class FirestoreNotificationInboxTest {
     }
   }
 
-  /** Waits for the server to apply the deletes [remove] sent without waiting, then checks them. */
+  /** Checks the ids are gone from the server, once the deletes [remove] sent have reached it. */
   private suspend fun awaitDeletedOnTheServer(vararg ids: String) {
     db.waitForPendingWrites().await()
     ids.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(it))) }
