@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
@@ -189,6 +190,20 @@ class TeamChangedNotificationsTest {
       }
 
   @Test
+  fun addMember_toATeamWithNoNameToShow_tellsNobody() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+        // The rules accept a blank name, which no notification can say which team changed with.
+        createTeam(NAMELESS_TEAM_ID, managerId = manager.uid, name = "")
+
+        teams.addMember(eventId, NAMELESS_TEAM_ID, volunteer.uid)
+
+        assertEquals(listOf(volunteer.uid), memberIds(NAMELESS_TEAM_ID))
+        // No document at all, not just none this app can show.
+        assertEquals(emptyList<String>(), inboxDocumentsOf(manager).map { it.reference.path })
+      }
+
+  @Test
   fun removeMember_tellsTheManagerWhoIsNoLongerInTheirTeam() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         signIn(organizer)
@@ -350,13 +365,17 @@ class TeamChangedNotificationsTest {
   }
 
   /** Creates [teamId] of this event without members, led by [managerId] if anyone leads it. */
-  private suspend fun createTeam(teamId: String, managerId: String?) {
+  private suspend fun createTeam(
+      teamId: String,
+      managerId: String?,
+      name: String = "The $teamId team",
+  ) {
     val path = "$EVENTS/$eventId/$TEAMS/$teamId"
     paths += path
     FirestoreEmulatorAdmin.createDocument(
         path,
         mapOf(
-            "name" to "The $teamId team",
+            "name" to name,
             "description" to "A team of this event",
             "icon" to "wine",
             "managerId" to managerId,
@@ -408,12 +427,16 @@ class TeamChangedNotificationsTest {
   }
 
   /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
-  private suspend fun inboxOf(owner: Account): List<InboxNotification> {
+  private suspend fun inboxDocumentsOf(owner: Account): List<DocumentSnapshot> {
     signIn(owner)
     val documents = InboxDocs.inbox(db, owner.uid).get(Source.SERVER).await().documents
     paths += documents.map { it.reference.path }
-    return documents.mapNotNull { it.toInboxNotification() }
+    return documents
   }
+
+  /** The notifications of [owner]'s inbox this app can show. */
+  private suspend fun inboxOf(owner: Account): List<InboxNotification> =
+      inboxDocumentsOf(owner).mapNotNull { it.toInboxNotification() }
 
   private suspend fun memberIds(teamId: String): List<*> {
     signIn(organizer)
@@ -461,5 +484,6 @@ class TeamChangedNotificationsTest {
     const val OTHER_TEAM_ID = "team-stage"
     const val UNLED_TEAM_ID = "team-no-manager"
     const val OWN_TEAM_ID = "team-organizer"
+    const val NAMELESS_TEAM_ID = "team-no-name"
   }
 }

@@ -50,10 +50,10 @@ internal class TeamChange(
    * volunteer joined it ([NotificationData.Value.JOINED]) or is no longer in it
    * ([NotificationData.Value.LEFT]).
    *
-   * Nothing is written when the team has no manager, nor when its manager is the one making the
-   * change, whom [InboxDocs.documents] leaves out: nobody is told what they did themselves. The
-   * caller tells only a change the same commit really writes, so what a manager reads always
-   * happened.
+   * Nothing is written when the team has no manager or no name to show, which the notification
+   * needs to say which team changed, nor when its manager is the one making the change, whom
+   * [InboxDocs.documents] leaves out: nobody is told what they did themselves. The caller tells
+   * only a change the same commit really writes, so what a manager reads always happened.
    *
    * [missions] are the ones that commit takes the volunteer off, which only a departure carries: a
    * departure that leaves the missions alone carries none, rather than naming missions it did not
@@ -66,11 +66,12 @@ internal class TeamChange(
       missions: List<MissionLine> = emptyList(),
   ) {
     val managerId = team.shownString(TeamSchema.MANAGER_ID) ?: return
+    val teamName = team.shownString(TeamSchema.NAME) ?: return
     val data =
         mapOf(
             NotificationData.Key.CHANGE to change,
             NotificationData.Key.TEAM_ID to team.id,
-            NotificationData.Key.TEAM_NAME to team.shownString(TeamSchema.NAME).orEmpty(),
+            NotificationData.Key.TEAM_NAME to teamName,
         ) +
             listOfNotNull(
                 userName?.let { NotificationData.Key.USER_NAME to it },
