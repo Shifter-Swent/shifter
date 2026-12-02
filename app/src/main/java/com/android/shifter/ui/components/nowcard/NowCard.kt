@@ -53,6 +53,8 @@ import java.time.ZoneId
  *   automatic check-in knows it (`whyNotCheckedIn`); a mission without a place is told by the card.
  * @param onOpenMission shows a mission: on the map when it has a place, its details otherwise.
  * @param onContact contacts a mission's manager, or the organizer for a mission of no team.
+ * @param checkedInOnceBackOnline whether the check-in of [checkedInAt] was made offline and sent
+ *   once back online, which the card then says.
  */
 @Composable
 fun NowCard(
@@ -63,13 +65,14 @@ fun NowCard(
     onOpenMission: (Mission) -> Unit,
     onContact: (Mission) -> Unit,
     modifier: Modifier = Modifier,
+    checkedInOnceBackOnline: Boolean = false,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
   NowCardContainer(
       tone = state.tone,
       status = stringResource(state.status),
       headline = headline(state, now, zone),
-      state = NowCardBody(state, now, checkedInAt, notCheckedIn),
+      state = NowCardBody(state, now, checkedInAt, checkedInOnceBackOnline, notCheckedIn),
       strip = { body -> NextStrip(body, onOpenMission) },
       modifier = modifier,
   ) { body ->
@@ -82,6 +85,7 @@ private data class NowCardBody(
     val state: NowState,
     val now: Instant,
     val checkedInAt: Instant?,
+    val checkedInOnceBackOnline: Boolean,
     val notCheckedIn: NotCheckedIn?,
 )
 
@@ -150,7 +154,7 @@ private fun Body(
       OpenAction(state.next, onOpenMission)
       // Checked in early, the volunteer no longer needs to be told how the check-in works.
       when {
-        body.checkedInAt != null -> CheckedInLine(body.checkedInAt, zone)
+        body.checkedInAt != null -> CheckedInLine(body, body.checkedInAt, zone)
         state.next.location != null -> Hint()
       }
     }
@@ -163,7 +167,7 @@ private fun Body(
     is NowState.Ongoing -> {
       MissionSummary(state.current, zone)
       TimeBar(state.current.startAt, state.current.endAt, body.now, NowTone.LIVE.accent, zone)
-      body.checkedInAt?.let { CheckedInLine(it, zone) }
+      body.checkedInAt?.let { CheckedInLine(body, it, zone) }
       // One action at a time: the next mission's strip takes it when there is one.
       if (state.next == null) ContactAction(state.current, late = false, onContact)
     }
@@ -267,12 +271,19 @@ private val NotCheckedIn.message: Int
         NotCheckedIn.REFUSED -> R.string.auto_check_in_not_allowed
         NotCheckedIn.OFFLINE -> R.string.auto_check_in_offline
         NotCheckedIn.UNEXPECTED -> R.string.auto_check_in_unexpected
+        NotCheckedIn.WAITING_FOR_CONNECTION -> R.string.auto_check_in_waiting_for_connection
       }
 
+/** When the volunteer was checked in, and that it was sent once back online when [body] says so. */
 @Composable
-private fun CheckedInLine(checkedInAt: Instant, zone: ZoneId) {
+private fun CheckedInLine(body: NowCardBody, checkedInAt: Instant, zone: ZoneId) {
   Text(
-      text = stringResource(R.string.now_card_checked_in_at, checkedInAt.formatTime(zone)),
+      text =
+          stringResource(
+              if (body.checkedInOnceBackOnline) R.string.now_card_checked_in_once_back_online
+              else R.string.now_card_checked_in_at,
+              checkedInAt.formatTime(zone),
+          ),
       color = MaterialTheme.shifterColors.success,
       fontSize = 13.sp,
       lineHeight = 17.sp,

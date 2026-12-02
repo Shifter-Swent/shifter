@@ -43,6 +43,7 @@ class NowCardTest {
       now: Instant,
       checkedInAt: Instant? = null,
       notCheckedIn: NotCheckedIn? = null,
+      checkedInOnceBackOnline: Boolean = false,
   ) {
     composeTestRule.setContent {
       ShifterTheme {
@@ -53,6 +54,7 @@ class NowCardTest {
             notCheckedIn = notCheckedIn,
             onOpenMission = { opened += it },
             onContact = { contacted += it },
+            checkedInOnceBackOnline = checkedInOnceBackOnline,
             zone = ZoneOffset.UTC,
         )
       }
@@ -163,6 +165,7 @@ class NowCardTest {
             NotCheckedIn.REFUSED to "The check-in was refused: ask your manager to check you in.",
             NotCheckedIn.OFFLINE to "Could not reach the server. Check your connection.",
             NotCheckedIn.UNEXPECTED to "Something went wrong with the automatic check-in.",
+            NotCheckedIn.WAITING_FOR_CONNECTION to "Waiting for the connection to check you in.",
         )
     var reason by mutableStateOf(NotCheckedIn.OUTSIDE_ZONE)
     composeTestRule.setContent {
@@ -236,6 +239,20 @@ class NowCardTest {
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).assertTextEquals("Contact your manager")
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).performClick()
     assertEquals(listOf(BAR), contacted)
+  }
+
+  @Test
+  fun ongoing_checkedInOnceBackOnline_saysSo() {
+    show(
+        NowState.Ongoing(BAR, null),
+        START.plus(Duration.ofMinutes(50)),
+        START.plusSeconds(6 * 60),
+        checkedInOnceBackOnline = true,
+    )
+
+    composeTestRule
+        .onNodeWithText("Checked in automatically at 14:06, once back online")
+        .assertIsDisplayed()
   }
 
   @Test

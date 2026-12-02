@@ -51,9 +51,13 @@ private class Frame(
     val now: Instant,
     val checkedInAt: Instant? = null,
     val notCheckedIn: NotCheckedIn? = null,
+    val checkedInOnceBackOnline: Boolean = false,
 )
 
-/** The frames of the design, then a mission without a place and one of no team. */
+/**
+ * The frames of the design, then a mission without a place and one of no team, then the check-in
+ * paused offline and sent once back online.
+ */
 private class NowCardFrames : PreviewParameterProvider<Frame> {
   private val next = sample("Welcome desk", START.plus(Duration.ofMinutes(105)), "Main gate")
 
@@ -82,6 +86,17 @@ private class NowCardFrames : PreviewParameterProvider<Frame> {
               NowState.Ongoing(sample(teamId = null), null),
               START.plus(Duration.ofMinutes(40)),
           ),
+          Frame(
+              NowState.Late(sample(), null),
+              START.plusSeconds(6 * 60),
+              notCheckedIn = NotCheckedIn.WAITING_FOR_CONNECTION,
+          ),
+          Frame(
+              NowState.Ongoing(sample(), null),
+              START.plus(Duration.ofMinutes(40)),
+              checkedInAt = START.plusSeconds(6 * 60),
+              checkedInOnceBackOnline = true,
+          ),
       )
 }
 
@@ -97,6 +112,7 @@ private fun NowCardPreview(@PreviewParameter(NowCardFrames::class) frame: Frame)
           notCheckedIn = frame.notCheckedIn,
           onOpenMission = {},
           onContact = {},
+          checkedInOnceBackOnline = frame.checkedInOnceBackOnline,
           zone = ZoneOffset.UTC,
       )
     }

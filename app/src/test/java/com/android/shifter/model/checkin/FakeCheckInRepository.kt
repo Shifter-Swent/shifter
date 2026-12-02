@@ -52,10 +52,12 @@ class FakeCheckInRepository(
 
   /**
    * When set, a check-in is recorded at once as [CheckIn.pending], like a write Firestore queues
-   * offline, and is only confirmed, with [checkIn] returning, once it completes. Completing it with
-   * a [CheckInRepositoryException] stands for the backend refusing the check-in once online: it is
-   * taken out again, as Firestore rolls the write back, and [checkIn] throws it. A [checkIn]
-   * cancelled while it waits leaves its check-in to be settled all the same when this completes.
+   * offline, and is only confirmed, with [checkIn] returning, once it completes. Confirmed, it is
+   * dated with the clock at that moment, as the backend dates a check-in when it gets it.
+   * Completing it with a [CheckInRepositoryException] stands for the backend refusing the check-in
+   * once online: it is taken out again, as Firestore rolls the write back, and [checkIn] throws it.
+   * A [checkIn] cancelled while it waits leaves its check-in to be settled all the same when this
+   * completes.
    */
   var confirmation: CompletableDeferred<Unit>? = null
 
@@ -109,7 +111,10 @@ class FakeCheckInRepository(
       gate.invokeOnCompletion { cause ->
         state.update { checkIns ->
           when (cause) {
-            null -> checkIns.map { if (it == recorded) it.copy(pending = false) else it }
+            null ->
+                checkIns.map {
+                  if (it == recorded) it.copy(pending = false, checkedInAt = clock()) else it
+                }
             is CheckInRepositoryException -> checkIns - recorded
             else -> checkIns
           }

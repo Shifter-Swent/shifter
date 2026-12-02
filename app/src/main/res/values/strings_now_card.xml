@@ -26,6 +26,8 @@
     <!-- The mission's hours, e.g. "14:00–15:30". -->
     <string name="now_card_time_range">%1$s–%2$s</string>
     <string name="now_card_checked_in_at">Checked in at %1$s</string>
+    <!-- A check-in made offline, sent once the device was back online: %1$s is when the backend got it. -->
+    <string name="now_card_checked_in_once_back_online">Checked in automatically at %1$s, once back online</string>
     <!-- Why the volunteer is not checked in yet, beside the existing check-in messages. -->
     <string name="now_card_outside_zone">You\'re outside the mission\'s zone.</string>
     <string name="now_card_no_place">This mission has no place: your manager checks you in.</string>

@@ -64,6 +64,13 @@ enum class NotCheckedIn {
 
   /** The check-in failed for another reason: it is tried again on the next position. */
   UNEXPECTED,
+
+  /**
+   * The automatic check-in is paused while the backend cannot be reached ([CheckInPause.OFFLINE]):
+   * it checks the volunteer in once it is. Never recorded for a mission: [whyNotCheckedIn] tells it
+   * from [AutoCheckInUiState.paused].
+   */
+  WAITING_FOR_CONNECTION,
 }
 
 /**
@@ -107,10 +114,22 @@ data class AutoCheckInUiState(
 /**
  * Why the volunteer is not checked in to [mission] yet, or null when the automatic check-in knows
  * no reason. Null also covers what it cannot see, for the screen to tell: a mission without a
- * place, the location off or denied, no position yet, or the missions no longer followed
- * ([AutoCheckInUiState.paused]).
+ * place, the location off or denied, no position yet, or the missions no longer followed for
+ * another reason than the connection ([CheckInPause.STOPPED]).
+ *
+ * While the backend cannot be reached ([CheckInPause.OFFLINE]) and the location is granted, it is
+ * [NotCheckedIn.WAITING_FOR_CONNECTION] in place of no reason or of [NotCheckedIn.OFFLINE], which
+ * say less; a reason that does not depend on the connection, such as [NotCheckedIn.OUTSIDE_ZONE],
+ * stays.
  */
-fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? = notCheckedIn[mission.key]
+fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? {
+  val reason = notCheckedIn[mission.key]
+  val waiting =
+      paused == CheckInPause.OFFLINE &&
+          locationStatus == LocationStatus.GRANTED &&
+          (reason == null || reason == NotCheckedIn.OFFLINE)
+  return if (waiting) NotCheckedIn.WAITING_FOR_CONNECTION else reason
+}
 
 /**
  * Checks the signed-in volunteer in to their missions as soon as they are eligible, while the
