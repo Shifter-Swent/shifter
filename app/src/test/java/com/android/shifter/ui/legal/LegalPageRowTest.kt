@@ -6,9 +6,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -50,7 +55,7 @@ class LegalPageRowTest {
   }
 
   @Test
-  fun showsTheTitleAndTheSummaryOfThePage() {
+  fun showsTheTitleAndTheSummaryOfThePageAndSaysWhereItOpens() {
     showRow(LegalPage.TERMS_OF_USE, RecordingUriHandler())
 
     composeTestRule
@@ -60,8 +65,14 @@ class LegalPageRowTest {
         .onNodeWithText(context.getString(R.string.legal_terms_of_use_summary))
         .assertIsDisplayed()
     composeTestRule
-        .onNodeWithContentDescription(context.getString(R.string.legal_opens_in_browser))
-        .assertIsDisplayed()
+        .onNodeWithTag(ROW)
+        .assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
+                SemanticsMatcher("opens in the browser") {
+                  it.config.getOrNull(SemanticsActions.OnClick)?.label ==
+                      context.getString(R.string.legal_opens_in_browser)
+                }
+        )
   }
 
   @Test
@@ -72,6 +83,16 @@ class LegalPageRowTest {
     composeTestRule.onNodeWithTag(ROW).performClick()
 
     assertEquals(listOf("https://shifter-swent.github.io/shifter/privacy.html"), uriHandler.opened)
+  }
+
+  /** The URLs are those the Pages workflow publishes `site/` at: a typo would open a 404. */
+  @Test
+  fun eachPage_opensItsPublishedUrl() {
+    assertEquals(
+        "https://shifter-swent.github.io/shifter/privacy.html",
+        LegalPage.PRIVACY_POLICY.url,
+    )
+    assertEquals("https://shifter-swent.github.io/shifter/terms.html", LegalPage.TERMS_OF_USE.url)
   }
 
   @Test

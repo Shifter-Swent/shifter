@@ -45,11 +45,15 @@ fun LegalPageRow(page: LegalPage, modifier: Modifier = Modifier) {
       modifier =
           modifier
               .fillMaxWidth()
-              .clickable(role = Role.Button) {
+              // TalkBack says where the tap leads, after the title and the summary.
+              .clickable(
+                  role = Role.Button,
+                  onClickLabel = stringResource(R.string.legal_opens_in_browser),
+              ) {
                 // AndroidUriHandler reports a link no app can open as an IllegalArgumentException.
                 try {
                   uriHandler.openUri(page.url)
-                } catch (e: IllegalArgumentException) {
+                } catch (_: IllegalArgumentException) {
                   Toast.makeText(context, cannotOpen, Toast.LENGTH_SHORT).show()
                 }
               }
@@ -88,7 +92,8 @@ fun LegalPageRow(page: LegalPage, modifier: Modifier = Modifier) {
     }
     Icon(
         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-        contentDescription = stringResource(R.string.legal_opens_in_browser),
+        // Said by the row's click label instead.
+        contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(18.dp),
     )
