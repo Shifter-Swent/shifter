@@ -2,6 +2,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.membership
 
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -16,9 +18,14 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.notification.MissionLine
+import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.TeamChange
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.team.hasMember
 import com.swent.shifter.model.team.indexManagerChange
+import com.swent.shifter.model.team.teamChangeOf
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,9 +37,14 @@ import kotlinx.coroutines.tasks.await
  *
  * The document id is the volunteer's user id, so a volunteer cannot send two requests to the same
  * event and the security rules can check they only write their own.
+ *
+ * A decision that changes a team's members tells its manager in the same commit, sent by the
+ * signed-in user that [auth] gives: the organizer who decides, or the volunteer who withdraws.
  */
-class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
-    MembershipRequestRepository {
+class MembershipRequestRepositoryFirestore(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth,
+) : MembershipRequestRepository {
 
   /**
    * The chosen shifts are checked before the transaction and written in it without being read, so
@@ -69,30 +81,54 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
         existing?.toRequestOrThrow() ?: pending
       }
 
+  /**
+   * The request, the participants, the team and the notification of its manager commit atomically:
+   * a failed write prevents the others from being applied.
+   *
+   * A transaction, because whether the volunteer really joins the team, and so whether its manager
+   * is told, depends on the members the write lands on. Unlike the batch it replaces, it needs a
+   * connection, so an offline acceptance now fails instead of landing on reconnection. A request
+   * that cannot be decided is returned by it and reported after it, as in [reject].
+   */
   override suspend fun accept(eventId: String, userId: String) {
+    val senderId = signedInUserId()
     translatingErrors {
-      val team = requestedTeam(eventId, userId)
-      // The three writes commit atomically: a failed write prevents the others from being applied.
-      val batch = db.batch()
-      batch.update(
-          requests(eventId).document(userId),
-          MembershipRequestSchema.STATUS,
-          MembershipRequestStatus.ACCEPTED.name,
-      )
-      batch.set(
-          participants(eventId),
-          mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
-          SetOptions.merge(),
-      )
-      batch.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
-      batch.commit().await()
+      val request = requests(eventId).document(userId)
+      val change = teamChangeOf(db, eventId, senderId, userId)
+      val undecided =
+          db.runTransaction { transaction ->
+                val snapshot = transaction.get(request)
+                val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
+                val team = team(eventId, teamId)
+                val teamSnapshot = transaction.get(team)
+                // A volunteer already in the team joins nothing, so nothing is told.
+                if (!teamSnapshot.hasMember(userId)) {
+                  change.tell(transaction, teamSnapshot, NotificationData.Value.JOINED)
+                }
+                transaction.update(
+                    request,
+                    MembershipRequestSchema.STATUS,
+                    MembershipRequestStatus.ACCEPTED.name,
+                )
+                transaction.set(
+                    participants(eventId),
+                    mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
+                    SetOptions.merge(),
+                )
+                transaction.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+                null
+              }
+              .await()
+      undecided?.let { throw undecidable(it, eventId, userId) }
     }
   }
 
   override suspend fun reject(eventId: String, userId: String) {
+    val senderId = signedInUserId()
     translatingErrors {
       val request = requests(eventId).document(userId)
       val listing = shiftsListing(eventId, userId)
+      val change = teamChangeOf(db, eventId, senderId, userId)
       // A transaction, so the team is left alone only if it is really gone when the write lands. It
       // returns the request when it cannot be decided, or null once the decision is written.
       val undecided =
@@ -106,6 +142,10 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
                 val team = team(eventId, teamId)
                 val teamSnapshot = transaction.get(team)
                 val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
+                // Only a volunteer really taken out of the team has its manager told.
+                if (teamSnapshot.hasMember(userId)) {
+                  change.tell(transaction, teamSnapshot, NotificationData.Value.LEFT)
+                }
                 transaction.update(
                     request,
                     MembershipRequestSchema.STATUS,
@@ -130,10 +170,12 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
     }
   }
 
-  override suspend fun withdraw(eventId: String, userId: String) {
+  override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) {
+    val senderId = signedInUserId()
     translatingErrors {
       val request = requests(eventId).document(userId)
       val listing = shiftsListing(eventId, userId)
+      val change = if (notifyManager) teamChangeOf(db, eventId, senderId, userId) else null
       // The rules keep an ACCEPTED request and participation in step, so the volunteer's own
       // request says whether they are a participant: they need not read the participants document.
       // A pending request may have no participants document yet, and a volunteer may not create it.
@@ -150,6 +192,11 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
             // Read before any write, as a transaction requires.
             val teamSnapshot = team?.let { transaction.get(it) }
             val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
+            // Only a volunteer really taken out of the team has its manager told, and here it
+            // is the volunteer themself who tells them.
+            if (teamSnapshot?.hasMember(userId) == true) {
+              change?.tell(transaction, teamSnapshot, NotificationData.Value.LEFT)
+            }
             if (accepted) {
               transaction.update(
                   participants(eventId),
@@ -180,6 +227,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
    */
   override suspend fun moveToTeam(eventId: String, userId: String, teamId: String) {
     require(teamId.isNotBlank()) { "The team to move '$userId' to is blank" }
+    val senderId = signedInUserId()
     translatingErrors {
       val now = Instant.now()
       val previousTeamId =
@@ -189,9 +237,10 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
               .await()
               .getString(MembershipRequestSchema.TEAM_ID)
       val missions = openMissions(eventId, userId, previousTeamId, now)
+      val change = teamChangeOf(db, eventId, senderId, userId)
       val refusal: String? =
           db.runTransaction { transaction ->
-                transaction.move(eventId, userId, teamId, previousTeamId, missions, now)
+                transaction.move(eventId, change, userId, teamId, previousTeamId, missions, now)
               }
               .await()
       refusal?.let { throw MembershipRequestRepositoryException.Unknown(IllegalStateException(it)) }
@@ -212,7 +261,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
           .get()
           .await()
           .documents
-          .filter { it.isOpenMissionOf(teamId, now) }
+          .filter { it.isOpenMissionOf(userId, teamId, now) }
           .map { it.reference }
 
   /**
@@ -223,6 +272,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
    */
   private fun Transaction.move(
       eventId: String,
+      change: TeamChange,
       userId: String,
       teamId: String,
       previousTeamId: String?,
@@ -241,7 +291,7 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
     if (!targetSnapshot.exists()) return "Team '$teamId' of event '$eventId' does not exist"
     val from = snapshot.getString(MembershipRequestSchema.TEAM_ID)
     if (from == teamId) {
-      rejoin(target, targetSnapshot, userId)
+      rejoin(target, targetSnapshot, userId, change)
       return null
     }
     if (from != previousTeamId) return "The team of '$userId' changed meanwhile, try again"
@@ -250,14 +300,30 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
     if (previousSnapshot?.getString(TeamSchema.MANAGER_ID) == userId) {
       return "'$userId' manages their team and cannot be moved"
     }
-    // Read again, so a mission deleted, given to another team or closed meanwhile is left alone.
-    val assigned = missions.filter { get(it).isOpenMissionOf(from, now) }
+    // Read again, so a mission deleted, given to another team, closed or already left meanwhile
+    // is left alone, and named by no notification.
+    val assigned = missions.map { get(it) }.filter { it.isOpenMissionOf(userId, from, now) }
+    // Both managers are told of their own team's change: the one who loses the volunteer, with
+    // the missions this move takes them off, and the one who gains them.
+    if (previousSnapshot?.hasMember(userId) == true) {
+      change.tell(
+          this,
+          previousSnapshot,
+          NotificationData.Value.LEFT,
+          assigned.mapNotNull { it.toMissionLine() },
+      )
+    }
+    if (!targetSnapshot.hasMember(userId)) {
+      change.tell(this, targetSnapshot, NotificationData.Value.JOINED)
+    }
     if (previous != null && previousSnapshot?.exists() == true) {
       leaveTeam(previous, previousSnapshot, userId)
     }
     update(target, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
     update(request, MembershipRequestSchema.TEAM_ID, teamId)
-    assigned.forEach { update(it, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId)) }
+    assigned.forEach {
+      update(it.reference, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId))
+    }
     return null
   }
 
@@ -492,8 +558,9 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
       snapshot: DocumentSnapshot,
       userId: String,
   ) {
-    val memberIds = snapshot.get(TeamSchema.MEMBER_IDS) as? List<*> ?: emptyList<Any>()
-    if (userId in memberIds) update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
+    if (snapshot.hasMember(userId)) {
+      update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
+    }
     if (snapshot.getString(TeamSchema.MANAGER_ID) == userId) {
       update(team, TeamSchema.MANAGER_ID, null)
       indexManagerChange(team, previous = userId, next = null)
@@ -503,29 +570,24 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
 
   /**
    * Puts [userId] back among the members of [team], read as [snapshot] earlier in this transaction,
-   * when their request names it but they are missing from its `memberIds`. Nothing is written when
-   * they are in it already, or when they manage it, since a manager is never one of its members.
+   * when their request names it but they are missing from its `memberIds`, and tells its manager of
+   * the membership it really puts back. Nothing is written when they are in it already, or when
+   * they manage it, since a manager is never one of its members.
    */
   private fun Transaction.rejoin(
       team: DocumentReference,
       snapshot: DocumentSnapshot,
       userId: String,
+      change: TeamChange,
   ) {
-    val memberIds = snapshot.get(TeamSchema.MEMBER_IDS) as? List<*> ?: emptyList<Any>()
-    if (userId in memberIds || snapshot.getString(TeamSchema.MANAGER_ID) == userId) return
+    if (snapshot.hasMember(userId) || snapshot.getString(TeamSchema.MANAGER_ID) == userId) return
+    change.tell(this, snapshot, NotificationData.Value.JOINED)
     update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
   }
 
-  /**
-   * The team [userId] applied to in [eventId], read from their request. Only an accepted request
-   * changes team, when [moveToTeam] moves the volunteer, so it can be read before the batch that
-   * decides the request.
-   */
-  private suspend fun requestedTeam(eventId: String, userId: String): DocumentReference {
-    val snapshot = requests(eventId).document(userId).get().await()
-    if (!snapshot.exists()) throw undecidable(snapshot, eventId, userId)
-    return team(eventId, snapshot.toRequestOrThrow().teamId)
-  }
+  /** The signed-in user, who acts and so sends the notifications, read before any request. */
+  private fun signedInUserId(): String =
+      auth.currentUser?.uid ?: throw MembershipRequestRepositoryException.PermissionDenied()
 
   /**
    * Why the request in [snapshot] cannot be decided: it does not exist, or it does not match the
@@ -550,8 +612,8 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
   companion object {
     /**
      * The most shifts a request chooses, as the rules allow: a product bound, more than 40 days of
-     * 2 h slots, that keeps the commits leaving them all well within Firestore's limits per
-     * request.
+     * 2 h slots, that keeps the commits leaving them all within Firestore's limits per request, the
+     * notification of the departure among their writes.
      */
     private const val MAX_SHIFTS = 490
 
@@ -570,15 +632,53 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
         }
 
     /**
-     * Whether this mission exists, belongs to [teamId] and is still open at [now]: neither closed
-     * by hand nor over. A move leaves the volunteer on the others, whose attendance is built from
-     * their assignees, so the missions they already worked keep showing their check-in. A mission
-     * without an end is kept open, as the mapper would reject it anyway.
+     * Whether this mission exists, still lists [userId] among its assignees, belongs to [teamId]
+     * and is still open at [now]: neither closed by hand nor over. A move leaves the volunteer on
+     * the others, whose attendance is built from their assignees, so the missions they already
+     * worked keep showing their check-in. A mission without an end is kept open, as the mapper
+     * would reject it anyway.
+     *
+     * Read again inside the transaction, the assignees also tell whether this move is really what
+     * takes the volunteer off the mission: one unassigned meanwhile is left alone, and named by no
+     * notification.
      */
-    private fun DocumentSnapshot.isOpenMissionOf(teamId: String?, now: Instant): Boolean {
+    private fun DocumentSnapshot.isOpenMissionOf(
+        userId: String,
+        teamId: String?,
+        now: Instant,
+    ): Boolean {
       if (!exists() || getString(MissionSchema.TEAM_ID) != teamId) return false
+      if (userId !in (get(MissionSchema.ASSIGNEE_IDS) as? List<*>).orEmpty()) return false
       val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return true
       return !isCompleted(getBoolean(MissionSchema.COMPLETED) == true, endAt, now)
+    }
+
+    /**
+     * The team an acceptable request names, or null when it is missing or malformed: the whole
+     * document is mapped, as [toRequestOrThrow] did before the decision read it in a transaction,
+     * so a request no screen could show is refused rather than accepted.
+     */
+    private fun DocumentSnapshot.acceptableTeamId(): String? =
+        if (!exists()) null
+        else
+            try {
+              toMembershipRequest().teamId
+            } catch (_: IllegalStateException) {
+              // Only around this pure mapping: around an await() it would swallow cancellation.
+              null
+            }
+
+    /**
+     * This mission as one line of a notification, or null when its times are missing or of another
+     * type: a malformed mission still leaves the volunteer, rather than failing their move over the
+     * wording of a notification. Read with a safe cast for the same reason, as the mappers do,
+     * since the typed getters raise a bare Firebase failure on a field of another type.
+     */
+    private fun DocumentSnapshot.toMissionLine(): MissionLine? {
+      val startAt = (get(MissionSchema.START_AT) as? Timestamp)?.toInstant() ?: return null
+      val endAt = (get(MissionSchema.END_AT) as? Timestamp)?.toInstant() ?: return null
+      val title = get(MissionSchema.TITLE) as? String
+      return if (endAt.isBefore(startAt)) null else MissionLine(id, title.orEmpty(), startAt, endAt)
     }
 
     private inline fun <T> translatingErrors(block: () -> T): T =

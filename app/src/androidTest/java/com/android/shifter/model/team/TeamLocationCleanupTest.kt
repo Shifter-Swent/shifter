@@ -40,8 +40,8 @@ import org.junit.runner.RunWith
 class TeamLocationCleanupTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val teams = FirestoreTeamRepository(db)
-  private val requests = MembershipRequestRepositoryFirestore(db)
+  private val teams = FirestoreTeamRepository(db, auth)
+  private val requests = MembershipRequestRepositoryFirestore(db, auth)
   private val paths = mutableSetOf<String>()
   private val accounts = mutableListOf<Account>()
   private lateinit var organizer: Account
@@ -170,9 +170,8 @@ class TeamLocationCleanupTest {
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         shareBothPositions()
 
-        // The manager may read the positions but not write memberIds, so the whole batch is
-        // refused:
-        // an unauthorized membership change must not take a position out on its own.
+        // The manager may read the positions but not write memberIds, so the whole transaction is
+        // refused: an unauthorized membership change must not take a position out on its own.
         signIn(manager)
         val failure = runCatching { teams.removeMember(eventId, TEAM_ID, volunteer.uid) }
         assertTrue(

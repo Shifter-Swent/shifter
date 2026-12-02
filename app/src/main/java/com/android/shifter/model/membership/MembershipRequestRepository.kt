@@ -72,10 +72,12 @@ interface MembershipRequestRepository {
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in
    * the same transaction (#305). Only an accepted request names a team to leave: withdrawing a
    * pending one has no team, and so no position, to take out. It also takes them out of their
-   * shifts, skipping those that are gone, read in the transaction as in [reject]. The in-memory
-   * fakes do not model it.
+   * shifts, skipping those that are gone, read in the transaction as in [reject]. It also tells the
+   * manager of the team they really leave, unless [notifyManager] is false: an account being
+   * deleted withdraws from every event, and naming it in a manager's inbox would copy there what
+   * the deletion is removing. The in-memory fakes model none of this.
    */
-  suspend fun withdraw(eventId: String, userId: String)
+  suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean = true)
 
   /**
    * Moves [userId], an accepted volunteer of [eventId], into the team [teamId], in one write: they

@@ -2,12 +2,14 @@
 package com.swent.shifter.model.team
 
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.event.EventSchema
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +30,21 @@ class FirestoreTeamRepositoryErrorTest {
     assertTrue(map(Code.INTERNAL) is TeamRepositoryException.Unknown)
   }
 
+  /** One writer stands for all of them: they share [FirestoreTeamRepository.signedInUserId]. */
+  @Test
+  fun addMember_whenNobodyIsSignedIn_isNotAllowedWithoutReading() = runTest {
+    val firestore = mockk<FirebaseFirestore>()
+    val auth = mockk<FirebaseAuth> { every { currentUser } returns null }
+
+    val thrown = runCatching {
+      FirestoreTeamRepository(firestore, auth).addMember("event-1", "team-1", "volunteer")
+    }
+        .exceptionOrNull()
+
+    assertTrue("Got $thrown", thrown is TeamRepositoryException.PermissionDenied)
+    verify(exactly = 0) { firestore.collection(any()) }
+  }
+
   @Test
   fun getTeamsByEvent_onFirestoreError_throwsTheDomainError() = runTest {
     val error = FirebaseFirestoreException("offline", Code.UNAVAILABLE)
@@ -41,7 +58,7 @@ class FirestoreTeamRepositoryErrorTest {
     } returns Tasks.forException(error)
 
     val thrown = runCatching {
-      FirestoreTeamRepository(firestore).getTeamsByEvent("event-1")
+      FirestoreTeamRepository(firestore, mockk()).getTeamsByEvent("event-1")
     }
         .exceptionOrNull()
 

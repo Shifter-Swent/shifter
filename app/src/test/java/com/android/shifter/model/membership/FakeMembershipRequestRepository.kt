@@ -50,7 +50,7 @@ class FakeMembershipRequestRepository(
     leaveTeam(eventId, request.teamId, userId)
   }
 
-  override suspend fun withdraw(eventId: String, userId: String) {
+  override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) {
     failure?.let { throw it }
     val request = requests[eventId]?.remove(userId)
     participants[eventId]?.remove(userId)

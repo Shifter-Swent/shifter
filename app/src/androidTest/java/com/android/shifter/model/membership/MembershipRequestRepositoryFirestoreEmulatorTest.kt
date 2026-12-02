@@ -35,8 +35,8 @@ import org.junit.runner.RunWith
 class MembershipRequestRepositoryFirestoreEmulatorTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val repository = MembershipRequestRepositoryFirestore(db)
-  private val teamRepository = FirestoreTeamRepository(db)
+  private val repository = MembershipRequestRepositoryFirestore(db, auth)
+  private val teamRepository = FirestoreTeamRepository(db, auth)
   private val paths = mutableSetOf<String>()
   private lateinit var organizer: Account
   private lateinit var volunteer: Account

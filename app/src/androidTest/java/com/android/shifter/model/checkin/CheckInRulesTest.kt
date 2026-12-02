@@ -352,7 +352,7 @@ class CheckInRulesTest {
       leave: suspend MembershipRequestRepository.(Account) -> Unit
   ): Account {
     val user = account()
-    val requests = MembershipRequestRepositoryFirestore(db)
+    val requests = MembershipRequestRepositoryFirestore(db, auth)
     paths += "events/$eventId/membershipRequests/${user.uid}"
     signIn(user)
     requests.apply(

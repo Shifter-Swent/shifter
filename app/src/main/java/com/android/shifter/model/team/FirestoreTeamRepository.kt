@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -16,6 +17,7 @@ import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
+import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
 import kotlinx.coroutines.tasks.await
 
@@ -31,8 +33,15 @@ import kotlinx.coroutines.tasks.await
  * list, so two organizers editing the same team at once cannot overwrite each other's change. The
  * one exception is [setManager], which rewrites the list, since the previous manager goes back to
  * it: it does so in a transaction, which Firestore retries when the team changes meanwhile.
+ *
+ * A volunteer joining or leaving a team through [addMember] or [removeMember] tells its manager in
+ * the same commit, sent by the signed-in user that [auth] gives, the organizer who makes the
+ * change. [setManager] changes the members too, but to name a manager, not to move a volunteer.
  */
-class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRepository {
+class FirestoreTeamRepository(
+    private val firestore: FirebaseFirestore,
+    private val auth: FirebaseAuth,
+) : TeamRepository {
 
   private fun eventDocument(eventId: String) =
       firestore.collection(EventSchema.COLLECTION).document(eventId)
@@ -152,8 +161,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
    * transaction, it needs a connection.
    */
   override suspend fun addMember(eventId: String, teamId: String, userId: String) {
+    val senderId = signedInUserId()
     val document = teamDocument(eventId, teamId)
     translatingErrors {
+      val change = teamChangeOf(firestore, eventId, senderId, userId)
       firestore
           .runTransaction { transaction ->
             val team = transaction.get(document)
@@ -166,6 +177,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
             require(team.get(TeamSchema.MANAGER_ID) != userId) {
               "The manager of a team cannot also be one of its members"
             }
+            // Someone already a member joins nothing, so nothing is told.
+            if (!team.hasMember(userId)) {
+              change.tell(transaction, team, NotificationData.Value.JOINED)
+            }
             transaction.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
             null
           }
@@ -174,21 +189,40 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
   }
 
   /**
-   * Firestore refuses to update a missing document with `NOT_FOUND`, reported as
-   * [TeamRepositoryException.NotFound], the batch below included: a removal from a team that is
-   * gone still fails, and deletes nothing.
+   * A removal from a team that is gone fails with `NOT_FOUND`, reported as
+   * [TeamRepositoryException.NotFound], and deletes nothing. The transaction reads the team, and
+   * Firestore refuses to update a document read as missing with another error of its own, so the
+   * removal reports it itself, as [addMember] and [setManager] do.
    *
-   * A batch rather than a plain update, so the position the volunteer shared with this team's
-   * manager goes out together with their membership (#305) instead of in a second write that an
-   * offline device or a killed app would never make. It needs no read, so no transaction either.
+   * One commit, so the position the volunteer shared with this team's manager goes out together
+   * with their membership instead of in a second write that a killed app would never make. A
+   * transaction, because whether the volunteer really leaves, and so whether their manager is told,
+   * depends on the members the write lands on: unlike the batch it replaces, it needs a connection,
+   * so an offline removal now fails instead of landing on reconnection.
    */
   override suspend fun removeMember(eventId: String, teamId: String, userId: String) {
+    val senderId = signedInUserId()
     translatingErrors {
       val document = teamDocument(eventId, teamId)
-      val batch = firestore.batch()
-      batch.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
-      batch.delete(liveLocationOf(document, userId))
-      batch.commit().await()
+      val change = teamChangeOf(firestore, eventId, senderId, userId)
+      firestore
+          .runTransaction { transaction ->
+            val team = transaction.get(document)
+            if (!team.exists()) {
+              throw FirebaseFirestoreException(
+                  "Team '$teamId' of event '$eventId' does not exist",
+                  Code.NOT_FOUND,
+              )
+            }
+            // Someone who is not a member leaves nothing, so nothing is told.
+            if (team.hasMember(userId)) {
+              change.tell(transaction, team, NotificationData.Value.LEFT)
+            }
+            transaction.update(document, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
+            transaction.delete(liveLocationOf(document, userId))
+            null
+          }
+          .await()
     }
   }
 
@@ -260,7 +294,7 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
     val applicants = applications.map { it.id }.toSet()
     val shifts = eventDocument(eventId).collection(ShiftSchema.COLLECTION)
     // By path, as a shift listing volunteers of two queries is found twice but written once.
-    val listing =
+    val listing: Collection<DocumentSnapshot> =
         applicants
             .chunked(MAX_ARRAY_CONTAINS_ANY)
             .flatMap {
@@ -321,6 +355,10 @@ class FirestoreTeamRepository(private val firestore: FirebaseFirestore) : TeamRe
    */
   private fun liveLocationOf(team: DocumentReference, userId: String) =
       team.collection(LiveLocationSchema.COLLECTION).document(userId)
+
+  /** The signed-in user, who acts and so sends the notifications, read before any request. */
+  private fun signedInUserId(): String =
+      auth.currentUser?.uid ?: throw TeamRepositoryException.PermissionDenied()
 
   private suspend fun Query.fetch(): List<Team> = translatingErrors {
     get().await().documents.map { it.toTeam() }
