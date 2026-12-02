@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.schedule
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -146,8 +147,9 @@ fun AutoScheduleScreen(
 /**
  * Stateless proposed schedule of an event, under the app's top bar: what the proposal adds over the
  * whole event, then the missions of one day at a time, and the buttons to accept or cancel it at
- * the bottom, as on the mission form. Going back from the top bar cancels, as Cancel does. Only the
- * day shown is kept here, across a configuration change.
+ * the bottom, as on the mission form. Going back from the top bar cancels, as Cancel does, and is
+ * ignored while the proposal is saved, as Cancel is disabled. Only the day shown is kept here,
+ * across a configuration change.
  *
  * The days are picked from a strip, as on the organizer's Overview: it opens on today (the first
  * day before the event, the last one after it), and an event of one day has no strip.
@@ -169,11 +171,17 @@ fun AutoScheduleContent(
   val dayPicker = rememberEventDayPicker(state.eventPeriod, starts, now, zone)
   // An event without days read yet is still accepted as a whole: "Accept", not "Accept all 0 days".
   val dayCount = dayPicker.days.size.coerceAtLeast(1)
+  // While the proposal is saved, going back is ignored, as Cancel is disabled: leaving would stop
+  // the save being seen through, and the Overview would neither say it was saved nor reload.
+  BackHandler(enabled = state.isSaving) {}
   // The app's top bar and bottom actions, as the other screens of an event: each keeps clear of
   // its system bar, since the app draws edge to edge.
   Scaffold(
       topBar = {
-        ShifterTopBar(stringResource(R.string.schedule_title), onBack = actions.onCancel)
+        ShifterTopBar(
+            stringResource(R.string.schedule_title),
+            onBack = { if (!state.isSaving) actions.onCancel() },
+        )
       },
       bottomBar = { BottomBar(state, actions, dayCount) },
   ) { padding ->

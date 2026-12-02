@@ -2,6 +2,9 @@
 package com.swent.shifter.ui.schedule
 
 import android.view.View
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -49,6 +52,7 @@ class AutoScheduleScreenTest {
   private val festival = at(0, "08:00")..at(2, "23:00")
   private val calls = mutableListOf<String>()
   private lateinit var view: View
+  private lateinit var backDispatcher: OnBackPressedDispatcher
 
   /** [time] on the [day]-th day of a festival from Friday 20 to Sunday 22. */
   private fun at(day: Long, time: String): Instant =
@@ -105,6 +109,10 @@ class AutoScheduleScreenTest {
   private fun showSchedule(state: AutoScheduleUiState, now: Instant = at(1, "07:00")) {
     compose.setContent {
       view = LocalView.current
+      backDispatcher =
+          checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+      // What leaving the screen with system back does, unless the screen keeps it.
+      BackHandler { calls += "system back" }
       ShifterTheme {
         AutoScheduleContent(
             state = state,
@@ -411,6 +419,25 @@ class AutoScheduleScreenTest {
     compose.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
 
     assertEquals(listOf("cancel"), calls)
+  }
+
+  @Test
+  fun back_whileSaving_isIgnored() {
+    showSchedule(proposal.copy(isSaving = true))
+
+    compose.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    compose.runOnUiThread { backDispatcher.onBackPressed() }
+
+    assertEquals(emptyList<String>(), calls)
+  }
+
+  @Test
+  fun systemBack_whenNotSaving_leavesTheScreen() {
+    showSchedule(proposal)
+
+    compose.runOnUiThread { backDispatcher.onBackPressed() }
+
+    assertEquals(listOf("system back"), calls)
   }
 
   @Test
