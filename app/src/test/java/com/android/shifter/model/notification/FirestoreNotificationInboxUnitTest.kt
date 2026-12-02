@@ -60,6 +60,9 @@ class FirestoreNotificationInboxUnitTest {
     every { users.document(INVALID_ID) } throws IllegalArgumentException("Invalid document")
     every { user.collection(InboxSchema.COLLECTION) } returns inbox
     every { inbox.orderBy(InboxSchema.CREATED_AT) } returns query
+    // What deleteAll sends before reading the server.
+    every { inbox.firestore } returns db
+    every { db.waitForPendingWrites() } returns Tasks.forResult(null)
   }
 
   @Test

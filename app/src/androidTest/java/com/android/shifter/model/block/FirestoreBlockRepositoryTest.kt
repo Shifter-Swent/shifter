@@ -253,6 +253,25 @@ class FirestoreBlockRepositoryTest {
   }
 
   @Test
+  fun deleteAll_withAWriteQueuedOnThisDevice_leavesNothingBehind() = emulatorTest {
+    val target = newTarget()
+    signIn(owner)
+    db.disableNetwork().await()
+    try {
+      withTimeout(OFFLINE_TIMEOUT_MILLIS) { repository.block(owner.uid, target) }
+    } finally {
+      db.enableNetwork().await()
+    }
+
+    // The one sweep that runs with a write still in flight: it settles the queue, then reads. The
+    // block alone would be swept anyway, as Source.SERVER merges it in; a queued delete is what the
+    // settling is for, which no rule here lets the backend refuse.
+    repository.deleteAll(owner.uid)
+
+    assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(target)))
+  }
+
+  @Test
   fun deleteAll_ofSomeoneElsesList_isNotAllowed() = emulatorTest {
     val id = store(at = T0)
     signIn(other)

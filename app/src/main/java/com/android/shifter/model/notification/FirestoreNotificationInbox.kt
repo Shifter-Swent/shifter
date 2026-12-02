@@ -97,8 +97,9 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
 
   /**
    * Empties the collection itself with [deleteAllOnServer], unordered, so a notification without a
-   * `createdAt` is not left behind as [pending] leaves it. A notification written after the read
-   * stays: the sweep empties what it saw.
+   * `createdAt` is not left behind as [pending] leaves it, and a [remove] this device has not had
+   * confirmed cannot hide one from it. A notification written after the read stays: the sweep
+   * empties what it saw.
    */
   override suspend fun deleteAll(userId: String) {
     val inbox = inboxOf(userId)

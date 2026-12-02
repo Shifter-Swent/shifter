@@ -28,6 +28,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -64,6 +65,9 @@ class FirestoreBlockRepositoryUnitTest {
     every { users.document(UID) } returns user
     every { user.collection(BlockSchema.COLLECTION) } returns blocks
     every { blocks.document(BLOCKED_ID) } returns block
+    // What deleteAll sends before reading the server.
+    every { blocks.firestore } returns db
+    every { db.waitForPendingWrites() } returns Tasks.forResult(null)
     signIn(UID)
     mockkStatic(Log::class)
     every { Log.w(any(), any<String>(), any()) } returns 0
@@ -150,6 +154,11 @@ class FirestoreBlockRepositoryUnitTest {
     val thrown = runCatching { repository.deleteAll(UID) }.exceptionOrNull()
 
     assertEquals(2, batches.size)
+    // The queue is settled before the read, or an unconfirmed delete would hide a block from it.
+    verifyOrder {
+      db.waitForPendingWrites()
+      blocks.get(Source.SERVER)
+    }
     verify(exactly = BATCH_LIMIT) { batches[0].delete(block) }
     // Unlike unblock, which logs a refusal: a deletion that leaves blocks behind must fail.
     assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)

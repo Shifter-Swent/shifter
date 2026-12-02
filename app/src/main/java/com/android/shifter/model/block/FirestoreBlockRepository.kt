@@ -122,9 +122,9 @@ class FirestoreBlockRepository(
   }
 
   /**
-   * Empties the list with [deleteAllOnServer]. It needs no local check that [userId] is signed in,
-   * unlike [blocked]: the read goes to the server, which answers with the rules before the cache
-   * can.
+   * Empties the list with [deleteAllOnServer], so an [unblock] this device has not had confirmed
+   * cannot hide a block from it. It needs no local check that [userId] is signed in, unlike
+   * [blocked]: the read goes to the server, which answers with the rules before the cache can.
    */
   override suspend fun deleteAll(userId: String) {
     val blocks = blockedOf(userId)

@@ -41,15 +41,18 @@ interface NotificationInbox {
   /**
    * Empties the inbox of [userId], who must be the signed-in user. Unlike [remove] it reads from
    * the server and waits for every delete, and it deletes the notifications this app cannot read
-   * rather than skipping them, so an account being deleted leaves none of them behind. It empties
-   * what the backend holds when it is called: one written during or after the sweep stays, for the
-   * administrative cleanup.
+   * rather than skipping them, so an account being deleted leaves none of them behind. It settles
+   * what this device has not had confirmed first, so a [remove] the backend may yet refuse cannot
+   * hide a notification from the sweep, then empties what the backend holds: one written during or
+   * after the sweep stays, for the administrative cleanup.
    *
-   * @throws NotificationInboxException when the inbox cannot be read, offline included, or when a
-   *   delete is refused; some of it may already be gone, and calling it again finishes the job. A
-   *   sweep that loses the network after the read does not return until it reconnects, and a caller
-   *   that resumes one confirms from the server, never from [pending], which reads the cache and
-   *   already shows deletes the backend may never have seen.
+   * @throws NotificationInboxException when the inbox cannot be read, offline with nothing queued
+   *   included, or when a delete is refused; some of it may already be gone, and calling it again
+   *   finishes the job. A sweep that has any write to send, or that loses the network after the
+   *   read, does not return until it reconnects; one timed out or cancelled leaves it unknown
+   *   whether its writes settled, as they are sent all the same. A caller that resumes one confirms
+   *   from the server, never from [pending], which reads the cache and already shows deletes the
+   *   backend may never have seen.
    */
   suspend fun deleteAll(userId: String)
 }
