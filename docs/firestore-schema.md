@@ -354,9 +354,10 @@ only a path: no document is stored there.
 ### `events/{eventId}/reports/{reportId}`
 
 A report a member of the event made of a message of one of its channels, for the event's organizer
-to handle (#692). Its id is `{messageId}_{reporterId}`, so a user reports a message only once:
-reporting it again writes the same document, which only the organizer may update. A report is never
-deleted: once handled, it stays as the record of what was reported.
+to handle (#692). Its id is `{messageId}_{reporterId}`, so a user reports a message only once until
+it is handled: reporting it again writes the same document, which nobody may update. The organizer
+handles a report by deleting it, as the privacy policy keeps a report about someone only until it is
+handled (`site/privacy.html`, section 7); a report nobody handles stays until the event is deleted.
 
 The message is copied into the report, the one exception to "references are ids only": the
 organizer's list then reads nothing else, offline included, and still shows the message if it is
@@ -374,14 +375,11 @@ nobody can report what was never said.
 | `sentAt` | timestamp | The message's `sentAt`, as stored |
 | `reason` | string | `HARASSMENT`, `HATE_SPEECH`, `SPAM`, `ILLEGAL` or `OTHER` (`ReportReason`). A reason the app does not know, added by a later version, is read as `OTHER`, so the organizer still sees the report |
 | `details` | string | What the reporter added, trimmed, 1 to 500 characters; absent when they added nothing |
-| `status` | string | `OPEN`, then `HANDLED` once the organizer dealt with it, never back |
 | `createdAt` | timestamp | Server timestamp, equal to `request.time` |
-| `handledAt` | timestamp | Server timestamp of the last time the organizer handled it; absent while it is open |
 
-The organizer's list is read with `whereEqualTo(status, OPEN)`, which only needs Firestore's
-automatic single-field index, and sorted on the phone, the most recent first: ordering the query by
-`createdAt` would need a composite index, and a report not confirmed yet has no server time to sort
-on. A report the app cannot read is left out of the list and logged, so it never hides the others.
+The organizer's list reads the whole collection, as every report in it is open, and sorts it on the
+phone, the most recent first: a report not confirmed yet has no server time to sort on. A report the
+app cannot read is left out of the list and logged, so it never hides the others.
 
 ### `events/{eventId}/shifts/{shiftId}`
 
@@ -521,7 +519,7 @@ every access to it is denied.
 | `teams/{teamId}/messages/{messageId}` | The team's members (`memberIds`), its manager (`managerId`) and the event's organizer, checked on the team as it is now, so someone removed from the team or who withdraws loses access at once. Checked on the path, so the whole channel can be queried | Create only, by the same users, with only `senderId` equal to the signed-in user, `sentAt` equal to the request time and a trimmed `text` of 1 to 1000 characters, and an optional boolean `announcement`, `true` only from the team's manager, and none while the team is `deleting`. No update. Delete by the organizer while the team is `deleting` |
 | `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update, no delete |
 | `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update, no delete |
-| `reports/{reportId}` | The event's organizer only, not even the reporter. Checked on the path, so the open reports can be queried | Create by a signed-in user who can use the channel of the message, as its messages say, under the id `{messageId}_{reporterId}`, with `reporterId` equal to the signed-in user and every field above but `handledAt`: `teamId` only for a team's channel, `details` only when the reporter added some, a known `reason`, `status` `OPEN` and `createdAt` equal to the request time. The message must have been sent by someone else, and `senderId`, `text` and `sentAt` must equal the message stored in that channel. Update by the organizer only, of `status` to `HANDLED` and `handledAt` equal to the request time, also on a report already handled. No delete |
+| `reports/{reportId}` | The event's organizer only, not even the reporter. Checked on the path, so the reports can be queried | Create by a signed-in user who can use the channel of the message, as its messages say (none of a team's message while the team is `deleting`), under the id `{messageId}_{reporterId}`, with `reporterId` equal to the signed-in user and every field above: `teamId` only for a team's channel, `details` only when the reporter added some, a known `reason` and `createdAt` equal to the request time. The message must have been sent by someone else, and `senderId`, `text` and `sentAt` must equal the message stored in that channel. No update. Delete by the organizer only, which handles the report, also on a report already gone |
 | `missions/{missionId}/checkIns/{uid}` | The volunteer, the manager of the mission's team, or the organizer. Checked on the path, so a missing check-in can be read | Create only, for a uid in the mission's `assigneeIds` who is still a participant of the event (a volunteer who withdrew or was rejected stays assigned until unassigned), with `userId` equal to the document id, `checkedInBy` equal to the signed-in user and `checkedInAt` equal to the request time. `SELF` by the volunteer themself; `MANAGER` by the manager of the mission's team or the organizer (only the organizer for a mission of no team). No update. Delete by the organizer, in the commit that deletes the mission |
 
 A collection-group rule (`/{path=**}/membershipRequests/{uid}`) lets a volunteer list their own
