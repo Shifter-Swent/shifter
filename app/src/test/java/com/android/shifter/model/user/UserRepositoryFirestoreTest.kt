@@ -17,6 +17,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.ACCEPTED_TERMS_VERSION
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.CREATED_AT
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DELETED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
@@ -24,6 +25,7 @@ import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.EMAIL
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.LOCATION_SHARING_ENABLED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.MODE
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.NOTIFICATION_SETTINGS
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.TERMS_ACCEPTED_AT
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -240,6 +242,31 @@ class UserRepositoryFirestoreTest {
   }
 
   @Test
+  fun acceptTerms_writesTheVersionWithTheServersDate() = runTest {
+    every {
+      ref.update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, FieldValue.serverTimestamp())
+    } returns Tasks.forResult(null)
+
+    repository.acceptTerms(UID, "2026-11")
+
+    verify {
+      ref.update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, FieldValue.serverTimestamp())
+    }
+  }
+
+  @Test
+  fun acceptTerms_translatesFirestoreErrors() = runTest {
+    // What the rules answer when there is no profile.
+    every {
+      ref.update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, FieldValue.serverTimestamp())
+    } returns Tasks.forException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+
+    val thrown = runCatching { repository.acceptTerms(UID, "2026-11") }.exceptionOrNull()
+
+    assertTrue(thrown is UserRepositoryException.PermissionDenied)
+  }
+
+  @Test
   fun getUser_translatesFirestoreErrors() = runTest {
     val error = FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
     every { ref.get() } returns Tasks.forException(error)
@@ -419,6 +446,48 @@ class UserRepositoryFirestoreTest {
     )
 
     assertEquals(UserMode.ORGANIZER, UserRepositoryFirestore.userFromFirestore(snapshot).mode)
+  }
+
+  @Test
+  fun userFromFirestore_mapsTheAcceptedTermsVersion() {
+    stored(
+        mapOf(
+            DISPLAY_NAME to "Ada",
+            EMAIL to "ada@example.com",
+            LOCATION_SHARING_ENABLED to false,
+            ACCEPTED_TERMS_VERSION to "2026-11",
+        )
+    )
+
+    assertEquals(
+        "2026-11",
+        UserRepositoryFirestore.userFromFirestore(snapshot).acceptedTermsVersion,
+    )
+  }
+
+  @Test
+  fun userFromFirestore_withoutAcceptedTerms_leavesTheVersionNull() {
+    stored(
+        mapOf(DISPLAY_NAME to "Ada", EMAIL to "ada@example.com", LOCATION_SHARING_ENABLED to false)
+    )
+
+    assertNull(UserRepositoryFirestore.userFromFirestore(snapshot).acceptedTermsVersion)
+  }
+
+  @Test
+  fun userFromFirestore_withATermsVersionThatIsNotAString_fails() {
+    stored(
+        mapOf(
+            DISPLAY_NAME to "Ada",
+            EMAIL to "ada@example.com",
+            LOCATION_SHARING_ENABLED to false,
+            ACCEPTED_TERMS_VERSION to 2026,
+        )
+    )
+
+    assertThrows(IllegalStateException::class.java) {
+      UserRepositoryFirestore.userFromFirestore(snapshot)
+    }
   }
 
   @Test

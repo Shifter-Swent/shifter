@@ -68,6 +68,9 @@ private object PreviewUserRepository : UserRepository {
   override suspend fun setMode(uid: String, mode: UserMode) =
       throw UnsupportedOperationException("Preview")
 
+  override suspend fun acceptTerms(uid: String, version: String) =
+      throw UnsupportedOperationException("Preview")
+
   override suspend fun setLocationSharing(
       uid: String,
       enabled: Boolean,

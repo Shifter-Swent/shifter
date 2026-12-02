@@ -67,6 +67,13 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
     users[uid] = user.copy(mode = mode)
   }
 
+  /** Like the rules, refuses a uid with no profile. */
+  override suspend fun acceptTerms(uid: String, version: String) {
+    failure?.let { throw it }
+    val user = users[uid] ?: throw UserRepositoryException.PermissionDenied()
+    users[uid] = user.copy(acceptedTermsVersion = version)
+  }
+
   /** The teams whose position the last [setLocationSharing] turning sharing off deleted. */
   var positionsRemovedFrom: List<Team> = emptyList()
 

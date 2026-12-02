@@ -164,6 +164,9 @@ class SettingsRouteTest {
         mode: UserMode?,
     ): User = throw UnsupportedOperationException()
 
+    override suspend fun acceptTerms(uid: String, version: String) =
+        throw UnsupportedOperationException()
+
     override suspend fun getPublicProfile(uid: String): PublicProfile? = null
 
     override suspend fun deleteAccountData(uid: String) = throw UnsupportedOperationException()

@@ -15,11 +15,13 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.ACCEPTED_TERMS_VERSION
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DELETED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.DISPLAY_NAME
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.LOCATION_SHARING_ENABLED
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.MODE
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.NOTIFICATION_SETTINGS
+import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.TERMS_ACCEPTED_AT
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.async
@@ -381,6 +383,114 @@ class UserRepositoryFirestoreEmulatorTest {
         }
 
     assertTrue(thrown is UserRepositoryException.PermissionDenied)
+  }
+
+  @Test
+  fun acceptTerms_storesTheVersionAndTheServersDate() = emulatorTest {
+    step("create profile") {
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+    }
+    assertNull(step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
+
+    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
+
+    assertEquals("2026-11", step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
+    val stored = step("read stored profile") { profileRef().get(Source.SERVER).await() }
+    assertNotNull(stored.getTimestamp(TERMS_ACCEPTED_AT))
+  }
+
+  @Test
+  fun acceptTerms_aNewVersionReplacesTheOldOne() = emulatorTest {
+    step("create profile") {
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+    }
+    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
+    val firstDate =
+        step("read stored profile") { profileRef().get(Source.SERVER).await() }
+            .getTimestamp(TERMS_ACCEPTED_AT)!!
+
+    step("accept new terms") { repository.acceptTerms(uid, "2027-03") }
+
+    val stored = step("read stored profile") { profileRef().get(Source.SERVER).await() }
+    assertEquals("2027-03", stored.getString(ACCEPTED_TERMS_VERSION))
+    assertTrue(stored.getTimestamp(TERMS_ACCEPTED_AT)!! > firstDate)
+  }
+
+  @Test
+  fun acceptTerms_withoutProfile_throwsPermissionDenied() = emulatorTest {
+    val thrown =
+        step("accept terms") {
+          runCatching { repository.acceptTerms(uid, "2026-11") }.exceptionOrNull()
+        }
+
+    assertTrue(thrown is UserRepositoryException.PermissionDenied)
+    assertNull(step("read profile") { repository.getUser(uid) })
+  }
+
+  @Test
+  fun rules_forbidAcceptingTheTermsForAnotherUser() = emulatorTest {
+    val owner = uid
+    step("create profile") {
+      repository.getOrCreateUser(owner, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+    }
+    signInAsAnotherUser()
+
+    val thrown =
+        step("accept terms for another") {
+          runCatching { repository.acceptTerms(owner, "2026-11") }.exceptionOrNull()
+        }
+
+    assertTrue(thrown is UserRepositoryException.PermissionDenied)
+  }
+
+  /** Only a version and the server's date are an acceptance: anything else would be forged. */
+  @Test
+  fun rules_forbidAMalformedAcceptanceOfTheTerms() = emulatorTest {
+    step("create profile") {
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+    }
+    val now = FieldValue.serverTimestamp()
+
+    // A date chosen by the device, or no date at all.
+    assertDenied {
+      profileRef()
+          .update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, Timestamp(0, 0))
+          .await()
+    }
+    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "2026-11").await() }
+    // A version that is empty, too long or not a string.
+    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "", TERMS_ACCEPTED_AT, now).await() }
+    assertDenied {
+      profileRef().update(ACCEPTED_TERMS_VERSION, "v".repeat(33), TERMS_ACCEPTED_AT, now).await()
+    }
+    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, 1, TERMS_ACCEPTED_AT, now).await() }
+    // Changed with another field.
+    assertDenied {
+      profileRef()
+          .update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, now, MODE, "ORGANIZER")
+          .await()
+    }
+    assertNull(step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
+  }
+
+  @Test
+  fun rules_forbidRemovingTheAcceptanceOfTheTerms() = emulatorTest {
+    step("create profile") {
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+    }
+    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
+
+    assertDenied {
+      profileRef()
+          .update(
+              ACCEPTED_TERMS_VERSION,
+              FieldValue.delete(),
+              TERMS_ACCEPTED_AT,
+              FieldValue.delete(),
+          )
+          .await()
+    }
+    assertEquals("2026-11", step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
   }
 
   @Test

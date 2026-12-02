@@ -155,6 +155,15 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     db.collection(USERS_COLLECTION).document(uid).update(MODE, mode.name).await()
   }
 
+  override suspend fun acceptTerms(uid: String, version: String): Unit = translatingErrors {
+    // The date is the server's, as the rules require: the device's clock could be anything. An
+    // update, not a set: the rules refuse it when there is no profile, rather than creating one.
+    db.collection(USERS_COLLECTION)
+        .document(uid)
+        .update(ACCEPTED_TERMS_VERSION, version, TERMS_ACCEPTED_AT, FieldValue.serverTimestamp())
+        .await()
+  }
+
   override suspend fun setLocationSharing(
       uid: String,
       enabled: Boolean,
@@ -294,6 +303,8 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     const val NOTIFICATION_SETTINGS = "notificationSettings"
     const val DELETED = "deleted"
     const val REQUESTED_AT = "requestedAt"
+    const val ACCEPTED_TERMS_VERSION = "acceptedTermsVersion"
+    const val TERMS_ACCEPTED_AT = "termsAcceptedAt"
 
     /**
      * Fields of a newly created profile, with [mode] when given. Location sharing starts disabled
@@ -346,6 +357,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
                 snapshot.optionalString(ENTITY, MODE)?.let { name ->
                   UserMode.entries.firstOrNull { it.name == name }
                 },
+            acceptedTermsVersion = snapshot.optionalString(ENTITY, ACCEPTED_TERMS_VERSION),
         )
 
     /**
