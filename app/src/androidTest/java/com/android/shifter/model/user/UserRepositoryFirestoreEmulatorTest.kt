@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -119,7 +120,7 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun getOrCreateUser_afterARealDeletion_reportsDeletionInProgress() = emulatorTest {
     step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
-    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS/$uid")
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
 
     // The deletion as `firestore.rules` demand it, so the flag the rules accept is the one the
     // mapper reads: a field renamed on either side fails here rather than in production.
@@ -128,7 +129,7 @@ class UserRepositoryFirestoreEmulatorTest {
           .delete(db.collection(USERS_COLLECTION).document(uid))
           .set(publicProfile(uid), mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
           .set(
-              db.collection(DELETION_REQUESTS).document(uid),
+              db.collection(DELETION_REQUESTS_COLLECTION).document(uid),
               mapOf("requestedAt" to FieldValue.serverTimestamp()),
           )
           .commit()
@@ -145,6 +146,62 @@ class UserRepositoryFirestoreEmulatorTest {
     )
     // And nothing was written back: the account stays deleted.
     assertNull(step("read profile") { repository.getUser(uid) })
+  }
+
+  @Test
+  fun deleteAccountData_leavesOnlyTheTombstoneAndTheRequest() = emulatorTest {
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
+
+    step("delete the account") { repository.deleteAccountData(uid) }
+
+    // The rules take the three writes together or not at all, so one of them landing proves them
+    // all; what this checks is that the repository sends the shape they accept.
+    assertNull(step("read profile") { repository.getUser(uid) })
+    assertEquals(
+        PublicProfile(uid, DELETED_NAME, deleted = true),
+        step("read public profile") { repository.getPublicProfile(uid) },
+    )
+    assertTrue(FirestoreEmulatorAdmin.documentExists("$DELETION_REQUESTS_COLLECTION/$uid"))
+  }
+
+  @Test
+  fun deleteAccountData_offline_doesNotConfirm_whileItAlreadyReadsAsDeletedHere() = emulatorTest {
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
+
+    db.disableNetwork().await()
+    coroutineScope {
+      val deleting = async { repository.deleteAccountData(uid) }
+      try {
+        // Queued, not confirmed: the call does not return, while what this device reads already
+        // shows the tombstone, so whatever resumes a deletion cannot tell from here whether the
+        // backend has it.
+        assertNull(withTimeoutOrNull(OFFLINE_WAIT_MILLIS) { deleting.await() })
+        assertEquals(
+            PublicProfile(uid, DELETED_NAME, deleted = true),
+            step("read public profile") { repository.getPublicProfile(uid) },
+        )
+      } finally {
+        db.enableNetwork().await()
+      }
+      // Back online the queued commit lands on its own.
+      deleting.await()
+    }
+    assertTrue(FirestoreEmulatorAdmin.documentExists("$DELETION_REQUESTS_COLLECTION/$uid"))
+  }
+
+  @Test
+  fun deleteAccountData_onAnAccountAlreadyDeleted_isDenied() = emulatorTest {
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
+    step("delete the account") { repository.deleteAccountData(uid) }
+
+    val thrown = runCatching { repository.deleteAccountData(uid) }.exceptionOrNull()
+
+    // A stored tombstone refuses every later write, so a deletion is resumed from where it got to,
+    // never started again.
+    assertTrue("Got $thrown", thrown is UserRepositoryException.PermissionDenied)
   }
 
   @Test
@@ -767,7 +824,6 @@ class UserRepositoryFirestoreEmulatorTest {
 
   private companion object {
     const val TEAM_ID = "team-bar"
-    const val DELETION_REQUESTS = "deletionRequests"
 
     /** How long to check that a write made offline is not confirmed. */
     const val OFFLINE_WAIT_MILLIS = 2_000L

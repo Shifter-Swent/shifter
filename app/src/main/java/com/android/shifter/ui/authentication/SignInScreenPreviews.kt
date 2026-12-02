@@ -1,6 +1,7 @@
 // Based on Bootcamp authentication material.
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 
 package com.swent.shifter.ui.authentication
 
@@ -85,4 +86,7 @@ private object PreviewUserRepository : UserRepository {
       flowOf(emptySet())
 
   override suspend fun getPublicProfile(uid: String): PublicProfile? = null
+
+  override suspend fun deleteAccountData(uid: String) =
+      throw UnsupportedOperationException("Preview")
 }

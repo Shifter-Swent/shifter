@@ -1,19 +1,24 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import android.util.Log
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.model.user.USERS_COLLECTION
 import io.mockk.CapturingSlot
 import io.mockk.MockKMatcherScope
@@ -23,6 +28,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -31,6 +37,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -58,6 +65,9 @@ class FirestoreBlockRepositoryUnitTest {
     every { users.document(UID) } returns user
     every { user.collection(BlockSchema.COLLECTION) } returns blocks
     every { blocks.document(BLOCKED_ID) } returns block
+    // What deleteAll sends before reading the server.
+    every { blocks.firestore } returns db
+    every { db.waitForPendingWrites() } returns Tasks.forResult(null)
     signIn(UID)
     mockkStatic(Log::class)
     every { Log.w(any(), any<String>(), any()) } returns 0
@@ -123,6 +133,37 @@ class FirestoreBlockRepositoryUnitTest {
     verify { Log.w(any(), match<String> { "refused an unblock" in it }, any()) }
   }
 
+  @Test
+  fun deleteAll_inBatchesOfAtMost500_throwsWhenTheServerRefusesOne() = runTest {
+    val batches = mutableListOf<WriteBatch>()
+    val document = mockk<DocumentSnapshot>().also { every { it.reference } returns block }
+    val stored = List(BATCH_LIMIT + 1) { document }
+    every { blocks.get(Source.SERVER) } returns
+        Tasks.forResult(mockk<QuerySnapshot>().also { every { it.documents } returns stored })
+    // The first batch commits, the second is refused, so both the chunking and the refusal show.
+    every { db.batch() } answers
+        {
+          mockk<WriteBatch>(relaxed = true).also { batch ->
+            every { batch.commit() } returns
+                if (batches.isEmpty()) Tasks.forResult(null)
+                else Tasks.forException(FirebaseFirestoreException("no", Code.PERMISSION_DENIED))
+            batches += batch
+          }
+        }
+
+    val thrown = runCatching { repository.deleteAll(UID) }.exceptionOrNull()
+
+    assertEquals(2, batches.size)
+    // The queue is settled before the read, or an unconfirmed delete would hide a block from it.
+    verifyOrder {
+      db.waitForPendingWrites()
+      blocks.get(Source.SERVER)
+    }
+    verify(exactly = BATCH_LIMIT) { batches[0].delete(block) }
+    // Unlike unblock, which logs a refusal: a deletion that leaves blocks behind must fail.
+    assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)
+  }
+
   /** Makes [uid] the signed-in user, or signs out when it is null. */
   private fun signIn(uid: String?) {
     val user = uid?.let { id -> mockk<FirebaseUser>().also { every { it.uid } returns id } }
@@ -163,6 +204,8 @@ class FirestoreBlockRepositoryUnitTest {
   }
 
   private companion object {
+    /** What one Firestore batch may write, as the repository chunks by. */
+    const val BATCH_LIMIT = 500
     const val UID = "user-1"
     const val BLOCKED_ID = "user-2"
   }

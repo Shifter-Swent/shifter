@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,9 +27,10 @@ import org.junit.runner.RunWith
 
 /**
  * [FirestoreBlockRepository] against the Firestore emulator and the real rules: a user blocks and
- * unblocks people, online and offline, and nobody else reads their list. The blocks a test reads
- * without making them are written with [FirestoreEmulatorAdmin], each with its own time, so their
- * order is known. What the rules let a client store is checked by [BlockRulesTest].
+ * unblocks people, online and offline, empties the list for an account deletion, and nobody else
+ * reads their list. The blocks a test reads without making them are written with
+ * [FirestoreEmulatorAdmin], each with its own time, so their order is known. What the rules let a
+ * client store is checked by [BlockRulesTest].
  */
 @RunWith(AndroidJUnit4::class)
 class FirestoreBlockRepositoryTest {
@@ -229,12 +231,55 @@ class FirestoreBlockRepositoryTest {
               { repository.block(owner.uid, id) },
               { repository.unblock(owner.uid, id) },
               { repository.blocked(id).first() },
+              { repository.deleteAll(id) },
           )
       for (call in calls) {
         val thrown = runCatching { call() }.exceptionOrNull()
         assertTrue("Got $thrown for '$id'", thrown is BlockRepositoryException.Unknown)
       }
     }
+  }
+
+  @Test
+  fun deleteAll_emptiesTheListOnTheServer() = emulatorTest {
+    val first = store(at = T0)
+    val second = store(at = T0.plusSeconds(1))
+    signIn(owner)
+
+    repository.deleteAll(owner.uid)
+
+    assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(first)))
+    assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(second)))
+  }
+
+  @Test
+  fun deleteAll_withAWriteQueuedOnThisDevice_leavesNothingBehind() = emulatorTest {
+    val target = newTarget()
+    signIn(owner)
+    db.disableNetwork().await()
+    try {
+      withTimeout(OFFLINE_TIMEOUT_MILLIS) { repository.block(owner.uid, target) }
+    } finally {
+      db.enableNetwork().await()
+    }
+
+    // The one sweep that runs with a write still in flight: it settles the queue, then reads. The
+    // block alone would be swept anyway, as Source.SERVER merges it in; a queued delete is what the
+    // settling is for, which no rule here lets the backend refuse.
+    repository.deleteAll(owner.uid)
+
+    assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(target)))
+  }
+
+  @Test
+  fun deleteAll_ofSomeoneElsesList_isNotAllowed() = emulatorTest {
+    val id = store(at = T0)
+    signIn(other)
+
+    val thrown = runCatching { repository.deleteAll(owner.uid) }.exceptionOrNull()
+
+    assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)
+    assertTrue(FirestoreEmulatorAdmin.documentExists(pathOf(id)))
   }
 
   /** Stores a block of a new uid by the owner, made at [at], and returns that uid. */

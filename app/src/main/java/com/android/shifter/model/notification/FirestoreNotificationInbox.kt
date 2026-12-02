@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
 import android.util.Log
@@ -8,6 +9,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
+import com.swent.shifter.model.firestore.deleteAllOnServer
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,7 +26,8 @@ import kotlinx.coroutines.tasks.await
  * translates what Firestore refuses into [NotificationInboxException]. A notification this app
  * cannot read is skipped and left in place, so it never blocks the others: one of a kind it does
  * not know, which it shows once updated, or a malformed one, which the rules keep the app from
- * writing and which is logged. [firestore] is injected so tests can point it at the emulator.
+ * writing and which is logged. [deleteAll] is the exception: emptying an inbox for an account
+ * deletion takes those too. [firestore] is injected so tests can point it at the emulator.
  */
 class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : NotificationInbox {
 
@@ -91,6 +95,21 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
     }
   }
 
+  /**
+   * Empties the collection itself with [deleteAllOnServer], unordered, so a notification without a
+   * `createdAt` is not left behind as [pending] leaves it, and a [remove] this device has not had
+   * confirmed cannot hide one from it. A notification written after the read stays: the sweep
+   * empties what it saw.
+   */
+  override suspend fun deleteAll(userId: String) {
+    val inbox = inboxOf(userId)
+    try {
+      inbox.deleteAllOnServer()
+    } catch (e: FirebaseFirestoreException) {
+      throw toInboxException(e)
+    }
+  }
+
   private fun documentOf(inbox: CollectionReference, id: String): DocumentReference =
       try {
         inbox.document(id)
@@ -121,8 +140,5 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
 
   private companion object {
     const val TAG = "FirestoreNotificationInbox"
-
-    /** The most writes a Firestore batch holds. */
-    const val MAX_BATCH_WRITES = 500
   }
 }

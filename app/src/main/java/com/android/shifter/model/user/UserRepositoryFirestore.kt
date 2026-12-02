@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.google.firebase.firestore.DocumentReference
@@ -30,6 +31,12 @@ import kotlinx.coroutines.tasks.await
 const val USERS_COLLECTION = "users"
 
 const val PUBLIC_PROFILES_COLLECTION = "publicProfiles"
+
+/** What the administrative cleanup still has to remove for a deleted account. */
+const val DELETION_REQUESTS_COLLECTION = "deletionRequests"
+
+/** The name the rules fix for a deletion tombstone, which the uid keeps instead of its own. */
+const val DELETED_NAME = "Deleted user"
 
 /** Names this entity in the failure a malformed document raises. */
 private const val ENTITY = "User"
@@ -270,6 +277,31 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         ?.let { publicProfileFromFirestoreOrThrow(it) }
   }
 
+  override suspend fun deleteAccountData(uid: String): Unit = translatingErrors {
+    // An id no user can have is not a Firestore error, and translatingErrors would let it through
+    // raw, as the sweeps of the deletion do not. A '/' is refused here rather than by document(),
+    // which takes an even number of segments as another user's document.
+    val profile =
+        try {
+          require('/' !in uid) { "A user id holds no '/': '$uid'" }
+          db.collection(USERS_COLLECTION).document(uid)
+        } catch (e: IllegalArgumentException) {
+          throw UserRepositoryException.Unknown(e)
+        }
+    db.batch()
+        .delete(profile)
+        .set(
+            db.collection(PUBLIC_PROFILES_COLLECTION).document(uid),
+            mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true),
+        )
+        .set(
+            db.collection(DELETION_REQUESTS_COLLECTION).document(uid),
+            mapOf(REQUESTED_AT to FieldValue.serverTimestamp()),
+        )
+        .commit()
+        .await()
+  }
+
   companion object {
     const val DISPLAY_NAME = "displayName"
     const val EMAIL = "email"
@@ -278,6 +310,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     const val MODE = "mode"
     const val NOTIFICATION_SETTINGS = "notificationSettings"
     const val DELETED = "deleted"
+    const val REQUESTED_AT = "requestedAt"
 
     /**
      * Fields of a newly created profile, with [mode] when given. Location sharing starts disabled

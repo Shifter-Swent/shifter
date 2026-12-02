@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -177,6 +178,8 @@ class SettingsRouteTest {
     ): User = throw UnsupportedOperationException()
 
     override suspend fun getPublicProfile(uid: String): PublicProfile? = null
+
+    override suspend fun deleteAccountData(uid: String) = throw UnsupportedOperationException()
 
     override suspend fun setLocationSharing(
         uid: String,

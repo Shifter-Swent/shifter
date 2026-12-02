@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import java.time.Instant
@@ -63,6 +64,11 @@ class FakeBlockRepository(
   override suspend fun unblock(userId: String, blockedId: String) {
     failure?.let { throw it }
     state.update { it.copy(lists = it.lists + (userId to it.of(userId) - blockedId)) }
+  }
+
+  override suspend fun deleteAll(userId: String) {
+    failure?.let { throw it }
+    state.update { it.copy(lists = it.lists - userId) }
   }
 
   private data class State(

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
 import android.util.Log
@@ -16,6 +17,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.model.user.USERS_COLLECTION
 import io.mockk.every
@@ -58,6 +60,9 @@ class FirestoreNotificationInboxUnitTest {
     every { users.document(INVALID_ID) } throws IllegalArgumentException("Invalid document")
     every { user.collection(InboxSchema.COLLECTION) } returns inbox
     every { inbox.orderBy(InboxSchema.CREATED_AT) } returns query
+    // What deleteAll sends before reading the server.
+    every { inbox.firestore } returns db
+    every { db.waitForPendingWrites() } returns Tasks.forResult(null)
   }
 
   @Test
@@ -197,6 +202,22 @@ class FirestoreNotificationInboxUnitTest {
     } finally {
       unmockkStatic(Log::class)
     }
+  }
+
+  @Test
+  fun deleteAll_whenTheServerRefusesADelete_throws() = runTest {
+    val batch = mockk<WriteBatch>(relaxed = true)
+    val document =
+        mockk<DocumentSnapshot>().also { every { it.reference } returns mockk<DocumentReference>() }
+    every { inbox.get(Source.SERVER) } returns Tasks.forResult(snapshotOf(document))
+    every { db.batch() } returns batch
+    every { batch.commit() } returns
+        Tasks.forException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+
+    val thrown = runCatching { repository.deleteAll(UID) }.exceptionOrNull()
+
+    // Unlike remove, which logs a refusal: a deletion that leaves notifications must fail.
+    assertTrue("Got $thrown", thrown is NotificationInboxException.NotAllowed)
   }
 
   /** Makes the query answer [documents]. */

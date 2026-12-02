@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
 import android.util.Log
@@ -8,6 +9,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.firestore.deleteAllOnServer
 import com.swent.shifter.model.user.USERS_COLLECTION
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -116,6 +118,20 @@ class FirestoreBlockRepository(
   override suspend fun unblock(userId: String, blockedId: String) {
     blockOf(userId, blockedId).delete().addOnFailureListener { e ->
       Log.w(TAG, "The server refused an unblock", e)
+    }
+  }
+
+  /**
+   * Empties the list with [deleteAllOnServer], so an [unblock] this device has not had confirmed
+   * cannot hide a block from it. It needs no local check that [userId] is signed in, unlike
+   * [blocked]: the read goes to the server, which answers with the rules before the cache can.
+   */
+  override suspend fun deleteAll(userId: String) {
+    val blocks = blockedOf(userId)
+    try {
+      blocks.deleteAllOnServer()
+    } catch (e: FirebaseFirestoreException) {
+      throw toRepositoryException(e)
     }
   }
 
