@@ -148,9 +148,14 @@ class OrganizerOverviewViewModel(
   // The load running, cancelled by the next one so an older answer never overwrites a newer one.
   private var loadJob: Job? = null
 
-  // A mission a notification asked to show before the missions were read: the next load that
-  // succeeds shows it if it is one of them, and drops it either way.
+  // A mission a notification asked to show before the missions were read, or that the missions
+  // read from the cache did not have yet: the next missions that hold it show it, and the first
+  // ones
+  // from the backend drop it either way (#809).
   private var pendingReveal: String? = null
+
+  // Whether the missions shown came from the phone's cache, which may miss recent ones.
+  private var missionsFromCache = true
 
   init {
     refresh()
@@ -192,7 +197,7 @@ class OrganizerOverviewViewModel(
                   ::Pair,
               )
               .collect { (teams, missions) ->
-                show(teams.value, missions.value, named)
+                show(teams.value, missions, named)
                 offlineNotice?.cancel()
                 offlineNotice = noticeIfCached(teams, missions)
               }
@@ -236,10 +241,14 @@ class OrganizerOverviewViewModel(
    * Shows [teams] and [missions], with the names of the people assigned. The names not in [named]
    * are read before the missions are shown, so their people never appear without a name first.
    */
-  private suspend fun show(teams: List<Team>, missions: List<Mission>, named: MutableSet<String>) {
+  private suspend fun show(
+      teams: List<Team>,
+      missions: Synced<List<Mission>>,
+      named: MutableSet<String>,
+  ) {
     val overviewTeams = teams.map { OverviewTeam(it.id, it.name) }
     val overviewMissions =
-        missions
+        missions.value
             .sortedBy { it.startAt }
             .map {
               OverviewMission(
@@ -258,7 +267,10 @@ class OrganizerOverviewViewModel(
     // A profile that could not be read is asked again with the next change.
     named += names.keys
     val reveal = pendingReveal?.takeIf { id -> overviewMissions.any { it.id == id } }
-    pendingReveal = null
+    // Missions from the cache may not have it yet: it waits for the backend's, which have it or
+    // not.
+    if (reveal != null || !missions.fromCache) pendingReveal = null
+    missionsFromCache = missions.fromCache
     _uiState.update { state ->
       state
           .copy(
@@ -459,15 +471,16 @@ class OrganizerOverviewViewModel(
   /**
    * Shows the mission [missionId], as a notification about it asks: every team is listed, so the
    * mission is too, and the screen brings it into view on its day. While the missions are read, or
-   * when they could not be, it waits for the next load that succeeds, so Retry still shows it; a
-   * mission that is not one of the event's is ignored, and the Overview stays as it is.
+   * when they could not be, it waits for the next missions that hold it, so Retry still shows it;
+   * so it does when the missions shown came from the cache, which may miss a recent one. A mission
+   * the backend does not list is ignored, and the Overview stays as it is.
    */
   fun openMission(missionId: String) {
     val state = _uiState.value
-    if (state.isLoading || state.loadFailed) {
-      pendingReveal = missionId
-    } else if (state.missions.any { it.id == missionId }) {
-      _uiState.update { it.revealing(missionId) }
+    when {
+      state.isLoading || state.loadFailed -> pendingReveal = missionId
+      state.missions.any { it.id == missionId } -> _uiState.update { it.revealing(missionId) }
+      missionsFromCache -> pendingReveal = missionId
     }
   }
 

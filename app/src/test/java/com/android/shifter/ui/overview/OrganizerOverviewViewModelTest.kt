@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -161,11 +162,11 @@ class OrganizerOverviewViewModelTest {
   }
 
   /** Creates the ViewModel, its load still running. */
-  private fun create() {
+  private fun create(missionRepository: MissionRepository = repository) {
     viewModel =
         OrganizerOverviewViewModel(
             eventId,
-            repository,
+            missionRepository,
             teams,
             candidates,
             eventReads,
@@ -431,6 +432,74 @@ class OrganizerOverviewViewModelTest {
     assertNull(viewModel.uiState.value.revealMissionId)
     assertEquals("logistics", viewModel.uiState.value.selectedTeamId)
   }
+
+  @Test
+  fun openMission_beforeACacheWithoutIt_isRevealedOnceTheBackendHasIt() = runTest {
+    // #809: opened from a notification, the cache answers first and misses the recent mission.
+    val followed = cachedWithoutTheRecentMission()
+    create(followed.repository)
+
+    viewModel.openMission(RECENT)
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.revealMissionId)
+
+    followed.backendAnswers()
+    advanceUntilIdle()
+
+    assertEquals(RECENT, viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_onCachedMissionsWithoutIt_isRevealedOnceTheBackendHasIt() = runTest {
+    val followed = cachedWithoutTheRecentMission()
+    create(followed.repository)
+    advanceUntilIdle()
+
+    // The cached missions are already shown when the notification is opened.
+    viewModel.openMission(RECENT)
+    assertNull(viewModel.uiState.value.revealMissionId)
+
+    followed.backendAnswers()
+    advanceUntilIdle()
+
+    assertEquals(RECENT, viewModel.uiState.value.revealMissionId)
+  }
+
+  @Test
+  fun openMission_thatTheBackendDoesNotList_isDropped() = runTest {
+    val followed = cachedWithoutTheRecentMission()
+    create(followed.repository)
+    viewModel.openMission("deleted")
+    advanceUntilIdle()
+
+    followed.backendAnswers()
+    advanceUntilIdle()
+    // Nor shown by later missions.
+    followed.missions.value =
+        Synced(followed.missions.value.value + followed.recent.copy(id = "deleted"))
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.revealMissionId)
+  }
+
+  /**
+   * Missions followed by hand: first from a cache without [RECENT], then as the backend has them.
+   */
+  private inner class CachedMissions(known: Mission) {
+    val recent = known.copy(id = RECENT, title = "Serve drinks")
+    val missions = MutableStateFlow(Synced(listOf(known), fromCache = true))
+    val repository =
+        object : MissionRepository by this@OrganizerOverviewViewModelTest.repository {
+          override fun observeMissionsByEvent(eventId: String) = missions
+        }
+
+    fun backendAnswers() {
+      missions.value = Synced(listOf(missions.value.value.first(), recent), fromCache = false)
+    }
+  }
+
+  private suspend fun cachedWithoutTheRecentMission() =
+      CachedMissions(addMission("Set up", "logistics", hour = 1))
 
   @Test
   fun missionRevealed_forgetsTheMission() = runTest {
@@ -1316,6 +1385,11 @@ class OrganizerOverviewViewModelTest {
     val followed = viewModel.uiState.value
     assertFalse(followed.offline)
     assertEquals(listOf("Set up", "Serve drinks"), followed.missions.map { it.title })
+  }
+
+  private companion object {
+    /** A mission the backend has, but not the cache. */
+    const val RECENT = "recent"
   }
 }
 
