@@ -219,6 +219,9 @@ configurations.named("androidTestImplementation") {
 }
 
 dependencies {
+  val composeBom = platform(libs.compose.bom)
+
+  // ------------- Implementation ------------------
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
@@ -243,28 +246,16 @@ dependencies {
   implementation(libs.compose.icons.extended)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
-  testImplementation(libs.androidx.lifecycle.runtime.testing)
-  implementation(platform(libs.compose.bom))
-  testImplementation(libs.junit)
-  testImplementation(libs.mockk)
   // The target of a notification, written as JSON in the intent its tap opens (#612)
   implementation(libs.kotlinx.serialization.json)
   // Runs the notifications every 15 min with the app closed (#614)
   implementation(libs.work.runtime.ktx)
-  testImplementation(libs.work.testing)
-  globalTestImplementation(libs.androidx.junit)
-  globalTestImplementation(libs.androidx.espresso.core)
-
   // Credential Manager (for Google Sign-In)
   implementation(libs.credentials)
   implementation(libs.credentials.play.services.auth)
   implementation(libs.googleid)
-
-  // ------------- Jetpack Compose ------------------
-  val composeBom = platform(libs.compose.bom)
+  // Jetpack Compose
   implementation(composeBom)
-  globalTestImplementation(composeBom)
-
   implementation(libs.compose.ui)
   implementation(libs.compose.ui.graphics)
   // Material Design 3
@@ -275,23 +266,32 @@ dependencies {
   implementation(libs.compose.viewmodel)
   // Android Studio Preview support
   implementation(libs.compose.preview)
+
+  // ------------- Debug ------------------
   debugImplementation(libs.compose.tooling)
-  // UI Tests
-  globalTestImplementation(libs.compose.test.junit)
   debugImplementation(libs.compose.test.manifest)
 
-  // --------- Kaspresso test framework ----------
+  // ------------- Unit tests ------------------
+  testImplementation(libs.androidx.lifecycle.runtime.testing)
+  testImplementation(libs.junit)
+  testImplementation(libs.mockk)
+  testImplementation(libs.work.testing)
+  testImplementation(libs.robolectric)
+
+  // ------------- Unit and instrumented tests ------------------
+  globalTestImplementation(composeBom)
+  globalTestImplementation(libs.androidx.junit)
+  globalTestImplementation(libs.androidx.espresso.core)
+  // UI Tests
+  globalTestImplementation(libs.compose.test.junit)
+  // Kaspresso test framework
   globalTestImplementation(libs.kaspresso)
   globalTestImplementation(libs.kaspresso.compose)
+  globalTestImplementation(libs.kotlinx.coroutines.test)
+
+  // ------------- Instrumented tests ------------------
   // Closes the notification permission dialog after MainActivityNotificationPermissionTest
   androidTestImplementation(libs.androidx.uiautomator)
-
-  // ----------       Robolectric     ------------
-  testImplementation(libs.robolectric)
-  testImplementation(libs.mockk)
-
-  // ----------       Coroutines      ------------
-  globalTestImplementation(libs.kotlinx.coroutines.test)
 }
 
 tasks.withType<Test> {
@@ -303,6 +303,8 @@ tasks.withType<Test> {
 }
 
 tasks.register("jacocoTestReport", JacocoReport::class) {
+  group = "verification"
+  description = "Writes the coverage report of the unit and instrumented tests."
   mustRunAfter("testDebugUnitTest", "connectedDebugAndroidTest")
 
   reports {
