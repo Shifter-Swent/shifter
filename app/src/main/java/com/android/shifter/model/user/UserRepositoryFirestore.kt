@@ -342,9 +342,10 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
      *
      * Throws [IllegalStateException] when a field is missing or has an unexpected type, like the
      * other mappers: a malformed profile is a schema problem, not an empty one. Only
-     * [User.createdAt] may be absent, while the server timestamp is still pending, and [User.mode],
-     * until the user chooses it. A mode this version does not know, added by a later one, is read
-     * as `null` rather than failing the whole profile, so an older install can still sign in.
+     * [User.createdAt] may be absent, while the server timestamp is still pending, [User.mode],
+     * until the user chooses it, and [User.acceptedTermsVersion], until the user accepts the terms.
+     * A mode this version does not know, added by a later one, is read as `null` rather than
+     * failing the whole profile, so an older install can still sign in.
      */
     fun userFromFirestore(snapshot: DocumentSnapshot): User =
         User(

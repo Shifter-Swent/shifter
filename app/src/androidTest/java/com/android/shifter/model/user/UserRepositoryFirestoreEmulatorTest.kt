@@ -474,7 +474,7 @@ class UserRepositoryFirestoreEmulatorTest {
   }
 
   @Test
-  fun rules_forbidRemovingTheAcceptanceOfTheTerms() = emulatorTest {
+  fun rules_forbidRemovingOrBackdatingTheAcceptanceOfTheTerms() = emulatorTest {
     step("create profile") {
       repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
     }
@@ -490,6 +490,9 @@ class UserRepositoryFirestoreEmulatorTest {
           )
           .await()
     }
+    assertDenied { profileRef().update(TERMS_ACCEPTED_AT, FieldValue.delete()).await() }
+    // A new version under the date of the old acceptance would backdate it.
+    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "2027-03").await() }
     assertEquals("2026-11", step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
   }
 

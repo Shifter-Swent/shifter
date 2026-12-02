@@ -82,7 +82,7 @@ joinCodes/{code}
 | `createdAt` | timestamp | Set to the server time on creation. Read as `null` while the write is pending |
 | `mode` | string | `UserMode` by name: `"VOLUNTEER"` or `"ORGANIZER"`. Saved at sign-in from the screen used, when the profile has none; changed in Settings. Absent on profiles from before modes. A value the app does not know is read as no mode |
 | `notificationSettings` | map<string, bool> | Whether each kind of notification is on, keyed by `NotificationKind` name (e.g. `{"ANNOUNCEMENT": false}`). Changed one kind at a time in Settings. A missing map or kind is on. The rules accept booleans only, and a changed key must be a known kind; a kind the app does not know is skipped when read |
-| `acceptedTermsVersion` | string | The version of the terms of use and the privacy policy the user last accepted (e.g. `"2026-11"`, as each page of `site/` states). Absent until the first acceptance. Changed only together with `termsAcceptedAt`, and never removed. The rules accept a non-empty string of at most 32 characters |
+| `acceptedTermsVersion` | string | The version of the terms of use and the privacy policy the user last accepted (e.g. `"2026-11"`, as each page of `site/` states). Absent until the first acceptance. Changed only together with `termsAcceptedAt`, and never removed. Accepting the same version again only moves `termsAcceptedAt`. The rules accept a non-empty string of at most 32 characters |
 | `termsAcceptedAt` | timestamp | When the user accepted `acceptedTermsVersion`: the server's time, which the rules require, so a device cannot date an acceptance. Not read by the app, kept as a record |
 
 Only its owner reads it: what others may see of a user lives in their public profile.
