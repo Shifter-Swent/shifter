@@ -8,6 +8,7 @@ import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +37,18 @@ class EdgeToEdgeTest {
 
   @Test
   @Config(qualifiers = "notnight")
-  fun enableShifterEdgeToEdge_withTheSystemInLightMode_keepsTheIconsLight() {
+  fun enableShifterEdgeToEdge_withTheSystemInLightMode_makesTheIconsDark() {
+    showTheApp()
+
+    val window = composeTestRule.activity.window
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    assertTrue(controller.isAppearanceLightStatusBars)
+    assertTrue(controller.isAppearanceLightNavigationBars)
+  }
+
+  @Test
+  @Config(qualifiers = "night")
+  fun enableShifterEdgeToEdge_withTheSystemInDarkMode_keepsTheIconsLight() {
     showTheApp()
 
     val window = composeTestRule.activity.window
