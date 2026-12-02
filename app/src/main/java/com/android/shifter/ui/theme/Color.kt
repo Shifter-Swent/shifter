@@ -40,6 +40,43 @@ val md_theme_dark_surfaceTint = Color(0xFF2F80FF)
 val md_theme_dark_outlineVariant = Color(0xFF2A3A4F)
 val md_theme_dark_scrim = Color(0xFF000000)
 
+// The light theme, from the "Light" mode of the Figma's "Shifter colors" collection.
+val md_theme_light_primary = Color(0xFF1F6FE0)
+val md_theme_light_onPrimary = Color(0xFFFFFFFF)
+val md_theme_light_primaryContainer = Color(0xFFDCE8FF)
+val md_theme_light_onPrimaryContainer = Color(0xFF0B2A5C)
+
+val md_theme_light_secondary = Color(0xFF5A6B82)
+val md_theme_light_onSecondary = Color(0xFFFFFFFF)
+val md_theme_light_secondaryContainer = Color(0xFFE6ECF3)
+val md_theme_light_onSecondaryContainer = Color(0xFF151D27)
+
+val md_theme_light_tertiary = Color(0xFF1F6FE0)
+val md_theme_light_onTertiary = Color(0xFFFFFFFF)
+val md_theme_light_tertiaryContainer = Color(0xFFDCE8FF)
+val md_theme_light_onTertiaryContainer = Color(0xFF0B2A5C)
+
+val md_theme_light_error = Color(0xFFC62F3B)
+val md_theme_light_onError = Color(0xFFFFFFFF)
+val md_theme_light_errorContainer = Color(0xFFFCE4E4)
+val md_theme_light_onErrorContainer = Color(0xFF8C1D2B)
+
+val md_theme_light_outline = Color(0xFFC3CDDA)
+val md_theme_light_background = Color(0xFFF7F9FC)
+val md_theme_light_onBackground = Color(0xFF151D27)
+val md_theme_light_surface = Color(0xFFF7F9FC)
+val md_theme_light_onSurface = Color(0xFF151D27)
+val md_theme_light_surfaceVariant = Color(0xFFE6ECF3)
+val md_theme_light_onSurfaceVariant = Color(0xFF4F5F75)
+val md_theme_light_surfaceContainer = Color(0xFFFFFFFF)
+
+val md_theme_light_inverseSurface = Color(0xFF1C2533)
+val md_theme_light_inverseOnSurface = Color(0xFFF7F9FF)
+val md_theme_light_inversePrimary = Color(0xFF8DB6FF)
+val md_theme_light_surfaceTint = Color(0xFF1F6FE0)
+val md_theme_light_outlineVariant = Color(0xFFD9E0EA)
+val md_theme_light_scrim = Color(0xFF000000)
+
 // A QR code stays dark on light whatever the theme, so every scanner reads it.
 val shifter_qrDark = Color(0xFF000000)
 val shifter_qrLight = Color(0xFFFFFFFF)
