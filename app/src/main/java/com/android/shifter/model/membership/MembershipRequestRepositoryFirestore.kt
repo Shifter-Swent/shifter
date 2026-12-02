@@ -485,15 +485,21 @@ class MembershipRequestRepositoryFirestore(
    * cannot run a query. A request may stop listing a shift its volunteer is still in, so its
    * `shiftIds` alone could leave them there.
    */
-  private suspend fun shiftsListing(eventId: String, userId: String): List<DocumentReference> =
-      db.collection(EventSchema.COLLECTION)
-          .document(eventId)
-          .collection(ShiftSchema.COLLECTION)
-          .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
-          .get()
-          .await()
-          .documents
-          .map { it.reference }
+  /** [source] is given only by the account deletion, which reads from the server throughout. */
+  private suspend fun shiftsListing(
+      eventId: String,
+      userId: String,
+      source: Source? = null,
+  ): List<DocumentReference> {
+    val chosen =
+        db.collection(EventSchema.COLLECTION)
+            .document(eventId)
+            .collection(ShiftSchema.COLLECTION)
+            .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
+    return (if (source == null) chosen.get() else chosen.get(source)).await().documents.map {
+      it.reference
+    }
+  }
 
   /**
    * The shifts the volunteer leaves, read in this transaction: those [listing] found, and those the
@@ -608,13 +614,17 @@ class MembershipRequestRepositoryFirestore(
       team: DocumentReference,
       snapshot: DocumentSnapshot,
       userId: String,
+      mirrorIndex: Boolean = true,
   ) {
     if (snapshot.hasMember(userId)) {
       update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
     }
     if (snapshot.getString(TeamSchema.MANAGER_ID) == userId) {
       update(team, TeamSchema.MANAGER_ID, null)
-      indexManagerChange(team, previous = userId, next = null)
+      // An account deletion deletes the whole entry instead, in the same commit: mirroring it
+      // first would write a document that commit removes, and one write per team would break the
+      // one change at a time the index allows.
+      if (mirrorIndex) indexManagerChange(team, previous = userId, next = null)
     }
     delete(team.collection(LiveLocationSchema.COLLECTION).document(userId))
   }
