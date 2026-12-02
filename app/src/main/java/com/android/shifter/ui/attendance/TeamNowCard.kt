@@ -136,7 +136,7 @@ fun TeamNowCard(
   // Nobody is reported missing once the team is Running, so a row the card still holds is then a
   // check-in that happened, and keeps its moment in green on the state the card has moved to.
   val missing = (state as? TeamNowState.Missing)?.missing ?: emptyList()
-  val reported = missing.mapTo(mutableSetOf()) { it.rowId }
+  val reported = missing.map { it.rowId }.toSet()
   // Green is the check-in that happened, which is the row the state has let go of. One it still
   // reports is still missing -- the view model refused the check-in, or the manager undid it
   // before the moment was over -- and stays the missing row it is, its tap included.
@@ -235,7 +235,7 @@ private fun teamNowCardBody(
         // onDuty leaves out everyone the state still reports missing, so only a volunteer it has
         // dropped from every mission is one of the others, and each of them once however many
         // rows they are shown in.
-        val stillMissing = state.missing.mapTo(mutableSetOf()) { it.volunteer.userId }
+        val stillMissing = state.missing.map { it.volunteer.userId }.toSet()
         val shownPresent =
             rows
                 .filter { it.justCheckedIn }
@@ -387,7 +387,13 @@ private fun NextStrip(next: AttendanceMission, now: Instant) {
       startsIn = minutesLeft(now, next.startAt),
       title = next.title,
       place =
-          if (arrived) stringResource(R.string.attendance_now_arrived, next.presentCount, needed)
+          if (arrived)
+              pluralStringResource(
+                  R.plurals.attendance_now_arrived,
+                  next.presentCount,
+                  next.presentCount,
+                  needed,
+              )
           else pluralStringResource(R.plurals.attendance_now_expected, needed, needed),
       note =
           if (short > 0) {

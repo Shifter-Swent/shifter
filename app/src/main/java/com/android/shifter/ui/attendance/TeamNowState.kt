@@ -166,7 +166,7 @@ fun teamNowState(missions: List<AttendanceMission>, now: Instant): TeamNowState 
     val missing = late.flatMap { mission ->
       mission.missingAssignees.map { MissingAssignee(mission, it) }
     }
-    val absent = missing.mapTo(mutableSetOf()) { it.volunteer.userId }
+    val absent = missing.map { it.volunteer.userId }.toSet()
     return TeamNowState.Missing(missing, onDuty(ongoing, now, except = absent), unknown)
   }
   val handovers = ongoing.filter { !it.isPastGrace(now) && it.hasAbsentees(now) }

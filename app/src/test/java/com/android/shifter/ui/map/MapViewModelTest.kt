@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -79,6 +80,25 @@ class MapViewModelTest {
       backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
         viewModel.myPosition.collect {}
       }
+
+  @Test
+  fun factory_createsAViewModelForTheEvent() = runTest {
+    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+
+    val viewModel =
+        MapViewModel.factory(
+                EVENT.id,
+                events,
+                missions,
+                { userId },
+                FakeMinuteClock(DAY.plusSeconds(12 * 3600L)),
+                FakeLocationProvider(),
+            )
+            .create(MapViewModel::class.java, CreationExtras.Empty)
+    advanceUntilIdle()
+
+    assertEquals(listOf(water.id), viewModel.uiState.value.markers.map { it.id })
+  }
 
   @Test
   fun openMission_selectsItsMarkerAndFocusesOnIt() = runTest {
