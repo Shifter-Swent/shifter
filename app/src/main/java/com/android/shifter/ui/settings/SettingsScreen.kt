@@ -3,7 +3,6 @@ package com.swent.shifter.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -365,7 +365,11 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
                 .background(MaterialTheme.shifterColors.locationIconBackground),
         contentAlignment = Alignment.Center,
     ) {
-      Image(painter = painterResource(R.drawable.ic_location_target), contentDescription = null)
+      Icon(
+          painter = painterResource(R.drawable.ic_location_target),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+      )
     }
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
