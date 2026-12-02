@@ -11,11 +11,17 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,6 +44,7 @@ object TeamChatTestTags {
   const val SEND_FAILED = "teamChatSendFailed"
   const val ANNOUNCEMENT_TOGGLE = "teamChatAnnouncementToggle"
   const val ANNOUNCEMENT_REFUSED = "teamChatAnnouncementRefused"
+  const val NOTICE = "teamChatNotice"
 
   fun message(id: String) = "teamChatMessage_$id"
 
@@ -48,9 +55,18 @@ object TeamChatTestTags {
   fun day(day: LocalDate) = "teamChatDay_$day"
 }
 
-/** The channel of a team, loaded and sent to by [viewModel]. */
+/**
+ * The channel of a team, loaded and sent to by [viewModel].
+ *
+ * @param channelName the name of the channel, as its bar shows it, quoted with a message whose
+ *   actions are open.
+ */
 @Composable
-fun TeamChatScreen(viewModel: TeamChatViewModel, modifier: Modifier = Modifier) {
+fun TeamChatScreen(
+    viewModel: TeamChatViewModel,
+    channelName: String,
+    modifier: Modifier = Modifier,
+) {
   val uiState by viewModel.uiState.collectAsState()
   TeamChatContent(
       state = uiState,
@@ -59,6 +75,16 @@ fun TeamChatScreen(viewModel: TeamChatViewModel, modifier: Modifier = Modifier) 
       onRetry = viewModel::load,
       onAnnouncementChange = viewModel::onAnnouncementChange,
       modifier = modifier,
+      actions =
+          MessageActionCallbacks(
+              onOpen = viewModel::openActions,
+              onDismiss = viewModel::dismissAction,
+              onAskToBlock = viewModel::askToBlock,
+              onBlock = viewModel::block,
+              onUnblock = viewModel::unblock,
+              onNoticeShown = viewModel::onNoticeShown,
+          ),
+      channelName = channelName,
   )
 }
 
@@ -67,8 +93,13 @@ fun TeamChatScreen(viewModel: TeamChatViewModel, modifier: Modifier = Modifier) 
  * above the keyboard, and the latest message stays in view when the keyboard opens or a message
  * arrives, unless the user has scrolled up to read older ones.
  *
+ * A long press on someone else's message opens its actions, and what follows is confirmed in a
+ * Snackbar above the field.
+ *
  * @param onAnnouncementChange called when the user chooses whether to send the draft as an
  *   announcement, an option shown only to those who [may][TeamChatUiState.canAnnounce].
+ * @param actions what the user does with someone else's message, and with the Snackbar after.
+ * @param channelName the name of the channel, quoted with a message whose actions are open.
  * @param zone the time zone the times are shown in, replaceable in tests.
  * @param today the day whose chip reads "Today", replaceable in tests.
  */
@@ -80,19 +111,23 @@ fun TeamChatContent(
     onRetry: () -> Unit,
     onAnnouncementChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    actions: MessageActionCallbacks = MessageActionCallbacks(),
+    channelName: String? = null,
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
 ) {
   // Messages the ViewModel still has stay shown through a reload or an error, so a message sent
   // meanwhile is seen as pending rather than typed, and posted, again. Lost access hides them.
   val keepsMessages = state.messages.isNotEmpty() && state.error != ChatError.NOT_ALLOWED
+  val snackbarHostState = remember { SnackbarHostState() }
+  NoticeEffect(state.notice, snackbarHostState, actions)
   Column(
       modifier =
           modifier.fillMaxSize().background(MaterialTheme.shifterColors.chatBackground).imePadding()
   ) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
       when {
-        keepsMessages -> ChatMessageList(state.messages, zone, today)
+        keepsMessages -> ChatMessageList(state.messages, zone, today, actions.onOpen)
         state.isLoading ->
             CircularProgressIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
         state.error != null -> LoadError(state.error, onRetry)
@@ -103,6 +138,10 @@ fun TeamChatContent(
                 modifier = Modifier.testTag(TeamChatTestTags.EMPTY),
             )
       }
+      SnackbarHost(
+          snackbarHostState,
+          modifier = Modifier.align(Alignment.BottomCenter).testTag(TeamChatTestTags.NOTICE),
+      )
     }
     if (keepsMessages && state.error != null) ErrorBanner(state.error, onRetry)
     if (state.sendFailed) SendError(R.string.chat_send_failed, TeamChatTestTags.SEND_FAILED)
@@ -110,6 +149,40 @@ fun TeamChatContent(
       SendError(R.string.chat_announcement_refused, TeamChatTestTags.ANNOUNCEMENT_REFUSED)
     }
     ChatComposer(state, onDraftChange, onSend, onAnnouncementChange)
+  }
+  state.action?.let { MessageActionOverlay(it, channelName, zone, actions) }
+}
+
+/**
+ * Shows [notice] once in a Snackbar, then reports it shown. A block offers to undo it, for long
+ * enough to reach the button.
+ */
+@Composable
+private fun NoticeEffect(
+    notice: ChatNotice?,
+    hostState: SnackbarHostState,
+    actions: MessageActionCallbacks,
+) {
+  if (notice == null) return
+  val name = notice.name ?: stringResource(R.string.chat_unknown_sender)
+  val text =
+      when (notice) {
+        is ChatNotice.Blocked -> stringResource(R.string.chat_blocked, name)
+        is ChatNotice.UnblockFailed -> stringResource(R.string.chat_unblock_failed, name)
+      }
+  val undo = stringResource(R.string.chat_undo)
+  LaunchedEffect(notice) {
+    val blocked = notice as? ChatNotice.Blocked
+    val result =
+        hostState.showSnackbar(
+            text,
+            actionLabel = undo.takeIf { blocked != null },
+            duration = if (blocked != null) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+    if (blocked != null && result == SnackbarResult.ActionPerformed) {
+      actions.onUnblock(blocked.userId)
+    }
+    actions.onNoticeShown(notice)
   }
 }
 

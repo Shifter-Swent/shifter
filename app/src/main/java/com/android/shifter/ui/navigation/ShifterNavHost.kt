@@ -1013,6 +1013,7 @@ private inline fun <
                       repositories.chatRepository,
                       repositories.userRepository,
                       repositories.teamRepository,
+                      repositories.blockRepository,
                       currentUserId,
                   )
           )
@@ -1022,6 +1023,7 @@ private inline fun <
       Scaffold(topBar = { ShifterTopBar(title, onBack = nav::goBack) }) { padding ->
         TeamChatScreen(
             viewModel = chat,
+            channelName = title,
             // The bar's height is already taken, so the field only rises by the keyboard's.
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         )

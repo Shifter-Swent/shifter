@@ -35,4 +35,14 @@
     <string name="chat_send_as_announcement">Send as an announcement</string>
     <string name="chat_announcement_placeholder">Write an announcement</string>
     <string name="chat_announcement_refused">Your announcement could not be sent here. Your message was kept.</string>
+    <string name="chat_message_actions">show the actions</string>
+    <string name="chat_block_sender">Block %1$s</string>
+    <string name="chat_block_sender_explanation">Hide their messages in every channel. They aren\'t told.</string>
+    <string name="chat_block_confirm_title">Block %1$s?</string>
+    <string name="chat_block_confirm_message">You won\'t see their messages in any channel anymore. They aren\'t told, and you can unblock them in Settings.</string>
+    <string name="chat_block_confirm">Block</string>
+    <string name="chat_block_failed">%1$s could not be blocked. Try again.</string>
+    <string name="chat_blocked">%1$s blocked</string>
+    <string name="chat_undo">Undo</string>
+    <string name="chat_unblock_failed">%1$s could not be unblocked. Try again from Settings, in Blocked people.</string>
 </resources>

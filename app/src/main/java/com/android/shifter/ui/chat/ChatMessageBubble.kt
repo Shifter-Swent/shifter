@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -43,10 +49,25 @@ private val AVATAR = 28.dp
 /**
  * A message in its run: the user's own on the right in blue, others' on the left with their name
  * and avatar in their own tint, and an announcement apart, in amber.
+ *
+ * @param onLongPress called with the id of someone else's message long-pressed, to open its
+ *   actions.
  */
 @Composable
-internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
+internal fun MessageRow(
+    row: ChatRow.Message,
+    zone: ZoneId,
+    onLongPress: (messageId: String) -> Unit = {},
+) {
   val message = row.message
+  val haptics = LocalHapticFeedback.current
+  val actionsLabel = stringResource(R.string.chat_message_actions)
+  val pressable =
+      if (message.hasActions) {
+        Modifier.longPressable(actionsLabel, haptics) { onLongPress(message.id) }
+      } else {
+        Modifier
+      }
   // Read where no name is shown, so TalkBack still says who wrote it: "You", or the sender on the
   // later bubbles of a group. The first bubble of a group already reads its visible name.
   val author =
@@ -61,7 +82,8 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
           .testTag(TeamChatTestTags.message(message.id))
   val top = if (row.startsGroup) 10.dp else 3.dp
   when {
-    message.isAnnouncement -> AnnouncementCard(message, zone, Modifier.padding(top = top))
+    message.isAnnouncement ->
+        AnnouncementCard(message, zone, Modifier.padding(top = top).then(pressable))
     message.isMine ->
         Box(modifier = Modifier.padding(top = top).fillMaxWidth()) {
           ChatMessageBubble(
@@ -80,7 +102,7 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
       // renamed member keeps theirs (review of #668).
       val tint = MaterialTheme.shifterColors.chatTint(message.senderId)
       Row(
-          modifier = Modifier.padding(top = top).fillMaxWidth().then(merged),
+          modifier = Modifier.padding(top = top).fillMaxWidth().then(merged).then(pressable),
           verticalAlignment = Alignment.Bottom,
       ) {
         if (row.endsGroup) Avatar(message.senderName, tint.soft) else Spacer(Modifier.width(AVATAR))
@@ -109,6 +131,30 @@ internal fun MessageRow(row: ChatRow.Message, zone: ZoneId) {
     }
   }
 }
+
+/**
+ * Calls [onLongPress] on a long press, with a haptic tick, and on TalkBack's "double-tap and hold",
+ * read as [label]. A tap does nothing, so the message is not announced as a button.
+ */
+private fun Modifier.longPressable(
+    label: String,
+    haptics: HapticFeedback,
+    onLongPress: () -> Unit,
+): Modifier =
+    this.semantics {
+          onLongClick(label) {
+            onLongPress()
+            true
+          }
+        }
+        .pointerInput(onLongPress) {
+          detectTapGestures(
+              onLongPress = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongPress()
+              }
+          )
+        }
 
 /** A bubble, with its small corner toward the sender when it has the [tail] of its run. */
 private fun bubbleShape(tail: Boolean, mine: Boolean): Shape {

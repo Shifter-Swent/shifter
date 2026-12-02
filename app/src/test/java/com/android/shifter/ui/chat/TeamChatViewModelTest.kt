@@ -1,6 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
+import com.swent.shifter.model.block.BlockRepositoryException
+import com.swent.shifter.model.block.BlockedUser
+import com.swent.shifter.model.block.FakeBlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
@@ -38,8 +41,17 @@ class TeamChatViewModelTest {
 
   private val teams = FakeTeamRepository(listOf(team(managerId = OTHER)))
 
+  private val blocks = FakeBlockRepository()
+
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
-      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams) { ME }
+      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks) { ME }
+
+  /** Opens the actions on [messageId], then confirms blocking its sender. */
+  private fun TeamChatViewModel.blockSenderOf(messageId: String) {
+    openActions(messageId)
+    askToBlock()
+    block()
+  }
 
   /** A view model of the event's [channel], opened by its organizer, who may announce there. */
   private fun organizerViewModel(channel: ChatChannelId): TeamChatViewModel {
@@ -665,6 +677,159 @@ class TeamChatViewModelTest {
     viewModel.onDraftChange("Gates open at 9:30")
 
     assertFalse(viewModel.uiState.value.announcementRefused)
+  }
+
+  @Test
+  fun load_hidesTheMessagesOfThePeopleBlocked_announcementsIncluded() = runTest {
+    blocks.add(ME, BlockedUser(OTHER, SENT_AT))
+    receive("1", OTHER, "Hello")
+    receive("2", ME, "Hi")
+    receive("3", NAMELESS, "Hey")
+    receive("4", OTHER, "Gates open at 9:00", announcement = true)
+
+    val state = viewModel().uiState.value
+
+    assertEquals(listOf("Hi", "Hey"), state.messages.map { it.text })
+  }
+
+  @Test
+  fun load_whenThePeopleBlockedCannotBeRead_stillShowsTheMessages() = runTest {
+    blocks.failure = BlockRepositoryException.Unavailable()
+    receive("1", OTHER, "Hello")
+
+    val state = viewModel().uiState.value
+
+    assertNull(state.error)
+    assertEquals(listOf("Hello"), state.messages.map { it.text })
+  }
+
+  @Test
+  fun load_whenThePeopleBlockedFailLater_keepsHidingThem() = runTest {
+    blocks.add(ME, BlockedUser(OTHER, SENT_AT))
+    val viewModel = viewModel()
+
+    blocks.failure = BlockRepositoryException.Unknown()
+    receive("1", OTHER, "Hello")
+    receive("2", NAMELESS, "Hey")
+
+    assertEquals(listOf("Hey"), viewModel.uiState.value.messages.map { it.text })
+  }
+
+  @Test
+  fun openActions_onSomeoneElsesMessage_opensItsActions() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.openActions("1")
+
+    val action = viewModel.uiState.value.action
+    assertTrue(action is MessageAction.Menu)
+    assertEquals("Hello", action?.message?.text)
+  }
+
+  @Test
+  fun openActions_onTheUsersOwnMessage_opensNothing() = runTest {
+    receive("1", ME, "Hi")
+    val viewModel = viewModel()
+
+    viewModel.openActions("1")
+
+    assertNull(viewModel.uiState.value.action)
+  }
+
+  @Test
+  fun dismissAction_closesTheActions() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    viewModel.openActions("1")
+    viewModel.askToBlock()
+
+    viewModel.dismissAction()
+
+    assertNull(viewModel.uiState.value.action)
+    assertTrue(blocks.blocked(ME).first().isEmpty())
+  }
+
+  @Test
+  fun block_hidesTheSendersMessagesAndTellsTheUser() = runTest {
+    receive("1", OTHER, "Hello")
+    receive("2", NAMELESS, "Hey")
+    receive("3", OTHER, "Anyone at gate B?")
+    val viewModel = viewModel()
+
+    viewModel.blockSenderOf("1")
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("Hey"), state.messages.map { it.text })
+    assertNull(state.action)
+    assertEquals(ChatNotice.Blocked(OTHER, "Alice"), state.notice)
+    assertEquals(listOf(OTHER), blocks.blocked(ME).first().map { it.userId })
+  }
+
+  @Test
+  fun block_whenItFails_keepsTheConfirmationWithTheError() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    blocks.failure = BlockRepositoryException.Unknown()
+
+    viewModel.blockSenderOf("1")
+
+    val state = viewModel.uiState.value
+    val action = state.action
+    assertTrue(action is MessageAction.ConfirmBlock && action.failed)
+    assertEquals(listOf("Hello"), state.messages.map { it.text })
+    assertNull(state.notice)
+  }
+
+  @Test
+  fun unblock_showsTheirMessagesAgain() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    viewModel.blockSenderOf("1")
+
+    viewModel.unblock(OTHER)
+
+    assertEquals(listOf("Hello"), viewModel.uiState.value.messages.map { it.text })
+    assertTrue(blocks.blocked(ME).first().isEmpty())
+  }
+
+  @Test
+  fun unblock_whenItFails_tellsTheUser() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    viewModel.blockSenderOf("1")
+    blocks.failure = BlockRepositoryException.Unknown()
+
+    viewModel.unblock(OTHER)
+
+    assertEquals(ChatNotice.UnblockFailed("Alice"), viewModel.uiState.value.notice)
+  }
+
+  @Test
+  fun actions_closeOnceTheirSenderIsBlockedElsewhere() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    viewModel.openActions("1")
+
+    blocks.block(ME, OTHER)
+
+    assertNull(viewModel.uiState.value.action)
+  }
+
+  @Test
+  fun onNoticeShown_clearsOnlyTheNoticeShown() = runTest {
+    receive("1", OTHER, "Hello")
+    receive("2", NAMELESS, "Hey")
+    val viewModel = viewModel()
+    viewModel.blockSenderOf("1")
+    val first = checkNotNull(viewModel.uiState.value.notice)
+    viewModel.blockSenderOf("2")
+
+    viewModel.onNoticeShown(first)
+    assertEquals(ChatNotice.Blocked(NAMELESS, null), viewModel.uiState.value.notice)
+
+    viewModel.onNoticeShown(checkNotNull(viewModel.uiState.value.notice))
+    assertNull(viewModel.uiState.value.notice)
   }
 
   private fun team(managerId: String?) =

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
@@ -17,9 +18,14 @@ import com.swent.shifter.model.user.displayNames
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -50,7 +56,46 @@ data class ChatMessageItem(
     val isMine: Boolean,
     val isPending: Boolean = false,
     val isAnnouncement: Boolean = false,
-)
+) {
+  /**
+   * Whether the user can act on it, by long-pressing it: only someone else's message, once in the
+   * channel.
+   */
+  val hasActions: Boolean
+    get() = !isMine && !isPending
+}
+
+/**
+ * What the user is doing with someone else's message they long-pressed: its actions, then the
+ * confirmation of the one chosen.
+ */
+sealed interface MessageAction {
+  /** The message long-pressed. */
+  val message: ChatMessageItem
+
+  /** The sheet of the actions on [message]. */
+  data class Menu(override val message: ChatMessageItem) : MessageAction
+
+  /**
+   * The confirmation of blocking the sender of [message].
+   *
+   * @property failed whether the block could not be recorded; the dialog stays, with the error.
+   */
+  data class ConfirmBlock(override val message: ChatMessageItem, val failed: Boolean = false) :
+      MessageAction
+}
+
+/** What the channel tells the user once, in a Snackbar, until it is shown. */
+sealed interface ChatNotice {
+  /** The public name of the person it is about, or null when it could not be loaded. */
+  val name: String?
+
+  /** [userId] is blocked and their messages are hidden; the Snackbar offers to undo it. */
+  data class Blocked(val userId: String, override val name: String?) : ChatNotice
+
+  /** The block of someone could not be undone, so their messages stay hidden. */
+  data class UnblockFailed(override val name: String?) : ChatNotice
+}
 
 /**
  * What the team channel shows.
@@ -65,6 +110,8 @@ data class ChatMessageItem(
  *   [draft], still as an announcement.
  * @property teamName the name of the team, in a team's channel once its team is read; null before,
  *   when it cannot be read, and in the event's channels.
+ * @property action what the user is doing with a message they long-pressed, or null.
+ * @property notice what to tell the user once, or null.
  */
 data class TeamChatUiState(
     val messages: List<ChatMessageItem> = emptyList(),
@@ -76,6 +123,8 @@ data class TeamChatUiState(
     val asAnnouncement: Boolean = false,
     val announcementRefused: Boolean = false,
     val teamName: String? = null,
+    val action: MessageAction? = null,
+    val notice: ChatNotice? = null,
 ) {
   /**
    * Whether [draft] can be sent: not blank, not too long, once the channel is listed and while the
@@ -105,6 +154,9 @@ data class TeamChatUiState(
  * was not sent: its text goes back into the draft, as an announcement if it was one, so a refused
  * announcement is never posted as a normal message without the user seeing it.
  *
+ * The messages of the people the user blocked are hidden, announcements included. A long press on
+ * someone else's message opens its actions, from which the user blocks its sender.
+ *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
@@ -115,6 +167,7 @@ class TeamChatViewModel(
     private val chatRepository: ChatRepository,
     private val userRepository: UserRepository,
     private val teamRepository: TeamRepository,
+    private val blockRepository: BlockRepository,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
 
@@ -135,6 +188,9 @@ class TeamChatViewModel(
   private var received: List<ChatMessage> = emptyList()
   private var sending: List<Sending> = emptyList()
   private var nextLocalId = 0
+
+  /** The ids of the people the user blocked, whose messages are hidden. */
+  private var blocked: Set<String> = emptySet()
 
   /** The names loaded so far, by uid; null for a profile that has no name. */
   private val names = mutableMapOf<String, String?>()
@@ -157,15 +213,19 @@ class TeamChatViewModel(
     _uiState.update { it.copy(isLoading = true, error = null) }
     loading = viewModelScope.launch {
       try {
-        chatRepository.messages(channel).collect { messages ->
-          received = messages
-          // A message the backend confirmed is sent, even after send gave up waiting. Kept, it
-          // would show up again as being sent once the channel only lists newer messages.
-          val listed = listed(currentUserId())
-          sending = sending.filterNot { listed[it]?.pending == false }
-          show(isLoading = false)
-          loadNames(messages)
-        }
+        // Together, so the messages show only once the people blocked are known: a blocked
+        // sender's message is never shown, even for a moment.
+        combine(chatRepository.messages(channel), blockedIds()) { messages, ids -> messages to ids }
+            .collect { (messages, ids) ->
+              received = messages
+              blocked = ids
+              // A message the backend confirmed is sent, even after send gave up waiting. Kept, it
+              // would show up again as being sent once the channel only lists newer messages.
+              val listed = listed(currentUserId())
+              sending = sending.filterNot { listed[it]?.pending == false }
+              show(isLoading = false)
+              loadNames(messages.filter { it.senderId !in ids })
+            }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -185,6 +245,87 @@ class TeamChatViewModel(
         _uiState.update { it.copy(isLoading = false, error = error) }
       }
     }
+  }
+
+  /**
+   * The ids of the people the user blocked, again each time they change. When they cannot be read,
+   * the last ones read stay: the channel still shows, and a sender blocked before is not shown
+   * again.
+   */
+  private fun blockedIds(): Flow<Set<String>> {
+    val me = currentUserId() ?: return flowOf(emptySet())
+    return blockRepository
+        .blocked(me)
+        .map { people -> people.map { it.userId }.toSet() }
+        .catch { emit(blocked) }
+  }
+
+  /**
+   * Opens the actions on the message [messageId], if the user [can act on it]
+   * [ChatMessageItem.hasActions].
+   */
+  fun openActions(messageId: String) {
+    val message = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
+    if (!message.hasActions) return
+    _uiState.update { it.copy(action = MessageAction.Menu(message)) }
+  }
+
+  /** Closes the actions, or the confirmation of the one chosen, without doing anything. */
+  fun dismissAction() {
+    _uiState.update { it.copy(action = null) }
+  }
+
+  /** Asks the user to confirm blocking the sender of the message whose actions are open. */
+  fun askToBlock() {
+    val menu = _uiState.value.action as? MessageAction.Menu ?: return
+    _uiState.update { it.copy(action = MessageAction.ConfirmBlock(menu.message)) }
+  }
+
+  /**
+   * Blocks the sender of the message being confirmed: their messages leave every channel, and the
+   * user is told, with the option to undo it. When the block cannot be recorded, the confirmation
+   * stays, with the error.
+   */
+  fun block() {
+    val confirm = _uiState.value.action as? MessageAction.ConfirmBlock ?: return
+    val sender = confirm.message
+    launchAsMe(onFailure = { it.copy(action = confirm.copy(failed = true)) }) { me ->
+      blockRepository.block(me, sender.senderId)
+      _uiState.update {
+        it.copy(action = null, notice = ChatNotice.Blocked(sender.senderId, sender.senderName))
+      }
+    }
+  }
+
+  /** Unblocks [userId], blocked a moment ago, whose messages show again. */
+  fun unblock(userId: String) {
+    launchAsMe(onFailure = { it.copy(notice = ChatNotice.UnblockFailed(names[userId])) }) { me ->
+      blockRepository.unblock(me, userId)
+    }
+  }
+
+  /**
+   * Runs [action] for the signed-in user; when nobody is signed in or it fails, changes the state
+   * with [onFailure].
+   */
+  private fun launchAsMe(
+      onFailure: (TeamChatUiState) -> TeamChatUiState,
+      action: suspend (me: String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      try {
+        action(currentUserId() ?: error("Nobody is signed in"))
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _uiState.update(onFailure)
+      }
+    }
+  }
+
+  /** Clears [notice] once shown, unless another one replaced it meanwhile. */
+  fun onNoticeShown(notice: ChatNotice) {
+    _uiState.update { if (it.notice == notice) it.copy(notice = null) else it }
   }
 
   fun onDraftChange(text: String) {
@@ -320,7 +461,8 @@ class TeamChatViewModel(
   private fun show(isLoading: Boolean = _uiState.value.isLoading) {
     val me = currentUserId()
     val listed = listed(me)
-    val items = received.map { message ->
+    val unblocked = received.filter { it.senderId !in blocked }
+    val items = unblocked.map { message ->
       val mine = message.senderId == me
       ChatMessageItem(
           id = message.id,
@@ -350,7 +492,12 @@ class TeamChatViewModel(
                   isAnnouncement = it.announcement,
               )
             }
-    _uiState.update { it.copy(messages = items + notListed, isLoading = isLoading) }
+    val shown = items + notListed
+    _uiState.update { state ->
+      // The actions close with their message, once it is hidden or no longer in the channel.
+      val action = state.action?.takeIf { open -> shown.any { it.id == open.message.id } }
+      state.copy(messages = shown, isLoading = isLoading, action = action)
+    }
   }
 
   companion object {
@@ -364,6 +511,7 @@ class TeamChatViewModel(
         chatRepository: ChatRepository,
         userRepository: UserRepository,
         teamRepository: TeamRepository,
+        blockRepository: BlockRepository,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
@@ -373,6 +521,7 @@ class TeamChatViewModel(
             chatRepository,
             userRepository,
             teamRepository,
+            blockRepository,
             currentUserId,
         )
       }
