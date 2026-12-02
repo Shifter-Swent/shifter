@@ -1,0 +1,116 @@
+/* Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> */
+
+/* The colors of the app (ui/theme/Color.kt): dark by default, as the app, with a light theme for
+   the browsers that ask for it. */
+:root {
+  --background: #151d27;
+  --surface: #1c2a3a;
+  --text: #f7f9ff;
+  --muted: #95a4bb;
+  --primary: #2f80ff;
+  --outline: #2f3e55;
+  --warning: #f5a623;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --background: #f7f9ff;
+    --surface: #e8eef8;
+    --text: #151d27;
+    --muted: #4a5e78;
+    --primary: #1f6ae0;
+    --outline: #c9d3e2;
+    --warning: #8a5a00;
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+header nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.9rem;
+}
+
+h1 {
+  font-size: 1.8rem;
+  line-height: 1.25;
+  margin: 1.5rem 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 2.25rem 0 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--outline);
+}
+
+h3 {
+  font-size: 1.05rem;
+  margin: 1.5rem 0 0.25rem;
+}
+
+a {
+  color: var(--primary);
+}
+
+.version {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+}
+
+.note {
+  background: var(--surface);
+  border-left: 3px solid var(--warning);
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92rem;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--outline);
+}
+
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+footer {
+  margin-top: 3rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
