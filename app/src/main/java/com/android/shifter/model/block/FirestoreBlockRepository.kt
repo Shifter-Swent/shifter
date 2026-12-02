@@ -77,20 +77,24 @@ class FirestoreBlockRepository(
    * sorted here rather than by the query, as a block still pending has no server time to sort on.
    * Each snapshot is the whole list, so only the latest one is kept for a slow collector, and the
    * same list is not emitted twice.
+   *
+   * The flow is built when collected, so an id no user can have, or someone else collecting, fails
+   * the flow rather than the call.
    */
-  override fun blocked(userId: String): Flow<List<BlockedUser>> =
-  // Built when collected, so an id no user can have, or someone else collecting, fails the
-  // flow rather than the call.
-  flow {
+  override fun blocked(userId: String): Flow<List<BlockedUser>> = flow {
     val blocks = blockedOf(userId)
     if (auth.currentUser?.uid != userId) throw BlockRepositoryException.NotAllowed()
     emitAll(
-        blocks.listen(::toRepositoryException, BlockRepositoryException::Unknown) { snapshot ->
-          snapshot.documents.map { it.toBlockedUser() }.sortedWith(BlockedUser.MOST_RECENT_FIRST)
-        }
+        blocks
+            .listen(::toRepositoryException, BlockRepositoryException::Unknown) { snapshot ->
+              snapshot.documents
+                  .map { it.toBlockedUser() }
+                  .sortedWith(BlockedUser.MOST_RECENT_FIRST)
+            }
+            // Inside, so it shares the listener's channel rather than adding a buffer.
+            .conflate()
     )
   }
-      .conflate()
       .distinctUntilChanged()
 
   /**

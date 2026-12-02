@@ -59,21 +59,25 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
    * Listens to the inbox. A listener error ends the flow with a [NotificationInboxException]. Each
    * snapshot is the whole list, so only the latest one is kept for a slow collector, and the same
    * list is not emitted twice.
+   *
+   * The flow is built when collected, so an inbox that cannot be named fails the flow rather than
+   * the call.
    */
-  override fun observePending(userId: String): Flow<List<InboxNotification>> =
-  // Built when collected, so an inbox that cannot be named fails the flow rather than the call.
-  // A malformed notification is skipped by readable, so none ends it.
-  flow {
+  override fun observePending(userId: String): Flow<List<InboxNotification>> = flow {
     emitAll(
-        inboxOf(userId).orderBy(InboxSchema.CREATED_AT).listen(
-            ::toInboxException,
-            NotificationInboxException::Unknown,
-        ) {
-          readable(it.documents)
-        }
+        inboxOf(userId)
+            .orderBy(InboxSchema.CREATED_AT)
+            .listen(
+                ::toInboxException,
+                // Never used: readable skips a malformed notification.
+                NotificationInboxException::Unknown,
+            ) {
+              readable(it.documents)
+            }
+            // Inside, so it shares the listener's channel rather than adding a buffer.
+            .conflate()
     )
   }
-      .conflate()
       .distinctUntilChanged()
 
   /**
