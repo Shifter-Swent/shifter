@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.swent.shifter.model.notification.NotificationKind
@@ -25,6 +26,9 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
 
   val users: MutableMap<String, User> = initialUsers.associateBy { it.uid }.toMutableMap()
 
+  /** The accounts [deleteAccountData] left a tombstone for. */
+  private val deleted = mutableSetOf<String>()
+
   var failure: Exception? = null
 
   /** When set, [observeLocationSharing] fails with it, to test the fail-safe. */
@@ -48,6 +52,7 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
       mode: UserMode?,
   ): User {
     failure?.let { throw it }
+    if (uid in deleted) throw UserRepositoryException.DeletionInProgress()
     val user =
         users[uid]
             ?: User(uid = uid, displayName = displayName, email = email, createdAt = Instant.now())
@@ -139,5 +144,13 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
   override suspend fun getPublicProfile(uid: String): PublicProfile? {
     failure?.let { throw it }
     return users[uid]?.let { PublicProfile(it.uid, it.displayName) }
+        ?: PublicProfile(uid, DELETED_NAME, deleted = true).takeIf { uid in deleted }
+  }
+
+  override suspend fun deleteAccountData(uid: String) {
+    failure?.let { throw it }
+    if (uid in deleted) throw UserRepositoryException.PermissionDenied()
+    users -= uid
+    deleted += uid
   }
 }

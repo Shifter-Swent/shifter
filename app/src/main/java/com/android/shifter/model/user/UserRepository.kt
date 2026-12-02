@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.swent.shifter.model.notification.NotificationKind
@@ -125,9 +126,35 @@ interface UserRepository {
 
   /**
    * Returns the public profile of [uid], or `null` if it does not exist yet. Unlike [getUser], it
-   * works for any user, not only the signed-in one: it is how other people's names are shown.
+   * works for any user, not only the signed-in one: it is how other people's names are shown. It
+   * may answer from the phone's cache, and shows a write of this device the backend has not
+   * confirmed.
    */
   suspend fun getPublicProfile(uid: String): PublicProfile?
+
+  /**
+   * Starts the deletion of [uid]'s account, who must be the signed-in user: their private profile
+   * goes, their public one becomes the tombstone every screen then shows, and the administrative
+   * cleanup gets its request. The three are one commit, so none of them lands without the others,
+   * and once it has the deletion can no longer be taken back: the account is kept out by
+   * [getOrCreateUser], which then reports [UserRepositoryException.DeletionInProgress].
+   *
+   * It does not empty what hangs under the profile: the inbox and the blocked users go through
+   * their own repositories, since the backend does not delete a subcollection with its parent.
+   *
+   * It needs the network. Offline the call does not return, and the commit is already in
+   * Firestore's persisted write queue when the wait starts, so cancelling or timing out the call
+   * stops the waiting, not the write: it reaches the backend on reconnect, a later app start
+   * included. A caller that resumes a deletion therefore confirms the tombstone from the server,
+   * never from [getPublicProfile], which may answer from the cache and already shows a commit the
+   * backend may never have seen. [getOrCreateUser] reads it in a transaction and so from the
+   * server, but it is not a read: with no tombstone it writes, creating the profile or completing
+   * it, so a caller that only wants to know has to live with that or read the tombstone itself.
+   *
+   * @throws UserRepositoryException.PermissionDenied when the account is already deleted, since a
+   *   stored tombstone refuses every later write, or when [uid] is not the signed-in user.
+   */
+  suspend fun deleteAccountData(uid: String)
 }
 
 /**
