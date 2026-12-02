@@ -749,7 +749,7 @@ class AddMissionViewModel(
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.
      */
-    fun factory(
+    fun factory( // NOSONAR: mirrors the constructor, which S107 exempts
         eventId: String,
         missionRepository: MissionRepository,
         eventRepository: EventRepository,

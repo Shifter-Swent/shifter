@@ -360,10 +360,11 @@ class MembershipRequestRepositoryFirestore(private val db: FirebaseFirestore) :
         block()
       } catch (e: FirebaseFirestoreException) {
         if (e.code == Code.NOT_FOUND) {
-          // Failing itself, e.g. offline, the check must not hide why the commit failed.
           try {
             failIfClosed(shifts)
-          } catch (_: FirebaseFirestoreException) {}
+          } catch (_: FirebaseFirestoreException) {
+            // Failing itself, e.g. offline, the check must not hide why the commit failed.
+          }
         }
         throw e
       }

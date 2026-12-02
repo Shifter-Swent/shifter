@@ -455,7 +455,7 @@ class MapViewModel(
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments. Without [liveLocations] and [watchedTeams], the map shows no volunteer.
      */
-    fun factory(
+    fun factory( // NOSONAR: mirrors the constructor, which S107 exempts
         eventId: String,
         eventRepository: EventRepository,
         missionRepository: MissionRepository,

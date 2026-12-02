@@ -132,9 +132,9 @@ fun VolunteerOverviewContent(
     onContact: (Mission) -> Unit,
     onRefreshLocation: () -> Unit,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
     onRetryCheckIn: () -> Unit = {},
     revealRequest: Int = 0,
-    modifier: Modifier = Modifier,
     initialDay: LocalDate? = null,
 ) {
   Column(

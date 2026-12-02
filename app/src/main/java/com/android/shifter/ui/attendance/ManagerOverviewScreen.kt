@@ -321,7 +321,6 @@ fun ManagerOverviewContent(
             expanded = mission.id in expandedMissionIds,
             canMarkCompleted = !state.isOrganizer && mission.canBeMarkedCompleted(now),
             isMarkingCompleted = mission.id in state.markingCompletedIds,
-            now = now,
             day = cardDay,
             zone = zone,
             // Each card on its own: opening one leaves the others as they are.
@@ -652,7 +651,6 @@ private fun MissionCard(
     expanded: Boolean,
     canMarkCompleted: Boolean,
     isMarkingCompleted: Boolean,
-    now: Instant,
     day: LocalDate,
     zone: ZoneId,
     onToggle: () -> Unit,
