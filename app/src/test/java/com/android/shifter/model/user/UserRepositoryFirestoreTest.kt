@@ -352,6 +352,20 @@ class UserRepositoryFirestoreTest {
   }
 
   @Test
+  fun deleteAccountData_ofAUserIdNoUserCanHave_failsWithUnknownAndWritesNothing() = runTest {
+    every { db.collection(USERS_COLLECTION).document(INVALID_ID) } throws
+        IllegalArgumentException("Invalid document")
+
+    // Empty, then one whose slashes would name a document under another user.
+    for (uid in listOf(INVALID_ID, "uid-1/notifications/n-1")) {
+      val thrown = runCatching { repository.deleteAccountData(uid) }.exceptionOrNull()
+
+      assertTrue("'$uid' gave $thrown", thrown is UserRepositoryException.Unknown)
+    }
+    verify(exactly = 0) { db.batch() }
+  }
+
+  @Test
   fun publicProfileFields_holdOnlyTheName() {
     assertEquals(mapOf(DISPLAY_NAME to "Ada"), UserRepositoryFirestore.publicProfileFields("Ada"))
   }
@@ -754,5 +768,8 @@ class UserRepositoryFirestoreTest {
 
   private companion object {
     const val UID = "uid-1"
+
+    /** An id no Firestore document can have. */
+    const val INVALID_ID = ""
   }
 }

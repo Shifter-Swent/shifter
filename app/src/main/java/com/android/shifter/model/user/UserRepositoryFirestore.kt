@@ -278,8 +278,18 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
   }
 
   override suspend fun deleteAccountData(uid: String): Unit = translatingErrors {
+    // An id no user can have is not a Firestore error, and translatingErrors would let it through
+    // raw, as the sweeps of the deletion do not. A '/' is refused here rather than by document(),
+    // which takes an even number of segments as another user's document.
+    val profile =
+        try {
+          require('/' !in uid) { "A user id holds no '/': '$uid'" }
+          db.collection(USERS_COLLECTION).document(uid)
+        } catch (e: IllegalArgumentException) {
+          throw UserRepositoryException.Unknown(e)
+        }
     db.batch()
-        .delete(db.collection(USERS_COLLECTION).document(uid))
+        .delete(profile)
         .set(
             db.collection(PUBLIC_PROFILES_COLLECTION).document(uid),
             mapOf(DISPLAY_NAME to DELETED_NAME, DELETED to true),
