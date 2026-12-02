@@ -38,10 +38,10 @@ class FirestoreListenersTest {
   /** What a malformed document ends the flow with. */
   private class Malformed(cause: Throwable) : Exception(cause)
 
-  private fun querySnapshots(
+  private fun listenToQuery(
       includeMetadataChanges: Boolean = false,
       read: (QuerySnapshot) -> String,
-  ) = query.snapshots(::ListenerFailed, ::Malformed, includeMetadataChanges, read)
+  ) = query.listen(::ListenerFailed, ::Malformed, includeMetadataChanges, read)
 
   private fun captureQueryListener() =
       slot<EventListener<QuerySnapshot>>().also {
@@ -68,10 +68,10 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun querySnapshots_emitWhatIsReadOfEachSnapshot() = runTest {
+  fun listen_emitsWhatIsReadOfEachSnapshot() = runTest {
     val listener = captureQueryListener()
     var reads = 0
-    val collected = collect(querySnapshots { "read ${++reads}" })
+    val collected = collect(listenToQuery { "read ${++reads}" })
 
     listener.captured.onEvent(querySnapshot, null)
     listener.captured.onEvent(querySnapshot, null)
@@ -81,11 +81,11 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun querySnapshots_withMetadataChanges_listensToThem() = runTest {
+  fun listen_withMetadataChanges_listensToThem() = runTest {
     val listener = slot<EventListener<QuerySnapshot>>()
     every { query.addSnapshotListener(MetadataChanges.INCLUDE, capture(listener)) } returns
         registration
-    val collected = collect(querySnapshots(includeMetadataChanges = true) { "read" })
+    val collected = collect(listenToQuery(includeMetadataChanges = true) { "read" })
 
     listener.captured.onEvent(querySnapshot, null)
     runCurrent()
@@ -94,9 +94,9 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun querySnapshots_whenTheListenerFails_endWithTheRepositoryError() = runTest {
+  fun listen_whenTheListenerFails_endsWithTheRepositoryError() = runTest {
     val listener = captureQueryListener()
-    val collected = collect(querySnapshots { "read" })
+    val collected = collect(listenToQuery { "read" })
     val error = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
 
     listener.captured.onEvent(null, error)
@@ -107,10 +107,10 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun querySnapshots_withAMalformedDocument_endAsMalformed() = runTest {
+  fun listen_withAMalformedDocument_endsAsMalformed() = runTest {
     val listener = captureQueryListener()
     val malformed = IllegalStateException("Mission document 'm1' has a missing 'title' field")
-    val collected = collect(querySnapshots { throw malformed })
+    val collected = collect(listenToQuery { throw malformed })
 
     listener.captured.onEvent(querySnapshot, null)
     runCurrent()
@@ -120,9 +120,9 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun querySnapshots_whenNoLongerCollected_removeTheListener() = runTest {
+  fun listen_whenNoLongerCollected_removesTheListener() = runTest {
     captureQueryListener()
-    val job = backgroundScope.launch { querySnapshots { "read" }.collect {} }
+    val job = backgroundScope.launch { listenToQuery { "read" }.collect {} }
     runCurrent()
 
     job.cancel()
@@ -132,13 +132,13 @@ class FirestoreListenersTest {
   }
 
   @Test
-  fun documentSnapshots_skipASnapshotReadAsNull() = runTest {
+  fun listenToADocument_skipsASnapshotReadAsNull() = runTest {
     val listener = slot<EventListener<DocumentSnapshot>>()
     every { document.addSnapshotListener(capture(listener)) } returns registration
     var answers = listOf<String?>(null, "known")
     val collected =
         collect(
-            document.snapshots(::ListenerFailed, ::Malformed) {
+            document.listen(::ListenerFailed, ::Malformed) {
               answers.first().also { answers = answers.drop(1) }
             }
         )

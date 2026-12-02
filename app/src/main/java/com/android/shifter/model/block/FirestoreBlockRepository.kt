@@ -10,7 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.firestore.deleteAllOnServer
-import com.swent.shifter.model.firestore.snapshots
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.user.USERS_COLLECTION
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -85,7 +85,7 @@ class FirestoreBlockRepository(
     val blocks = blockedOf(userId)
     if (auth.currentUser?.uid != userId) throw BlockRepositoryException.NotAllowed()
     emitAll(
-        blocks.snapshots(::toRepositoryException, BlockRepositoryException::Unknown) { snapshot ->
+        blocks.listen(::toRepositoryException, BlockRepositoryException::Unknown) { snapshot ->
           snapshot.documents.map { it.toBlockedUser() }.sortedWith(BlockedUser.MOST_RECENT_FIRST)
         }
     )

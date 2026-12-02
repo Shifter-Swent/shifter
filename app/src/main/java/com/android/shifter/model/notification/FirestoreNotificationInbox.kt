@@ -11,7 +11,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import com.swent.shifter.model.firestore.deleteAllOnServer
-import com.swent.shifter.model.firestore.snapshots
+import com.swent.shifter.model.firestore.listen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -65,7 +65,7 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
   // A malformed notification is skipped by readable, so none ends it.
   flow {
     emitAll(
-        inboxOf(userId).orderBy(InboxSchema.CREATED_AT).snapshots(
+        inboxOf(userId).orderBy(InboxSchema.CREATED_AT).listen(
             ::toInboxException,
             NotificationInboxException::Unknown,
         ) {

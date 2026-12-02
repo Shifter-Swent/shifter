@@ -13,12 +13,12 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.optionalBoolean
 import com.swent.shifter.model.firestore.optionalInstant
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireBoolean
 import com.swent.shifter.model.firestore.requireString
-import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
@@ -202,7 +202,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
   override fun observeLocationSharing(uid: String): Flow<Boolean> =
       db.collection(USERS_COLLECTION)
           .document(uid)
-          .snapshots(::toRepositoryException, UserRepositoryException::Unknown) { snapshot ->
+          .listen(::toRepositoryException, UserRepositoryException::Unknown) { snapshot ->
             snapshot.exists() && snapshot.requireBoolean(ENTITY, LOCATION_SHARING_ENABLED)
           }
           .distinctUntilChanged()
@@ -237,7 +237,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
   override fun observeDisabledNotifications(uid: String): Flow<Set<NotificationKind>> =
       db.collection(USERS_COLLECTION)
           .document(uid)
-          .snapshots(
+          .listen(
               ::toRepositoryException,
               UserRepositoryException::Unknown,
               includeMetadataChanges = true,

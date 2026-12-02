@@ -31,29 +31,29 @@ import kotlinx.coroutines.flow.callbackFlow
  * @param includeMetadataChanges whether a snapshot changing only its metadata is delivered too, as
  *   when the backend confirms a pending write: it would not be otherwise.
  */
-internal fun <T : Any> Query.snapshots(
+internal fun <T : Any> Query.listen(
     onError: (FirebaseFirestoreException) -> Exception,
     onMalformed: (IllegalStateException) -> Exception,
     includeMetadataChanges: Boolean = false,
     read: (QuerySnapshot) -> T,
 ): Flow<T> =
-    listen(onError, onMalformed, read) { listener ->
+    listenWith(onError, onMalformed, read) { listener ->
       if (includeMetadataChanges) addSnapshotListener(MetadataChanges.INCLUDE, listener)
       else addSnapshotListener(listener)
     }
 
 /**
- * Follows this document, as [Query.snapshots] does a query. A null from [read] emits nothing for
- * that snapshot, so a snapshot that does not answer yet, such as a missing document read only from
- * the cache, can be skipped.
+ * Follows this document, as [Query.listen] does a query. A null from [read] emits nothing for that
+ * snapshot, so a snapshot that does not answer yet, such as a missing document read only from the
+ * cache, can be skipped.
  */
-internal fun <T : Any> DocumentReference.snapshots(
+internal fun <T : Any> DocumentReference.listen(
     onError: (FirebaseFirestoreException) -> Exception,
     onMalformed: (IllegalStateException) -> Exception,
     includeMetadataChanges: Boolean = false,
     read: (DocumentSnapshot) -> T?,
 ): Flow<T> =
-    listen(onError, onMalformed, read) { listener ->
+    listenWith(onError, onMalformed, read) { listener ->
       if (includeMetadataChanges) addSnapshotListener(MetadataChanges.INCLUDE, listener)
       else addSnapshotListener(listener)
     }
@@ -62,7 +62,7 @@ internal fun <T : Any> DocumentReference.snapshots(
  * The flow of [register]'s listener: what [read] makes of each snapshot, skipping a null, until the
  * listener fails or a document is malformed.
  */
-private fun <S, T : Any> listen(
+private fun <S, T : Any> listenWith(
     onError: (FirebaseFirestoreException) -> Exception,
     onMalformed: (IllegalStateException) -> Exception,
     read: (S) -> T?,

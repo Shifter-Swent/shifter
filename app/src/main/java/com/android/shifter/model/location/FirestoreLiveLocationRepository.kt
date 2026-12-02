@@ -7,7 +7,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.event.EventSchema
-import com.swent.shifter.model.firestore.snapshots
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
@@ -128,7 +128,7 @@ class FirestoreLiveLocationRepository(
    * cache is left out on purpose.
    */
   override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-      liveLocationsOf(eventId, teamId).snapshots(
+      liveLocationsOf(eventId, teamId).listen(
           ::toRepositoryException,
           LiveLocationRepositoryException::Unknown,
       ) { snapshot ->

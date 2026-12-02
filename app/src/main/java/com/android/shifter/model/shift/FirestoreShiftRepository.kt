@@ -9,7 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
-import com.swent.shifter.model.firestore.snapshots
+import com.swent.shifter.model.firestore.listen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,7 +41,7 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
   /** A listener error or a malformed shift ends the flow with a [ShiftRepositoryException]. */
   override fun observeShifts(eventId: String): Flow<List<Shift>> =
       shiftsByStart(eventId)
-          .snapshots(::toRepositoryException, ShiftRepositoryException::Unknown) { snapshot ->
+          .listen(::toRepositoryException, ShiftRepositoryException::Unknown) { snapshot ->
             snapshot.documents.map { it.toShift() }
           }
           // Each emission holds every shift, so a slow collector only needs the latest one.

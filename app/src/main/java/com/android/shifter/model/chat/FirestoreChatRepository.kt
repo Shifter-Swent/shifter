@@ -10,9 +10,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
-import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.membership.EventParticipantsSchema
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationKind
@@ -78,7 +78,7 @@ class FirestoreChatRepository(
       messagesOf(channel)
           .orderBy(ChatMessageSchema.SENT_AT)
           .limitToLast(ChatRules.MAX_MESSAGES.toLong())
-          .snapshots(
+          .listen(
               ::toRepositoryException,
               ChatRepositoryException::Unknown,
               includeMetadataChanges = true,

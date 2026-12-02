@@ -9,7 +9,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
-import com.swent.shifter.model.firestore.snapshots
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.mission.MissionSchema
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -109,7 +109,7 @@ class FirestoreCheckInRepository(
    */
   private fun observe(query: Query, select: (List<CheckIn>) -> List<CheckIn>): Flow<List<CheckIn>> =
       query
-          .snapshots(
+          .listen(
               ::toRepositoryException,
               CheckInRepositoryException::Unknown,
               includeMetadataChanges = true,

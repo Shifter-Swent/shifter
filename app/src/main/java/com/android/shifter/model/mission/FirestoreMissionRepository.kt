@@ -10,8 +10,8 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
-import com.swent.shifter.model.firestore.snapshots
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
@@ -123,7 +123,7 @@ class FirestoreMissionRepository(
    */
   override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
       assignedTo(userId)
-          .snapshots(
+          .listen(
               ::toRepositoryException,
               MissionRepositoryException::Unknown,
               includeMetadataChanges = true,
