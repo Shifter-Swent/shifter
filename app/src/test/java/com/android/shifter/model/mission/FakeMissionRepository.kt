@@ -109,6 +109,30 @@ class FakeMissionRepository(
     return missions.assignedTo(userId)
   }
 
+  override suspend fun assignedMissionEvents(userId: String): Set<String> {
+    failure?.let { throw it }
+    return missions.assignedTo(userId).map { it.eventId }.toSet()
+  }
+
+  /**
+   * Leaves the missions that record nothing of [userId]: not completed and still to end. The fakes
+   * do not model the check-ins, so a caller that needs one preserved marks the mission completed.
+   */
+  override suspend fun leaveAssignedMissions(userId: String) {
+    failure?.let { throw it }
+    state.update { all ->
+      all.map { mission ->
+        if (
+            userId in mission.assigneeIds &&
+                !mission.completed &&
+                mission.endAt.isAfter(clock.instant())
+        )
+            mission.copy(assigneeIds = mission.assigneeIds - userId)
+        else mission
+      }
+    }
+  }
+
   override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
       combine(state, failures, cacheOnly) { all, failure, fromCache ->
             failure?.let { throw it }

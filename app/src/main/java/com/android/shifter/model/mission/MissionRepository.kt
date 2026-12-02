@@ -71,6 +71,34 @@ interface MissionRepository {
   fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions>
 
   /**
+   * The ids of the events holding a mission [userId] is assigned to, read from the server so an
+   * account deletion finds an event it takes part in without a membership request. A mission this
+   * app cannot map counts too: only the assignment is read here.
+   *
+   * @throws MissionRepositoryException when the missions cannot be read, offline included.
+   */
+  suspend fun assignedMissionEvents(userId: String): Set<String>
+
+  /**
+   * Takes [userId] out of the `assigneeIds` of each of their missions that records nothing of them:
+   * not completed, its end still ahead, and holding no check-in of theirs. One that records their
+   * attendance keeps them among its assignees, pseudonymously, and no check-in is ever deleted.
+   * Each mission is read again in its own transaction, with the check-in that would preserve it, so
+   * one completed, checked in to or already left meanwhile is left alone.
+   *
+   * Call [assignedMissionEvents] before leaving the events of the deletion and this after: a
+   * mission freed here is no longer found, so its event would never be left. A mission deleted or
+   * unassigned meanwhile can no longer be read once the participation is gone, which fails the
+   * call; running it again finds that mission no more.
+   *
+   * @throws MissionRepositoryException.PermissionDenied when [userId] is not the signed-in user, or
+   *   when the backend refuses: only an account being deleted may do this.
+   * @throws MissionRepositoryException when a mission cannot be read or written; the missions
+   *   already left stay left, and calling it again finishes the job.
+   */
+  suspend fun leaveAssignedMissions(userId: String)
+
+  /**
    * Replaces the [Mission.assigneeIds] of the mission identified by [missionId] in the event
    * [eventId] with [assigneeIds], in the given order. An empty list leaves the mission with nobody
    * assigned.

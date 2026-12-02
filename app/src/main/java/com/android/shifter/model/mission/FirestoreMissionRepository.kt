@@ -1,15 +1,20 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.mission
 
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
@@ -148,6 +153,61 @@ class FirestoreMissionRepository(
             AssignedMissions(it.toAssignedMissions(), it.metadata.isFromCache)
           }
           .distinctUntilChanged()
+
+  override suspend fun assignedMissionEvents(userId: String): Set<String> = translatingErrors {
+    assignedDocuments(userId).mapNotNull { it.reference.parent.parent?.id }.toSet()
+  }
+
+  override suspend fun leaveAssignedMissions(userId: String) {
+    if (auth.currentUser?.uid != userId) throw MissionRepositoryException.PermissionDenied()
+    translatingErrors { assignedDocuments(userId).forEach { leaveMission(it.reference, userId) } }
+  }
+
+  /**
+   * The missions [userId] is assigned to, from the server, with what this device still has queued
+   * settled first: Source.SERVER compensates latency, so an unconfirmed write would otherwise hide
+   * a mission the backend still assigns them. The documents are not mapped: a malformed one has to
+   * be left all the same, and [toMission] would fail the whole read.
+   */
+  private suspend fun assignedDocuments(userId: String): List<DocumentSnapshot> {
+    firestore.waitForPendingWrites().await()
+    return assignedTo(userId).get(Source.SERVER).await().documents
+  }
+
+  /**
+   * Takes [userId] out of [mission] unless it records them: completed, at or past its end, without
+   * an end to tell it from one already over, or holding their check-in. The mission and that
+   * check-in are read in the transaction, the missing check-in included, so a check-in written
+   * meanwhile runs it again and the mission is then kept.
+   *
+   * The end is judged against the phone's clock and by the rules against the server's. A phone
+   * running ahead sees as over a mission the server still has open, and keeps it; one running
+   * behind sends a write the rules refuse, failing the call until real time catches up. No margin
+   * is taken: it would keep a mission the policy says to free.
+   */
+  private suspend fun leaveMission(mission: DocumentReference, userId: String) {
+    val checkIn = mission.collection(CheckInSchema.COLLECTION).document(userId)
+    firestore
+        .runTransaction { transaction ->
+          val snapshot = transaction.get(mission)
+          val checkedIn = transaction.get(checkIn).exists()
+          val assignees = (snapshot.get(MissionSchema.ASSIGNEE_IDS) as? List<*>).orEmpty()
+          // Read with safe casts, as the mappers do: the typed getters raise a bare Firebase
+          // failure on a field of another type, and a malformed mission must be kept, not fail
+          // the sweep.
+          val endAt = (snapshot.get(MissionSchema.END_AT) as? Timestamp)?.toInstant()
+          val records =
+              checkedIn ||
+                  snapshot.get(MissionSchema.COMPLETED) == true ||
+                  endAt == null ||
+                  !endAt.isAfter(clock.instant())
+          if (snapshot.exists() && userId in assignees && !records) {
+            transaction.update(mission, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId))
+          }
+          null
+        }
+        .await()
+  }
 
   private fun assignedTo(userId: String): Query =
       firestore
@@ -384,6 +444,7 @@ class FirestoreMissionRepository(
   }
 
   companion object {
+
     /** Translates a Firestore error into the [MissionRepositoryException] callers handle. */
     internal fun toRepositoryException(e: FirebaseFirestoreException): MissionRepositoryException =
         when (e.code) {
