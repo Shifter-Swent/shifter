@@ -387,7 +387,13 @@ private fun NextStrip(next: AttendanceMission, now: Instant) {
       startsIn = minutesLeft(now, next.startAt),
       title = next.title,
       place =
-          if (arrived) stringResource(R.string.attendance_now_arrived, next.presentCount, needed)
+          if (arrived)
+              pluralStringResource(
+                  R.plurals.attendance_now_arrived,
+                  next.presentCount,
+                  next.presentCount,
+                  needed,
+              )
           else pluralStringResource(R.plurals.attendance_now_expected, needed, needed),
       note =
           if (short > 0) {

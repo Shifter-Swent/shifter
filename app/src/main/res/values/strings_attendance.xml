@@ -19,7 +19,10 @@
     <!-- Stands in for the present count while the attendance is not known, with what a screen
          reader says in its place. -->
     <string name="attendance_count_unknown">—</string>
-    <string name="attendance_count_unknown_description">Attendance unknown, %1$d needed</string>
+    <plurals name="attendance_count_unknown_description">
+        <item quantity="one">Attendance unknown, %1$d needed</item>
+        <item quantity="other">Attendance unknown, %1$d needed</item>
+    </plurals>
     <string name="attendance_understaffed">Understaffed</string>
     <string name="attendance_check_in_not_open">Check-in not open yet</string>
     <string name="attendance_check_in_open">Check-in open</string>
@@ -101,7 +104,10 @@
     </plurals>
     <!-- The next mission, at the foot of the card, beside its title: who is there of those it
          needs, and how many are expected when its check-in cannot have been used yet. -->
-    <string name="attendance_now_arrived">%1$d of %2$d arrived</string>
+    <plurals name="attendance_now_arrived">
+        <item quantity="one">%1$d of %2$d arrived</item>
+        <item quantity="other">%1$d of %2$d arrived</item>
+    </plurals>
     <plurals name="attendance_now_expected">
         <item quantity="one">%1$d volunteer expected</item>
         <item quantity="other">%1$d volunteers expected</item>

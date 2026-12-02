@@ -439,8 +439,9 @@ private fun ProgressCard(state: OrganizerOverviewUiState) {
         )
         Text(
             text =
-                stringResource(
-                    R.string.overview_progress_count,
+                pluralStringResource(
+                    R.plurals.overview_progress_count,
+                    state.missions.size,
                     state.completedCount,
                     state.missions.size,
                 ),

@@ -153,7 +153,9 @@ class RecruitmentEndToEndTest {
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
     composeTestRule
         .onNodeWithTag(OrganizerOverviewScreenTestTags.PROGRESS_COUNT)
-        .assertTextEquals(context.getString(R.string.overview_progress_count, 0, 1))
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.overview_progress_count, 1, 0, 1)
+        )
     // Filtering on its team still shows it.
     app.click(TeamFilterMenuTestTags.MENU)
     app.click(OrganizerOverviewScreenTestTags.teamChip(team.id))

@@ -749,8 +749,9 @@ private fun MissionCard(
       )
       Row(verticalAlignment = Alignment.CenterVertically) {
         val unknown =
-            stringResource(
-                R.string.attendance_count_unknown_description,
+            pluralStringResource(
+                R.plurals.attendance_count_unknown_description,
+                mission.volunteersNeeded,
                 mission.volunteersNeeded,
             )
         Text(
