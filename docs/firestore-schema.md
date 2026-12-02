@@ -164,8 +164,11 @@ the maintainer's script touches it, through the Admin SDK, which does not go thr
 The three permissions the tombstone opens — dropping a rejected application, a manager index entry
 and an assignment to an open mission — read it with `getAfter`, so they ride in that commit or
 follow it, never precede it. Each costs document accesses against the 20 a batch may make: an
-unassignment 5, an index entry 3, an application 3, and the deletion's own three writes 7 together.
-So four unassignments commit at once and nothing else with them, or two beside the tombstone itself.
+unassignment 6 (with its event, which it reads to stay closed while the event is being deleted,
+#799), an index entry 3, an application 3, and the deletion's own three writes 7 together. So
+three unassignments commit at once and nothing else with them, or two beside the tombstone itself.
+An unassignment is refused while its event is being deleted; the two deletes are not, as they leave
+nothing behind.
 A commit over the budget is refused, so the app of the account being deleted writes them in small
 batches, while it still holds the signed-in token. An unassignment races a check-in written from
 another device: the rules refuse whichever is evaluated after the other has committed, but neither
@@ -194,6 +197,56 @@ assignee — and only a check-in written in a transaction that reads the mission
 | `joinCode` | string | Unique, generated on creation and reserved in `joinCodes/{code}`. Never changes |
 | `status` | string | `PREPARATION`, `ONGOING`, `COMPLETED`, `ARCHIVED` |
 | `createdAt` | timestamp | |
+| `deleting` | boolean | `true` once the organizer starts deleting the event, until it is gone; it never goes back to `false`. Absent or `false` otherwise, and when the event is created (see "Deleting an event" below) |
+
+#### Deleting an event
+
+An event is deleted from its organizer's app, everything under it first and the event last (#170):
+once the event is gone, the rules no longer know its organizer, so nobody could delete what is
+left under it. The rules let this happen in this way (#799):
+
+1. The organizer marks the event `deleting: true`. From then on the event no longer changes, so a
+   deletion is never undone; only an update that changes nothing passes, so a deletion tried again
+   may mark it again. Every write under it is refused to everyone, except those its deletion
+   needs: nobody applies, changes their shifts, withdraws, is accepted, rejected or moved, and
+   nobody writes a team, a mission, a check-in, a shared position, a shift, a message in any
+   channel, a report, the managers index or the participants. A document written after the
+   deletion read its collection would otherwise outlive the event.
+2. The organizer may still mark each team `deleting` (see "Deleting a team" below), take
+   volunteers out of the shifts, take teams out of the managers index (never add one), and delete
+   everything under the event: its teams, missions and check-ins, shared positions, the messages
+   of all its channels, its reports, its requests whatever their status, its shifts, its managers
+   index, `eventParticipants/{eventId}` and `joinCodes/{code}`, then the event. While the event exists,
+   deleting a document already gone succeeds too, so a deletion can be tried again; once the event
+   is gone, its organizer can no longer delete anything under it, so it goes last. The event
+   itself is only deleted once marked in an earlier commit, so it never goes around this process.
+   A volunteer may still delete their own shared position.
+
+**A new collection under `events/{eventId}` follows the same rule:** its writes require
+`isEventOpen(eventId)`, and its organizer may delete its documents while
+`isEventBeingDeleted(eventId)`. An event that does not exist is not being deleted, so the rules
+under it stay as they were.
+
+The rules only close the event once the server has stored the mark, so the deletion leaves
+nothing behind only if:
+
+- each collection is read after the server acknowledged the mark (`update(...).await()`), and
+  from the server (`Source.SERVER`): a document written before the mark reached the server, or one
+  the organizer's cache never saw, would be missed, and a default `get()` falls back to the cache
+  offline without failing;
+- `eventParticipants/{eventId}` and `joinCodes/{code}` are deleted before the event or in the same
+  batch, since the rules read the event as it was before the commit to find its organizer.
+
+What it costs:
+
+- A volunteer cannot withdraw while one of their events is being deleted, and an account being
+  deleted (#689) cannot leave its missions, so neither can their account be deleted until the
+  event is gone. Its rejected application and manager index entry may still be deleted.
+- Check-ins a manager recorded offline and syncs during the deletion are refused, and lost with the
+  event.
+- Every write under the event now reads it, one more document among those the rules may read in a
+  commit for the few that did not already, such as a member's message, a `SELF` check-in or a
+  volunteer's own shift change and withdrawal.
 
 ### `events/{eventId}/teams/{teamId}`
 
@@ -229,7 +282,8 @@ halfway be completed by calling it again:
 Everything is read from the server, so offline the deletion fails before deleting anything instead
 of missing what the cache does not hold. If the connection drops halfway, it fails at its next read,
 or waits for the connection while a write is queued, like any write. Its members stay participants:
-their `ACCEPTED` requests and `eventParticipants` are left as they are, and they can still withdraw.
+their `ACCEPTED` requests and `eventParticipants` are left as they are, and they can still withdraw,
+unless the event is being deleted.
 `REJECTED` requests stay too, so the rejection still holds. Deleting a team that no longer exists
 does nothing. A deletion interrupted after step 1 leaves the team `deleting`, its chat closed, until
 it is tried again.
@@ -512,19 +566,19 @@ every access to it is denied.
 | `users/{uid}/blockedUsers/{blockedUid}` | The user | Create and update by the user, never for their own uid, with only `blockedAt` equal to the request time. Delete by the user, even of someone not blocked |
 | `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit; or the tombstone, as one of the three writes that start a deletion. A stored tombstone refuses every later write, so the deletion is never taken back. No delete |
 | `deletionRequests/{uid}` | Nobody: the cleanup reads it with the Admin SDK | Create by the user, with only `requestedAt` equal to the request time, and only in the commit that deletes their private profile, so a uid whose request the cleanup already handled writes no second one. No update, no delete |
-| `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`, unless the same commit leaves your public profile a tombstone, so a deletion cannot open an event beside itself. Update and delete by the organizer only, never changing `joinCode` |
-| `joinCodes/{code}` | Any signed-in user, one document at a time (`get`): listing is denied | Create only, by the organizer of `eventId`, with only `eventId`, when the event has this `joinCode` after the same commit. Never updated, so a code is never taken over. Delete by the event's organizer |
-| `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit, unless the same commit leaves their public profile a tombstone, so a deleted account applies nowhere. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), by the volunteer whose account is being deleted for a `REJECTED` one, or by the organizer for a `PENDING` request, in the commit that deletes its team |
-| `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit |
+| `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`, unless the same commit leaves your public profile a tombstone, so a deletion cannot open an event beside itself, and never with `deleting` other than `false`. Update and delete by the organizer only, never changing `joinCode`, with `deleting` a boolean when present. No update once `deleting` is `true`, except one that changes nothing. Delete only once `deleting` is `true` in an earlier commit, or once it is gone, so deleting it again succeeds |
+| `joinCodes/{code}` | Any signed-in user, one document at a time (`get`): listing is denied | Create only, by the organizer of `eventId`, with only `eventId`, when the event has this `joinCode` after the same commit and is not `deleting`. Never updated, so a code is never taken over. Delete by the event's organizer, or once it is gone, so deleting it again succeeds |
+| `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit, unless the same commit leaves their public profile a tombstone, so a deleted account applies nowhere. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), by the volunteer whose account is being deleted for a `REJECTED` one, or by the organizer for a `PENDING` request, in the commit that deletes its team, and for any request while the event is `deleting` |
+| `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit. Delete by the organizer while the event is `deleting` |
 | `teams` | Any signed-in user, since a volunteer picks their team before applying | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other |
 | `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
-| `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
+| `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
 | `teams/{teamId}/liveLocations/{uid}` | `get`: the volunteer themself, the manager of that team and the event's organizer. `list`: the manager and the organizer only, checked on the path so the whole collection can be queried. Both only within the event's period (see below) | Create and update by the volunteer themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the volunteer, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
 | `teams/{teamId}/messages/{messageId}` | The team's members (`memberIds`), its manager (`managerId`) and the event's organizer, checked on the team as it is now, so someone removed from the team or who withdraws loses access at once. Checked on the path, so the whole channel can be queried | Create only, by the same users, with only `senderId` equal to the signed-in user, `sentAt` equal to the request time and a trimmed `text` of 1 to 1000 characters, and an optional boolean `announcement`, `true` only from the team's manager, and none while the team is `deleting`. No update. Delete by the organizer while the team is `deleting` |
-| `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update, no delete |
-| `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update, no delete |
-| `reports/{reportId}` | The event's organizer only, not even the reporter. Checked on the path, so the reports can be queried | Create by a signed-in user who can use the channel of the message, as its messages say (none of a team's message while the team is `deleting`), under the id `{messageId}_{reporterId}`, with `reporterId` equal to the signed-in user and every field above: `teamId` only for a team's channel, `details` only when the reporter added some, a known `reason` and `createdAt` equal to the request time. The message must have been sent by someone else, and `senderId`, `text` and `sentAt` must equal the message stored in that channel. No update. Delete by the organizer only, which handles the report, also on a report already gone |
+| `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
+| `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
+| `reports/{reportId}` | The event's organizer only, not even the reporter. Checked on the path, so the reports can be queried | Create by a signed-in user who can use the channel of the message, as its messages say (none of a team's message while the team is `deleting`, and none at all while the event is `deleting`), under the id `{messageId}_{reporterId}`, with `reporterId` equal to the signed-in user and every field above: `teamId` only for a team's channel, `details` only when the reporter added some, a known `reason` and `createdAt` equal to the request time. The message must have been sent by someone else, and `senderId`, `text` and `sentAt` must equal the message stored in that channel. No update. Delete by the organizer only, which handles the report, also on a report already gone |
 | `missions/{missionId}/checkIns/{uid}` | The volunteer, the manager of the mission's team, or the organizer. Checked on the path, so a missing check-in can be read | Create only, for a uid in the mission's `assigneeIds` who is still a participant of the event (a volunteer who withdrew or was rejected stays assigned until unassigned), with `userId` equal to the document id, `checkedInBy` equal to the signed-in user and `checkedInAt` equal to the request time. `SELF` by the volunteer themself; `MANAGER` by the manager of the mission's team or the organizer (only the organizer for a mission of no team). No update. Delete by the organizer, in the commit that deletes the mission |
 
 A collection-group rule (`/{path=**}/membershipRequests/{uid}`) lets a volunteer list their own
@@ -553,6 +607,10 @@ and, in the same commit, remove themself (and only themself) from `eventParticip
 team: from its `memberIds`, or, for its manager, from `managerId`, which becomes `null`. A request
 can only be deleted once its volunteer is no longer a participant, and never once it is
 `REJECTED`, so a volunteer cannot undo a rejection by applying again.
+
+An event being deleted is the other exception: while it is `deleting`, every write the table
+allows under it, and to its `eventParticipants`, is refused, except those its deletion needs, which
+only its organizer makes, and a volunteer's delete of their own position (see "Deleting an event").
 
 ## Known gaps
 
@@ -629,7 +687,7 @@ can only be deleted once its volunteer is no longer a participant, and never onc
 - **`displayName` is in both `users/{uid}` and `publicProfiles/{uid}`.** The rules keep them equal,
   so the copy cannot go stale; #234 proposes to keep it in the public profile only.
 - **Deleting an event does not delete its subcollections.** Whoever implements event deletion has
-  to remove them explicitly. `liveLocations` is the one place the rules already account for it:
+  to remove them explicitly, as "Deleting an event" lets the organizer do. `liveLocations` is the one place the rules already account for it:
   every read and write under a deleted event is denied, since a team's manager would otherwise go
   on reading the positions orphaned under it. Only the volunteer's own delete still works, so the
   orphans can be cleaned up: the organizer's delete is not an exception here, because it is granted
