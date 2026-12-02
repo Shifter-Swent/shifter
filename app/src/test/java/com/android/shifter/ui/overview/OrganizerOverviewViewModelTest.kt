@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -830,7 +831,7 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun saveAssignees_storesTheSelectionAndRefreshes() = runTest {
+  fun saveAssignees_storesTheSelectionAndShowsIt() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1, volunteersNeeded = 2)
     open()
     viewModel.openAssign(mission.id)
@@ -881,38 +882,38 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun saveAssignees_beforeTheReload_updatesTheMission() = runTest {
+  fun saveAssignees_beforeTheMissionsFollowedShowIt_updatesTheMission() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1, volunteersNeeded = 2)
     open()
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
     viewModel.toggleAssignee("ana")
-    repository.reload = CompletableDeferred()
+    repository.delivery = CompletableDeferred()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
-    // The reload has not answered yet: reopening must not offer the old assignees.
+    // The missions followed do not show the save yet: reopening must not offer the old assignees.
     viewModel.openAssign(mission.id)
 
     assertEquals(listOf("ana"), assigning!!.selection.selectedIds)
-    repository.reload!!.complete(Unit)
+    repository.delivery!!.complete(Unit)
   }
 
   @Test
-  fun saveAssignees_beforeTheReload_alreadyHasTheNamesOfThePeoplePicked() = runTest {
+  fun saveAssignees_beforeTheMissionsFollowedShowIt_hasTheNamesOfThePeoplePicked() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     open()
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
     viewModel.toggleAssignee("ben")
-    repository.reload = CompletableDeferred()
+    repository.delivery = CompletableDeferred()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
 
-    // From the candidates: the reload has not answered yet.
+    // From the candidates: the missions followed do not show the save yet.
     assertEquals("Ben", viewModel.uiState.value.assigneeNames["ben"])
-    repository.reload!!.complete(Unit)
+    repository.delivery!!.complete(Unit)
   }
 
   @Test
@@ -929,14 +930,14 @@ class OrganizerOverviewViewModelTest {
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
     viewModel.toggleAssignee("ana")
-    repository.reload = CompletableDeferred()
+    repository.delivery = CompletableDeferred()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
 
     // "left" is no longer a candidate, so the dialog had no name for them: the one read stays.
     assertEquals(mapOf("left" to "Lea", "ana" to "Ana"), viewModel.uiState.value.assigneeNames)
-    repository.reload!!.complete(Unit)
+    repository.delivery!!.complete(Unit)
   }
 
   @Test
@@ -951,13 +952,13 @@ class OrganizerOverviewViewModelTest {
     viewModel.refresh()
     advanceUntilIdle()
     viewModel.toggleAssignee("ben")
-    repository.reload = CompletableDeferred()
+    repository.delivery = CompletableDeferred()
 
     viewModel.saveAssignees()
     advanceUntilIdle()
 
     assertEquals("Ben Lima", viewModel.uiState.value.assigneeNames["ben"])
-    repository.reload!!.complete(Unit)
+    repository.delivery!!.complete(Unit)
   }
 
   @Test
@@ -1135,7 +1136,7 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun saveAssignees_onAnotherRefusal_closesAndReloads() = runTest {
+  fun saveAssignees_onAnotherRefusal_closes() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     open()
     viewModel.openAssign(mission.id)
@@ -1427,14 +1428,15 @@ private class SlowEventRepository(private val events: FakeEventRepository) :
 }
 
 /**
- * Delegates to [missions], and lets a test hold the reload of the missions or the save of the
- * assignees, as a slow network would, or fail the save alone with [saveFailure]: the fake's own
- * failure would end the missions followed too.
+ * Delegates to [missions], and lets a test hold the reload of the missions, the next change they
+ * deliver once followed, or the save of the assignees, as a slow network would, or fail the save
+ * alone with [saveFailure]: the fake's own failure would end the missions followed too.
  */
 private class SlowMissionRepository(private val missions: FakeMissionRepository) :
     MissionRepository by missions {
 
   var reload: CompletableDeferred<Unit>? = null
+  var delivery: CompletableDeferred<Unit>? = null
   var save: CompletableDeferred<Unit>? = null
 
   var saveFailure: Exception? = null
@@ -1444,7 +1446,7 @@ private class SlowMissionRepository(private val missions: FakeMissionRepository)
 
   override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> = flow {
     reload?.await()
-    emitAll(missions.observeMissionsByEvent(eventId))
+    emitAll(missions.observeMissionsByEvent(eventId).onEach { delivery?.await() })
   }
 
   override suspend fun getMissionsByEvent(eventId: String): List<Mission> {

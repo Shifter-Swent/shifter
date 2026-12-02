@@ -376,14 +376,14 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * Stores the people picked as the mission's assignees, then closes them and reloads the missions.
-   * Nothing is stored before the candidates are loaded.
+   * Stores the people picked as the mission's assignees, then closes them: the missions followed
+   * show the change by themselves. Nothing is stored before the candidates are loaded.
    *
    * When the mission now needs fewer people than picked, they stay open with the same people picked
    * and the new limit, so the organizer unpicks some; nothing is stored while too many are picked.
    * When it was deleted, they are closed and the screen is told once
-   * ([OrganizerOverviewUiState.assignedMissionDeleted]). The missions are reloaded in both cases.
-   * On any other failure they stay open with the same people picked, to try again.
+   * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
+   * the same people picked, to try again.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
@@ -402,24 +402,21 @@ class OrganizerOverviewViewModel(
       missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
       keepNamesOf(assigning.selection)
       closeAssign(assigning.missionId) { missions ->
-        // Reopening the mission before the reload answers must offer who was just saved.
+        // Reopening the mission before the missions followed show the save must offer who was just
+        // saved.
         missions.map {
           if (it.id == assigning.missionId) it.copy(assigneeIds = selectedIds) else it
         }
       }
-      refresh()
     } catch (e: CancellationException) {
       throw e
     } catch (_: MissionRepositoryException.NotFound) {
       closeAssign(assigning.missionId)
       _uiState.update { it.copy(assignedMissionDeleted = true) }
-      refresh()
     } catch (e: AssigneesAboveVolunteersException) {
       refuseTooMany(assigning.missionId, e.volunteersNeeded)
-      refresh()
     } catch (_: IllegalArgumentException) {
       closeAssign(assigning.missionId)
-      refresh()
     } catch (_: Exception) {
       editAssigning(assigning.missionId) { it.copy(isSaving = false, saveFailed = true) }
     }
@@ -427,8 +424,8 @@ class OrganizerOverviewViewModel(
 
   /**
    * Gives the people picked in [selection] who have no entry yet the name the candidates gave,
-   * until the reload reads them again: the mission then shows its new people with their names at
-   * once. A name already read stays, as it may be newer than the candidates, read when they were
+   * until the missions followed read them: the mission then shows its new people with their names
+   * at once. A name already read stays, as it may be newer than the candidates, read when they were
    * opened.
    */
   private fun keepNamesOf(selection: AssigneeSelection) {
@@ -461,7 +458,7 @@ class OrganizerOverviewViewModel(
   /**
    * Keeps the assignees of [missionId] open, if they are still the ones shown, with the people
    * picked and [volunteersNeeded] as the new limit, and gives the mission that limit in the same
-   * update, so reopening it before the reload answers does not offer the old one.
+   * update, so reopening it before the missions followed show it does not offer the old one.
    */
   private fun refuseTooMany(missionId: String, volunteersNeeded: Int) {
     _uiState.update { state ->
