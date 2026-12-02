@@ -7,7 +7,7 @@ import org.junit.Test
 class SonarGateMediumTest {
 
   @Test
-  fun twice_doublesTheValue() {
-    assertEquals(6, SonarGateMedium.twice(3, 0))
+  fun sum_addsTheEightValues() {
+    assertEquals(36, SonarGateMedium.sum(1, 2, 3, 4, 5, 6, 7, 8))
   }
 }

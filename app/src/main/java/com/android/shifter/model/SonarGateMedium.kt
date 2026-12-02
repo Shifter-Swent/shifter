@@ -3,5 +3,6 @@ package com.swent.shifter.model
 
 /** Only proves that the Sonar quality gate refuses a Medium issue (#744): never merged. */
 internal object SonarGateMedium {
-  fun twice(value: Int, unused: Int): Int = value * 2
+  fun sum(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int =
+      a + b + c + d + e + f + g + h
 }
