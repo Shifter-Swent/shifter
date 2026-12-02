@@ -9,7 +9,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
-import com.google.firebase.firestore.Source
+import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
+import com.swent.shifter.model.firestore.deleteAllOnServer
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -95,19 +96,14 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
   }
 
   /**
-   * Reads the collection itself from the server, unordered, so one without a `createdAt` is not
-   * left behind as [pending] leaves it, and deletes it in batches of at most [MAX_BATCH_WRITES],
-   * waiting for each, so a refusal fails the call rather than being logged. A notification written
-   * after the read stays: the sweep empties what it saw.
+   * Empties the collection itself with [deleteAllOnServer], unordered, so a notification without a
+   * `createdAt` is not left behind as [pending] leaves it. A notification written after the read
+   * stays: the sweep empties what it saw.
    */
   override suspend fun deleteAll(userId: String) {
     val inbox = inboxOf(userId)
     try {
-      for (chunk in inbox.get(Source.SERVER).await().documents.chunked(MAX_BATCH_WRITES)) {
-        val batch = firestore.batch()
-        chunk.forEach { batch.delete(it.reference) }
-        batch.commit().await()
-      }
+      inbox.deleteAllOnServer()
     } catch (e: FirebaseFirestoreException) {
       throw toInboxException(e)
     }
@@ -143,8 +139,5 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
 
   private companion object {
     const val TAG = "FirestoreNotificationInbox"
-
-    /** The most writes a Firestore batch holds. */
-    const val MAX_BATCH_WRITES = 500
   }
 }
