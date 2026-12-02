@@ -1230,6 +1230,7 @@ class ShifterNavHostTest {
             notificationInbox = repositories.notificationInbox,
             shiftRepository = repositories.shiftRepository,
             blockRepository = repositories.blockRepository,
+            reportRepository = repositories.reportRepository,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1467,6 +1468,7 @@ class ShifterNavHostTest {
             repositories.notificationInbox,
             repositories.shiftRepository,
             repositories.blockRepository,
+            repositories.reportRepository,
         )
     )
 

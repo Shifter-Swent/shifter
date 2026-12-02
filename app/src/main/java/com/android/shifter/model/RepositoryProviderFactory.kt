@@ -16,6 +16,7 @@ import com.swent.shifter.model.location.FirestoreLiveLocationRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.mission.FirestoreMissionRepository
 import com.swent.shifter.model.notification.FirestoreNotificationInbox
+import com.swent.shifter.model.report.FirestoreReportRepository
 import com.swent.shifter.model.shift.FirestoreShiftRepository
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -65,5 +66,6 @@ object RepositoryProviderFactory {
           notificationInbox = FirestoreNotificationInbox(firestore),
           shiftRepository = FirestoreShiftRepository(firestore),
           blockRepository = FirestoreBlockRepository(firestore, auth),
+          reportRepository = FirestoreReportRepository(firestore, auth),
       )
 }
