@@ -1,8 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -19,34 +19,38 @@ class ShifterThemeTest {
   @Test
   fun shifterTheme_inDark_providesTheDarkColors() {
     var colors: ShifterColors? = null
-    var surface: Color? = null
+    var scheme: ColorScheme? = null
     compose.setContent {
       ShifterTheme(darkTheme = true) {
         colors = MaterialTheme.shifterColors
-        surface = MaterialTheme.colorScheme.surface
+        scheme = MaterialTheme.colorScheme
       }
     }
 
     compose.runOnIdle {
       assertEquals(DarkShifterColors, colors)
-      assertEquals(md_theme_dark_surface, surface)
+      assertEquals(md_theme_dark_surface, scheme?.surface)
+      // Material's dialogs and pickers draw on it: without it, its default purple.
+      assertEquals(md_theme_dark_surfaceContainerHigh, scheme?.surfaceContainerHigh)
     }
   }
 
   @Test
   fun shifterTheme_inLight_providesTheLightColors() {
     var colors: ShifterColors? = null
-    var surface: Color? = null
+    var scheme: ColorScheme? = null
     compose.setContent {
       ShifterTheme(darkTheme = false) {
         colors = MaterialTheme.shifterColors
-        surface = MaterialTheme.colorScheme.surface
+        scheme = MaterialTheme.colorScheme
       }
     }
 
     compose.runOnIdle {
       assertEquals(LightShifterColors, colors)
-      assertEquals(md_theme_light_surface, surface)
+      assertEquals(md_theme_light_surface, scheme?.surface)
+      // Material's dialogs and pickers draw on it: without it, its default purple.
+      assertEquals(md_theme_light_surfaceContainerHigh, scheme?.surfaceContainerHigh)
     }
   }
 
