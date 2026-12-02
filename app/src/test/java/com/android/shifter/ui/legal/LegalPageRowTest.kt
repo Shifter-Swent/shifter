@@ -55,7 +55,7 @@ class LegalPageRowTest {
   }
 
   @Test
-  fun showsTheTitleAndTheSummaryOfThePageAndSaysWhereItOpens() {
+  fun display_showsTheTitleTheSummaryAndTheClickLabel() {
     showRow(LegalPage.TERMS_OF_USE, RecordingUriHandler())
 
     composeTestRule
@@ -98,6 +98,15 @@ class LegalPageRowTest {
   @Test
   fun aTapWithoutAnAppToOpenThePage_saysSoInsteadOfCrashing() {
     showRow(LegalPage.TERMS_OF_USE, RecordingUriHandler(IllegalArgumentException("no browser")))
+
+    composeTestRule.onNodeWithTag(ROW).performClick()
+
+    assertEquals(context.getString(R.string.legal_cannot_open), ShadowToast.getTextOfLatestToast())
+  }
+
+  @Test
+  fun aTapOnARestrictedDevice_saysSoInsteadOfCrashing() {
+    showRow(LegalPage.PRIVACY_POLICY, RecordingUriHandler(SecurityException("blocked by policy")))
 
     composeTestRule.onNodeWithTag(ROW).performClick()
 

@@ -50,11 +50,17 @@ fun LegalPageRow(page: LegalPage, modifier: Modifier = Modifier) {
                   role = Role.Button,
                   onClickLabel = stringResource(R.string.legal_opens_in_browser),
               ) {
-                // AndroidUriHandler reports a link no app can open as an IllegalArgumentException.
+                val sayItCannotOpen = {
+                  Toast.makeText(context, cannotOpen, Toast.LENGTH_SHORT).show()
+                }
                 try {
                   uriHandler.openUri(page.url)
                 } catch (_: IllegalArgumentException) {
-                  Toast.makeText(context, cannotOpen, Toast.LENGTH_SHORT).show()
+                  // AndroidUriHandler reports a link no app can open this way.
+                  sayItCannotOpen()
+                } catch (_: SecurityException) {
+                  // A work profile or a device policy can forbid opening the browser.
+                  sayItCannotOpen()
                 }
               }
               .padding(horizontal = 16.dp, vertical = 14.dp),
