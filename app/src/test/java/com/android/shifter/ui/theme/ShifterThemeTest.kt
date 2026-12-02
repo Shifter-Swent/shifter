@@ -3,9 +3,12 @@ package com.swent.shifter.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,5 +73,26 @@ class ShifterThemeTest {
     compose.setContent { ShifterTheme { colors = MaterialTheme.shifterColors } }
 
     compose.runOnIdle { assertEquals(LightShifterColors, colors) }
+  }
+
+  /**
+   * Secondary text sits on the screen, on the cards and in the dialogs: 4.5:1 on each (WCAG AA).
+   */
+  @Test
+  fun lightMutedText_isReadableOnEverySurface() {
+    listOf(
+            md_theme_light_surface,
+            md_theme_light_surfaceContainer,
+            md_theme_light_surfaceContainerHigh,
+        )
+        .forEach { surface ->
+          val ratio = contrast(LightShifterColors.mutedText, surface)
+          assertTrue("$ratio on $surface", ratio >= 4.5f)
+        }
+  }
+
+  private fun contrast(a: Color, b: Color): Float {
+    val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
+    return (light + 0.05f) / (dark + 0.05f)
   }
 }
