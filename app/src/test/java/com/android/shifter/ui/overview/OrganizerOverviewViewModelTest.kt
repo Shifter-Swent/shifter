@@ -1366,11 +1366,11 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun listenerFailure_afterTheLists_keepsThemWithTheNotice_andFollowsThemAgain() = runTest {
+  fun connectionLost_afterTheLists_keepsThemWithTheNotice_andFollowsThemAgain() = runTest {
     addMission("Set up", "logistics", hour = 1)
     open()
 
-    missions.failure = IllegalStateException("listener lost")
+    missions.failure = MissionRepositoryException.Unavailable()
     runCurrent()
 
     val failed = viewModel.uiState.value
@@ -1385,6 +1385,27 @@ class OrganizerOverviewViewModelTest {
     val followed = viewModel.uiState.value
     assertFalse(followed.offline)
     assertEquals(listOf("Set up", "Serve drinks"), followed.missions.map { it.title })
+  }
+
+  @Test
+  fun listenerRefused_afterTheLists_keepsThemWithTheError_andStopsFollowing() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+
+    // Not a lost connection, e.g. the organizer's access was removed: following again would fail.
+    missions.failure = MissionRepositoryException.PermissionDenied()
+    runCurrent()
+
+    val failed = viewModel.uiState.value
+    assertTrue(failed.loadFailed)
+    assertFalse("the phone is not offline", failed.offline)
+    assertEquals(listOf("Set up"), failed.missions.map { it.title })
+
+    missions.failure = null
+    addMission("Serve drinks", "bar", hour = 2)
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertEquals(listOf("Set up"), viewModel.uiState.value.missions.map { it.title })
   }
 
   private companion object {

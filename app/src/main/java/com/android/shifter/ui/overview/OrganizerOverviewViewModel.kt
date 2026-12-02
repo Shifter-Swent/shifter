@@ -15,6 +15,7 @@ import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.mission.AssignState
@@ -76,7 +77,7 @@ data class OverviewMission(
  *   [OrganizerOverviewViewModel.missionRevealed].
  * @property offline whether the teams and missions shown may be out of date or incomplete: they
  *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
- *   they stopped being followed after a failure, until they are followed again.
+ *   they stopped being followed after the connection was lost, until they are followed again.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -180,8 +181,10 @@ class OrganizerOverviewViewModel(
 
   /**
    * Shows the teams and missions each time either changes. A failure before the first lists shows
-   * the error and its Retry; a later one keeps the lists shown with the offline notice, and follows
-   * them again after [RETRY_DELAY_MILLIS].
+   * the error and its Retry. A later one keeps the lists shown: a lost connection with the offline
+   * notice, following them again after [RETRY_DELAY_MILLIS]; any other failure, such as access lost
+   * or a malformed document, with the error and its Retry, as following again would fail the same
+   * way.
    */
   private suspend fun follow() {
     // The people whose names were read by this following: the first lists read every name again,
@@ -206,10 +209,14 @@ class OrganizerOverviewViewModel(
         return
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
+      } catch (e: Exception) {
         // Still loading: nothing was shown, so the error and its Retry take the place of the lists.
         if (_uiState.value.isLoading) {
           _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+          return
+        }
+        if (!e.isLostConnection()) {
+          _uiState.update { it.copy(loadFailed = true, offline = false) }
           return
         }
         _uiState.update { it.copy(offline = true) }
@@ -217,6 +224,10 @@ class OrganizerOverviewViewModel(
       }
     }
   }
+
+  /** Whether this failure of the lists followed only says the connection was lost. */
+  private fun Exception.isLostConnection() =
+      this is TeamRepositoryException.Unavailable || this is MissionRepositoryException.Unavailable
 
   /**
    * Says the lists are offline once they have come from the cache for [OFFLINE_GRACE_MILLIS], and
@@ -545,7 +556,10 @@ class OrganizerOverviewViewModel(
      */
     const val OFFLINE_GRACE_MILLIS = 2_000L
 
-    /** How long the teams and missions wait before being followed again after a failure. */
+    /**
+     * How long the teams and missions wait before being followed again after the connection was
+     * lost.
+     */
     const val RETRY_DELAY_MILLIS = 10_000L
 
     /**
