@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -353,45 +354,67 @@ private fun NotificationRow(
 /** Figma "Settings row" Location: an icon, the setting and its explanation, then the switch. */
 @Composable
 private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Unit) {
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
+  IconSettingsRow(
+      tileColor = MaterialTheme.shifterColors.locationIconBackground,
+      title = stringResource(R.string.settings_location_sharing_title),
+      explanation = stringResource(R.string.settings_location_sharing_explanation),
+      icon = {
+        Icon(
+            painter = painterResource(R.drawable.ic_location_target),
+            contentDescription = null,
+            tint = MaterialTheme.shifterColors.locationIcon,
+        )
+      },
   ) {
-    Box(
-        modifier =
-            Modifier.size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.shifterColors.locationIconBackground),
-        contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-          painter = painterResource(R.drawable.ic_location_target),
-          contentDescription = null,
-          tint = MaterialTheme.shifterColors.locationIcon,
-      )
-    }
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(
-          text = stringResource(R.string.settings_location_sharing_title),
-          color = MaterialTheme.colorScheme.onSurface,
-          fontSize = 13.sp,
-          lineHeight = 18.sp,
-          fontWeight = FontWeight.SemiBold,
-      )
-      Text(
-          text = stringResource(R.string.settings_location_sharing_explanation),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 11.sp,
-          lineHeight = 16.sp,
-      )
-    }
     Switch(
         checked = state.locationSharing == true,
         onCheckedChange = onChange,
         enabled = state.locationSharing != null && !state.savingLocationSharing,
         modifier = Modifier.testTag(SettingsScreenTestTags.LOCATION_SHARING_SWITCH),
     )
+  }
+}
+
+/**
+ * Figma "Settings row" with an icon: the [icon] on its tile of [tileColor], the setting and its
+ * explanation, then [trailing], such as a switch or a chevron.
+ */
+@Composable
+private fun IconSettingsRow(
+    tileColor: Color,
+    title: String,
+    explanation: String,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit,
+) {
+  Row(
+      modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tileColor),
+        contentAlignment = Alignment.Center,
+    ) {
+      icon()
+    }
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+          text = title,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = explanation,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 11.sp,
+          lineHeight = 16.sp,
+      )
+    }
+    trailing()
   }
 }
 
