@@ -170,12 +170,12 @@ class MembershipRequestRepositoryFirestore(
     }
   }
 
-  override suspend fun withdraw(eventId: String, userId: String) {
+  override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) {
     val senderId = signedInUserId()
     translatingErrors {
       val request = requests(eventId).document(userId)
       val listing = shiftsListing(eventId, userId)
-      val change = teamChangeOf(db, eventId, senderId, userId)
+      val change = if (notifyManager) teamChangeOf(db, eventId, senderId, userId) else null
       // The rules keep an ACCEPTED request and participation in step, so the volunteer's own
       // request says whether they are a participant: they need not read the participants document.
       // A pending request may have no participants document yet, and a volunteer may not create it.
@@ -195,7 +195,7 @@ class MembershipRequestRepositoryFirestore(
             // Only a volunteer really taken out of the team has its manager told, and here it
             // is the volunteer themself who tells them.
             if (teamSnapshot?.hasMember(userId) == true) {
-              change.tell(transaction, teamSnapshot, NotificationData.Value.LEFT)
+              change?.tell(transaction, teamSnapshot, NotificationData.Value.LEFT)
             }
             if (accepted) {
               transaction.update(

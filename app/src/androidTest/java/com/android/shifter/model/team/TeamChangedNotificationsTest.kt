@@ -255,6 +255,19 @@ class TeamChangedNotificationsTest {
         assertEquals(volunteer.uid, departure.senderId)
       }
 
+  /** An account being deleted withdraws from every event, and names itself in no inbox. */
+  @Test
+  fun withdraw_withoutNotifying_leavesTheTeamAndTellsNobody() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        join(volunteer, TEAM_ID)
+
+        signIn(volunteer)
+        requests.withdraw(eventId, volunteer.uid, notifyManager = false)
+
+        assertEquals(emptyList<String>(), memberIds(TEAM_ID))
+        assertEquals(emptyList<InboxNotification>(), inboxOf(manager))
+      }
+
   /**
    * The move is the only change that takes a volunteer off missions, and the only one that concerns
    * two managers: each is told of their own team, and only the missions this move really freed are
