@@ -100,9 +100,10 @@ data class TeamChatUiState(
  * When [ChatRepository.send] gives up with [ChatRepositoryException.Unavailable], the message is
  * not confirmed but still queued, and the backend sends it once the connection is back: it stays
  * pending until the channel lists it confirmed, and its text is not given back, since sending it
- * again would post it twice. Any other failure means it was not sent: its text goes back into the
- * draft, as an announcement if it was one, so a refused announcement is never posted as a normal
- * message without the user seeing it.
+ * again would post it twice. If the backend refuses it once online, such as from someone removed
+ * from the team meanwhile, it is never listed and stays pending (#860). Any other failure means it
+ * was not sent: its text goes back into the draft, as an announcement if it was one, so a refused
+ * announcement is never posted as a normal message without the user seeing it.
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
