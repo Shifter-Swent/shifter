@@ -170,23 +170,29 @@ class TeamChangedNotificationsTest {
         assertEquals(Value.JOINED, received.data[Key.CHANGE])
       }
 
-  /** The two teams nobody is told about: one with no manager, one led by the one adding. */
   @Test
-  fun addMember_withNoManagerToTellOrAddingToTheirOwnTeam_tellsNobody() =
+  fun addMember_withNoManagerToTell_tellsNobody() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         signIn(organizer)
         createTeam(UNLED_TEAM_ID, managerId = null)
+
+        teams.addMember(eventId, UNLED_TEAM_ID, volunteer.uid)
+
+        assertEquals(listOf(volunteer.uid), memberIds(UNLED_TEAM_ID))
+        assertTrue(inboxOf(manager).none { it.kind == NotificationKind.TEAM_CHANGED })
+      }
+
+  @Test
+  fun addMember_byTheManagerOfTheTeam_tellsNobody() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
         // A small event whose organizer runs a team of their own.
         createTeam(OWN_TEAM_ID, managerId = organizer.uid)
 
-        teams.addMember(eventId, UNLED_TEAM_ID, volunteer.uid)
         teams.addMember(eventId, OWN_TEAM_ID, volunteer.uid)
 
-        assertEquals(listOf(volunteer.uid), memberIds(UNLED_TEAM_ID))
         assertEquals(listOf(volunteer.uid), memberIds(OWN_TEAM_ID))
-        for (account in listOf(organizer, manager)) {
-          assertTrue(inboxOf(account).none { it.kind == NotificationKind.TEAM_CHANGED })
-        }
+        assertTrue(inboxOf(organizer).none { it.kind == NotificationKind.TEAM_CHANGED })
       }
 
   @Test

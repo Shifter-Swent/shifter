@@ -170,9 +170,8 @@ class TeamLocationCleanupTest {
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         shareBothPositions()
 
-        // The manager may read the positions but not write memberIds, so the whole batch is
-        // refused:
-        // an unauthorized membership change must not take a position out on its own.
+        // The manager may read the positions but not write memberIds, so the whole transaction is
+        // refused: an unauthorized membership change must not take a position out on its own.
         signIn(manager)
         val failure = runCatching { teams.removeMember(eventId, TEAM_ID, volunteer.uid) }
         assertTrue(
