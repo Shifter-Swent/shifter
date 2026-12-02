@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.location
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -47,17 +48,22 @@ fun LocationPermissionGate(
   val currentOnRefreshStatus by rememberUpdatedState(onRefreshStatus)
   var requested by rememberSaveable { mutableStateOf(false) }
   // Read again after the dialog and on each resume: granting the approximate location in the
-  // settings leaves the status denied, so nothing else would show the change (#750).
+  // settings leaves the status denied, and refusing for good only turns the rationale off, so
+  // nothing else would show the change (#750).
   var approximateGranted by remember { mutableStateOf(context.hasApproximateLocation()) }
+  var rationale by remember(activity) { mutableStateOf(activity.preciseRationale()) }
+  fun readPermissions() {
+    approximateGranted = context.hasApproximateLocation()
+    rationale = activity.preciseRationale()
+    currentOnRefreshStatus()
+  }
   val launcher =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         requested = true
-        approximateGranted = context.hasApproximateLocation()
-        currentOnRefreshStatus()
+        readPermissions()
       }
   LifecycleResumeEffect(Unit) {
-    approximateGranted = context.hasApproximateLocation()
-    currentOnRefreshStatus()
+    readPermissions()
     onPauseOrDispose {}
   }
 
@@ -65,12 +71,7 @@ fun LocationPermissionGate(
       locationAccess(
           status = status,
           requested = requested,
-          shouldShowRationale =
-              activity != null &&
-                  ActivityCompat.shouldShowRequestPermissionRationale(
-                      activity,
-                      Manifest.permission.ACCESS_FINE_LOCATION,
-                  ),
+          shouldShowRationale = rationale,
           approximateGranted = approximateGranted,
       )
   LocationPermissionCard(
@@ -101,3 +102,11 @@ fun LocationPermissionGate(
 
 private fun Context.hasApproximateLocation() =
     hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+/** Whether Android would still show the dialog for the precise location; false without activity. */
+private fun Activity?.preciseRationale() =
+    this != null &&
+        ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        )
