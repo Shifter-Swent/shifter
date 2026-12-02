@@ -70,6 +70,12 @@ class ReportRulesTest {
 
       reportRef(message, reporter).set(report(message, reporter)).await()
     }
+
+    signIn(scene.organizer)
+    assertEquals(
+        allowed.map { (message, reporter) -> reportRef(message, reporter).id }.toSet(),
+        reports().get(Source.SERVER).await().documents.map { it.id }.toSet(),
+    )
   }
 
   @Test
