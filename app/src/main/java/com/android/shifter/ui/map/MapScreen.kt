@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,7 +100,8 @@ fun MapScreen(
     viewModel: MapViewModel,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-  val uiState by viewModel.uiState.collectAsState()
+  // With the lifecycle, so the phases of the missions stop following the clock in the background.
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   // With the lifecycle, so the GPS stops when the app goes to the background.
   val myPosition by viewModel.myPosition.collectAsStateWithLifecycle()
   // Stops following the volunteers' positions while the app is in the background.
@@ -197,13 +197,14 @@ fun MapContent(
           onFocusShown()
         }
       }
-      val next = uiState.next
-      val nextCaption =
-          when {
-            next == null -> null
-            next.isOngoing -> stringResource(R.string.map_ongoing_mission, next.endTime)
-            else -> stringResource(R.string.map_next_mission, next.startTime)
-          }
+      val current = uiState.current
+      val currentCaption = current?.let {
+        if (it.phase == MissionPhase.LIVE) {
+          stringResource(R.string.map_ongoing_mission, it.endTime)
+        } else {
+          stringResource(R.string.map_next_mission, it.startTime)
+        }
+      }
       val resources = LocalResources.current
       // Each volunteer's marker, with whether their position is stale, rebuilt only when the
       // volunteers change. The age is part of the marker, so its drawing is redone when it changes.
@@ -225,8 +226,11 @@ fun MapContent(
       ShifterMap(
           markers =
               uiState.markers.map {
-                if (it.id == next?.markerId) it.copy(caption = nextCaption, highlighted = true)
-                else it
+                if (it.id == current?.marker?.id) {
+                  it.copy(caption = currentCaption, highlighted = true)
+                } else {
+                  it
+                }
               } + volunteerMarkers.keys,
           onMarkerClick = { if (it !in volunteerMarkers) onMarkerClick(it) },
           modifier = Modifier.fillMaxSize(),

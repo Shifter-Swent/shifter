@@ -65,15 +65,16 @@ class MapViewModelTest {
   private var userId: String? = USER
 
   private fun viewModel(location: LocationProvider = FakeLocationProvider()) =
-      MapViewModel(
-          EVENT.id,
-          events,
-          missions,
-          { userId },
-          FakeMinuteClock(DAY.plusSeconds(12 * 3600L)),
-          UTC,
-          location,
-      )
+      MapViewModel(EVENT.id, events, missions, { userId }, clock, UTC, location)
+
+  /** The title and the phase of each mission, in the order of [MapUiState.missions]. */
+  private fun MapViewModel.phases() = uiState.value.missions.map { it.marker.title to it.phase }
+
+  /** Collects the state in the background of the test, like the screen, until cancelled. */
+  private fun TestScope.collectState(viewModel: MapViewModel) =
+      backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+        viewModel.uiState.collect {}
+      }
 
   /** Collects the position in the background of the test, like the screen, until cancelled. */
   private fun TestScope.collectPosition(viewModel: MapViewModel) =
@@ -436,7 +437,7 @@ class MapViewModelTest {
       )
   private val users = FakeUserRepository(listOf(User("alice", "Alice", "alice@example.com")))
 
-  /** The clock of the volunteers' map, moved by the tests to age the positions. */
+  /** The clock of the map, moved by the tests to age the positions and change the phases. */
   private val clock = FakeMinuteClock(NOON)
 
   /** The map of [USER], who manages the bar and the stage. */
@@ -542,38 +543,156 @@ class MapViewModelTest {
   }
 
   @Test
-  fun load_highlightsTheNextMissionTheUserIsAssignedTo() = runTest {
+  fun load_ordersTheMissionsByPhaseThenStartTime() = runTest {
+    // At noon. Created out of order, to show the order is the map's own; Bar and Stage start
+    // together, so the one that ends first comes first.
+    missions.createMission(mission("Evening", 18, 19, TENT, assignees = listOf(USER)))
+    missions.createMission(mission("Morning", 9, 10, STAND, assignees = listOf(USER)))
+    missions.createMission(mission("Lunch", 11, 13, STAND))
+    missions.createMission(mission("Bar", 16, 18, STAND))
+    missions.createMission(mission("Stage", 16, 17, TENT))
+    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
+    missions.createMission(mission("Setup", 8, 9, TENT))
+    missions.createMission(mission("Gates", 10, 14, STAND))
+
+    assertEquals(
+        listOf(
+            "Gates" to MissionPhase.LIVE,
+            "Lunch" to MissionPhase.LIVE,
+            "Afternoon" to MissionPhase.NEXT,
+            "Stage" to MissionPhase.UPCOMING,
+            "Bar" to MissionPhase.UPCOMING,
+            "Evening" to MissionPhase.UPCOMING,
+            "Setup" to MissionPhase.PAST,
+            "Morning" to MissionPhase.PAST,
+        ),
+        viewModel().phases(),
+    )
+  }
+
+  @Test
+  fun load_givesEachMissionItsHoursAndWhetherTheUserIsAssigned() = runTest {
+    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
+    missions.createMission(mission("Stage", 16, 17, TENT))
+
+    val state = viewModel().uiState.value
+
+    assertEquals(
+        listOf("14:00" to "15:00", "16:00" to "17:00"),
+        state.missions.map { it.startTime to it.endTime },
+    )
+    assertEquals(listOf(true, false), state.missions.map { it.isAssigned })
+    assertEquals(state.markers, state.missions.map { it.marker })
+  }
+
+  @Test
+  fun load_withMissionsClosedByHand_givesThemThePastPhase() = runTest {
+    // At noon, Lunch was closed before its end, and Briefing before its start, as a manager's phone
+    // ahead of time can: the user's current mission is the one after them.
+    missions.createMission(
+        mission("Lunch", 11, 13, STAND, assignees = listOf(USER)).copy(completed = true)
+    )
+    missions.createMission(
+        mission("Briefing", 13, 14, STAND, assignees = listOf(USER)).copy(completed = true)
+    )
+    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
+
+    val viewModel = viewModel()
+
+    assertEquals(
+        listOf(
+            "Afternoon" to MissionPhase.NEXT,
+            "Lunch" to MissionPhase.PAST,
+            "Briefing" to MissionPhase.PAST,
+        ),
+        viewModel.phases(),
+    )
+    assertEquals("Afternoon", viewModel.uiState.value.current?.marker?.title)
+  }
+
+  @Test
+  fun missions_whileTheMapIsShown_changePhaseWithTheClock() = runTest {
+    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
+    missions.createMission(mission("Evening", 18, 19, TENT, assignees = listOf(USER)))
+    val viewModel = viewModel()
+    collectState(viewModel)
+
+    assertEquals(
+        listOf("Afternoon" to MissionPhase.NEXT, "Evening" to MissionPhase.UPCOMING),
+        viewModel.phases(),
+    )
+
+    // It starts: the user's next mission is then the one after.
+    clock.set(DAY.plusSeconds(14 * 3600L))
+    assertEquals(
+        listOf("Afternoon" to MissionPhase.LIVE, "Evening" to MissionPhase.NEXT),
+        viewModel.phases(),
+    )
+
+    // It ends.
+    clock.set(DAY.plusSeconds(15 * 3600L))
+    assertEquals(
+        listOf("Evening" to MissionPhase.NEXT, "Afternoon" to MissionPhase.PAST),
+        viewModel.phases(),
+    )
+  }
+
+  @Test
+  fun missions_whileTheMapIsHidden_stopFollowingTheClock_untilItIsShownAgain() = runTest {
+    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
+    val viewModel = viewModel()
+    assertEquals(0, clock.subscriptionCount.value)
+    val screen = collectState(viewModel)
+    assertTrue(clock.subscriptionCount.value > 0)
+
+    screen.cancel()
+    clock.set(DAY.plusSeconds(14 * 3600L))
+
+    assertEquals(0, clock.subscriptionCount.value)
+    assertEquals(listOf("Afternoon" to MissionPhase.NEXT), viewModel.phases())
+
+    // Shown again, the map reads the time at once.
+    collectState(viewModel)
+
+    assertEquals(listOf("Afternoon" to MissionPhase.LIVE), viewModel.phases())
+  }
+
+  @Test
+  fun current_isTheNextMissionTheUserIsAssignedTo() = runTest {
     // At noon: the morning mission is over, the evening one is not theirs.
     missions.createMission(mission("Morning", 9, 10, STAND, assignees = listOf(USER)))
     missions.createMission(mission("Evening", 18, 19, TENT, assignees = listOf("someone")))
     missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
 
-    assertEquals(
-        NextMission("mission-3", "14:00", "15:00", isOngoing = false),
-        viewModel().uiState.value.next,
-    )
+    val current = viewModel().uiState.value.current
+
+    assertEquals("mission-3", current?.marker?.id)
+    assertEquals(MissionPhase.NEXT, current?.phase)
   }
 
   @Test
-  fun load_keepsHighlightingTheMissionTheUserIsDoingAsOngoing() = runTest {
-    // At noon, the user is in the middle of it.
+  fun current_withAnotherMissionLive_isTheOneTheUserIsDoing() = runTest {
+    // At noon, the user is in the middle of Lunch, and Gates is someone else's.
+    missions.createMission(mission("Gates", 10, 14, STAND))
     missions.createMission(mission("Lunch", 11, 13, STAND, assignees = listOf(USER)))
     missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
 
-    assertEquals(
-        NextMission("mission-1", "11:00", "13:00", isOngoing = true),
-        viewModel().uiState.value.next,
-    )
+    val current = viewModel().uiState.value.current
+
+    assertEquals("mission-2", current?.marker?.id)
+    assertEquals(MissionPhase.LIVE, current?.phase)
   }
 
   @Test
-  fun load_hasNoNextMissionWithoutAMissionLeftOrAUser() = runTest {
+  fun current_isNullWithoutAMissionLeftOrAUser() = runTest {
     missions.createMission(mission("Morning", 9, 10, STAND, assignees = listOf(USER)))
-    assertNull(viewModel().uiState.value.next)
+    assertNull(viewModel().uiState.value.current)
 
     missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
     userId = null
-    assertNull(viewModel().uiState.value.next)
+    val state = viewModel().uiState.value
+    assertNull(state.current)
+    assertEquals(listOf(MissionPhase.UPCOMING, MissionPhase.PAST), state.missions.map { it.phase })
   }
 
   @Test

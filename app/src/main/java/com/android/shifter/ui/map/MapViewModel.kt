@@ -16,6 +16,7 @@ import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
+import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.formatTime
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -54,16 +56,36 @@ enum class MapError {
 }
 
 /**
- * The next mission the signed-in user is assigned to: its marker and its hours.
- *
- * @property isOngoing whether it has already started, in which case the screen says until when it
- *   runs rather than when it starts.
+ * Where a mission of the map stands in time, for the signed-in user. A mission goes from [NEXT] or
+ * [UPCOMING] to [LIVE] when it starts, then to [PAST] when it ends; one of the user's [UPCOMING]
+ * missions becomes [NEXT] when the one before it starts. The map lists its missions in the order of
+ * these phases.
  */
-data class NextMission(
-    val markerId: String,
+enum class MissionPhase {
+  /** Started and not over. */
+  LIVE,
+
+  /** The user's next mission: the first one they are assigned to that has not started yet. */
+  NEXT,
+
+  /** Not started yet, and not the user's next mission. */
+  UPCOMING,
+
+  /** Over: its end has passed, or it was closed by hand. */
+  PAST,
+}
+
+/**
+ * A mission on the map: its marker, where it stands in time, and its hours.
+ *
+ * @property isAssigned whether the signed-in user is assigned to it.
+ */
+data class MissionPin(
+    val marker: MapMarker,
+    val phase: MissionPhase,
     val startTime: String,
     val endTime: String,
-    val isOngoing: Boolean,
+    val isAssigned: Boolean,
 )
 
 /**
@@ -71,14 +93,16 @@ data class NextMission(
  * the mission tapped last.
  *
  * @property venue the event's address, shown above the map.
+ * @property markers the markers of the missions, by start time (then end time and id), the order
+ *   the map draws them in.
  * @property center where the camera opens: the venue when it has coordinates, else the first
  *   mission. Null keeps the map's default position.
  * @property selected the marker of the mission tapped last, shown in a card over the map.
  * @property focus where the camera moves once, for a mission opened from elsewhere with
  *   [MapViewModel.openMission]; a tap on a marker already centres it. Cleared by
  *   [MapViewModel.focusShown].
- * @property next the signed-in user's next mission on the map, highlighted; null when they have
- *   none left.
+ * @property missions the same missions with their phase, by phase, then by start time. The phases
+ *   are computed again each minute while the screen collects the state.
  */
 data class MapUiState(
     val venue: String = "",
@@ -86,10 +110,19 @@ data class MapUiState(
     val markers: List<MapMarker> = emptyList(),
     val selected: MapMarker? = null,
     val focus: GeoPosition? = null,
-    val next: NextMission? = null,
+    val missions: List<MissionPin> = emptyList(),
     val isLoading: Boolean = true,
     val error: MapError? = null,
-)
+) {
+  /**
+   * The signed-in user's current mission, which the screen highlights: the one they are doing, else
+   * their next one; null when they have none left.
+   */
+  val current: MissionPin?
+    get() =
+        missions.firstOrNull { it.phase == MissionPhase.LIVE && it.isAssigned }
+            ?: missions.firstOrNull { it.phase == MissionPhase.NEXT }
+}
 
 /**
  * Which teams' volunteers the map shows to the signed-in user: the teams they manage, and later
@@ -124,7 +157,7 @@ data class VolunteerPin(
  * no volunteer.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
- * @param clock tells which missions are over and, each minute, how old a position is; replaceable
+ * @param clock gives, each minute, the phase of each mission and how old a position is; replaceable
  *   in tests.
  * @param zone the time zone the mission hours are shown in, replaceable in tests.
  * @param locationProvider gives the user's position to show on the map, and the [locationStatus]
@@ -155,6 +188,12 @@ class MapViewModel(
 
   /** The mission [openMission] asked for while its marker was not loaded, opened once it is. */
   private var missionToOpen: String? = null
+
+  /**
+   * The missions on the map, by start time, then end time and id, so the repository's order never
+   * moves them; each with its marker, as last loaded.
+   */
+  private var placed: List<Pair<Mission, MapMarker>> = emptyList()
 
   /**
    * Where the user is, or null when unknown: no access, a failed GPS, or no position yet. Positions
@@ -198,6 +237,7 @@ class MapViewModel(
 
   init {
     load()
+    followPhases()
   }
 
   /** Loads the event and its missions, again after an error. */
@@ -210,25 +250,12 @@ class MapViewModel(
           _uiState.update { it.copy(error = MapError.EVENT_NOT_FOUND) }
           return@launch
         }
-        val missions =
+        placed =
             missionRepository
                 .getMissionsByEvent(eventId)
-                .filter { it.isGeoTimed }
-                .sortedBy { it.startAt }
-        val markers = missions.mapNotNull { it.toMarker() }
-        val userId = currentUserId()
-        val now = clock.now()
-        val next =
-            missions
-                .firstOrNull { userId in it.assigneeIds && it.endAt > now }
-                ?.let {
-                  NextMission(
-                      markerId = it.id,
-                      startTime = it.startAt.formatTime(zone),
-                      endTime = it.endAt.formatTime(zone),
-                      isOngoing = it.startAt <= now,
-                  )
-                }
+                .sortedWith(compareBy({ it.startAt }, { it.endAt }, { it.id }))
+                .mapNotNull { mission -> mission.toMarker()?.let { mission to it } }
+        val markers = placed.map { (_, marker) -> marker }
         val center = event.location.position ?: markers.firstOrNull()?.position
         val opened = missionToOpen?.let { id -> markers.firstOrNull { it.id == id } }
         missionToOpen = null
@@ -239,7 +266,7 @@ class MapViewModel(
               markers = markers,
               selected = opened,
               focus = opened?.position,
-              next = next,
+              missions = pinsAt(clock.now()),
           )
         }
       } catch (e: CancellationException) {
@@ -252,6 +279,53 @@ class MapViewModel(
         _uiState.update { it.copy(isLoading = false) }
       }
     }
+  }
+
+  /**
+   * Computes the phases of the missions again each minute while [uiState] is collected, and only
+   * then, so the clock's timer stops with the screen.
+   */
+  private fun followPhases() {
+    viewModelScope.launch {
+      _uiState.subscriptionCount
+          .map { it > 0 }
+          .distinctUntilChanged()
+          .collectLatest { watched ->
+            if (watched) {
+              clock.ticks.collect { now -> _uiState.update { it.copy(missions = pinsAt(now)) } }
+            }
+          }
+    }
+  }
+
+  /**
+   * The missions on the map with their phase at [now], by phase, then by start time. The user's
+   * next mission is their first one not started nor closed yet, even while they are doing another.
+   */
+  private fun pinsAt(now: Instant): List<MissionPin> {
+    val userId = currentUserId()
+    val next = placed.firstOrNull { (mission, _) ->
+      userId in mission.assigneeIds && !mission.completed && mission.startAt > now
+    }
+    return placed
+        .map { (mission, marker) ->
+          val phase =
+              when {
+                isCompleted(mission.completed, mission.endAt, now) -> MissionPhase.PAST
+                mission.startAt <= now -> MissionPhase.LIVE
+                mission.id == next?.first?.id -> MissionPhase.NEXT
+                else -> MissionPhase.UPCOMING
+              }
+          MissionPin(
+              marker = marker,
+              phase = phase,
+              startTime = mission.startAt.formatTime(zone),
+              endTime = mission.endAt.formatTime(zone),
+              isAssigned = userId in mission.assigneeIds,
+          )
+        }
+        // A stable sort: within a phase, the missions stay by start time.
+        .sortedBy { it.phase }
   }
 
   /** Shows the card of the mission behind [marker]. */
