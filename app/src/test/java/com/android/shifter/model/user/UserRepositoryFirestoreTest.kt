@@ -94,10 +94,12 @@ class UserRepositoryFirestoreTest {
     stored(null)
     storedPublicProfile(null)
 
-    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS)
 
-    assertEquals(User(UID, "Ada", "ada@example.com"), user)
-    verify { transaction.set(ref, UserRepositoryFirestore.newUserFields("Ada", "ada@example.com")) }
+    assertEquals(User(UID, "Ada", "ada@example.com", acceptedTermsVersion = TERMS), user)
+    verify {
+      transaction.set(ref, UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS))
+    }
     verify { transaction.set(publicRef, UserRepositoryFirestore.publicProfileFields("Ada")) }
   }
 
@@ -113,7 +115,7 @@ class UserRepositoryFirestoreTest {
     )
     storedPublicProfile(null)
 
-    repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    repository.getOrCreateUser(UID, "Ada", "ada@example.com", null)
 
     verify { transaction.set(publicRef, UserRepositoryFirestore.publicProfileFields("Ada L.")) }
     verify(exactly = 0) { transaction.set(ref, any()) }
@@ -129,7 +131,7 @@ class UserRepositoryFirestoreTest {
         )
     )
 
-    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", null)
 
     assertEquals(User(UID, "Ada L.", "ada@example.com", true), user)
     verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
@@ -140,7 +142,10 @@ class UserRepositoryFirestoreTest {
     val error = FirebaseFirestoreException("offline", Code.UNAVAILABLE)
     every { db.runTransaction(any<Transaction.Function<Any?>>()) } returns Tasks.forException(error)
 
-    val thrown = runCatching { repository.getOrCreateUser(UID, "Ada", "a@b.c") }.exceptionOrNull()
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "a@b.c", TERMS)
+    }
+        .exceptionOrNull()
 
     assertTrue(thrown is UserRepositoryException.Unavailable)
     assertEquals(error, thrown!!.cause)
@@ -153,7 +158,7 @@ class UserRepositoryFirestoreTest {
     storedPublicProfile(null)
 
     val thrown = runCatching {
-      repository.getOrCreateUser(UID, "Ada", "a@b.c", UserMode.ORGANIZER)
+      repository.getOrCreateUser(UID, "Ada", "a@b.c", TERMS, UserMode.ORGANIZER)
     }
         .exceptionOrNull()
 
@@ -167,7 +172,10 @@ class UserRepositoryFirestoreTest {
   fun getOrCreateUser_reportsMalformedProfileAsUnknown() = runTest {
     stored(mapOf(DISPLAY_NAME to "Ada", LOCATION_SHARING_ENABLED to false))
 
-    val thrown = runCatching { repository.getOrCreateUser(UID, "Ada", "a@b.c") }.exceptionOrNull()
+    val thrown = runCatching {
+      repository.getOrCreateUser(UID, "Ada", "a@b.c", null)
+    }
+        .exceptionOrNull()
 
     assertTrue(thrown is UserRepositoryException.Unknown)
     assertTrue(thrown!!.cause is IllegalStateException)
@@ -178,13 +186,18 @@ class UserRepositoryFirestoreTest {
   fun getOrCreateUser_withMode_createsTheProfileWithIt() = runTest {
     stored(null)
 
-    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", UserMode.ORGANIZER)
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
 
     assertEquals(UserMode.ORGANIZER, user.mode)
     verify {
       transaction.set(
           ref,
-          UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", UserMode.ORGANIZER),
+          UserRepositoryFirestore.newUserFields(
+              "Ada",
+              "ada@example.com",
+              TERMS,
+              UserMode.ORGANIZER,
+          ),
       )
     }
   }
@@ -195,10 +208,60 @@ class UserRepositoryFirestoreTest {
         mapOf(DISPLAY_NAME to "Ada", EMAIL to "ada@example.com", LOCATION_SHARING_ENABLED to false)
     )
 
-    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", UserMode.ORGANIZER)
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", null, UserMode.ORGANIZER)
 
     assertEquals(UserMode.ORGANIZER, user.mode)
     verify { transaction.update(ref, mapOf<String, Any>(MODE to "ORGANIZER")) }
+  }
+
+  @Test
+  fun getOrCreateUser_withTermsOnAProfileWithoutMode_savesBothInOneUpdate() = runTest {
+    // Created meanwhile by an older version, without a mode: the mode chosen and the terms just
+    // accepted go together, in the single update the rules accept.
+    stored(
+        mapOf(DISPLAY_NAME to "Ada", EMAIL to "ada@example.com", LOCATION_SHARING_ENABLED to false)
+    )
+
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
+
+    assertEquals(UserMode.ORGANIZER, user.mode)
+    assertEquals(TERMS, user.acceptedTermsVersion)
+    verify(exactly = 1) { transaction.update(any(), any<Map<String, Any>>()) }
+    verify {
+      transaction.update(
+          ref,
+          mapOf(
+              MODE to "ORGANIZER",
+              ACCEPTED_TERMS_VERSION to TERMS,
+              TERMS_ACCEPTED_AT to FieldValue.serverTimestamp(),
+          ),
+      )
+    }
+  }
+
+  @Test
+  fun getOrCreateUser_withTermsOnAProfileWithAMode_savesOnlyTheTerms() = runTest {
+    // Created meanwhile from another device: it keeps its mode and takes the terms just accepted.
+    stored(
+        mapOf(
+            DISPLAY_NAME to "Ada",
+            EMAIL to "ada@example.com",
+            LOCATION_SHARING_ENABLED to false,
+            MODE to "VOLUNTEER",
+            ACCEPTED_TERMS_VERSION to "2026-01",
+        )
+    )
+
+    val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
+
+    assertEquals(UserMode.VOLUNTEER, user.mode)
+    assertEquals(TERMS, user.acceptedTermsVersion)
+    verify {
+      transaction.update(
+          ref,
+          mapOf(ACCEPTED_TERMS_VERSION to TERMS, TERMS_ACCEPTED_AT to FieldValue.serverTimestamp()),
+      )
+    }
   }
 
   @Test
@@ -214,7 +277,7 @@ class UserRepositoryFirestoreTest {
           )
       )
 
-      val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", UserMode.ORGANIZER)
+      val user = repository.getOrCreateUser(UID, "Ada", "ada@example.com", null, UserMode.ORGANIZER)
 
       assertEquals(UserMode.entries.firstOrNull { it.name == storedMode }, user.mode)
     }
@@ -310,7 +373,7 @@ class UserRepositoryFirestoreTest {
     storedPublicProfile(mapOf(DISPLAY_NAME to "Deleted user", DELETED to true))
 
     val thrown = runCatching {
-      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS)
     }
         .exceptionOrNull()
 
@@ -327,7 +390,7 @@ class UserRepositoryFirestoreTest {
     storedPublicProfile(mapOf(DISPLAY_NAME to "Ada", DELETED to "yes"))
 
     val thrown = runCatching {
-      repository.getOrCreateUser(UID, "Ada", "ada@example.com")
+      repository.getOrCreateUser(UID, "Ada", "ada@example.com", TERMS)
     }
         .exceptionOrNull()
 
@@ -399,13 +462,25 @@ class UserRepositoryFirestoreTest {
 
   @Test
   fun newUserFields_containsSpecFieldsWithLocationSharingDisabled() {
-    val fields = UserRepositoryFirestore.newUserFields("Ada", "ada@example.com")
+    val fields = UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS)
 
-    assertEquals(setOf(DISPLAY_NAME, EMAIL, LOCATION_SHARING_ENABLED, CREATED_AT), fields.keys)
+    assertEquals(
+        setOf(
+            DISPLAY_NAME,
+            EMAIL,
+            LOCATION_SHARING_ENABLED,
+            CREATED_AT,
+            ACCEPTED_TERMS_VERSION,
+            TERMS_ACCEPTED_AT,
+        ),
+        fields.keys,
+    )
     assertEquals("Ada", fields[DISPLAY_NAME])
     assertEquals("ada@example.com", fields[EMAIL])
     assertEquals(false, fields[LOCATION_SHARING_ENABLED])
     assertEquals(FieldValue.serverTimestamp(), fields[CREATED_AT])
+    assertEquals(TERMS, fields[ACCEPTED_TERMS_VERSION])
+    assertEquals(FieldValue.serverTimestamp(), fields[TERMS_ACCEPTED_AT])
   }
 
   @Test
@@ -837,6 +912,9 @@ class UserRepositoryFirestoreTest {
 
   private companion object {
     const val UID = "uid-1"
+
+    /** The version of the terms the user has just accepted. */
+    const val TERMS = "2026-11"
 
     /** An id no Firestore document can have. */
     const val INVALID_ID = ""

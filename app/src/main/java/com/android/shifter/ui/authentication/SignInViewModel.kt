@@ -124,6 +124,8 @@ class SignInViewModel(
                 user.uid,
                 user.displayName.orEmpty(),
                 user.email.orEmpty(),
+                // The profile exists, so it keeps the acceptance it holds.
+                acceptedTermsVersion = null,
             )
           }
     } catch (e: CancellationException) {

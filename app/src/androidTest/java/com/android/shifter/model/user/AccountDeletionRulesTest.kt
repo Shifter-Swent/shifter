@@ -497,6 +497,9 @@ class AccountDeletionRulesTest {
           "email" to "ada@example.test",
           "locationSharingEnabled" to false,
           "createdAt" to FieldValue.serverTimestamp(),
+          // A profile is only created with the terms accepted.
+          "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
+          "termsAcceptedAt" to FieldValue.serverTimestamp(),
       )
 
   private fun userRef(account: Account): DocumentReference =

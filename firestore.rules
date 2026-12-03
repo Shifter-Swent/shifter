@@ -44,25 +44,34 @@ service cloud.firestore {
           && settings.values().hasOnly([true, false]);
       }
 
-      // An acceptance of the terms changes nothing else: the version accepted, a short non-empty
-      // string, and its date, always the server's at the time of the write.
-      function isValidTermsAcceptance() {
+      // An acceptance of the terms: the version accepted, a short non-empty string, and its date,
+      // always the server's at the time of the write.
+      function hasValidTermsAcceptance() {
         let version = request.resource.data.get('acceptedTermsVersion', null);
-        return request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['acceptedTermsVersion', 'termsAcceptedAt'])
-          && version is string
+        return version is string
           && version.size() > 0
           && version.size() <= 32
           && request.resource.data.get('termsAcceptedAt', null) == request.time;
       }
 
+      // An acceptance changes nothing else but the mode, which a profile without one takes in the
+      // same write, as the mode is chosen right after the terms. The mode is checked on its own.
+      function isValidTermsAcceptance() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['acceptedTermsVersion', 'termsAcceptedAt', 'mode'])
+          && hasValidTermsAcceptance();
+      }
+
       allow read: if isOwner();
 
       // Location sharing is opt-in, so a profile always starts with it disabled. The mode of the
-      // sign-in screen may be saved with it.
+      // sign-in screen may be saved with it. A profile is only created once the terms are
+      // accepted, so it always holds that acceptance (#684).
       allow create: if isOwner()
         && request.resource.data.keys().hasOnly(
-             ['displayName', 'email', 'locationSharingEnabled', 'createdAt', 'mode'])
+             ['displayName', 'email', 'locationSharingEnabled', 'createdAt', 'mode',
+              'acceptedTermsVersion', 'termsAcceptedAt'])
+        && hasValidTermsAcceptance()
         && (!('mode' in request.resource.data) || isKnownMode(request.resource.data.mode))
         && request.resource.data.displayName is string
         && request.resource.data.email is string

@@ -49,15 +49,25 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
       uid: String,
       displayName: String,
       email: String,
+      acceptedTermsVersion: String?,
       mode: UserMode?,
   ): User {
     failure?.let { throw it }
     if (uid in deleted) throw UserRepositoryException.DeletionInProgress()
+    // Like the rules, which refuse a new profile without the terms accepted.
+    if (uid !in users && acceptedTermsVersion == null) {
+      throw UserRepositoryException.PermissionDenied()
+    }
     val user =
         users[uid]
             ?: User(uid = uid, displayName = displayName, email = email, createdAt = Instant.now())
     // Like the real repository, a mode already set is never replaced at sign-in.
-    return user.copy(mode = user.mode ?: mode).also { users[uid] = it }
+    return user
+        .copy(
+            mode = user.mode ?: mode,
+            acceptedTermsVersion = acceptedTermsVersion ?: user.acceptedTermsVersion,
+        )
+        .also { users[uid] = it }
   }
 
   /** Like the rules, refuses a uid with no profile. */
@@ -72,16 +82,15 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
     failure?.let { throw it }
     val user = users[uid] ?: throw UserRepositoryException.PermissionDenied()
     users[uid] = user.copy(acceptedTermsVersion = version)
-    unconfirmedWrite?.await()
   }
 
   /** The teams whose position the last [setLocationSharing] turning sharing off deleted. */
   var positionsRemovedFrom: List<Team> = emptyList()
 
   /**
-   * When set, [setLocationSharing], [setNotificationEnabled] and [acceptTerms] wait for it after
-   * saving, as Firestore does offline. Completed with a [UserRepositoryException], it is the server
-   * refusing the write once online.
+   * When set, [setLocationSharing] and [setNotificationEnabled] wait for it after saving, as
+   * Firestore does offline. Completed with a [UserRepositoryException], it is the server refusing
+   * the write once online.
    */
   var unconfirmedWrite: CompletableDeferred<Unit>? = null
 

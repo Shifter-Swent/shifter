@@ -18,6 +18,7 @@ import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -369,6 +370,8 @@ class TeamLocationCleanupTest {
                 "email" to email,
                 LOCATION_SHARING_ENABLED to false,
                 "createdAt" to FieldValue.serverTimestamp(),
+                "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
+                "termsAcceptedAt" to FieldValue.serverTimestamp(),
             )
         )
         .await()

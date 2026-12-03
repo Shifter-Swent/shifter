@@ -161,6 +161,7 @@ class SettingsRouteTest {
         uid: String,
         displayName: String,
         email: String,
+        acceptedTermsVersion: String?,
         mode: UserMode?,
     ): User = throw UnsupportedOperationException()
 

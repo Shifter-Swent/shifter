@@ -75,17 +75,82 @@ class UserRepositoryFirestoreEmulatorTest {
     assertNull(step("read profile") { repository.getUser(uid) })
 
     val created =
-        step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+        step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
-    assertEquals(User(uid, "Ada", "ada@example.com"), created)
+    assertEquals(User(uid, "Ada", "ada@example.com", acceptedTermsVersion = TERMS), created)
     val stored = step("read profile") { repository.getUser(uid) }!!
     assertEquals(created, stored.copy(createdAt = null))
     assertNotNull(stored.createdAt)
+    // The acceptance is dated by the server, in the same commit as the profile.
+    val document = step("read stored profile") { profileRef().get(Source.SERVER).await() }
+    assertEquals(document.getTimestamp("createdAt"), document.getTimestamp(TERMS_ACCEPTED_AT))
+  }
+
+  @Test
+  fun getOrCreateUser_withoutTheTerms_createsNothing() = emulatorTest {
+    val thrown =
+        step("create profile") {
+          runCatching { repository.getOrCreateUser(uid, "Ada", "ada@example.com", null) }
+              .exceptionOrNull()
+        }
+
+    // The rules refuse a profile without an acceptance, and its public profile with it.
+    assertTrue("Got $thrown", thrown is UserRepositoryException.PermissionDenied)
+    assertNull(step("read profile") { repository.getUser(uid) })
+    signInAsAnotherUser()
+    assertNull(step("read public profile") { repository.getPublicProfile(uid) })
+  }
+
+  /** Only a version and the server's date are an acceptance, on a new profile as on an old one. */
+  @Test
+  fun rules_forbidCreatingAProfileWithoutAValidAcceptance() = emulatorTest {
+    val profile = db.collection(USERS_COLLECTION).document(uid)
+    val withoutTerms = UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", null)
+
+    assertDenied { profile.set(withoutTerms).await() }
+    assertDenied { profile.set(withoutTerms + (ACCEPTED_TERMS_VERSION to TERMS)).await() }
+    // A date chosen by the device.
+    assertDenied {
+      profile
+          .set(
+              withoutTerms +
+                  (ACCEPTED_TERMS_VERSION to TERMS) +
+                  (TERMS_ACCEPTED_AT to Timestamp(0, 0))
+          )
+          .await()
+    }
+    // A version that is empty or not a string.
+    val now = FieldValue.serverTimestamp()
+    assertDenied {
+      profile
+          .set(withoutTerms + (ACCEPTED_TERMS_VERSION to "") + (TERMS_ACCEPTED_AT to now))
+          .await()
+    }
+    assertDenied {
+      profile.set(withoutTerms + (ACCEPTED_TERMS_VERSION to 1) + (TERMS_ACCEPTED_AT to now)).await()
+    }
+    assertNull(step("read profile") { repository.getUser(uid) })
+  }
+
+  @Test
+  fun getOrCreateUser_withTheTermsOnAProfileWithoutMode_savesBoth() = emulatorTest {
+    // A profile without a mode, as an older version created them.
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
+
+    val user =
+        step("choose mode") {
+          repository.getOrCreateUser(uid, "Ada", "ada@example.com", "2027-03", UserMode.ORGANIZER)
+        }
+
+    assertEquals(UserMode.ORGANIZER, user.mode)
+    val stored = step("read profile") { repository.getUser(uid) }!!
+    assertEquals(UserMode.ORGANIZER, stored.mode)
+    assertEquals("2027-03", stored.acceptedTermsVersion)
   }
 
   @Test
   fun getOrCreateUser_returnsExistingProfileWithoutOverwritingIt() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     val createdAt = step("read profile") { repository.getUser(uid) }!!.createdAt
     // A new name goes to both profiles in one commit, as the rules require.
     step("rename") {
@@ -99,7 +164,8 @@ class UserRepositoryFirestoreEmulatorTest {
           .await()
     }
 
-    val user = step("get profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    val user =
+        step("get profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     assertEquals("Ada L.", user.displayName)
     assertTrue(user.locationSharingEnabled)
@@ -108,7 +174,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun getOrCreateUser_createsThePublicProfileThatOtherUsersRead() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     signInAsAnotherUser()
 
@@ -121,7 +187,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun getOrCreateUser_afterARealDeletion_reportsDeletionInProgress() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
 
     // The deletion as `firestore.rules` demand it, so the flag the rules accept is the one the
@@ -139,7 +205,7 @@ class UserRepositoryFirestoreEmulatorTest {
     }
 
     val signIn = runCatching {
-      step("sign in again") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+      step("sign in again") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     }
 
     assertTrue(
@@ -152,7 +218,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun deleteAccountData_leavesOnlyTheTombstoneAndTheRequest() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
 
     step("delete the account") { repository.deleteAccountData(uid) }
@@ -169,7 +235,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun deleteAccountData_offline_doesNotConfirm_whileItAlreadyReadsAsDeletedHere() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
 
     db.disableNetwork().await()
@@ -195,7 +261,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun deleteAccountData_onAnAccountAlreadyDeleted_isDenied() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
     step("delete the account") { repository.deleteAccountData(uid) }
 
@@ -211,12 +277,12 @@ class UserRepositoryFirestoreEmulatorTest {
     step("write profile") {
       db.collection(USERS_COLLECTION)
           .document(uid)
-          .set(UserRepositoryFirestore.newUserFields("Ada", "ada@example.com"))
+          .set(UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS))
           .await()
     }
     assertNull(step("read public profile") { repository.getPublicProfile(uid) })
 
-    step("get profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("get profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     assertEquals(
         PublicProfile(uid, "Ada"),
@@ -226,7 +292,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun rules_forbidListingPublicProfiles() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     assertDenied { db.collection(PUBLIC_PROFILES_COLLECTION).get().await() }
   }
@@ -236,7 +302,7 @@ class UserRepositoryFirestoreEmulatorTest {
     step("write profile") {
       db.collection(USERS_COLLECTION)
           .document(uid)
-          .set(UserRepositoryFirestore.newUserFields("Ada", "ada@example.com"))
+          .set(UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS))
           .await()
     }
 
@@ -260,7 +326,9 @@ class UserRepositoryFirestoreEmulatorTest {
   fun rules_forbidAccessingAnotherUsersProfile() = emulatorTest {
     val thrown =
         step("get another profile") {
-          runCatching { repository.getOrCreateUser("someone-else", "Eve", "eve@example.com") }
+          runCatching {
+            repository.getOrCreateUser("someone-else", "Eve", "eve@example.com", TERMS)
+          }
               .exceptionOrNull()
         }
 
@@ -269,7 +337,8 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun rules_forbidCreatingProfileWithLocationSharingAlreadyEnabled() = emulatorTest {
-    val fields = UserRepositoryFirestore.newUserFields("Ada", "ada@example.com").toMutableMap()
+    val fields =
+        UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS).toMutableMap()
     fields[LOCATION_SHARING_ENABLED] = true
     try {
       step("write profile") { db.collection(USERS_COLLECTION).document(uid).set(fields).await() }
@@ -282,7 +351,7 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun getOrCreateUser_withMode_createsTheProfileWithIt() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.ORGANIZER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
     }
 
     assertEquals(UserMode.ORGANIZER, step("read profile") { repository.getUser(uid) }?.mode)
@@ -291,14 +360,14 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun getOrCreateUser_withMode_savesItOnlyOnAProfileWithout() = emulatorTest {
     // A profile from before modes.
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     step("sign in as organizer") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.ORGANIZER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
     }
     val user =
         step("sign in as volunteer") {
-          repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+          repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
         }
 
     assertEquals(UserMode.ORGANIZER, user.mode)
@@ -319,7 +388,7 @@ class UserRepositoryFirestoreEmulatorTest {
     val thrown =
         step("sign in as organizer") {
           runCatching {
-            repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.ORGANIZER)
+            repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.ORGANIZER)
           }
               .exceptionOrNull()
         }
@@ -333,7 +402,7 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun setMode_changesTheMode() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
 
     step("set mode") { repository.setMode(uid, UserMode.ORGANIZER) }
@@ -357,10 +426,10 @@ class UserRepositoryFirestoreEmulatorTest {
   fun rules_forbidAnUnknownOrRemovedMode() = emulatorTest {
     val profile = db.collection(USERS_COLLECTION).document(uid)
     val withUnknownMode =
-        UserRepositoryFirestore.newUserFields("Ada", "ada@example.com") + (MODE to "ADMIN")
+        UserRepositoryFirestore.newUserFields("Ada", "ada@example.com", TERMS) + (MODE to "ADMIN")
     assertDenied { profile.set(withUnknownMode).await() }
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
 
     assertDenied { profile.update(MODE, "ADMIN").await() }
@@ -373,7 +442,7 @@ class UserRepositoryFirestoreEmulatorTest {
   fun rules_forbidChangingAnotherUsersMode() = emulatorTest {
     val owner = uid
     step("create profile") {
-      repository.getOrCreateUser(owner, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(owner, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
     signInAsAnotherUser()
 
@@ -386,25 +455,10 @@ class UserRepositoryFirestoreEmulatorTest {
   }
 
   @Test
-  fun acceptTerms_storesTheVersionAndTheServersDate() = emulatorTest {
-    step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
-    }
-    assertNull(step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
-
-    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
-
-    assertEquals("2026-11", step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
-    val stored = step("read stored profile") { profileRef().get(Source.SERVER).await() }
-    assertNotNull(stored.getTimestamp(TERMS_ACCEPTED_AT))
-  }
-
-  @Test
   fun acceptTerms_aNewVersionReplacesTheOldOne() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
-    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
     val firstDate =
         step("read stored profile") { profileRef().get(Source.SERVER).await() }
             .getTimestamp(TERMS_ACCEPTED_AT)!!
@@ -431,7 +485,7 @@ class UserRepositoryFirestoreEmulatorTest {
   fun rules_forbidAcceptingTheTermsForAnotherUser() = emulatorTest {
     val owner = uid
     step("create profile") {
-      repository.getOrCreateUser(owner, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(owner, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
     signInAsAnotherUser()
 
@@ -447,38 +501,44 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun rules_forbidAMalformedAcceptanceOfTheTerms() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
     val now = FieldValue.serverTimestamp()
 
     // A date chosen by the device, or no date at all.
     assertDenied {
       profileRef()
-          .update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, Timestamp(0, 0))
+          .update(ACCEPTED_TERMS_VERSION, "2027-03", TERMS_ACCEPTED_AT, Timestamp(0, 0))
           .await()
     }
-    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "2026-11").await() }
+    assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "2027-03").await() }
     // A version that is empty, too long or not a string.
     assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "", TERMS_ACCEPTED_AT, now).await() }
     assertDenied {
       profileRef().update(ACCEPTED_TERMS_VERSION, "v".repeat(33), TERMS_ACCEPTED_AT, now).await()
     }
     assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, 1, TERMS_ACCEPTED_AT, now).await() }
-    // Changed with another field.
+    // Changed with another field than the mode.
     assertDenied {
       profileRef()
-          .update(ACCEPTED_TERMS_VERSION, "2026-11", TERMS_ACCEPTED_AT, now, MODE, "ORGANIZER")
+          .update(
+              ACCEPTED_TERMS_VERSION,
+              "2027-03",
+              TERMS_ACCEPTED_AT,
+              now,
+              LOCATION_SHARING_ENABLED,
+              true,
+          )
           .await()
     }
-    assertNull(step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
+    assertEquals(TERMS, step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
   }
 
   @Test
   fun rules_forbidRemovingOrBackdatingTheAcceptanceOfTheTerms() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
-    step("accept terms") { repository.acceptTerms(uid, "2026-11") }
 
     assertDenied {
       profileRef()
@@ -493,12 +553,12 @@ class UserRepositoryFirestoreEmulatorTest {
     assertDenied { profileRef().update(TERMS_ACCEPTED_AT, FieldValue.delete()).await() }
     // A new version under the date of the old acceptance would backdate it.
     assertDenied { profileRef().update(ACCEPTED_TERMS_VERSION, "2027-03").await() }
-    assertEquals("2026-11", step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
+    assertEquals(TERMS, step("read profile") { repository.getUser(uid) }?.acceptedTermsVersion)
   }
 
   @Test
   fun setLocationSharing_savesTheConsentAndOnlyTurningItOffDeletesThePositions() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     // A volunteer accepted to two events, so the batch spans two teams of different events.
     val teams = listOf(runningEventWithTeam("first"), runningEventWithTeam("second"))
 
@@ -526,7 +586,7 @@ class UserRepositoryFirestoreEmulatorTest {
    */
   @Test
   fun setLocationSharing_offOffline_deletesThePositionOnceBackOnline() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     val team = runningEventWithTeam()
     step("turn on") { repository.setLocationSharing(uid, true, emptyList()) }
     step("share") { shareLocation(team) }
@@ -554,7 +614,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun observeLocationSharing_emitsTheCurrentValueThenEachChange() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     val seen = MutableStateFlow(emptyList<Boolean>())
     coroutineScope {
       val collector = launch {
@@ -578,7 +638,7 @@ class UserRepositoryFirestoreEmulatorTest {
    */
   @Test
   fun observeLocationSharing_seesALocalOffBeforeTheServerConfirmsIt() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     step("turn on") { repository.setLocationSharing(uid, true, emptyList()) }
     // As the app does before showing the switch, so the device has the profile to update offline.
     step("prime cache") { repository.getUser(uid) }
@@ -614,7 +674,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun setNotificationEnabled_turnsAKindOffThenOnAgain() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     val seen = MutableStateFlow(emptyList<Set<NotificationKind>>())
     coroutineScope {
       val collector = launch {
@@ -642,7 +702,7 @@ class UserRepositoryFirestoreEmulatorTest {
     // The other kinds and fields are kept. That a choice made at the same time on another phone is
     // kept too comes from writing one key, checked in UserRepositoryFirestoreTest.
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
     val before = step("read profile") { repository.getUser(uid) }
     step("turn off two kinds") {
@@ -664,7 +724,7 @@ class UserRepositoryFirestoreEmulatorTest {
   /** The rules list the kinds by name: this catches a kind added to the app but not to them. */
   @Test
   fun rules_acceptEveryNotificationKind() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
 
     NotificationKind.entries.forEach { kind ->
       step("turn off $kind") { repository.setNotificationEnabled(uid, kind, enabled = false) }
@@ -678,7 +738,7 @@ class UserRepositoryFirestoreEmulatorTest {
 
   @Test
   fun rules_forbidAnUnknownKindOrAChoiceThatIsNotABoolean() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     val profile = profileRef()
 
     assertDenied { profile.update(FieldPath.of(NOTIFICATION_SETTINGS, "UNKNOWN"), false).await() }
@@ -695,7 +755,7 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun rules_forbidChangingAnotherUsersNotifications() = emulatorTest {
     val owner = uid
-    step("create profile") { repository.getOrCreateUser(owner, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(owner, "Ada", "ada@example.com", TERMS) }
     signInAsAnotherUser()
 
     val thrown =
@@ -716,7 +776,7 @@ class UserRepositoryFirestoreEmulatorTest {
   @Test
   fun rules_forbidChangingTheNotificationsWithAnotherField() = emulatorTest {
     step("create profile") {
-      repository.getOrCreateUser(uid, "Ada", "ada@example.com", UserMode.VOLUNTEER)
+      repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS, UserMode.VOLUNTEER)
     }
 
     assertDenied {
@@ -794,7 +854,7 @@ class UserRepositoryFirestoreEmulatorTest {
    */
   @Test
   fun observeDisabledNotifications_seesALocalChangeBeforeTheServerConfirmsIt() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     // As Settings does before showing the switches, so the device has the profile to update.
     step("prime cache") { repository.getUser(uid) }
     val seen = MutableStateFlow(emptyList<Set<NotificationKind>>())
@@ -827,7 +887,7 @@ class UserRepositoryFirestoreEmulatorTest {
    */
   @Test
   fun setNotificationEnabled_offline_savesTheChoiceOnceBackOnline() = emulatorTest {
-    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com") }
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     // As Settings does before showing the switches, so the device has the profile to update.
     step("read profile") { repository.getUser(uid) }
 
@@ -937,6 +997,9 @@ class UserRepositoryFirestoreEmulatorTest {
 
   private companion object {
     const val TEAM_ID = "team-bar"
+
+    /** The version of the terms accepted with every profile created here. */
+    const val TERMS = "2026-11"
 
     /** How long to check that a write made offline is not confirmed. */
     const val OFFLINE_WAIT_MILLIS = 2_000L

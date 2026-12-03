@@ -12,7 +12,6 @@ import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryException
 import java.time.Instant
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,32 +58,9 @@ class ChooseModeViewModelTest {
   fun choose_recordsTheCurrentTermsOnTheNewProfile() {
     choose(UserMode.VOLUNTEER)
 
-    // The user came here through the terms, which could not be saved before the profile existed.
+    // The user came here through the terms, which could not be saved before the profile existed:
+    // they are saved with it.
     assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
-  }
-
-  @Test
-  fun choose_offline_entersWithoutWaitingForTheTerms() {
-    // Offline, the acceptance is saved locally but its write returns only once reconnected.
-    users.unconfirmedWrite = CompletableDeferred()
-
-    choose(UserMode.ORGANIZER)
-
-    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.entered)
-  }
-
-  @Test
-  fun choose_termsRefused_stillEntersTheMode() {
-    // The server refusing the acceptance once online: entering does not depend on it.
-    users.unconfirmedWrite =
-        CompletableDeferred<Unit>().apply {
-          completeExceptionally(UserRepositoryException.PermissionDenied())
-        }
-
-    choose(UserMode.VOLUNTEER)
-
-    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
-    assertNull(viewModel.uiState.value.error)
   }
 
   @Test
@@ -114,6 +90,8 @@ class ChooseModeViewModelTest {
     // The mode already saved is never replaced here: only Settings changes it.
     assertEquals(UserMode.VOLUNTEER, users.users.getValue(UID).mode)
     assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
+    // The terms the user has just accepted are saved on it all the same.
+    assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
   }
 
   @Test

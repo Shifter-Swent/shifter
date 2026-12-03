@@ -14,14 +14,15 @@ class FakeUserRepositoryTest {
 
   @Test
   fun getOrCreateUser_newProfile_hasNoMode() = runTest {
-    assertNull(repository.getOrCreateUser("uid-2", "Bob", "bob@example.com").mode)
+    assertNull(repository.getOrCreateUser("uid-2", "Bob", "bob@example.com", TERMS).mode)
   }
 
   @Test
   fun getOrCreateUser_withMode_savesItOnAProfileWithout() = runTest {
-    val bob = repository.getOrCreateUser("uid-2", "Bob", "bob@example.com", UserMode.ORGANIZER)
+    val bob =
+        repository.getOrCreateUser("uid-2", "Bob", "bob@example.com", TERMS, UserMode.ORGANIZER)
     val signedInAgain =
-        repository.getOrCreateUser(ada.uid, "Ada", "ada@example.com", UserMode.ORGANIZER)
+        repository.getOrCreateUser(ada.uid, "Ada", "ada@example.com", null, UserMode.ORGANIZER)
 
     assertEquals(UserMode.ORGANIZER, bob.mode)
     assertEquals(UserMode.ORGANIZER, signedInAgain.mode)
@@ -32,7 +33,8 @@ class FakeUserRepositoryTest {
   fun getOrCreateUser_withModeOnAProfileWithOne_keepsTheStoredMode() = runTest {
     repository.setMode(ada.uid, UserMode.VOLUNTEER)
 
-    val user = repository.getOrCreateUser(ada.uid, "Ada", "ada@example.com", UserMode.ORGANIZER)
+    val user =
+        repository.getOrCreateUser(ada.uid, "Ada", "ada@example.com", null, UserMode.ORGANIZER)
 
     assertEquals(UserMode.VOLUNTEER, user.mode)
     assertEquals(UserMode.VOLUNTEER, repository.getUser(ada.uid)?.mode)
@@ -65,5 +67,9 @@ class FakeUserRepositoryTest {
     assertEquals(failure, thrown)
     repository.failure = null
     assertNull(repository.getUser(ada.uid)?.mode)
+  }
+
+  private companion object {
+    const val TERMS = "2026-11"
   }
 }

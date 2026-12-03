@@ -563,7 +563,13 @@ class ShifterNavHostTest {
     signInAndShowApp()
     val user = checkNotNull(repositories.authRepository.currentUser())
     runBlocking {
-      repositories.userRepository.getOrCreateUser(user.uid, "Ada", "", UserMode.VOLUNTEER)
+      repositories.userRepository.getOrCreateUser(
+          user.uid,
+          "Ada",
+          "",
+          CURRENT_TERMS_VERSION,
+          UserMode.VOLUNTEER,
+      )
     }
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
 
@@ -2288,6 +2294,7 @@ class ShifterNavHostTest {
           volunteer.uid,
           "Vera",
           volunteer.email ?: "vera@example.com",
+          CURRENT_TERMS_VERSION,
       )
       repositories.userRepository.setLocationSharing(volunteer.uid, true, emptyList())
     }
@@ -2330,6 +2337,7 @@ class ShifterNavHostTest {
           volunteer.uid,
           "Vera",
           volunteer.email ?: "vera@example.com",
+          CURRENT_TERMS_VERSION,
       )
       repositories.userRepository.setLocationSharing(volunteer.uid, true, emptyList())
     }
@@ -2508,7 +2516,9 @@ class ShifterNavHostTest {
    */
   private fun saveMode(uid: String, mode: UserMode) {
     val name = AuthEmulator.auth.currentUser?.displayName ?: "Ada"
-    runBlocking { repositories.userRepository.getOrCreateUser(uid, name, "", mode) }
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(uid, name, "", CURRENT_TERMS_VERSION, mode)
+    }
     createdPaths += listOf("users/$uid", "publicProfiles/$uid").filter { it !in createdPaths }
   }
 

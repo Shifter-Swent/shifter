@@ -41,7 +41,7 @@ data class ChooseModeUiState(
  * creates their profile with it. The mode is changed later in Settings.
  *
  * The user reaches it only after accepting the terms, which could not be saved without a profile:
- * the acceptance is saved right after the profile is created.
+ * the acceptance of the [CURRENT_TERMS_VERSION] is saved with the profile, in the same transaction.
  */
 class ChooseModeViewModel(
     private val authRepository: AuthRepository,
@@ -67,9 +67,9 @@ class ChooseModeViewModel(
                 user.uid,
                 user.displayName.orEmpty(),
                 user.email.orEmpty(),
+                CURRENT_TERMS_VERSION,
                 mode,
             )
-        recordTermsAccepted(user.uid)
         // Still saving until the screen has left, so the choices do not show again meanwhile.
         _uiState.update { it.copy(entered = profile.mode ?: mode) }
       } catch (e: CancellationException) {
@@ -79,24 +79,6 @@ class ChooseModeViewModel(
         // The exception's text is technical: logged, never shown.
         Log.w(TAG, "Could not create the profile", e)
         _uiState.value = ChooseModeUiState(error = R.string.choose_mode_error_profile)
-      }
-    }
-  }
-
-  /**
-   * Saves that [uid] accepted the current terms, without waiting: offline, the write only returns
-   * once the device reconnects, and the app must not wait for it. If it never reaches the server,
-   * the profile has no accepted version: the comparison of versions at sign-in and launch, to come
-   * in #684, will then ask for the terms again.
-   */
-  private fun recordTermsAccepted(uid: String) {
-    viewModelScope.launch {
-      try {
-        userRepository.acceptTerms(uid, CURRENT_TERMS_VERSION)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Log.w(TAG, "Could not save the terms accepted", e)
       }
     }
   }

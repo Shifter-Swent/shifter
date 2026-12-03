@@ -14,6 +14,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.authentication.DefaultGoogleSignInHelper
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -60,7 +61,13 @@ class MainActivityNotificationPermissionTest {
                     .getOrThrow()
             // A profile with a mode: the app opens on My Events, with no choice to make.
             UserRepositoryFirestore(FirestoreEmulator.firestore)
-                .getOrCreateUser(user.uid, "Ada", user.email.orEmpty(), UserMode.VOLUNTEER)
+                .getOrCreateUser(
+                    user.uid,
+                    "Ada",
+                    user.email.orEmpty(),
+                    CURRENT_TERMS_VERSION,
+                    UserMode.VOLUNTEER,
+                )
           }
         }
 
