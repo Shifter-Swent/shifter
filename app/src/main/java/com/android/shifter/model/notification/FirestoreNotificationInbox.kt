@@ -11,11 +11,12 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import com.swent.shifter.model.firestore.deleteAllOnServer
-import kotlinx.coroutines.channels.awaitClose
+import com.swent.shifter.model.firestore.listen
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -58,19 +59,25 @@ class FirestoreNotificationInbox(private val firestore: FirebaseFirestore) : Not
    * Listens to the inbox. A listener error ends the flow with a [NotificationInboxException]. Each
    * snapshot is the whole list, so only the latest one is kept for a slow collector, and the same
    * list is not emitted twice.
+   *
+   * The flow is built when collected, so an inbox that cannot be named fails the flow rather than
+   * the call.
    */
-  override fun observePending(userId: String): Flow<List<InboxNotification>> = callbackFlow {
-    val registration =
-        inboxOf(userId).orderBy(InboxSchema.CREATED_AT).addSnapshotListener { snapshot, error ->
-          when {
-            error != null -> close(toInboxException(error))
-            snapshot != null -> trySend(readable(snapshot.documents))
-          }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
+  override fun observePending(userId: String): Flow<List<InboxNotification>> = flow {
+    emitAll(
+        inboxOf(userId)
+            .orderBy(InboxSchema.CREATED_AT)
+            .listen(
+                ::toInboxException,
+                // Never used: readable skips a malformed notification.
+                NotificationInboxException::Unknown,
+            ) {
+              readable(it.documents)
+            }
+            // Inside, so it shares the listener's channel rather than adding a buffer.
+            .conflate()
+    )
   }
-      .conflate()
       .distinctUntilChanged()
 
   /**

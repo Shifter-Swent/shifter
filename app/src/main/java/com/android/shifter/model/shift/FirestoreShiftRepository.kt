@@ -9,9 +9,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
-import kotlinx.coroutines.channels.awaitClose
+import com.swent.shifter.model.firestore.listen
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -40,25 +39,14 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
   }
 
   /** A listener error or a malformed shift ends the flow with a [ShiftRepositoryException]. */
-  override fun observeShifts(eventId: String): Flow<List<Shift>> = callbackFlow {
-    val registration =
-        shiftsByStart(eventId).addSnapshotListener { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null ->
-                try {
-                  trySend(snapshot.documents.map { it.toShiftOrThrow() })
-                } catch (e: ShiftRepositoryException) {
-                  close(e)
-                }
+  override fun observeShifts(eventId: String): Flow<List<Shift>> =
+      shiftsByStart(eventId)
+          .listen(::toRepositoryException, ShiftRepositoryException::Unknown) { snapshot ->
+            snapshot.documents.map { it.toShift() }
           }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      // Each emission holds every shift, so a slow collector only needs the latest one.
-      .conflate()
-      .distinctUntilChanged()
+          // Each emission holds every shift, so a slow collector only needs the latest one.
+          .conflate()
+          .distinctUntilChanged()
 
   /**
    * Creates the shift of [slot] in a transaction, unless it exists: the security rules refuse any

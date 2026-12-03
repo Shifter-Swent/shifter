@@ -5,15 +5,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.mission.MissionSchema
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
@@ -110,23 +108,15 @@ class FirestoreCheckInRepository(
    * the server, give the same check-ins again, which are not emitted twice.
    */
   private fun observe(query: Query, select: (List<CheckIn>) -> List<CheckIn>): Flow<List<CheckIn>> =
-      callbackFlow {
-        val registration =
-            query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-              when {
-                error != null -> close(toRepositoryException(error))
-                snapshot != null ->
-                    try {
-                      trySend(select(snapshot.toCheckIns()))
-                    } catch (e: IllegalStateException) {
-                      close(CheckInRepositoryException.Unknown(e))
-                    }
-              }
-            }
-        // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-        awaitClose { registration.remove() }
-      }
-      .distinctUntilChanged()
+      query
+          .listen(
+              ::toRepositoryException,
+              CheckInRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) {
+            select(it.toCheckIns())
+          }
+          .distinctUntilChanged()
 
   private fun QuerySnapshot.toCheckIns(): List<CheckIn> = documents.map { it.toCheckIn() }
 

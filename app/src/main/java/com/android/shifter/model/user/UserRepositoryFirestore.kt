@@ -13,6 +13,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.optionalBoolean
 import com.swent.shifter.model.firestore.optionalInstant
 import com.swent.shifter.model.firestore.optionalString
@@ -22,9 +23,7 @@ import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamSchema
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
@@ -200,24 +199,13 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
    * with [UserRepositoryException.Unknown]. The flow never goes quiet on the last value read, so a
    * lost observation cannot keep authorizing GPS; the caller decides what to do with the failure.
    */
-  override fun observeLocationSharing(uid: String): Flow<Boolean> = callbackFlow {
-    val registration =
-        db.collection(USERS_COLLECTION).document(uid).addSnapshotListener { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot == null || !snapshot.exists() -> trySend(false)
-            else ->
-                try {
-                  trySend(snapshot.requireBoolean(ENTITY, LOCATION_SHARING_ENABLED))
-                } catch (e: IllegalStateException) {
-                  close(UserRepositoryException.Unknown(e))
-                }
+  override fun observeLocationSharing(uid: String): Flow<Boolean> =
+      db.collection(USERS_COLLECTION)
+          .document(uid)
+          .listen(::toRepositoryException, UserRepositoryException::Unknown) { snapshot ->
+            snapshot.exists() && snapshot.requireBoolean(ENTITY, LOCATION_SHARING_ENABLED)
           }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      .distinctUntilChanged()
+          .distinctUntilChanged()
 
   override suspend fun setNotificationEnabled(
       uid: String,
@@ -247,26 +235,21 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
    * flow would stay silent.
    */
   override fun observeDisabledNotifications(uid: String): Flow<Set<NotificationKind>> =
-      callbackFlow {
-        val registration =
-            db.collection(USERS_COLLECTION).document(uid).addSnapshotListener(
-                MetadataChanges.INCLUDE
-            ) { snapshot, error ->
-              when {
-                error != null -> close(toRepositoryException(error))
-                snapshot != null && !snapshot.exists() && snapshot.metadata.isFromCache -> Unit
-                snapshot == null || !snapshot.exists() -> trySend(emptySet())
-                else ->
-                    try {
-                      trySend(disabledNotificationsFrom(snapshot))
-                    } catch (e: IllegalStateException) {
-                      close(UserRepositoryException.Unknown(e))
-                    }
-              }
+      db.collection(USERS_COLLECTION)
+          .document(uid)
+          .listen(
+              ::toRepositoryException,
+              UserRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) { snapshot ->
+            when {
+              // Only the cache answering: unknown, so nothing is emitted until the server says.
+              !snapshot.exists() && snapshot.metadata.isFromCache -> null
+              !snapshot.exists() -> emptySet()
+              else -> disabledNotificationsFrom(snapshot)
             }
-        awaitClose { registration.remove() }
-      }
-      .distinctUntilChanged()
+          }
+          .distinctUntilChanged()
 
   override suspend fun getPublicProfile(uid: String): PublicProfile? = translatingErrors {
     db.collection(PUBLIC_PROFILES_COLLECTION)

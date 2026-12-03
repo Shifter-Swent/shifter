@@ -6,11 +6,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationData
@@ -18,10 +18,8 @@ import com.swent.shifter.model.notification.NotificationKind
 import java.time.Clock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
@@ -123,24 +121,16 @@ class FirestoreMissionRepository(
    * cache changes nothing but `isFromCache`, so it would not be emitted otherwise. The other
    * metadata changes give the same missions again, which are not emitted twice.
    */
-  override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> = callbackFlow {
-    val registration =
-        assignedTo(userId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null ->
-                try {
-                  val missions = snapshot.toAssignedMissions()
-                  trySend(AssignedMissions(missions, snapshot.metadata.isFromCache))
-                } catch (e: IllegalStateException) {
-                  close(MissionRepositoryException.Unknown(e))
-                }
+  override fun observeMissionsAssignedTo(userId: String): Flow<AssignedMissions> =
+      assignedTo(userId)
+          .listen(
+              ::toRepositoryException,
+              MissionRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) {
+            AssignedMissions(it.toAssignedMissions(), it.metadata.isFromCache)
           }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      .distinctUntilChanged()
+          .distinctUntilChanged()
 
   private fun assignedTo(userId: String): Query =
       firestore
