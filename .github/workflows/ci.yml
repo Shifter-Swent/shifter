@@ -97,6 +97,9 @@ jobs:
       # folder, so a Maven Central outage failed every Robolectric test (#854). That jar depends on
       # Robolectric's version and on the SDK the tests run on, so the key names both: a change of
       # either downloads the new jar and saves it under a new key.
+      # Only a run that executes the Robolectric tests downloads the jar and saves this cache: when
+      # Gradle takes testDebugUnitTest from its build cache, the folder is missing and nothing is
+      # saved. So main's cache, the one every PR restores, exists once a push on main runs them.
       - name: Read the Robolectric version
         id: robolectric
         run: |
