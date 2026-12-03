@@ -30,6 +30,8 @@ data class ShifterColors(
     val avatarBackground: Color,
     val signoutOutline: Color,
     val locationIconBackground: Color,
+    /** The location icon of Settings, on [locationIconBackground]. */
+    val locationIcon: Color,
     // The week grid of shifts: its own tones, darker than the surfaces, so a grid of dozens of
     // cells stays readable. A slot the volunteers already chose uses primaryContainer, and the line
     // between two cells divider.
@@ -76,6 +78,9 @@ private val chatTintAmber = Color(0xFFF2D28C)
 private val chatTintPurple = Color(0xFFD3B8F2)
 private val chatTintTeal = Color(0xFF9EDCDC)
 
+/** The dark text on the pastel chat tints, the same in both themes. */
+private val chatInk = Color(0xFF151D27)
+
 /** The amber of warnings, shared in dark by the announcements. */
 private val amber = Color(0xFFF5A623)
 
@@ -95,6 +100,7 @@ val DarkShifterColors =
         avatarBackground = Color(0xFF2F3E55),
         signoutOutline = Color(0xFF493044),
         locationIconBackground = Color(0xFF203452),
+        locationIcon = Color(0xFF9FC9FF),
         shiftOpen = Color(0xFF1C365E),
         shiftClosed = Color(0xFF18212D),
         shiftOpenable = Color(0xFF1A2433),
@@ -120,7 +126,57 @@ val DarkShifterColors =
         chatTintAmberStrong = chatTintAmber,
         chatTintPurpleStrong = chatTintPurple,
         chatTintTealStrong = chatTintTeal,
-        onChatTint = md_theme_dark_surface,
+        onChatTint = chatInk,
+    )
+
+/** The amber of warnings in light, darker so it reads on a light surface and on its containers. */
+private val lightAmber = Color(0xFF985800)
+
+/**
+ * The app's own colors in the light theme. The chat keeps its pastel tints behind dark text, and
+ * its names and icons take a darker strong variant, readable on the light surface.
+ */
+val LightShifterColors =
+    ShifterColors(
+        success = Color(0xFF097651),
+        successContainer = Color(0xFFDDF5EA),
+        warning = lightAmber,
+        warningContainer = Color(0xFFFFF1D6),
+        inputBackground = Color(0xFFEEF2F7),
+        mutedText = Color(0xFF5F7086),
+        onPrimaryMuted = Color(0xBFFFFFFF),
+        dimmedText = Color(0xFFA6B2C2),
+        tabInactive = Color(0xFF7D8CA1),
+        divider = Color(0xFFDDE3EB),
+        avatarBackground = Color(0xFFDCE3EC),
+        signoutOutline = Color(0xFFE8B4BE),
+        locationIconBackground = Color(0xFFDCE8FF),
+        locationIcon = md_theme_light_primary,
+        shiftOpen = Color(0xFFCFE0FF),
+        shiftClosed = Color(0xFFEEF1F5),
+        shiftOpenable = Color(0xFFE4E9F0),
+        shiftJoin = Color(0xFFB7CEF5),
+        onShiftLocked = Color(0xFF123A78),
+        chatBackground = Color(0xFFEEF2F7),
+        announcement = lightAmber,
+        onAnnouncement = Color(0xFFFFFFFF),
+        announcementContainer = Color(0xFFFFF4DE),
+        announcementBorder = amber.copy(alpha = 0.35f),
+        announcementMuted = Color(0xFF7A5A1E),
+        onAnnouncementContainer = md_theme_light_onSurface,
+        chatTintPink = chatTintPink,
+        chatTintGreen = chatTintGreen,
+        chatTintBlue = chatTintBlue,
+        chatTintAmber = chatTintAmber,
+        chatTintPurple = chatTintPurple,
+        chatTintTeal = chatTintTeal,
+        chatTintPinkStrong = Color(0xFFB83A62),
+        chatTintGreenStrong = Color(0xFF2B7A3A),
+        chatTintBlueStrong = Color(0xFF2F5BBE),
+        chatTintAmberStrong = Color(0xFF8A5E00),
+        chatTintPurpleStrong = Color(0xFF7246BF),
+        chatTintTealStrong = Color(0xFF0F7570),
+        onChatTint = chatInk,
     )
 
 /** The [ShifterColors] of the theme around, dark outside a [ShifterTheme]. */

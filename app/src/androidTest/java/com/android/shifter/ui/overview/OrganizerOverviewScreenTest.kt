@@ -64,7 +64,9 @@ class OrganizerOverviewScreenTest {
       zone: ZoneId = ZoneOffset.UTC,
   ) {
     compose.setContent {
-      ShifterTheme { OrganizerOverviewContent(state, actions, now = now, zone = zone) }
+      ShifterTheme(darkTheme = true) {
+        OrganizerOverviewContent(state, actions, now = now, zone = zone)
+      }
     }
   }
 

@@ -41,7 +41,9 @@ internal data class Shown(
 internal fun ComposeContentTestRule.setCard(shown: () -> Shown) {
   setContent {
     val card = shown()
-    ShifterTheme {
+    // Dark, where the flash brightens the card: on the light surface, the change of field alone
+    // would already pass for a flash.
+    ShifterTheme(darkTheme = true) {
       NowCardContainer(
           tone = card.tone,
           status = card.status,

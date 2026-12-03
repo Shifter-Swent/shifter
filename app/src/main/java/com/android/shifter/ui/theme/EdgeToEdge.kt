@@ -7,11 +7,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 
 /**
- * Draws [this] activity behind the system bars, which become transparent, with light icons since
- * the app is always dark. Each screen keeps its content clear of the bars with the window insets.
- * Called before `setContent`.
+ * Draws [this] activity behind the system bars, which become transparent, with light icons when the
+ * phone is in dark mode and dark icons in light mode, like the app. Each screen keeps its content
+ * clear of the bars with the window insets. Called before `setContent`.
  */
 fun ComponentActivity.enableShifterEdgeToEdge() {
-  val style = SystemBarStyle.dark(Color.TRANSPARENT)
+  val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
   enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
 }
