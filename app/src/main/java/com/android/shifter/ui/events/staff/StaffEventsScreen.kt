@@ -69,6 +69,7 @@ fun StaffEventsScreen(
       state = changeShifts,
       onShiftPicked = changeShiftsViewModel::onShiftPicked,
       onSave = changeShiftsViewModel::save,
+      onRetry = changeShiftsViewModel::retry,
       onDismiss = {
         // The organizer answered or the event ended meanwhile: the card behind is stale until
         // reloaded.

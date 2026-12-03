@@ -41,6 +41,8 @@ enum class ChangeShiftsError(val isFinal: Boolean = false) {
   NO_SHIFTS(isFinal = true),
   /** The shifts could not be saved; trying again may work. */
   SAVE_FAILED,
+  /** The shifts could not be saved because the backend cannot be reached, typically offline. */
+  OFFLINE,
   /** The organizer closed a shift the volunteer picked: it was unticked, and nothing was saved. */
   SHIFT_CLOSED,
 }
@@ -129,7 +131,11 @@ class ChangeShiftsViewModel(
     }
     val shifts = shiftRepository.getShifts(eventId)
     if (shifts.isEmpty()) {
-      return ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.NO_SHIFTS)
+      // Offline, shifts never cached come back empty: a request that names some was not read.
+      val error =
+          if (request.shiftIds.isEmpty()) ChangeShiftsError.NO_SHIFTS
+          else ChangeShiftsError.LOAD_FAILED
+      return ChangeShiftsUiState(eventId = eventId, error = error)
     }
     requestShiftIds = request.shiftIds.toSet()
     return ChangeShiftsUiState(
@@ -143,6 +149,14 @@ class ChangeShiftsViewModel(
    * The shifts the volunteer can pick among: those that have not started, and those of their
    * request, with the [picked] ones among them ticked.
    */
+  /** Loads the sheet again after it could not be loaded. Ignored while nothing failed to load. */
+  fun retry() {
+    val state = _uiState.value
+    val eventId = state.eventId ?: return
+    if (state.event != null || state.error != ChangeShiftsError.LOAD_FAILED) return
+    open(eventId)
+  }
+
   private fun pickingOf(shifts: List<Shift>, picked: Set<String>): ShiftPicking {
     val at = now()
     val offered = shifts.filter { !it.hasStarted(at) || it.id in requestShiftIds }
@@ -208,7 +222,7 @@ class ChangeShiftsViewModel(
           untickClosedShift(eventId, e.shiftId)
         } else {
           Log.e(TAG, "Could not save the shifts of $eventId", e)
-          _uiState.update { it.copy(isSaving = false, error = saveErrorOf(event, userId)) }
+          _uiState.update { it.copy(isSaving = false, error = saveErrorOf(event, userId, e)) }
         }
       }
     }
@@ -217,10 +231,17 @@ class ChangeShiftsViewModel(
   /**
    * Why a save failed: the event may have ended, or the organizer may have answered the application
    * since the sheet opened, which the backend refuses like any other failure, and which trying
-   * again cannot fix.
+   * again cannot fix. Otherwise [failure] tells an unreachable backend from another failure.
    */
-  private suspend fun saveErrorOf(event: Event, userId: String): ChangeShiftsError {
+  private suspend fun saveErrorOf(
+      event: Event,
+      userId: String,
+      failure: Exception,
+  ): ChangeShiftsError {
     if (event.hasEnded()) return ChangeShiftsError.EVENT_ENDED
+    if (failure is MembershipRequestRepositoryException.Unavailable) {
+      return ChangeShiftsError.OFFLINE
+    }
     val stillPending =
         attempt({
           membershipRequestRepository.getMembershipRequest(event.id, userId)?.status ==

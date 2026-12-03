@@ -51,6 +51,7 @@ class ChangeShiftsSheetTest {
   private val picked = mutableListOf<String>()
   private var saves = 0
   private var cancels = 0
+  private var retries = 0
   private var loads = 0
   private val defaultTimeZone = TimeZone.getDefault()
 
@@ -62,6 +63,7 @@ class ChangeShiftsSheetTest {
             onShiftPicked = { picked += it },
             onSave = { saves++ },
             onCancel = { cancels++ },
+            onRetry = { retries++ },
             zone = ZoneOffset.UTC,
         )
       }
@@ -130,6 +132,44 @@ class ChangeShiftsSheetTest {
         .onNodeWithTag(ChangeShiftsTestTags.ERROR)
         .assertTextEquals("Could not save your shifts. Please try again.")
     composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertIsEnabled()
+  }
+
+  @Test
+  fun loadFailure_offersToTryAgainInsteadOfSaving() {
+    setContent(ChangeShiftsUiState(eventId = EVENT.id, error = ChangeShiftsError.LOAD_FAILED))
+
+    composeTestRule
+        .onNodeWithTag(ChangeShiftsTestTags.ERROR)
+        .assertTextEquals("Could not load your shifts. Please try again.")
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.RETRY).assertIsEnabled().performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun finalError_hidesTheLineSayingTheShiftsCanChange() {
+    setContent(ChangeShiftsUiState(eventId = EVENT.id, error = ChangeShiftsError.EVENT_ENDED))
+
+    composeTestRule
+        .onNodeWithTag(ChangeShiftsTestTags.ERROR)
+        .assertTextEquals("The event has ended: your shifts can no longer change.")
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SUBTITLE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.RETRY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun offline_saysSo() {
+    setContent(loaded(friday18).copy(error = ChangeShiftsError.OFFLINE))
+
+    composeTestRule
+        .onNodeWithTag(ChangeShiftsTestTags.ERROR)
+        .assertTextEquals(
+            "You are offline: your shifts could not be saved. Try again once connected."
+        )
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SUBTITLE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertIsEnabled()
   }
 

@@ -55,11 +55,13 @@ import java.time.ZoneOffset
 object ChangeShiftsTestTags {
   const val SHEET = "changeShiftsSheet"
   const val TITLE = "changeShiftsTitle"
+  const val SUBTITLE = "changeShiftsSubtitle"
   const val LOADING = "changeShiftsLoading"
   const val SUMMARY = "changeShiftsSummary"
   const val PICK_A_SHIFT = "changeShiftsPickAShift"
   const val ERROR = "changeShiftsError"
   const val CANCEL = "changeShiftsCancel"
+  const val RETRY = "changeShiftsRetry"
   const val SAVE = "changeShiftsSave"
 }
 
@@ -76,6 +78,7 @@ fun ChangeShiftsSheet(
     onShiftPicked: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val isSaving by rememberUpdatedState(state.isSaving)
@@ -110,6 +113,7 @@ fun ChangeShiftsSheet(
         onShiftPicked = onShiftPicked,
         onSave = onSave,
         onCancel = onDismiss,
+        onRetry = onRetry,
         zone = zone,
     )
   }
@@ -126,6 +130,7 @@ fun ChangeShiftsContent(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val colors = MaterialTheme.colorScheme
@@ -137,7 +142,8 @@ fun ChangeShiftsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
     ) {
-      Header(state.event?.title)
+      // Once the shifts can no longer change, saying they can until the organizer answers is wrong.
+      Header(state.event?.title, showSubtitle = state.error?.isFinal != true)
       val event = state.event
       when {
         state.isLoading ->
@@ -151,13 +157,13 @@ fun ChangeShiftsContent(
       }
       state.error?.let { ErrorText(it.messageRes) }
     }
-    Actions(state, onSave, onCancel)
+    Actions(state, onSave, onCancel, onRetry)
     Box(Modifier.height(8.dp))
   }
 }
 
 @Composable
-private fun Header(title: String?) {
+private fun Header(title: String?, showSubtitle: Boolean) {
   val colors = MaterialTheme.colorScheme
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
@@ -170,11 +176,14 @@ private fun Header(title: String?) {
         fontWeight = FontWeight.Bold,
         modifier = Modifier.testTag(ChangeShiftsTestTags.TITLE),
     )
-    Text(
-        text = stringResource(R.string.change_shifts_subtitle),
-        color = colors.onSurfaceVariant,
-        fontSize = 13.sp,
-    )
+    if (showSubtitle) {
+      Text(
+          text = stringResource(R.string.change_shifts_subtitle),
+          color = colors.onSurfaceVariant,
+          fontSize = 13.sp,
+          modifier = Modifier.testTag(ChangeShiftsTestTags.SUBTITLE),
+      )
+    }
   }
 }
 
@@ -222,9 +231,18 @@ private fun ErrorText(@StringRes message: Int) {
   )
 }
 
-/** Cancel, and Save, which spins while the shifts are being saved. */
+/**
+ * Cancel, and Save, which spins while the shifts are being saved. Once the sheet could not be
+ * loaded, Retry takes the place of Save.
+ */
 @Composable
-private fun Actions(state: ChangeShiftsUiState, onSave: () -> Unit, onCancel: () -> Unit) {
+private fun Actions(
+    state: ChangeShiftsUiState,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+) {
+  val loadFailed = state.event == null && state.error == ChangeShiftsError.LOAD_FAILED
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
     OutlinedButton(
         onClick = onCancel,
@@ -234,20 +252,30 @@ private fun Actions(state: ChangeShiftsUiState, onSave: () -> Unit, onCancel: ()
     ) {
       Text(stringResource(R.string.dialog_cancel), fontWeight = FontWeight.SemiBold)
     }
-    Button(
-        onClick = onSave,
-        enabled = state.canSave,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.weight(1f).height(48.dp).testTag(ChangeShiftsTestTags.SAVE),
-    ) {
-      if (state.isSaving) {
-        CircularProgressIndicator(
-            color = MaterialTheme.colorScheme.onPrimary,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(18.dp),
-        )
-      } else {
-        Text(stringResource(R.string.change_shifts_save), fontWeight = FontWeight.SemiBold)
+    if (loadFailed) {
+      Button(
+          onClick = onRetry,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.weight(1f).height(48.dp).testTag(ChangeShiftsTestTags.RETRY),
+      ) {
+        Text(stringResource(R.string.change_shifts_retry), fontWeight = FontWeight.SemiBold)
+      }
+    } else {
+      Button(
+          onClick = onSave,
+          enabled = state.canSave,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.weight(1f).height(48.dp).testTag(ChangeShiftsTestTags.SAVE),
+      ) {
+        if (state.isSaving) {
+          CircularProgressIndicator(
+              color = MaterialTheme.colorScheme.onPrimary,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(18.dp),
+          )
+        } else {
+          Text(stringResource(R.string.change_shifts_save), fontWeight = FontWeight.SemiBold)
+        }
       }
     }
   }
@@ -262,6 +290,7 @@ private val ChangeShiftsError.messageRes: Int
         ChangeShiftsError.EVENT_ENDED -> R.string.change_shifts_event_ended
         ChangeShiftsError.NO_SHIFTS -> R.string.change_shifts_no_shifts
         ChangeShiftsError.SAVE_FAILED -> R.string.change_shifts_save_error
+        ChangeShiftsError.OFFLINE -> R.string.change_shifts_offline
         ChangeShiftsError.SHIFT_CLOSED -> R.string.change_shifts_shift_closed
       }
 

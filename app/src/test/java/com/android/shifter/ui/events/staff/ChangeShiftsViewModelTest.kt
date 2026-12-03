@@ -159,7 +159,7 @@ class ChangeShiftsViewModelTest {
     viewModel.open(EVENT.id)
     advanceUntilIdle()
     viewModel.onShiftPicked(saturday12.id)
-    requests.failure = MembershipRequestRepositoryException.Unavailable()
+    requests.failure = MembershipRequestRepositoryException.Unknown()
 
     viewModel.save()
     advanceUntilIdle()
@@ -179,6 +179,22 @@ class ChangeShiftsViewModelTest {
     advanceUntilIdle()
     assertFalse(viewModel.uiState.value.isOpen)
     assertEquals(listOf(friday18.id, saturday10.id, saturday12.id), savedRequest().shiftIds)
+  }
+
+  @Test
+  fun saveFailure_offline_saysSoAndCanTryAgain() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertEquals(ChangeShiftsError.OFFLINE, state.error)
+    assertTrue(state.canSave)
   }
 
   @Test
@@ -375,7 +391,15 @@ class ChangeShiftsViewModelTest {
 
   @Test
   fun open_ofAnEventWithoutShifts_saysThereIsNothingToPick() = runTest {
-    val viewModel = viewModel(shifts = FakeShiftRepository(emptyList()))
+    val wholeEvent =
+        MembershipRequest(
+            userId = UID,
+            teamId = "team-a",
+            availability = listOf(AvailabilitySlot(EVENT.startAt, EVENT.endAt)),
+            createdAt = NOW,
+        )
+    val requests = FakeMembershipRequestRepository().apply { add(EVENT.id, wholeEvent) }
+    val viewModel = viewModel(requests = requests, shifts = FakeShiftRepository(emptyList()))
 
     viewModel.open(EVENT.id)
     advanceUntilIdle()
@@ -384,6 +408,54 @@ class ChangeShiftsViewModelTest {
     assertTrue(state.isOpen)
     assertEquals(ChangeShiftsError.NO_SHIFTS, state.error)
     assertFalse(state.canSave)
+  }
+
+  @Test
+  fun open_withTheRequestShiftsMissing_cannotLoadInsteadOfSayingThereAreNone() = runTest {
+    // Offline, shifts never cached come back empty, while the request names some.
+    val viewModel = viewModel(shifts = FakeShiftRepository(emptyList()))
+
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(ChangeShiftsError.LOAD_FAILED, state.error)
+    assertFalse(state.error!!.isFinal)
+    assertFalse(state.canSave)
+  }
+
+  @Test
+  fun retry_afterAFailedLoad_loadsTheShifts() = runTest {
+    shifts.failure = ShiftRepositoryException.Unavailable()
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    shifts.failure = null
+
+    viewModel.retry()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.error)
+    assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
+    assertTrue(state.canSave)
+  }
+
+  @Test
+  fun retry_onceLoaded_isIgnored() = runTest {
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+    viewModel.onShiftPicked(saturday12.id)
+
+    viewModel.retry()
+    advanceUntilIdle()
+
+    // The pick made since opening is kept: nothing was loaded again.
+    assertEquals(
+        setOf(friday18.id, saturday10.id, saturday12.id),
+        viewModel.uiState.value.shiftPicking.pickedShiftIds,
+    )
   }
 
   @Test
