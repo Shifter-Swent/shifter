@@ -585,9 +585,9 @@ class MembershipRequestRepositoryFirestore(
   /**
    * The shifts of [eventId] whose volunteers list [userId], found before the transaction, which
    * cannot run a query. A request may stop listing a shift its volunteer is still in, so its
-   * `shiftIds` alone could leave them there.
+   * `shiftIds` alone could leave them there. [fromServer] is asked only by the account deletion,
+   * which reads the server throughout.
    */
-  /** [fromServer] is asked only by the account deletion, which reads the server throughout. */
   private suspend fun shiftsListing(
       eventId: String,
       userId: String,
