@@ -29,11 +29,12 @@ import kotlinx.serialization.Serializable
  * Starting: reads the mode saved on the profile, then enters Volunteer or Organizer
  * ChoosingMode: asks a user without a profile Volunteer or Organizer, once
  * Volunteer
- *   ├── Events (VM-00), ProfileSettings, QrApply (+ Scan)
+ *   ├── Events (VM-00), ProfileSettings (+ BlockedPeople), QrApply (+ Scan)
  *   └── VolunteerEvent(eventId, eventTitle): Overview (VM-01) (+ AddMission, EditMission),
  *       Map, Chat (+ Channel)
  * Organizer
- *   ├── Events (OR-00), ProfileSettings, CreateEvent → TeamSetup(eventId) → EventCreated(eventId)
+ *   ├── Events (OR-00), ProfileSettings (+ BlockedPeople), CreateEvent → TeamSetup(eventId)
+ *   │     → EventCreated(eventId)
  *   └── OrganizerEvent(eventId, eventTitle): Overview (+ AddMission, ManageTeams, ManageShifts,
  *       AutoSchedule), People, Map, Chat (+ Channel), Sharing
  *
@@ -169,6 +170,12 @@ data object Volunteer : App {
     override val title = "Profile & Settings"
   }
 
+  /** The people the user blocked, opened from [ProfileSettings]. */
+  @Serializable
+  data object BlockedPeople : Destination {
+    override val title = "Blocked people"
+  }
+
   @Serializable
   data object QrApply : Destination {
     override val title = "Join an event"
@@ -287,6 +294,12 @@ data object Organizer : App {
   @Serializable
   data object ProfileSettings : Destination {
     override val title = "Profile & Settings"
+  }
+
+  /** The people the user blocked, opened from [ProfileSettings]. */
+  @Serializable
+  data object BlockedPeople : Destination {
+    override val title = "Blocked people"
   }
 
   @Serializable

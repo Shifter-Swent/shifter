@@ -100,6 +100,8 @@ import com.swent.shifter.ui.scan.ScanScreen
 import com.swent.shifter.ui.scan.toScanResult
 import com.swent.shifter.ui.schedule.AutoScheduleScreen
 import com.swent.shifter.ui.schedule.AutoScheduleViewModel
+import com.swent.shifter.ui.settings.BlockedPeopleRoute
+import com.swent.shifter.ui.settings.BlockedPeopleViewModel
 import com.swent.shifter.ui.settings.SettingsRoute
 import com.swent.shifter.ui.settings.SettingsViewModel
 import com.swent.shifter.ui.sharing.AndroidEventSharer
@@ -317,10 +319,14 @@ private fun ShifterNavGraph(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
             onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onOpenBlockedPeople = { nav.navigateTo(Volunteer.BlockedPeople) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
             credentialManager = credentialManager,
         )
+      }
+      composable<Volunteer.BlockedPeople> {
+        BlockedPeopleDestination(repositories, currentUserId, nav)
       }
       composable<Volunteer.QrApply> { entry ->
         // On the event, Back returns to the code; on the code, the screen's Back and the device's
@@ -548,10 +554,14 @@ private fun ShifterNavGraph(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
             onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onOpenBlockedPeople = { nav.navigateTo(Organizer.BlockedPeople) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.ORGANIZER)),
             credentialManager = credentialManager,
         )
+      }
+      composable<Organizer.BlockedPeople> {
+        BlockedPeopleDestination(repositories, currentUserId, nav)
       }
       composable<Organizer.CreateEvent> {
         CreateEventScreen(
@@ -1138,3 +1148,24 @@ private fun joinEventViewModel(
                 currentUserId,
             ),
     )
+
+/** The people the user blocked, where Back returns to Settings. */
+@Composable
+private fun BlockedPeopleDestination(
+    repositories: RepositoryProvider,
+    currentUserId: () -> String?,
+    nav: NavigationActions,
+) {
+  BlockedPeopleRoute(
+      viewModel =
+          viewModel(
+              factory =
+                  BlockedPeopleViewModel.factory(
+                      repositories.blockRepository,
+                      repositories.userRepository,
+                      currentUserId,
+                  )
+          ),
+      onBack = nav::goBack,
+  )
+}
