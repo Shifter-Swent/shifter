@@ -368,7 +368,7 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
       Icon(
           painter = painterResource(R.drawable.ic_location_target),
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
+          tint = MaterialTheme.shifterColors.locationIcon,
       )
     }
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

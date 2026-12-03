@@ -91,6 +91,21 @@ class ShifterThemeTest {
         }
   }
 
+  @Test
+  fun locationIcon_standsOutOnItsBackgroundInBothThemes() {
+    listOf(DarkShifterColors, LightShifterColors).forEach { colors ->
+      val ratio = contrast(colors.locationIcon, colors.locationIconBackground)
+      assertTrue("$ratio", ratio >= 3f)
+    }
+  }
+
+  @Test
+  fun darkLocationIcon_staysAsReadableAsBeforeTheLightTheme() {
+    // The drawable's light blue was 7.33:1 here; the primary blue would drop it to 3.38:1.
+    val ratio = contrast(DarkShifterColors.locationIcon, DarkShifterColors.locationIconBackground)
+    assertTrue("$ratio", ratio >= 4.5f)
+  }
+
   private fun contrast(a: Color, b: Color): Float {
     val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
     return (light + 0.05f) / (dark + 0.05f)

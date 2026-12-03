@@ -30,6 +30,8 @@ data class ShifterColors(
     val avatarBackground: Color,
     val signoutOutline: Color,
     val locationIconBackground: Color,
+    /** The location icon of Settings, on [locationIconBackground]. */
+    val locationIcon: Color,
     // The week grid of shifts: its own tones, darker than the surfaces, so a grid of dozens of
     // cells stays readable. A slot the volunteers already chose uses primaryContainer, and the line
     // between two cells divider.
@@ -98,6 +100,7 @@ val DarkShifterColors =
         avatarBackground = Color(0xFF2F3E55),
         signoutOutline = Color(0xFF493044),
         locationIconBackground = Color(0xFF203452),
+        locationIcon = Color(0xFF9FC9FF),
         shiftOpen = Color(0xFF1C365E),
         shiftClosed = Color(0xFF18212D),
         shiftOpenable = Color(0xFF1A2433),
@@ -148,6 +151,7 @@ val LightShifterColors =
         avatarBackground = Color(0xFFDCE3EC),
         signoutOutline = Color(0xFFE8B4BE),
         locationIconBackground = Color(0xFFDCE8FF),
+        locationIcon = md_theme_light_primary,
         shiftOpen = Color(0xFFCFE0FF),
         shiftClosed = Color(0xFFEEF1F5),
         shiftOpenable = Color(0xFFE4E9F0),
