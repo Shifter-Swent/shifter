@@ -58,6 +58,17 @@ class ShifterThemeTest {
   }
 
   @Test
+  fun shifterTheme_tellsWhetherItIsDark() {
+    val dark = mutableListOf<Boolean>()
+    compose.setContent {
+      ShifterTheme(darkTheme = true) { dark += LocalDarkTheme.current }
+      ShifterTheme(darkTheme = false) { dark += LocalDarkTheme.current }
+    }
+
+    compose.runOnIdle { assertEquals(listOf(true, false), dark) }
+  }
+
+  @Test
   @Config(qualifiers = "night")
   fun shifterTheme_followsThePhonesDarkMode() {
     var colors: ShifterColors? = null

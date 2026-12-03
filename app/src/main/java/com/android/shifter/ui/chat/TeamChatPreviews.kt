@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -86,7 +87,8 @@ private val MESSAGES =
         ),
     )
 
-@Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
+@Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 640)
+@Preview(name = "Light", uiMode = Configuration.UI_MODE_NIGHT_NO, heightDp = 640)
 @Composable
 private fun TeamChatPreview() {
   PreviewHost(TeamChatUiState(isLoading = false, messages = MESSAGES, draft = "See you there"))
