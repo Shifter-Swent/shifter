@@ -161,6 +161,28 @@ class ChangeShiftsSheetTest {
   }
 
   @Test
+  fun noShifts_saysThereIsNothingToPick() {
+    setContent(ChangeShiftsUiState(eventId = EVENT.id, error = ChangeShiftsError.NO_SHIFTS))
+
+    composeTestRule
+        .onNodeWithTag(ChangeShiftsTestTags.ERROR)
+        .assertTextEquals("This event has no shifts to pick.")
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun shiftClosed_asksToCheckAndSaveAgain() {
+    setContent(loaded(friday18).copy(error = ChangeShiftsError.SHIFT_CLOSED))
+
+    composeTestRule
+        .onNodeWithTag(ChangeShiftsTestTags.ERROR)
+        .assertTextEquals(
+            "The organizer just closed a shift you picked. Check your shifts and save again."
+        )
+    composeTestRule.onNodeWithTag(ChangeShiftsTestTags.SAVE).assertIsEnabled()
+  }
+
+  @Test
   fun offline_saysSo() {
     setContent(loaded(friday18).copy(error = ChangeShiftsError.OFFLINE))
 
