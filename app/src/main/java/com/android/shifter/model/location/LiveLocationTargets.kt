@@ -7,6 +7,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
@@ -121,12 +122,14 @@ class RepositoryLiveLocationTargets(
 
   /**
    * The teams of [eventId] that [userId] staffs or manages, which they may share their position
-   * with at [now], and none when the event or its teams cannot be read.
+   * with at [now], and none when the event cannot be read.
    *
    * Each event is read on its own, so one answering badly loses its own targets instead of taking
    * the whole list down with it. A failure is therefore indistinguishable from ineligibility: an
    * event briefly unreadable, offline for a moment, drops out of the result and comes back on a
-   * later call, so a caller must not read its absence as the event having ended.
+   * later call, so a caller must not read its absence as the event having ended. The same holds
+   * within an event for its two queries of teams: one failing loses only its own teams, so a query
+   * about the teams a user manages never stops their sessions as a volunteer, nor the converse.
    *
    * Only the two repositories' own failures are swallowed, so cancellation propagates, and so does
    * a programming error - a blank id reaching a query, say - rather than passing for a volunteer
@@ -136,19 +139,29 @@ class RepositoryLiveLocationTargets(
       eventId: String,
       userId: String,
       now: Instant,
-  ): List<LiveLocationTarget> =
+  ): List<LiveLocationTarget> {
+    val event =
+        try {
+          eventRepository.getEvent(eventId)
+        } catch (_: EventRepositoryException) {
+          null
+        }
+    if (event == null || !event.isRunning(now)) return emptyList()
+    return coroutineScope {
+          listOf(
+                  async { teamsOrNone { teamRepository.getTeamsOfMember(eventId, userId) } },
+                  async { teamsOrNone { teamRepository.getTeamsManagedBy(eventId, userId) } },
+              )
+              .awaitAll()
+              .flatten()
+        }
+        .map { LiveLocationTarget(eventId, it.id, event.startAt, event.endAt) }
+  }
+
+  /** The teams [query] reads, or none when the team repository fails. */
+  private suspend fun teamsOrNone(query: suspend () -> List<Team>): List<Team> =
       try {
-        val event = eventRepository.getEvent(eventId)
-        if (event == null || !event.isRunning(now)) emptyList()
-        else
-            coroutineScope {
-              val staffed = async { teamRepository.getTeamsOfMember(eventId, userId) }
-              val managed = async { teamRepository.getTeamsManagedBy(eventId, userId) }
-              staffed.await() + managed.await()
-            }
-                .map { LiveLocationTarget(eventId, it.id, event.startAt, event.endAt) }
-      } catch (_: EventRepositoryException) {
-        emptyList()
+        query()
       } catch (_: TeamRepositoryException) {
         emptyList()
       }

@@ -360,6 +360,53 @@ class RepositoryLiveLocationTargetsTest {
   }
 
   @Test
+  fun eligible_whenTheManagedTeamsCannotBeRead_keepsTheStaffedOnes() = runTest {
+    event(EVENT)
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    team(EVENT, OTHER_TEAM, members = listOf(VOLUNTEER))
+    accepted(EVENT, OTHER_TEAM)
+    // A query about the teams they manage must not stop their sessions as a volunteer.
+    val unreadableManagedTeams =
+        object : TeamRepository by teams {
+          override suspend fun getTeamsManagedBy(eventId: String, userId: String): List<Team> =
+              throw TeamRepositoryException.Unavailable()
+        }
+    val failing =
+        RepositoryLiveLocationTargets(
+            events,
+            requests,
+            unreadableManagedTeams,
+            { VOLUNTEER },
+            { clock },
+        )
+
+    assertEquals(listOf(target(EVENT, OTHER_TEAM)), failing.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheStaffedTeamsCannotBeRead_keepsTheManagedOnes() = runTest {
+    event(EVENT)
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    team(EVENT, OTHER_TEAM, members = listOf(VOLUNTEER))
+    accepted(EVENT, OTHER_TEAM)
+    val unreadableStaffedTeams =
+        object : TeamRepository by teams {
+          override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> =
+              throw TeamRepositoryException.Unavailable()
+        }
+    val failing =
+        RepositoryLiveLocationTargets(
+            events,
+            requests,
+            unreadableStaffedTeams,
+            { VOLUNTEER },
+            { clock },
+        )
+
+    assertEquals(listOf(target(EVENT, TEAM)), failing.eligible())
+  }
+
+  @Test
   fun eligible_whenAnEventReadFailsUnexpectedly_fails() {
     // A bug, not a repository failure: it must not pass for a volunteer with nothing to share.
     team(EVENT, TEAM, members = listOf(VOLUNTEER))
