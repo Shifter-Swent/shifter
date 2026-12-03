@@ -4,11 +4,23 @@ package com.swent.shifter.model.authentication
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.swent.shifter.firebase.AuthEmulator
+import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.step
+import com.swent.shifter.model.user.UserRepositoryException
+import com.swent.shifter.model.user.UserRepositoryFirestore
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -84,6 +96,62 @@ class AuthRepositoryFirebaseEmulatorTest {
         repository.signInWithGoogle(googleCredential(uniqueSubject(), uniqueEmail())).getOrThrow()
 
     assertNotEquals(first.uid, second.uid)
+  }
+
+  @Test
+  fun signInWithGoogle_afterAnotherAccount_letsTheNewUserReadTheirProfileAtOnce() =
+      emulatorTest(timeoutMillis = 120_000) {
+        val accounts = List(2) { googleCredential(uniqueSubject(), uniqueEmail()) }
+        val users = UserRepositoryFirestore(FirestoreEmulator.firestore)
+        // Like two people taking turns on one phone. The rules let only its owner read a profile,
+        // so a read Firestore still sends as the previous session is refused (#872). The race is
+        // rare, so the test repeats the switch.
+        coroutineScope {
+          var previousSession: Job? = null
+          repeat(SWITCHES) { switch ->
+            // On the main thread, as SignInViewModel does: the read then starts as soon as the
+            // sign-in completes, possibly before Auth has told Firestore about the new user.
+            val user =
+                step("sign-in and profile read $switch") {
+                  withContext(Dispatchers.Main.immediate) {
+                    val user =
+                        repository.signInWithGoogle(accounts[switch % accounts.size]).getOrThrow()
+                    assertNull(users.getUser(user.uid))
+                    user
+                  }
+                }
+            previousSession?.cancel()
+            previousSession = followProfileUntilRefused(users, user.uid)
+            repository.signOut().getOrThrow()
+          }
+          previousSession?.cancel()
+        }
+      }
+
+  /**
+   * Follows the profile of [uid] as Settings does until the user signs out, so Firestore's watch
+   * stream is still open when the next account signs in. Returns once the server has answered, and
+   * ends quietly when the sign-out gets the listener refused. Any other failure, or one before the
+   * server answered, fails the test.
+   */
+  private suspend fun CoroutineScope.followProfileUntilRefused(
+      users: UserRepositoryFirestore,
+      uid: String,
+  ): Job {
+    val listening = CompletableDeferred<Unit>()
+    val job = launch {
+      users
+          .observeDisabledNotifications(uid)
+          .onEach { listening.complete(Unit) }
+          .catch { e ->
+            val refusedOnceSignedOut =
+                listening.isCompleted && e is UserRepositoryException.PermissionDenied
+            if (!refusedOnceSignedOut) throw e
+          }
+          .collect {}
+    }
+    step("profile listener") { listening.await() }
+    return job
   }
 
   @Test
@@ -163,5 +231,8 @@ class AuthRepositoryFirebaseEmulatorTest {
   private companion object {
     const val DISPLAY_NAME = "Test Volunteer"
     const val GOOGLE_PROVIDER_ID = "google.com"
+
+    /** Enough account switches to hit a race that one switch rarely does. */
+    const val SWITCHES = 30
   }
 }

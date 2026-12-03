@@ -20,9 +20,15 @@ import io.mockk.runs
 import io.mockk.slot
 import io.mockk.verify
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,29 +55,13 @@ class AuthRepositoryFirebaseTest {
 
   @Test
   fun signInWithGoogle_returnsAuthenticatedUserMappedToAuthUser() = runBlocking {
-    val credential = googleCredential()
-    val authCredential = mockk<AuthCredential>()
-    val user = mockk<FirebaseUser>()
-    val authResult = mockk<AuthResult>()
-    val googleIdToken = mockk<GoogleIdTokenCredential>()
+    registerIdTokenListeners()
+    signInWith(signedInUser())
 
-    // Mock the behavior of the helper and FirebaseAuth to simulate a successful sign-in
-    every { helper.extractIdTokenCredential(any()) } returns googleIdToken
-    every { googleIdToken.idToken } returns "id-token"
-    every { helper.toFirebaseCredential("id-token") } returns authCredential
-    every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
-    every { authResult.user } returns user
-    every { user.uid } returns "uid-1"
-    every { user.email } returns "ada@example.com"
-    every { user.displayName } returns "Ada"
-
-    val result = repository.signInWithGoogle(credential)
+    val result = repository.signInWithGoogle(googleCredential())
 
     assertTrue(result.isSuccess)
-    assertEquals(
-        AuthUser(uid = "uid-1", email = "ada@example.com", displayName = "Ada"),
-        result.getOrNull(),
-    )
+    assertEquals(AUTH_USER, result.getOrNull())
   }
 
   @Test
@@ -113,6 +103,7 @@ class AuthRepositoryFirebaseTest {
     every { helper.toFirebaseCredential("id-token") } returns authCredential
     every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
     every { authResult.user } returns null
+    registerIdTokenListeners()
 
     val result = repository.signInWithGoogle(credential)
 
@@ -121,6 +112,66 @@ class AuthRepositoryFirebaseTest {
         "Firebase returned no authenticated user",
         result.exceptionOrNull()?.message,
     )
+  }
+
+  @Test
+  fun signInWithGoogle_returnsOnlyOnceTheNewUserIsNotified() = runBlocking {
+    registerIdTokenListeners()
+    signInWith(signedInUser(), notifies = false)
+
+    val signingIn =
+        async(Dispatchers.Unconfined) { repository.signInWithGoogle(googleCredential()) }
+
+    assertFalse("Firestore has not learned about the new user yet", signingIn.isCompleted)
+    idTokenListener.captured.onIdTokenChanged(auth)
+    assertEquals(AUTH_USER, signingIn.await().getOrNull())
+    verify(exactly = 1) { auth.removeIdTokenListener(idTokenListener.captured) }
+  }
+
+  @Test
+  fun signInWithGoogle_withoutTheNotification_returnsAfterTheTimeout() = runTest {
+    registerIdTokenListeners()
+    signInWith(signedInUser(), notifies = false)
+
+    val result = repository.signInWithGoogle(googleCredential())
+
+    assertEquals(AUTH_USER, result.getOrNull())
+    assertEquals("it waits for the notification first", 5_000L, currentTime)
+  }
+
+  @Test
+  fun signInWithGoogle_whenTheRegistrationCallComesLate_stillWaitsForTheSignInNotification() =
+      runTest {
+        every { auth.currentUser } returns null
+        // Firebase has not called the listener on registration yet: the call comes once signed in.
+        every { auth.addIdTokenListener(capture(idTokenListener)) } just runs
+        every { auth.removeIdTokenListener(any<FirebaseAuth.IdTokenListener>()) } just runs
+        signInWith(signedInUser(), notifies = false)
+
+        val signingIn = async { repository.signInWithGoogle(googleCredential()) }
+        // The wait for the registration call gives up, and the sign-in goes on.
+        advanceTimeBy(5_001)
+        // The late registration call reads the new user, but it is not the sign-in's notification.
+        idTokenListener.captured.onIdTokenChanged(auth)
+        runCurrent()
+        assertFalse("still waiting for the sign-in's notification", signingIn.isCompleted)
+
+        idTokenListener.captured.onIdTokenChanged(auth)
+        assertEquals(AUTH_USER, signingIn.await().getOrNull())
+        assertTrue("returned before the second wait timed out", currentTime < 10_000)
+      }
+
+  @Test
+  fun signInWithGoogle_asTheUserAlreadySignedIn_doesNotWait() = runTest {
+    val user = signedInUser()
+    registerIdTokenListeners(signedIn = user)
+    signInWith(user, notifies = false)
+
+    val result = repository.signInWithGoogle(googleCredential())
+
+    // The user does not change, so no notification follows: none is awaited.
+    assertEquals(AUTH_USER, result.getOrNull())
+    assertEquals(0L, currentTime)
   }
 
   @Test
@@ -218,7 +269,55 @@ class AuthRepositoryFirebaseTest {
     assertEquals(failure, result.exceptionOrNull())
   }
 
+  /** The id token listener the repository registered, once [registerIdTokenListeners] is set. */
+  private val idTokenListener = slot<FirebaseAuth.IdTokenListener>()
+
+  /**
+   * Like Firebase, calls each id token listener on registration with the current user, [signedIn].
+   */
+  private fun registerIdTokenListeners(signedIn: FirebaseUser? = null) {
+    every { auth.currentUser } returns signedIn
+    every { auth.addIdTokenListener(capture(idTokenListener)) } answers
+        {
+          idTokenListener.captured.onIdTokenChanged(auth)
+        }
+    every { auth.removeIdTokenListener(any<FirebaseAuth.IdTokenListener>()) } just runs
+  }
+
+  /** A Firebase user mapping to [AUTH_USER]. */
+  private fun signedInUser(): FirebaseUser {
+    val user = mockk<FirebaseUser>()
+    every { user.uid } returns AUTH_USER.uid
+    every { user.email } returns AUTH_USER.email
+    every { user.displayName } returns AUTH_USER.displayName
+    return user
+  }
+
+  /**
+   * Makes the Google sign-in succeed as [user], who is then the current user. Like Firebase, it
+   * then notifies the id token listener, unless [notifies] is false for the test to do it.
+   */
+  private fun signInWith(user: FirebaseUser, notifies: Boolean = true) {
+    val googleIdToken = mockk<GoogleIdTokenCredential>()
+    val authCredential = mockk<AuthCredential>()
+    val authResult = mockk<AuthResult>()
+    every { helper.extractIdTokenCredential(any()) } returns googleIdToken
+    every { googleIdToken.idToken } returns "id-token"
+    every { helper.toFirebaseCredential("id-token") } returns authCredential
+    every { authResult.user } returns user
+    every { auth.signInWithCredential(authCredential) } answers
+        {
+          every { auth.currentUser } returns user
+          if (notifies) idTokenListener.captured.onIdTokenChanged(auth)
+          Tasks.forResult(authResult)
+        }
+  }
+
   // Helper function to create a mock Google credential for testing.
   private fun googleCredential(): CustomCredential =
       CustomCredential(TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, Bundle())
+
+  private companion object {
+    val AUTH_USER = AuthUser(uid = "uid-1", email = "ada@example.com", displayName = "Ada")
+  }
 }
