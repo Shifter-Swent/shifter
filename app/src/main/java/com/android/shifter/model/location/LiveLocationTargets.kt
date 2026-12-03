@@ -148,13 +148,13 @@ class RepositoryLiveLocationTargets(
         }
     if (event == null || !event.isRunning(now)) return emptyList()
     return coroutineScope {
-          listOf(
-                  async { teamsOrNone { teamRepository.getTeamsOfMember(eventId, userId) } },
-                  async { teamsOrNone { teamRepository.getTeamsManagedBy(eventId, userId) } },
-              )
-              .awaitAll()
-              .flatten()
-        }
+      listOf(
+              async { teamsOrNone { teamRepository.getTeamsOfMember(eventId, userId) } },
+              async { teamsOrNone { teamRepository.getTeamsManagedBy(eventId, userId) } },
+          )
+          .awaitAll()
+          .flatten()
+    }
         .map { LiveLocationTarget(eventId, it.id, event.startAt, event.endAt) }
   }
 

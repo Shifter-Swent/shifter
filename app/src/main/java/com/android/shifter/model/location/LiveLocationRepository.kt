@@ -6,9 +6,9 @@ import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Shares the positions of the volunteers of a team with the team and its manager, and the
- * manager's with the team and the event's other managers, on the event day. ViewModels depend on
- * this interface, never on an implementation.
+ * Shares the positions of the volunteers of a team with the team and its manager, and the manager's
+ * with the team and the event's other managers, on the event day. ViewModels depend on this
+ * interface, never on an implementation.
  *
  * The data contract every implementation keeps:
  * - A user has at most one shared position per team, so [shareLocation] replaces the previous one
