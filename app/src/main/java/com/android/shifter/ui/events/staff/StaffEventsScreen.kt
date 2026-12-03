@@ -36,13 +36,15 @@ import com.swent.shifter.ui.theme.ShifterTheme
 
 /**
  * [StaffEventsContent] driven by [viewModel], which owns the cards and the selected tab and
- * withdraws from events. The other callbacks are navigation, left to the caller.
+ * withdraws from events, with the Change my shifts sheet driven by [changeShiftsViewModel]. The
+ * other callbacks are navigation, left to the caller.
  *
  * @param snackbarHostState shows the messages the caller sends, such as a request just sent.
  */
 @Composable
 fun StaffEventsScreen(
     viewModel: StaffEventsViewModel,
+    changeShiftsViewModel: ChangeShiftsViewModel,
     avatarInitial: String,
     onOpenEvent: (EventCardUi) -> Unit,
     onScanQrClick: () -> Unit,
@@ -50,6 +52,7 @@ fun StaffEventsScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   val state by viewModel.uiState.collectAsState()
+  val changeShifts by changeShiftsViewModel.uiState.collectAsState()
   StaffEventsContent(
       state = state,
       avatarInitial = avatarInitial,
@@ -59,7 +62,21 @@ fun StaffEventsScreen(
       onScanQrClick = onScanQrClick,
       onAvatarClick = onAvatarClick,
       onRefresh = viewModel::refresh,
+      onChangeShifts = changeShiftsViewModel::open,
       snackbarHostState = snackbarHostState,
+  )
+  ChangeShiftsSheet(
+      state = changeShifts,
+      onShiftPicked = changeShiftsViewModel::onShiftPicked,
+      onSave = changeShiftsViewModel::save,
+      onRetry = changeShiftsViewModel::retry,
+      onDismiss = {
+        // The organizer answered or the event ended meanwhile: the card behind is stale until
+        // reloaded.
+        val stale = changeShifts.error?.isFinal == true
+        changeShiftsViewModel.close()
+        if (stale) viewModel.refresh()
+      },
   )
 }
 
@@ -67,7 +84,7 @@ fun StaffEventsScreen(
  * The events the user takes part in as a volunteer (Figma "My-Events", VM-00).
  *
  * Stateless: the Scan QR button and the avatar only report the click, navigating is left to the
- * caller.
+ * caller. So does the Change my shifts button of a pending card, with its event's id.
  */
 @Composable
 fun StaffEventsContent(
@@ -79,6 +96,7 @@ fun StaffEventsContent(
     onScanQrClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onRefresh: () -> Unit = {},
+    onChangeShifts: (eventId: String) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   MyEventsLayout(
@@ -97,6 +115,12 @@ fun StaffEventsContent(
       cardOpen = { card ->
         if (card.badge == EventBadge.PENDING_APPROVAL || card.badge == EventBadge.REJECTED) null
         else ({ onOpenEvent(card) })
+      },
+      // The shifts can change until the organizer answers, and only on an event with shifts.
+      cardChangeShifts = { card ->
+        if (card.badge == EventBadge.PENDING_APPROVAL && card.canChangeShifts) {
+          { onChangeShifts(card.id) }
+        } else null
       },
       modifier = Modifier.testTag(MyEventsTestTags.STAFF_SCREEN),
       snackbarHost = { SnackbarHost(snackbarHostState) },

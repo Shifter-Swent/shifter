@@ -150,6 +150,33 @@ class RepositoryMyEventsLoadersTest {
   }
 
   @Test
+  fun staff_letsOnlyAPendingRequestWithShiftsChangeThem() = runTest {
+    events.events += testEvent(id = "pending-shifts")
+    events.events += testEvent(id = "pending-whole-event")
+    events.events += testEvent(id = "accepted-shifts")
+    events.events += testEvent(id = "rejected-shifts")
+    val withShifts = { status: MembershipRequestStatus ->
+      request(status).copy(shiftIds = listOf("shift-1"))
+    }
+    requests.add("pending-shifts", withShifts(MembershipRequestStatus.PENDING))
+    requests.add("pending-whole-event", request(MembershipRequestStatus.PENDING))
+    requests.add("accepted-shifts", withShifts(MembershipRequestStatus.ACCEPTED))
+    requests.add("rejected-shifts", withShifts(MembershipRequestStatus.REJECTED))
+
+    val cards = staffLoader().load().associate { it.id to it.canChangeShifts }
+
+    assertEquals(
+        mapOf(
+            "pending-shifts" to true,
+            "pending-whole-event" to false,
+            "accepted-shifts" to false,
+            "rejected-shifts" to false,
+        ),
+        cards,
+    )
+  }
+
+  @Test
   fun staff_withARejectedRequest_saysTheOrganizerDeclinedIt() = runTest {
     events.events += testEvent(id = "rejected")
     requests.add("rejected", request(MembershipRequestStatus.REJECTED))

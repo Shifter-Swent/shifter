@@ -39,6 +39,9 @@ enum class EventCardFooter {
  * This model belongs to the UI layer and never references the domain `Event`, so the screens can be
  * built and tested independently of the repositories. Texts that come from a fixed set ([badge],
  * [footer]) are enums, so the components can read them from the string resources.
+ *
+ * @property canChangeShifts whether the user can still change the shifts they applied for: only on
+ *   a pending application to an event with shifts (#601).
  */
 data class EventCardUi(
     val id: String,
@@ -48,6 +51,7 @@ data class EventCardUi(
     val timeLabel: String,
     val badge: EventBadge,
     val footer: EventCardFooter,
+    val canChangeShifts: Boolean = false,
 )
 
 /**

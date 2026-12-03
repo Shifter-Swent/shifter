@@ -25,4 +25,6 @@ object MyEventsTestTags {
   fun statusPill(id: String) = "eventStatus_$id"
 
   fun eventAction(id: String) = "eventAction_$id"
+
+  fun changeShifts(id: String) = "changeShifts_$id"
 }

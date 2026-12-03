@@ -8,11 +8,25 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.MembershipRequest
+import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
+import com.swent.shifter.ui.events.staff.ChangeShiftsTestTags
+import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.theme.ShifterTheme
 import io.github.kakaocup.compose.node.element.ComposeScreen
 import io.github.kakaocup.compose.node.element.KNode
+import java.time.Instant
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +48,11 @@ class MyEventsScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
   fun action(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.eventAction(id)) }
 
   fun pill(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.statusPill(id)) }
+
+  fun changeShifts(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.changeShifts(id)) }
+
+  val changeShiftsSheet: KNode = onNode { hasTestTag(ChangeShiftsTestTags.SHEET) }
+  val saveShifts: KNode = onNode { hasTestTag(ChangeShiftsTestTags.SAVE) }
 }
 
 /**
@@ -50,10 +69,12 @@ class MyEventsScreensTest : TestCase() {
     val withdrawn = mutableListOf<String>()
     val viewModel =
         StaffEventsViewModel(SampleMyEvents.staffLoader, EventWithdrawer { withdrawn += it })
+    val changeShifts = changeShiftsViewModel(InMemoryRequests(request = null))
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
             viewModel = viewModel,
+            changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
             onScanQrClick = {},
@@ -133,5 +154,145 @@ class MyEventsScreensTest : TestCase() {
         assertEquals(1, createClicks)
       }
     }
+  }
+
+  @Test
+  fun changeShifts_onlyOnAPendingCardWithShifts_opensTheSheetAndSaves() = run {
+    val pending =
+        SampleMyEvents.staff
+            .first { it.badge == EventBadge.PENDING_APPROVAL }
+            .copy(id = EVENT.id, canChangeShifts = true)
+    val confirmed = SampleMyEvents.staff.first { it.badge == EventBadge.CONFIRMED }
+    val requests =
+        InMemoryRequests(
+            request =
+                MembershipRequest(
+                    userId = UID,
+                    teamId = "team-a",
+                    availability = listOf(AvailabilitySlot(SHIFT.startAt, SHIFT.endAt)),
+                    shiftIds = listOf(SHIFT.id),
+                    createdAt = NOW,
+                )
+        )
+    val staff = StaffEventsViewModel({ listOf(confirmed, pending) }, {})
+    val changeShifts = changeShiftsViewModel(requests)
+    composeTestRule.setContent {
+      ShifterTheme {
+        StaffEventsScreen(
+            viewModel = staff,
+            changeShiftsViewModel = changeShifts,
+            avatarInitial = "J",
+            onOpenEvent = {},
+            onScanQrClick = {},
+            onAvatarClick = {},
+        )
+      }
+    }
+
+    ComposeScreen.onComposeScreen<MyEventsScreen>(composeTestRule) {
+      step("Only the pending card offers to change its shifts") {
+        changeShifts(pending.id).assertIsDisplayed()
+        changeShifts(confirmed.id).assertDoesNotExist()
+      }
+      step("The sheet opens preset to the shifts of the request, and saves them") {
+        changeShifts(pending.id).performClick()
+        composeTestRule.waitForIdle()
+        changeShiftsSheet { assertIsDisplayed() }
+        saveShifts { performClick() }
+        composeTestRule.waitForIdle()
+        changeShiftsSheet { assertDoesNotExist() }
+        assertEquals(listOf(listOf(SHIFT.id)), requests.saved)
+      }
+    }
+  }
+
+  private fun changeShiftsViewModel(requests: MembershipRequestRepository) =
+      ChangeShiftsViewModel(
+          object : EventRepository {
+            override suspend fun createEvent(event: Event) = event
+
+            override suspend fun getEvent(eventId: String) = EVENT.takeIf { it.id == eventId }
+
+            override suspend fun getEventByJoinCode(joinCode: String): Event? = null
+
+            override suspend fun getEventsByOrganizer(organizerId: String) = emptyList<Event>()
+          },
+          requests,
+          object : ShiftRepository {
+            override suspend fun getShifts(eventId: String) = listOf(SHIFT)
+
+            override fun observeShifts(eventId: String) = flowOf(listOf(SHIFT))
+
+            override suspend fun openSlot(eventId: String, slot: ShiftSlot) = SHIFT
+
+            override suspend fun closeSlot(eventId: String, shiftId: String) = Unit
+          },
+          { UID },
+          { NOW },
+      )
+
+  /**
+   * The volunteer's [request], the only one there is, recording the shifts each save sends. The
+   * screen asks nothing else of it.
+   */
+  private class InMemoryRequests(private val request: MembershipRequest?) :
+      MembershipRequestRepository {
+    val saved = mutableListOf<List<String>>()
+
+    override suspend fun getMembershipRequest(eventId: String, userId: String) = request
+
+    override suspend fun updateShifts(
+        eventId: String,
+        userId: String,
+        shiftIds: List<String>,
+        availability: List<AvailabilitySlot>,
+    ) {
+      saved += shiftIds
+    }
+
+    override suspend fun apply(eventId: String, request: MembershipRequest) = request
+
+    override suspend fun accept(eventId: String, userId: String) = Unit
+
+    override suspend fun reject(eventId: String, userId: String) = Unit
+
+    override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) = Unit
+
+    override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) = Unit
+
+    override suspend fun moveToTeam(eventId: String, userId: String, teamId: String) = Unit
+
+    override suspend fun getMembershipRequestsByEId(eventId: String) =
+        emptyList<MembershipRequest>()
+
+    override fun observeMembershipRequestsByEId(eventId: String) =
+        flowOf(emptyList<MembershipRequest>())
+
+    override suspend fun getMembershipRequestsByUId(userId: String) =
+        emptyMap<String, MembershipRequest>()
+  }
+
+  private companion object {
+    const val UID = "volunteer-1"
+    val NOW: Instant = Instant.parse("2026-06-01T10:00:00Z")
+    val SHIFT =
+        Shift(
+            eventId = "summer",
+            startAt = Instant.parse("2026-06-20T10:00:00Z"),
+            endAt = Instant.parse("2026-06-20T12:00:00Z"),
+            createdAt = NOW,
+        )
+    val EVENT =
+        Event(
+            id = "summer",
+            organizerId = "organizer-1",
+            title = "Summer Festival",
+            description = "",
+            type = EventType.MUSIC,
+            startAt = Instant.parse("2026-06-19T17:00:00Z"),
+            endAt = Instant.parse("2026-06-21T13:00:00Z"),
+            location = EventLocation("Lakeside Park"),
+            createdAt = NOW,
+        )
   }
 }

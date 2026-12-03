@@ -21,7 +21,11 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.membership.FakeMembershipRequestRepository
+import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.ui.components.isIndeterminateSpinner
+import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -45,6 +49,7 @@ class StaffEventsContentTest {
   private var scanQrClicks = 0
   private var avatarClicks = 0
   private var refreshes = 0
+  private val changedShifts = mutableListOf<String>()
 
   private fun setContent(initial: MyEventsUiState) {
     composeTestRule.setContent {
@@ -59,6 +64,7 @@ class StaffEventsContentTest {
             onScanQrClick = { scanQrClicks++ },
             onAvatarClick = { avatarClicks++ },
             onRefresh = { refreshes++ },
+            onChangeShifts = { changedShifts += it },
         )
       }
     }
@@ -100,10 +106,18 @@ class StaffEventsContentTest {
             },
             withdrawer = {},
         )
+    val changeShifts =
+        ChangeShiftsViewModel(
+            FakeEventRepository(),
+            FakeMembershipRequestRepository(),
+            FakeShiftRepository(),
+            { "volunteer" },
+        )
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
             viewModel = viewModel,
+            changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
             onScanQrClick = {},
@@ -292,5 +306,53 @@ class StaffEventsContentTest {
         .assertTextEquals("No upcoming events")
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
     composeTestRule.onNodeWithTag(MyEventsTestTags.EMPTY_STATE).assertTextEquals("No past events")
+  }
+
+  // ── Change my shifts (#601) ──
+
+  private val pendingWithShifts =
+      upcoming.first { it.badge == EventBadge.PENDING_APPROVAL }.copy(canChangeShifts = true)
+
+  @Test
+  fun changeShifts_onAPendingCardWithShifts_reportsItsEvent() {
+    setContent(MyEventsUiState(upcoming = listOf(pendingWithShifts)))
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.changeShifts(pendingWithShifts.id))
+        .assertIsDisplayed()
+        .assertTextEquals("Change my shifts")
+        .performClick()
+
+    composeTestRule.runOnIdle {
+      assertEquals(listOf(pendingWithShifts.id), changedShifts)
+      assertTrue(withdrawn.isEmpty())
+    }
+  }
+
+  @Test
+  fun changeShifts_onAPendingCardWithoutShifts_isHidden() {
+    val withoutShifts = pendingWithShifts.copy(canChangeShifts = false)
+    setContent(MyEventsUiState(upcoming = listOf(withoutShifts)))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(withoutShifts.id)).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.changeShifts(withoutShifts.id))
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun changeShifts_onceTheApplicationIsAnswered_isHidden() {
+    // A card keeps its flag when it is answered or over: the badge alone hides the button.
+    val confirmed = pendingWithShifts.copy(badge = EventBadge.CONFIRMED)
+    val rejected = pendingWithShifts.copy(id = "rejected", badge = EventBadge.REJECTED)
+    val ended = pendingWithShifts.copy(id = "ended", badge = EventBadge.ENDED)
+    setContent(MyEventsUiState(upcoming = listOf(confirmed, rejected), past = listOf(ended)))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.changeShifts(confirmed.id)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(rejected.id)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.changeShifts(rejected.id)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(ended.id)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.changeShifts(ended.id)).assertDoesNotExist()
   }
 }

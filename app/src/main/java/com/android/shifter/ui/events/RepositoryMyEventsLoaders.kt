@@ -37,7 +37,8 @@ class OrganizerEventsLoader(
  * Participation is read from the user's membership requests: an accepted request makes them a
  * volunteer of the event, a pending one shows it as awaiting approval, and a rejected one as
  * rejected, so the volunteer sees the organizer's decision (#603). Pending and rejected requests
- * whose event is over are left out, since the user never took part in it.
+ * whose event is over are left out, since the user never took part in it. A pending request that
+ * names shifts lets the user change them.
  */
 class StaffEventsLoader(
     private val eventRepository: EventRepository,
@@ -61,7 +62,8 @@ class StaffEventsLoader(
             val event = eventRepository.getEvent(eventId)?.takeIf { accepted || !isOver(it, now) }
             // Only someone accepted can manage a team, so the others are not asked about one.
             val manages = event != null && accepted && managesATeam(eventId, userId)
-            event?.let { it to it.toStaffCard(request.status, manages, now, zone) }
+            val pickedShifts = request.shiftIds.isNotEmpty()
+            event?.let { it to it.toStaffCard(request.status, manages, now, zone, pickedShifts) }
           }
         }
         .awaitAll()
