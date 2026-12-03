@@ -462,10 +462,9 @@ class MapViewModel(
               }
               // A channel that cannot be read, before the event or once the user no longer manages
               // its team, just has nobody to show: the other channels keep working. It is tried
-              // again
-              // after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock, since
-              // reading only opens with the event; a channel no longer in the audience stops being
-              // tried at its next read, and every channel once the event is over.
+              // again after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock,
+              // since reading only opens with the event; a channel no longer in the audience stops
+              // being tried at its next read, and every channel once the event is over.
               .retryWhen { cause, _ ->
                 val refused = cause is LiveLocationRepositoryException.PermissionDenied
                 if (refused) {
