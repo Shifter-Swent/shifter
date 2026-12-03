@@ -80,6 +80,12 @@ private const val VOLUNTEER_MARKER_PREFIX = "volunteer-"
 private const val EVENT_ZOOM = 15f
 
 /**
+ * The zooms over which the aerial photos fade in over the plan: from just past [EVENT_ZOOM], so the
+ * event opens on the plan, to where a volunteer looks for the stands and the entrances.
+ */
+private val SATELLITE_ZOOMS = 15.8f..16.6f
+
+/**
  * How close the camera must already be to a recenter button's target for a tap to zoom instead: a
  * walking user's position moves a little between two taps.
  */
@@ -242,6 +248,7 @@ fun MapContent(
             val isStale = volunteerMarkers[it]
             if (isStale != null) VolunteerLabel(it, isStale) else MissionLabel(it)
           },
+          satelliteZooms = SATELLITE_ZOOMS,
       )
       if (showGate) {
         LocationPermissionGate(
