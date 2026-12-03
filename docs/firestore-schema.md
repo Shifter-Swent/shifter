@@ -262,8 +262,9 @@ once the mark is acknowledged, so a deletion interrupted halfway is completed by
 4. The shifts: emptied of their volunteers, then deleted in another commit, since the rules only
    delete a shift that nobody is in before the commit.
 5. The messages of the general and admin channels, the reports, the requests left, whatever their
-   status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules read
-   the team of each one, and a batch may read at most 20 documents. The others go 500 per batch.
+   status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules may
+   read the team of each one, and a batch may read at most 20 documents. The emulator does not
+   enforce that limit, so this is a precaution. The others go 500 per batch.
 6. `eventParticipants/{eventId}`, `joinCodes/{code}` and the event, in one batch.
 
 Deleting an event that no longer exists does nothing. The deletions of the app run one at a time,

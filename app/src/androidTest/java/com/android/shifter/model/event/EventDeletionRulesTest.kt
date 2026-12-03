@@ -223,15 +223,16 @@ class EventDeletionRulesTest {
       }
 
   /**
-   * The organizer's delete of a pending request reads its team, and a batch may read at most 20
-   * documents: 21 requests to as many teams gone are refused in one batch, while 10 go, which is
-   * why the deletion of #800 deletes them 10 at a time.
+   * Ten pending requests to as many teams gone go in one batch, as the deletion of #800 deletes
+   * them. The production rules may read the team of each one, besides the event, and a batch may
+   * read at most 20 documents, hence 10 at a time. The emulator does not show it: it accepts 21 in
+   * one batch too, so no test here can pin that limit.
    */
   @Test
-  fun pendingRequests_toTeamsGone_goTenPerBatchButNotTwentyOne() =
+  fun pendingRequests_toTeamsGone_goTenPerBatch() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         val stranded =
-            (1..21).map { i ->
+            (1..10).map { i ->
               eventRef().collection(REQUESTS).document("stranded-$i").also { paths += it.path }
             }
         FirestoreEmulatorAdmin.createDocuments(
@@ -243,10 +244,9 @@ class EventDeletionRulesTest {
         )
         markAsBeingDeleted()
 
-        assertDenied { db.batch().apply { stranded.forEach { delete(it) } }.commit().await() }
-        db.batch().apply { stranded.take(10).forEach { delete(it) } }.commit().await()
+        db.batch().apply { stranded.forEach { delete(it) } }.commit().await()
 
-        stranded.take(10).forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
+        stranded.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
       }
 
   @Test

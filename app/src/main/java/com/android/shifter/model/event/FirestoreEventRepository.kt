@@ -280,9 +280,10 @@ class FirestoreEventRepository(
     private const val JOIN_CODE_ATTEMPTS = 5
 
     /**
-     * The organizer's delete of a pending request reads its team, a different one per request at
-     * worst, since the rules evaluate the branch that lets one go with its team too. A batch may
-     * read at most 20 documents: 10 teams and the event stay under it.
+     * The organizer's delete of a pending request may read its team, a different one per request at
+     * worst, if the rules evaluate the branch that lets one go with its team too. A batch may read
+     * at most 20 documents: 10 teams and the event stay under it. The emulator does not enforce it,
+     * so this is a precaution for the production rules.
      */
     private const val PENDING_REQUESTS_PER_BATCH = 10
   }

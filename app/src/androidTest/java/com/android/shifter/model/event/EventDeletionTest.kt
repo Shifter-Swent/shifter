@@ -245,8 +245,8 @@ class EventDeletionTest {
                 mapOf("participantIds" to listOf(volunteer.uid, manager)),
             "joinCodes/$joinCode" to mapOf(JoinCodeSchema.EVENT_ID to eventId),
         )
-    // More pending requests to teams gone than one batch of the rules may read the teams of, so
-    // the deletion must split them as it does.
+    // More pending requests to teams gone than one batch of the production rules may read the teams
+    // of, so the deletion must split them, and delete every one of them.
     val stranded =
         (1..STRANDED_REQUESTS).associate {
           "$event/membershipRequests/stranded-$it" to request("team-gone-$it", "PENDING")
@@ -311,7 +311,7 @@ class EventDeletionTest {
     const val MISSIONS = "missions"
     const val CHECK_INS = "checkIns"
 
-    /** Over 20, the most documents the rules of one batch may read. */
+    /** Over 20, the most documents the production rules of one batch may read. */
     const val STRANDED_REQUESTS = 25
   }
 }
