@@ -842,6 +842,41 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
       }
 
   /**
+   * An event the backend keeps refusing blocks itself, not the ones after it: an accepted request
+   * left under an event that no longer exists, whose participants the rules let nobody write. The
+   * other event is left all the same, and the call still fails, so a sweep never reports success
+   * while an event is left behind.
+   */
+  @Test
+  fun leaveEveryEvent_withAnEventTheBackendRefuses_leavesTheOthersAndStillFails() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    // Swept first: the collection group orders by path, and '-' sorts below every generated id.
+    val gone = "0-deleted-${UUID.randomUUID()}"
+    val orphan = "events/$gone/${MembershipRequestSchema.COLLECTION}/${volunteer.uid}"
+    paths += orphan
+    FirestoreEmulatorAdmin.createDocument(
+        orphan,
+        mapOf(
+            MembershipRequestSchema.USER_ID to volunteer.uid,
+            MembershipRequestSchema.TEAM_ID to TEAM_ID,
+            MembershipRequestSchema.STATUS to "ACCEPTED",
+            MembershipRequestSchema.CREATED_AT to Instant.EPOCH,
+        ),
+    )
+    tombstone(volunteer)
+
+    signIn(volunteer)
+    assertDenied { repository.leaveEveryEvent(volunteer.uid) }
+
+    signIn(organizer)
+    assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
+    assertEquals(emptyList<String>(), participantIds(eventId))
+  }
+
+  /**
    * A rejected request is deleted too: the uid can never apply again, so it protects nothing. A
    * pending one goes as well, and its event has no participants document to take anybody out of,
    * since nobody was ever accepted to it.
