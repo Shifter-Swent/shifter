@@ -258,10 +258,15 @@ class MyEventsScreensTest : TestCase() {
 
     override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) = Unit
 
+    override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) = Unit
+
     override suspend fun moveToTeam(eventId: String, userId: String, teamId: String) = Unit
 
     override suspend fun getMembershipRequestsByEId(eventId: String) =
         emptyList<MembershipRequest>()
+
+    override fun observeMembershipRequestsByEId(eventId: String) =
+        flowOf(emptyList<MembershipRequest>())
 
     override suspend fun getMembershipRequestsByUId(userId: String) =
         emptyMap<String, MembershipRequest>()
