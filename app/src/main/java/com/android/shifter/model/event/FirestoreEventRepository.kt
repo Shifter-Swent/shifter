@@ -22,6 +22,8 @@ import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
 import kotlin.random.Random
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -48,6 +50,9 @@ class FirestoreEventRepository(
 
   private val joinCodes
     get() = firestore.collection(JoinCodeSchema.COLLECTION)
+
+  /** Lets one deletion run at a time, so a double tap does not race the deletion it repeats. */
+  private val deletions = Mutex()
 
   /**
    * Writes [event] under a freshly generated join code, and under [Event.id] when it is set or a
@@ -113,15 +118,27 @@ class FirestoreEventRepository(
    *
    * Anyone but the organizer gets [EventRepositoryException.PermissionDenied] from the mark, before
    * anything is deleted.
+   *
+   * The deletions of this repository run one at a time, so a second tap waits for the first and
+   * then finds the event gone. One running at the same time on another device may still make this
+   * one fail on a document it deleted first; the event ends up deleted all the same.
    */
   override suspend fun deleteEvent(eventId: String) {
     val event = events.document(eventId)
-    try {
-      translatingErrors { deleteWithEverythingUnder(event) }
-    } catch (e: EventRepositoryException.PermissionDenied) {
-      // A deletion running at the same time, such as a second tap, deleted the event: the rules no
-      // longer find its organizer, so they refuse what this one had left, which is gone already.
-      if (translatingErrors { event.get(Source.SERVER).await().exists() }) throw e
+    deletions.withLock {
+      try {
+        translatingErrors { deleteWithEverythingUnder(event) }
+      } catch (e: EventRepositoryException.PermissionDenied) {
+        // Another device deleted the event meanwhile: the rules no longer find its organizer, so
+        // they refuse what this deletion had left, which is gone already.
+        val stillThere =
+            try {
+              translatingErrors { event.get(Source.SERVER).await().exists() }
+            } catch (check: EventRepositoryException) {
+              throw check.apply { addSuppressed(e) }
+            }
+        if (stillThere) throw e
+      }
     }
   }
 
@@ -129,7 +146,8 @@ class FirestoreEventRepository(
     if (!event.get(Source.SERVER).await().exists()) return
     event.update(EventSchema.DELETING, true).await()
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
-    // it is still queued: the reads below need not settle the queue as deleteAllOnServer does.
+    // it is still queued: the teams, missions and shifts are read without settling the queue first,
+    // as deleteAllOnServer does for the collections it empties.
     deleteTeams(event)
     deleteMissions(event)
     deleteShifts(event)

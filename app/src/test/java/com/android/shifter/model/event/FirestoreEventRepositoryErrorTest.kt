@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -16,6 +17,9 @@ import com.swent.shifter.model.team.TeamSchema
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,29 +79,71 @@ class FirestoreEventRepositoryErrorTest {
     val teams = mockk<TeamRepository>()
     coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } throws
         TeamRepositoryException.PermissionDenied()
+    val gone = mockk<DocumentSnapshot>()
+    every { gone.exists() } returns false
 
-    FirestoreEventRepository(eventWithOneTeam(goneAfterwards = true), teams).deleteEvent(EVENT_ID)
+    FirestoreEventRepository(eventWithOneTeam(afterwards = Tasks.forResult(gone)), teams)
+        .deleteEvent(EVENT_ID)
+  }
+
+  @Test
+  fun deleteEvent_refusedAndUnableToCheckTheEvent_keepsTheRefusal() = runTest {
+    val teams = mockk<TeamRepository>()
+    val refusal = TeamRepositoryException.PermissionDenied()
+    coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } throws refusal
+    val offline = FirebaseFirestoreException("offline", Code.UNAVAILABLE)
+
+    val thrown = runCatching {
+      FirestoreEventRepository(
+              eventWithOneTeam(afterwards = Tasks.forException(offline)),
+              teams,
+          )
+          .deleteEvent(EVENT_ID)
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is EventRepositoryException.Unavailable)
+    assertEquals(refusal, thrown!!.suppressed.single().cause)
+  }
+
+  @Test
+  fun deleteEvent_tappedTwice_runsOneDeletionAtATime() = runTest {
+    var running = 0
+    var mostAtOnce = 0
+    val teams = mockk<TeamRepository>()
+    coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } coAnswers
+        {
+          running++
+          mostAtOnce = maxOf(mostAtOnce, running)
+          delay(1_000)
+          running--
+          throw TeamRepositoryException.PermissionDenied()
+        }
+    val repository = FirestoreEventRepository(eventWithOneTeam(), teams)
+
+    val taps = List(2) { async { runCatching { repository.deleteEvent(EVENT_ID) } } }
+    taps.awaitAll()
+
+    assertEquals(1, mostAtOnce)
   }
 
   /**
    * A Firestore holding the event [EVENT_ID], which marking succeeds on, with the team [TEAM_ID].
-   * When [goneAfterwards], every read of the event after the first finds it deleted, as by a
-   * deletion running at the same time.
+   * Every read of the event after the first answers [afterwards] when it is set, such as the event
+   * deleted by a deletion running at the same time.
    */
-  private fun eventWithOneTeam(goneAfterwards: Boolean = false): FirebaseFirestore {
+  private fun eventWithOneTeam(afterwards: Task<DocumentSnapshot>? = null): FirebaseFirestore {
     val event = mockk<DocumentReference>()
     every { event.id } returns EVENT_ID
     val stored = mockk<DocumentSnapshot>()
     every { stored.exists() } returns true
-    val gone = mockk<DocumentSnapshot>()
-    every { gone.exists() } returns false
-    every { event.get(Source.SERVER) } returnsMany
-        listOf(stored, if (goneAfterwards) gone else stored).map { Tasks.forResult(it) }
+    val found = Tasks.forResult(stored)
+    every { event.get(Source.SERVER) } returnsMany listOf(found, afterwards ?: found)
     every { event.update(EventSchema.DELETING, true) } returns Tasks.forResult(null)
     val team = mockk<QueryDocumentSnapshot>()
     every { team.id } returns TEAM_ID
     val teams = mockk<QuerySnapshot>()
-    every { teams.iterator() } returns mutableListOf(team).iterator()
+    every { teams.iterator() } answers { mutableListOf(team).iterator() }
     every { event.collection(TeamSchema.COLLECTION).get(Source.SERVER) } returns
         Tasks.forResult(teams)
     val firestore = mockk<FirebaseFirestore>()

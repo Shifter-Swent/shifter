@@ -185,8 +185,8 @@ class EventDeletionTest {
    * Stores an event of [organizer] with a document of every kind under it: a team with a manager, a
    * member, a message, a shared position, a mission and a check-in; a mission of no team with a
    * check-in; a shift a volunteer is in; a message in each event channel; a report; an accepted, a
-   * pending, a rejected request and one pending to a team already gone; its managers index, its
-   * participants and its join code.
+   * pending and a rejected request, and [STRANDED_REQUESTS] pending to teams already gone; its
+   * managers index, its participants and its join code.
    */
   private suspend fun storeEvent(): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
@@ -197,7 +197,7 @@ class EventDeletionTest {
     val teamMission = "$event/$MISSIONS/team-mission"
     val generalMission = "$event/$MISSIONS/$GENERAL_MISSION_ID"
     val now = Instant.now()
-    val documents =
+    val owned =
         mapOf(
             event to
                 mapOf(
@@ -240,12 +240,18 @@ class EventDeletionTest {
             "$event/membershipRequests/${volunteer.uid}" to request(TEAM_ID, "ACCEPTED"),
             "$event/membershipRequests/applicant" to request(TEAM_ID, "PENDING"),
             "$event/membershipRequests/rejected" to request(TEAM_ID, "REJECTED"),
-            "$event/membershipRequests/stranded" to request("team-gone", "PENDING"),
             "$event/managers/$manager" to mapOf("teamIds" to listOf(TEAM_ID)),
             "eventParticipants/$eventId" to
                 mapOf("participantIds" to listOf(volunteer.uid, manager)),
             "joinCodes/$joinCode" to mapOf(JoinCodeSchema.EVENT_ID to eventId),
         )
+    // More pending requests to teams gone than one batch of the rules may read the teams of, so
+    // the deletion must split them as it does.
+    val stranded =
+        (1..STRANDED_REQUESTS).associate {
+          "$event/membershipRequests/stranded-$it" to request("team-gone-$it", "PENDING")
+        }
+    val documents = owned + stranded
     paths += documents.keys
     step("store event") { FirestoreEmulatorAdmin.createDocuments(documents) }
     return StoredEvent(eventId, documents.keys.toList())
@@ -304,5 +310,8 @@ class EventDeletionTest {
     const val SHIFT_ID = "4102480800000"
     const val MISSIONS = "missions"
     const val CHECK_INS = "checkIns"
+
+    /** Over 20, the most documents the rules of one batch may read. */
+    const val STRANDED_REQUESTS = 25
   }
 }
