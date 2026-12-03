@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -141,9 +142,6 @@ class FirestoreReportRepository(
 
   private companion object {
     const val TAG = "FirestoreReportRepository"
-
-    /** The most writes a Firestore batch holds. */
-    const val MAX_BATCH_WRITES = 500
 
     /** The order of [openReports]: the most recent report first, then by id. */
     val MOST_RECENT_FIRST: Comparator<Report> =

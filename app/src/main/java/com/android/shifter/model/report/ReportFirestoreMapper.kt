@@ -7,6 +7,7 @@ import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.kind
 import com.swent.shifter.model.firestore.invalidField
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireInstant
@@ -47,20 +48,13 @@ private fun subjectFields(subject: ReportSubject): Map<String, Any> =
     when (subject) {
       is ReportSubject.Message ->
           buildMap {
-            put(ReportSchema.CHANNEL, subject.channel.kind().name)
+            put(ReportSchema.CHANNEL, subject.channel.kind.name)
             (subject.channel as? ChatChannelId.Team)?.let { put(ReportSchema.TEAM_ID, it.teamId) }
             put(ReportSchema.MESSAGE_ID, subject.messageId)
             put(ReportSchema.SENDER_ID, subject.senderId)
             put(ReportSchema.TEXT, subject.text)
             put(ReportSchema.SENT_AT, subject.sentAt.toFirestoreTimestamp())
           }
-    }
-
-private fun ChatChannelId.kind(): ChannelKind =
-    when (this) {
-      is ChatChannelId.Team -> ChannelKind.TEAM
-      is ChatChannelId.General -> ChannelKind.GENERAL
-      is ChatChannelId.Admin -> ChannelKind.ADMIN
     }
 
 /**
