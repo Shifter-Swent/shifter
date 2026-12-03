@@ -44,6 +44,14 @@ class UnreadMessagesTest {
     assertEquals(1, countUnread(messages, ME, lastRead = NOON))
   }
 
+  /** The chat hides the messages of the people the user blocked, so they are never unread. */
+  @Test
+  fun countUnread_ignoresTheMessagesOfBlockedPeople() {
+    val messages = listOf(message(BOB, 10), message(CAROL, 20), message(BOB, 30))
+
+    assertEquals(1, countUnread(messages, ME, lastRead = NOON, blockedIds = setOf(BOB)))
+  }
+
   @Test
   fun countUnread_withNoMessages_isZero() {
     assertEquals(0, countUnread(emptyList(), ME, lastRead = null))
