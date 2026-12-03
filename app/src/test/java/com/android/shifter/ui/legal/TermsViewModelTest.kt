@@ -50,6 +50,8 @@ class TermsViewModelTest {
   @Test
   fun initially_waitsForTheUser() {
     assertEquals(TermsUiState(), viewModel.uiState.value)
+    // A user who accepted an older version is told the terms have changed.
+    assertEquals(TermsUiState(updated = true), returning.uiState.value)
   }
 
   @Test
@@ -72,7 +74,10 @@ class TermsViewModelTest {
     accept(returning)
 
     assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
-    assertEquals(TermsUiState(accepted = true, leaving = true), returning.uiState.value)
+    assertEquals(
+        TermsUiState(accepted = true, leaving = true, updated = true),
+        returning.uiState.value,
+    )
   }
 
   @Test
@@ -145,7 +150,7 @@ class TermsViewModelTest {
 
     accept(built)
 
-    assertTrue(built.hasProfile)
+    assertTrue(built.uiState.value.updated)
     assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
   }
 

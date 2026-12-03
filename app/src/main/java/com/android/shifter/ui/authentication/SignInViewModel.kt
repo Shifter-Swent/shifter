@@ -57,7 +57,8 @@ data class AuthUIState(
 
 /**
  * Signs the user in with Google, then reads their Firestore profile: an existing account enters the
- * mode saved on it, and a new one is sent to choose its mode, which creates the profile.
+ * mode saved on it, once it has accepted the current terms, and a new one is sent to accept them
+ * and choose its mode, which creates the profile.
  */
 class SignInViewModel(
     private val repository: AuthRepository,

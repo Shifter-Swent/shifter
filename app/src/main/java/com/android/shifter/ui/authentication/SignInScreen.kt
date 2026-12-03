@@ -74,7 +74,8 @@ fun SignInScreen(
     }
   }
 
-  // Navigate to the events of the saved mode, or to the mode choice, on successful login
+  // On a successful login, enter the saved mode, or ask for the current terms first, or for the
+  // terms and the mode without a profile.
   LaunchedEffect(uiState.signedIn) {
     if (!uiState.signedIn) return@LaunchedEffect
     Toast.makeText(context, R.string.sign_in_success, Toast.LENGTH_SHORT).show()

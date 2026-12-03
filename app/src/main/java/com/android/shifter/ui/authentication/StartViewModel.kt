@@ -43,8 +43,9 @@ sealed interface StartState {
  * for them first.
  *
  * A profile without a mode enters Volunteer, and nothing is written. So does a profile that cannot
- * be read in [READ_TIMEOUT_MILLIS], so the app never stays stuck on the loading screen. Only a
- * profile known not to exist asks for the mode.
+ * be read in [READ_TIMEOUT_MILLIS], or fails to be read, so the app never stays stuck on the
+ * loading screen: the terms are then not checked, until the next launch that reads the profile.
+ * Only a profile known not to exist asks for the mode.
  */
 class StartViewModel(
     private val authRepository: AuthRepository,

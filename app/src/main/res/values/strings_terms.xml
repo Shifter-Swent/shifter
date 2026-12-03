@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 <resources>
-    <!-- "Before you start": the terms to accept at the first sign-in (#684). -->
+    <!-- "Before you start": the terms to accept at the first sign-in, or again once they changed (#684). -->
     <string name="terms_title">Before you start</string>
     <!-- The same screen, for a user who accepted an older version. -->
     <string name="terms_title_updated">Our terms have changed</string>
