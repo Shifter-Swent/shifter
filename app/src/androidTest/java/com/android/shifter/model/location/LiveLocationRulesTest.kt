@@ -127,16 +127,102 @@ class LiveLocationRulesTest {
   }
 
   @Test
-  fun create_underATeamOneIsNotAMemberOf_isDenied() = emulatorTest {
-    // The outsider belongs to no team, and the manager leads this one without being a member.
-    for (user in listOf(outsider, manager)) {
+  fun create_underATeamOneIsNotIn_isDenied() = emulatorTest {
+    // The outsider belongs to no team, and another team's manager does not lead this one.
+    for (user in listOf(outsider, otherManager)) {
       signIn(user)
       assertDenied { locationRef(user).set(location()).await() }
     }
 
-    // A member of this team is no member of the other one either.
+    // A member of this team is no member of the other one either, nor is its manager.
+    for (user in listOf(volunteer, manager)) {
+      signIn(user)
+      assertDenied { locationRef(user, OTHER_TEAM_ID).set(location()).await() }
+    }
+  }
+
+  @Test
+  fun createAndUpdate_byTheTeamsManager_keepTheLastPosition() = emulatorTest {
+    signIn(manager)
+
+    locationRef(manager).set(location()).await()
+    locationRef(manager).set(location(LAUSANNE_LATITUDE, LAUSANNE_LONGITUDE)).await()
+
+    // Read back as the organizer, who reads every position of the event.
+    signIn(organizer)
+    val stored = locationRef(manager).get(Source.SERVER).await()
+    assertEquals(LAUSANNE_LATITUDE, stored.getDouble("position.latitude"))
+    assertEquals(MEASURED_AT, stored.getTimestamp("measuredAt"))
+  }
+
+  @Test
+  fun write_byTheTeamsManagerWithoutTheConsent_isDenied() = emulatorTest {
+    setSharing(manager, false)
+
+    assertDenied { locationRef(manager).set(location()).await() }
+  }
+
+  @Test
+  fun read_ofTheManagersPosition_byTheTeamsVolunteers_isAllowedWithTheTeam() = emulatorTest {
+    shareTeamPositions()
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+
+    // The manager's position is one of the team's, which its members read (#890).
     signIn(volunteer)
-    assertDenied { locationRef(volunteer, OTHER_TEAM_ID).set(location()).await() }
+    assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
+    assertEquals(setOf(volunteer.uid, otherVolunteer.uid, manager.uid), sharedUids())
+  }
+
+  @Test
+  fun read_ofTheManagersPosition_byAnotherManagerOfTheEvent_isAllowedForThatPositionOnly() =
+      emulatorTest {
+        shareTeamPositions()
+        signIn(manager)
+        locationRef(manager).set(location()).await()
+        makeEventManager(otherManager, OTHER_TEAM_ID)
+
+        signIn(otherManager)
+        assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
+        // Another team's volunteers are still that team's manager's business.
+        assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
+        assertDenied { liveLocations().get(Source.SERVER).await() }
+      }
+
+  @Test
+  fun read_ofTheManagersPosition_byAManagerWhoIsNotAParticipant_isDenied() = emulatorTest {
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    // In the managers index, as a manager who withdrew without the index catching up would be.
+    val entry = "events/$eventId/managers/${otherManager.uid}"
+    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(OTHER_TEAM_ID)))
+    paths += entry
+
+    signIn(otherManager)
+    assertDenied { locationRef(manager).get(Source.SERVER).await() }
+  }
+
+  @Test
+  fun read_ofTheManagersPosition_byAParticipantWhoManagesNoTeam_isDenied() = emulatorTest {
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(outsider.uid))
+
+    signIn(outsider)
+    assertDenied { locationRef(manager).get(Source.SERVER).await() }
+  }
+
+  @Test
+  fun read_ofAReplacedManagersPosition_byAnotherManagerOfTheEvent_isDenied() = emulatorTest {
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    makeEventManager(otherManager, OTHER_TEAM_ID)
+    signIn(organizer)
+    teamRef(TEAM_ID).update("managerId", outsider.uid).await()
+
+    // The position is no longer a manager's, so it is only the team's to read.
+    signIn(otherManager)
+    assertDenied { locationRef(manager).get(Source.SERVER).await() }
   }
 
   @Test
@@ -443,6 +529,18 @@ class LiveLocationRulesTest {
     createTeam(TEAM_ID, manager, listOf(volunteer.uid, otherVolunteer.uid), ref.id)
     createTeam(OTHER_TEAM_ID, otherManager, emptyList(), ref.id)
     return ref.id
+  }
+
+  /**
+   * Makes [user] a manager of the event, as the admin channel knows them: a participant whose entry
+   * in the managers index lists [teamId]. Both are written by the admin API, whatever the rules
+   * say.
+   */
+  private suspend fun makeEventManager(user: Account, teamId: String) {
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(user.uid))
+    val entry = "events/$eventId/managers/${user.uid}"
+    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(teamId)))
+    paths += entry
   }
 
   /** Moves the event's period, the way a test places itself before, during or after it. */

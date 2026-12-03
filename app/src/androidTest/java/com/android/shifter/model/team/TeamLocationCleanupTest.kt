@@ -138,7 +138,7 @@ class TeamLocationCleanupTest {
       }
 
   @Test
-  fun setManager_promotingAMember_deletesThePositionTheySharedAsAVolunteer() =
+  fun setManager_promotingAMember_keepsTheirPositionAsTheManagers() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         shareBothPositions()
 
@@ -148,12 +148,12 @@ class TeamLocationCleanupTest {
         paths += managerEntry(manager).path
         paths += managerEntry(volunteer).path
 
-        // Promoted out of the members, so nothing of theirs would replace or remove the position.
         assertEquals(listOf(teammate.uid, manager.uid), memberIds())
-        // Read as the organizer, who sees the team whoever leads it, and as the previous manager,
-        // who keeps reading it as a member (#890).
-        assertEquals(setOf(teammate.uid), positionsSeenBy(organizer))
-        assertEquals(setOf(teammate.uid), positionsSeenBy(manager))
+        // A manager shares their position under the same uid (#888), so it stays, now the
+        // manager's. Read as the organizer, who sees the team whoever leads it, and as the previous
+        // manager, who keeps reading it as a member (#890).
+        assertEquals(setOf(volunteer.uid, teammate.uid), positionsSeenBy(organizer))
+        assertEquals(setOf(volunteer.uid, teammate.uid), positionsSeenBy(manager))
       }
 
   @Test
