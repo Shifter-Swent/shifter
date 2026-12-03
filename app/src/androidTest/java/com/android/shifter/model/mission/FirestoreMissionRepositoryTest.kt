@@ -437,6 +437,68 @@ class FirestoreMissionRepositoryTest {
       }
 
   @Test
+  fun observeMissionsByEvent_emitsTheEventsMissionsThenTheOneAdded() = emulatorTest {
+    val uid = signedInUid()
+    val eventId = newEvent()
+    val first = create(assignedMission(eventId, startHour = 9, uid))
+    create(assignedMission(newEvent(), startHour = 9, uid))
+    var second: Mission? = null
+
+    // Adds a mission once the listener has emitted the first one, then waits for it to see both.
+    val emitted =
+        repository
+            .observeMissionsByEvent(eventId)
+            .onEach {
+              if (second == null) second = create(assignedMission(eventId, startHour = 11, uid))
+            }
+            .first { it.value.size == 2 }
+
+    assertEquals(setOf(first, second), emitted.value.toSet())
+  }
+
+  @Test
+  fun observeMissionsByEvent_offline_saysTheyComeFromTheCacheUntilTheServerConfirms() =
+      emulatorTest {
+        val mission = create(assignedMission(newEvent(), startHour = 9, signedInUid()))
+        firestore.disableNetwork().await()
+        try {
+          val cached = mutableListOf<List<Mission>>()
+          // One listener, as the Overview keeps: offline it reads the cache, then the server
+          // confirms the same missions once the network is back.
+          val confirmed =
+              repository
+                  .observeMissionsByEvent(mission.eventId)
+                  .onEach {
+                    if (it.fromCache) {
+                      cached += it.value
+                      firestore.enableNetwork().await()
+                    }
+                  }
+                  .first { !it.fromCache }
+
+          assertEquals(listOf(listOf(mission)), cached.distinct())
+          assertEquals(listOf(mission), confirmed.value)
+        } finally {
+          firestore.enableNetwork().await()
+        }
+      }
+
+  @Test
+  fun observeMissionsByEvent_withAMalformedMission_failsWithUnknown() = emulatorTest {
+    val (eventId, _) = writeRawMission { it - MissionSchema.TITLE }
+
+    val failure = runCatching {
+      repository.observeMissionsByEvent(eventId).collect {}
+    }
+        .exceptionOrNull()
+
+    assertTrue(
+        "a malformed mission must end the flow with Unknown, but was: $failure",
+        failure is MissionRepositoryException.Unknown,
+    )
+  }
+
+  @Test
   fun observeMissionsAssignedTo_isDeniedForTheMissionsOfAnotherUser() = emulatorTest {
     val other = "someone-else-" + UUID.randomUUID()
     create(assignedMission(newEvent(), startHour = 9, other))

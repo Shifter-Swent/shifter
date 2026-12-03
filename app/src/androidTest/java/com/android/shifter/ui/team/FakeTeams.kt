@@ -3,9 +3,12 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /**
  * The teams of the event, in memory: the fakes of the unit tests live in `src/test` and are out of
@@ -29,6 +32,11 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   override suspend fun getTeamsByEvent(eventId: String): List<Team> {
     failure?.let { throw it }
     return teams.filter { it.eventId == eventId }
+  }
+
+  /** Read once, as the screens using this fake only read the teams. */
+  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> = flow {
+    emit(Synced(getTeamsByEvent(eventId)))
   }
 
   override suspend fun getTeam(eventId: String, teamId: String): Team? = null

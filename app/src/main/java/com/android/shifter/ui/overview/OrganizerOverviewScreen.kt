@@ -61,6 +61,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
@@ -92,6 +93,7 @@ object OrganizerOverviewScreenTestTags {
   const val ALL_TEAMS_CHIP = "OrganizerOverviewTeamChip_All"
   const val LOADING_INDICATOR = "OrganizerOverviewLoadingIndicator"
   const val LOAD_ERROR = "OrganizerOverviewLoadError"
+  const val OFFLINE_NOTICE = "OrganizerOverviewOfflineNotice"
   const val RETRY_BUTTON = "OrganizerOverviewRetryButton"
   const val EMPTY_MISSIONS = "OrganizerOverviewEmptyMissions"
   const val EMPTY_DAY = "OrganizerOverviewEmptyDay"
@@ -298,6 +300,9 @@ private fun OverviewColumn(
           messageTag = OrganizerOverviewScreenTestTags.LOAD_ERROR,
           retryTag = OrganizerOverviewScreenTestTags.RETRY_BUTTON,
       )
+    }
+    if (state.offline) {
+      OfflineNotice(Modifier.testTag(OrganizerOverviewScreenTestTags.OFFLINE_NOTICE))
     }
     // No "Back to today" next to the filter: the strip's "Today" brings today back.
     DayHeader(

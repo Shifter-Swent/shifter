@@ -1,6 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.swent.shifter.model.Synced
+import kotlinx.coroutines.flow.Flow
+
 /**
  * Read and write access to the teams of the events, independent of any backend.
  *
@@ -31,6 +34,14 @@ interface TeamRepository {
 
   /** Returns every team of the event [eventId], or an empty list when there is none. */
   suspend fun getTeamsByEvent(eventId: String): List<Team>
+
+  /**
+   * Follows the teams of the event [eventId], as [getTeamsByEvent] reads them, emitting them again
+   * on every change. Offline, they come from the cache, marked [Synced.fromCache], and come again
+   * once the backend confirms them, changed or not. A failure ends the flow with a
+   * [TeamRepositoryException].
+   */
+  fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>>
 
   /** Returns the teams of the event [eventId] that [userId] belongs to as a volunteer. */
   suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team>

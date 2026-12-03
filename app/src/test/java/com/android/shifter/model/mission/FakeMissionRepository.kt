@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.mission
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.notification.FakeNotificationInbox
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
@@ -60,6 +61,15 @@ class FakeMissionRepository(
       cacheOnly.value = value
     }
 
+  private val eventCacheOnly = MutableStateFlow(false)
+
+  /** Whether [observeMissionsByEvent] reads the missions of an event from the cache, as offline. */
+  var eventMissionsFromCache: Boolean
+    get() = eventCacheOnly.value
+    set(value) {
+      eventCacheOnly.value = value
+    }
+
   override suspend fun createMission(mission: Mission): Mission {
     failure?.let { throw it }
     requireValidCreation(mission)
@@ -78,6 +88,15 @@ class FakeMissionRepository(
     failure?.let { throw it }
     return missions.filter { it.eventId == eventId }
   }
+
+  override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> =
+      combine(state, failures, eventCacheOnly) { all, failure, cached ->
+            failure?.let { throw it }
+            Synced(all.filter { it.eventId == eventId }, cached)
+          }
+          // A change to another event's missions leaves them as they are: not emitted, like a
+          // Firestore listener that only sees its own query.
+          .distinctUntilChanged()
 
   /** Filters the stored missions, where the Firestore repository queries on the team id. */
   override suspend fun getMissionsByTeams(eventId: String, teamIds: Set<String>): List<Mission> {

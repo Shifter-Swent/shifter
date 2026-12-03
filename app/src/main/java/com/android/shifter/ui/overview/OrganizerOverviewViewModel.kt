@@ -6,12 +6,16 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.AssigneesAboveVolunteersException
+import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.mission.AssignState
@@ -20,10 +24,14 @@ import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneeSelection
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -67,6 +75,9 @@ data class OverviewMission(
  * @property revealMissionId a mission a notification asked to show, one of [missions], with every
  *   team listed: the screen shows its day and brings it into view, then calls
  *   [OrganizerOverviewViewModel.missionRevealed].
+ * @property offline whether the teams and missions shown may be out of date or incomplete: they
+ *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
+ *   they stopped being followed after the connection was lost, until they are followed again.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -79,6 +90,7 @@ data class OrganizerOverviewUiState(
     val assignedMissionDeleted: Boolean = false,
     val assigneeNames: Map<String, String?> = emptyMap(),
     val revealMissionId: String? = null,
+    val offline: Boolean = false,
 ) {
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
@@ -109,10 +121,15 @@ data class OrganizerOverviewUiState(
 }
 
 /**
- * Loads the missions and teams of the event [eventId] for its management screen, filters the
+ * Follows the missions and teams of the event [eventId] for its management screen, filters the
  * missions by team, and assigns people to a mission. Also reads the event's period from
  * [eventRepository], for the days the screen offers, and the names of the people assigned from
  * [userRepository].
+ *
+ * The teams and missions are followed rather than read once: after the app was in the background,
+ * Firestore may be offline for a moment and answer from a cache that misses the teams (#809). The
+ * lists are shown at once, and replaced as soon as the backend answers; while they come from the
+ * cache, the screen says so ([OrganizerOverviewUiState.offline]).
  */
 class OrganizerOverviewViewModel(
     private val eventId: String,
@@ -132,15 +149,22 @@ class OrganizerOverviewViewModel(
   // The load running, cancelled by the next one so an older answer never overwrites a newer one.
   private var loadJob: Job? = null
 
-  // A mission a notification asked to show before the missions were read: the next load that
-  // succeeds shows it if it is one of them, and drops it either way.
+  // A mission a notification asked to show before the missions were read, or that the missions
+  // read from the cache did not have yet: the next missions that hold it show it, and the first
+  // ones from the backend drop it either way (#809).
   private var pendingReveal: String? = null
+
+  // Whether the missions shown came from the phone's cache, which may miss recent ones.
+  private var missionsFromCache = true
 
   init {
     refresh()
   }
 
-  /** Loads the missions and teams again, e.g. after a mission was added or a load failed. */
+  /**
+   * Follows the missions and teams again, e.g. after a mission was added or they could not be
+   * followed. The previous following stops first, so they are never followed twice.
+   */
   fun refresh() {
     loadJob?.cancel()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
@@ -150,48 +174,128 @@ class OrganizerOverviewViewModel(
       launch {
         readEventPeriod()?.let { period -> _uiState.update { it.copy(eventPeriod = period) } }
       }
+      follow()
+    }
+  }
+
+  /**
+   * Shows the teams and missions each time either changes. A failure before the first lists shows
+   * the error and its Retry. A later one keeps the lists shown: a lost connection with the offline
+   * notice, following them again after [RETRY_DELAY_MILLIS]; any other failure, such as access lost
+   * or a malformed document, with the error and its Retry, as following again would fail the same
+   * way.
+   */
+  private suspend fun follow() {
+    // The people whose names were read by this following: the first lists read every name again,
+    // later changes only those of the people newly assigned.
+    val named = mutableSetOf<String>()
+    while (true) {
       try {
-        val teams = teamRepository.getTeamsByEvent(eventId).map { OverviewTeam(it.id, it.name) }
-        val missions =
-            missionRepository
-                .getMissionsByEvent(eventId)
-                .sortedBy { it.startAt }
-                .map {
-                  OverviewMission(
-                      id = it.id,
-                      title = it.title,
-                      teamId = it.teamId,
-                      isCompleted = isCompleted(it.completed, it.endAt, now()),
-                      startAt = it.startAt,
-                      endAt = it.endAt,
-                      volunteersNeeded = it.volunteersNeeded,
-                      assigneeIds = it.assigneeIds,
-                  )
-                }
-        // Read before the missions are shown, so their people never appear without a name first.
-        val assigned = missions.flatMap { it.assigneeIds }.toSet()
-        val names = userRepository.displayNames(assigned)
-        val reveal = pendingReveal?.takeIf { id -> missions.any { it.id == id } }
-        pendingReveal = null
-        _uiState.update { state ->
-          state
-              .copy(
-                  isLoading = false,
-                  teams = teams,
-                  missions = missions,
-                  // A profile that cannot be read again keeps the name read before; a read that
-                  // succeeded wins, even without a name. People no longer assigned are dropped.
-                  assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
-                  // A team removed since it was selected leaves nothing to filter on.
-                  selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
+        coroutineScope {
+          var offlineNotice: Job? = null
+          combine(
+                  teamRepository.observeTeamsByEvent(eventId),
+                  missionRepository.observeMissionsByEvent(eventId),
+                  ::Pair,
               )
-              .revealing(reveal)
+              .collect { (teams, missions) ->
+                show(teams.value, missions, named)
+                offlineNotice?.cancel()
+                offlineNotice = noticeIfCached(teams, missions)
+              }
         }
+        // Lists that end, which a listener never does, stay as they were last shown.
+        return
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+      } catch (e: Exception) {
+        // Still loading: nothing was shown, so the error and its Retry take the place of the lists.
+        if (_uiState.value.isLoading) {
+          _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+          return
+        }
+        if (!e.isLostConnection()) {
+          _uiState.update { it.copy(loadFailed = true, offline = false) }
+          return
+        }
+        _uiState.update { it.copy(offline = true) }
+        delay(RETRY_DELAY_MILLIS)
       }
+    }
+  }
+
+  /** Whether this failure of the lists followed only says the connection was lost. */
+  private fun Exception.isLostConnection() =
+      this is TeamRepositoryException.Unavailable || this is MissionRepositoryException.Unavailable
+
+  /**
+   * Says the lists are offline once they have come from the cache for [OFFLINE_GRACE_MILLIS], and
+   * clears it at once when they come from the backend. Online, the cache answers first for a moment
+   * on every opening: the notice would flash each time without the delay.
+   */
+  private fun CoroutineScope.noticeIfCached(
+      teams: Synced<List<Team>>,
+      missions: Synced<List<Mission>>,
+  ): Job? {
+    if (!teams.fromCache && !missions.fromCache) {
+      _uiState.update { it.copy(offline = false) }
+      return null
+    }
+    return launch {
+      delay(OFFLINE_GRACE_MILLIS)
+      _uiState.update { it.copy(offline = true) }
+    }
+  }
+
+  /**
+   * Shows [teams] and [missions], with the names of the people assigned. The names not in [named]
+   * are read before the missions are shown, so their people never appear without a name first.
+   */
+  private suspend fun show(
+      teams: List<Team>,
+      missions: Synced<List<Mission>>,
+      named: MutableSet<String>,
+  ) {
+    val overviewTeams = teams.map { OverviewTeam(it.id, it.name) }
+    val overviewMissions =
+        missions.value
+            .sortedBy { it.startAt }
+            .map {
+              OverviewMission(
+                  id = it.id,
+                  title = it.title,
+                  teamId = it.teamId,
+                  isCompleted = isCompleted(it.completed, it.endAt, now()),
+                  startAt = it.startAt,
+                  endAt = it.endAt,
+                  volunteersNeeded = it.volunteersNeeded,
+                  assigneeIds = it.assigneeIds,
+              )
+            }
+    val assigned = overviewMissions.flatMap { it.assigneeIds }.toSet()
+    val names = userRepository.displayNames(assigned - named)
+    // A profile that could not be read is asked again with the next change.
+    named += names.keys
+    val reveal = pendingReveal?.takeIf { id -> overviewMissions.any { it.id == id } }
+    // Missions from the cache may not have it yet: it waits for the backend's, which have it or
+    // not.
+    if (reveal != null || !missions.fromCache) pendingReveal = null
+    missionsFromCache = missions.fromCache
+    _uiState.update { state ->
+      state
+          .copy(
+              isLoading = false,
+              loadFailed = false,
+              teams = overviewTeams,
+              missions = overviewMissions,
+              // A profile that cannot be read again keeps the name read before; a read that
+              // succeeded wins, even without a name. People no longer assigned are dropped.
+              assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
+              // A team removed since it was selected leaves nothing to filter on.
+              selectedTeamId =
+                  state.selectedTeamId?.takeIf { id -> overviewTeams.any { it.id == id } },
+          )
+          .revealing(reveal)
     }
   }
 
@@ -271,14 +375,14 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * Stores the people picked as the mission's assignees, then closes them and reloads the missions.
-   * Nothing is stored before the candidates are loaded.
+   * Stores the people picked as the mission's assignees, then closes them: the missions followed
+   * show the change by themselves. Nothing is stored before the candidates are loaded.
    *
    * When the mission now needs fewer people than picked, they stay open with the same people picked
    * and the new limit, so the organizer unpicks some; nothing is stored while too many are picked.
    * When it was deleted, they are closed and the screen is told once
-   * ([OrganizerOverviewUiState.assignedMissionDeleted]). The missions are reloaded in both cases.
-   * On any other failure they stay open with the same people picked, to try again.
+   * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
+   * the same people picked, to try again.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
@@ -297,24 +401,21 @@ class OrganizerOverviewViewModel(
       missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
       keepNamesOf(assigning.selection)
       closeAssign(assigning.missionId) { missions ->
-        // Reopening the mission before the reload answers must offer who was just saved.
+        // Reopening the mission before the missions followed show the save must offer who was just
+        // saved.
         missions.map {
           if (it.id == assigning.missionId) it.copy(assigneeIds = selectedIds) else it
         }
       }
-      refresh()
     } catch (e: CancellationException) {
       throw e
     } catch (_: MissionRepositoryException.NotFound) {
       closeAssign(assigning.missionId)
       _uiState.update { it.copy(assignedMissionDeleted = true) }
-      refresh()
     } catch (e: AssigneesAboveVolunteersException) {
       refuseTooMany(assigning.missionId, e.volunteersNeeded)
-      refresh()
     } catch (_: IllegalArgumentException) {
       closeAssign(assigning.missionId)
-      refresh()
     } catch (_: Exception) {
       editAssigning(assigning.missionId) { it.copy(isSaving = false, saveFailed = true) }
     }
@@ -322,8 +423,8 @@ class OrganizerOverviewViewModel(
 
   /**
    * Gives the people picked in [selection] who have no entry yet the name the candidates gave,
-   * until the reload reads them again: the mission then shows its new people with their names at
-   * once. A name already read stays, as it may be newer than the candidates, read when they were
+   * until the missions followed read them: the mission then shows its new people with their names
+   * at once. A name already read stays, as it may be newer than the candidates, read when they were
    * opened.
    */
   private fun keepNamesOf(selection: AssigneeSelection) {
@@ -356,7 +457,7 @@ class OrganizerOverviewViewModel(
   /**
    * Keeps the assignees of [missionId] open, if they are still the ones shown, with the people
    * picked and [volunteersNeeded] as the new limit, and gives the mission that limit in the same
-   * update, so reopening it before the reload answers does not offer the old one.
+   * update, so reopening it before the missions followed show it does not offer the old one.
    */
   private fun refuseTooMany(missionId: String, volunteersNeeded: Int) {
     _uiState.update { state ->
@@ -376,16 +477,18 @@ class OrganizerOverviewViewModel(
 
   /**
    * Shows the mission [missionId], as a notification about it asks: every team is listed, so the
-   * mission is too, and the screen brings it into view on its day. While the missions are read, or
-   * when they could not be, it waits for the next load that succeeds, so Retry still shows it; a
-   * mission that is not one of the event's is ignored, and the Overview stays as it is.
+   * mission is too, and the screen brings it into view on its day. A mission listed is shown at
+   * once, even when a listener failed after the lists. Otherwise, while the missions are read, or
+   * when they could not be, it waits for the next missions that hold it, so Retry still shows it;
+   * so it does when the missions shown came from the cache, which may miss a recent one. A mission
+   * the backend does not list is ignored, and the Overview stays as it is.
    */
   fun openMission(missionId: String) {
     val state = _uiState.value
-    if (state.isLoading || state.loadFailed) {
-      pendingReveal = missionId
-    } else if (state.missions.any { it.id == missionId }) {
-      _uiState.update { it.revealing(missionId) }
+    when {
+      state.missions.any { it.id == missionId } -> _uiState.update { it.revealing(missionId) }
+      state.isLoading || state.loadFailed -> pendingReveal = missionId
+      missionsFromCache -> pendingReveal = missionId
     }
   }
 
@@ -444,6 +547,18 @@ class OrganizerOverviewViewModel(
   }
 
   companion object {
+    /**
+     * How long the teams and missions must come from the cache before the screen says it is
+     * offline.
+     */
+    const val OFFLINE_GRACE_MILLIS = 2_000L
+
+    /**
+     * How long the teams and missions wait before being followed again after the connection was
+     * lost.
+     */
+    const val RETRY_DELAY_MILLIS = 10_000L
+
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.
