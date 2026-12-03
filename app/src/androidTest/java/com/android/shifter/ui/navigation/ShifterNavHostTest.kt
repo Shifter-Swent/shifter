@@ -44,6 +44,7 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.RepositoryProviderFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
@@ -107,7 +108,9 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import org.junit.After
@@ -2606,10 +2609,17 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).performClick()
   }
 
-  /** The teams of an event cannot be read, which neither hides it nor makes anyone its manager. */
+  /**
+   * The teams of an event cannot be read, nor followed, which neither hides it nor makes anyone its
+   * manager.
+   */
   private inner class UnreadableTeams : TeamRepository by repositories.teamRepository {
     override suspend fun getTeamsManagedBy(eventId: String, userId: String): List<Team> =
         throw TeamRepositoryException.Unavailable()
+
+    override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> = flow {
+      throw TeamRepositoryException.Unavailable()
+    }
   }
 
   /** Sends a pending request to [event] for [volunteer], who must be the signed-in user. */

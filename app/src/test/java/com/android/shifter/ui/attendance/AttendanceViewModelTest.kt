@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.CheckInRepository
@@ -24,6 +25,8 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
@@ -33,8 +36,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
@@ -247,30 +250,25 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun load_asManager_queriesTheirTeamsMissionsAndNotTheWholeEvent() = runTest {
+  fun load_asManager_showsOnlyTheirTeamsMissions() = runTest {
     addMission("Set up", "logistics", hour = 1)
-    val recording = RecordingMissions()
+    addMission("Patrol", "security", hour = 2)
+    addMission("Welcome", null, hour = 3)
 
-    viewModel = AttendanceViewModel("event-1", "manager", events, recording, teams, users, checkIns)
-    advanceUntilIdle()
+    open("manager")
 
-    assertEquals(listOf(setOf("logistics", "bar")), recording.byTeams)
-    assertEquals(0, recording.byEventCalls)
+    // The event's missions are all followed, but only those of the teams they manage are theirs:
+    // neither another manager's team nor the "General" ones of no team.
     assertEquals(listOf("Set up"), titles())
   }
 
   @Test
-  fun load_withoutAnyManagedTeam_queriesNoMissionAndListsNone() = runTest {
+  fun load_withoutAnyManagedTeam_listsNone() = runTest {
     addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
     addMission("Welcome", null, hour = 2)
-    val recording = RecordingMissions()
 
-    viewModel = AttendanceViewModel("event-1", "ann", events, recording, teams, users, checkIns)
-    advanceUntilIdle()
+    open("ann")
 
-    // A volunteer manages no team, so there is nothing to ask the mission repository for.
-    assertEquals(emptyList<Set<String>>(), recording.byTeams)
-    assertEquals(0, recording.byEventCalls)
     val state = viewModel.uiState.value
     assertFalse(state.isOrganizer)
     assertFalse(state.loadFailed)
@@ -415,18 +413,19 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun refresh_whileALoadRuns_keepsOnlyTheNewestMissions() = runTest {
+  fun refresh_stopsTheFollowingItReplaces() = runTest {
     addMission("Set up", "logistics", hour = 1)
-    // The first load reads the missions, then is held long enough to be overtaken.
-    viewModel =
-        AttendanceViewModel("event-1", "manager", events, SlowFirstRead(), teams, users, checkIns)
-    advanceTimeBy(500)
-    addMission("Serve drinks", "bar", hour = 2)
+    val following = FollowedMissions()
+    viewModel = AttendanceViewModel("event-1", "manager", events, following, teams, users, checkIns)
+    advanceUntilIdle()
 
     viewModel.refresh()
     advanceUntilIdle()
 
-    assertEquals(listOf("Set up", "Serve drinks"), titles())
+    // The missions are followed again, and never twice.
+    assertEquals(2, following.followings)
+    assertEquals(1, following.active)
+    assertEquals(listOf("Set up"), titles())
   }
 
   @Test
@@ -515,7 +514,7 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun refresh_replacesTheCheckInCollectionsOfTheLoadItSupersedes() = runTest {
+  fun refresh_keepsFollowingTheCheckInsOfTheMissionsStillListed() = runTest {
     val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
     val observing = RecordingCheckIns()
     viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
@@ -527,8 +526,8 @@ class AttendanceViewModelTest {
     viewModel.refresh()
     advanceUntilIdle()
 
-    // One collection per load, and the one of the superseded load is gone rather than left running.
-    assertEquals(listOf(setUp.id, setUp.id), observing.observed)
+    // The mission is still listed, so its check-ins are still followed by the same collection.
+    assertEquals(listOf(setUp.id), observing.observed)
     assertEquals(1, observing.active)
     assertEquals(
         listOf("ann"),
@@ -1194,33 +1193,223 @@ class AttendanceViewModelTest {
     assertFalse(mission.copy(completed = true).canBeMarkedCompleted(start))
   }
 
-  /** Records which mission query a load used, to pin down what each role asks the backend for. */
-  private inner class RecordingMissions : MissionRepository by missions {
-    var byEventCalls = 0
-    val byTeams = mutableListOf<Set<String>>()
+  @Test
+  fun teamsFromAPartialCache_keepTheRoleUnknownAndSayIt_untilTheServerAnswers() = runTest {
+    // #809: back from the background, Firestore answers from a cache that has the missions, read by
+    // the notification's check, but not the teams, never read.
+    addMission("Set up", "logistics", hour = 1)
+    val cachedTeams = MutableStateFlow(Synced(emptyList<Team>(), fromCache = true))
+    val partial =
+        object : TeamRepository by teams {
+          override fun observeTeamsByEvent(eventId: String) = cachedTeams
+        }
+    viewModel =
+        AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+    advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS + 1)
 
-    override suspend fun getMissionsByEvent(eventId: String): List<Mission> {
-      byEventCalls++
-      return missions.getMissionsByEvent(eventId)
-    }
+    val cached = viewModel.uiState.value
+    // Not "no team of theirs": the cache may only miss them, so the volunteer view is not shown.
+    assertNull(cached.canViewAttendance)
+    assertTrue("says it shows saved data", cached.offline)
 
-    override suspend fun getMissionsByTeams(eventId: String, teamIds: Set<String>): List<Mission> {
-      byTeams += teamIds
-      return missions.getMissionsByTeams(eventId, teamIds)
-    }
+    cachedTeams.value = Synced(teams.teams.toList(), fromCache = false)
+    runCurrent()
+
+    val confirmed = viewModel.uiState.value
+    assertEquals(true, confirmed.canViewAttendance)
+    assertEquals(listOf("Set up"), titles())
+    assertFalse(confirmed.offline)
+  }
+
+  @Test
+  fun teamsFromTheCache_withOneOfTheirs_showTheirMissionsAtOnce() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    teams.fromCache = true
+
+    open("manager")
+
+    // Offline on event day, the teams cached are enough to watch the attendance.
+    assertEquals(true, viewModel.uiState.value.canViewAttendance)
+    assertEquals(listOf("Set up"), titles())
+    assertTrue(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun cacheAnsweringFirstForAMoment_doesNotSayOffline() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, checkIns)
+    advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
+
+    missions.eventMissionsFromCache = false
+    advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS)
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertTrue(viewModel.uiState.value.missionsConfirmed)
+  }
+
+  @Test
+  fun missionsFromTheCache_areNotConfirmed_untilTheServerAnswers() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+    open("manager")
+    assertFalse(viewModel.uiState.value.missionsConfirmed)
+
+    missions.eventMissionsFromCache = false
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.missionsConfirmed)
+  }
+
+  @Test
+  fun missionAddedElsewhere_showsWithoutReload() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open("manager")
+
+    addMission("Serve drinks", "bar", hour = 2, assigneeIds = listOf("ann"))
+    runCurrent()
+
+    assertEquals(listOf("Set up", "Serve drinks"), titles())
+    assertEquals(
+        listOf(AttendanceVolunteer("ann", "Ann")),
+        viewModel.uiState.value.missions.last().assignees,
+    )
+  }
+
+  @Test
+  fun teamAppointedElsewhere_showsItsMissions() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Patrol", "security", hour = 2)
+    open("manager")
+
+    val security = teams.teams.indexOfFirst { it.id == "security" }
+    teams.teams[security] = teams.teams[security].copy(managerId = "manager")
+    teams.teamsChanged()
+    runCurrent()
+
+    assertEquals(listOf("Set up", "Patrol"), titles())
+    assertEquals("Security", viewModel.uiState.value.missions.last().teamName)
+  }
+
+  @Test
+  fun teamTakenAway_hidesItsMissions_andStopsFollowingTheirCheckIns() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2)
+    val observing = RecordingCheckIns()
+    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
+    advanceUntilIdle()
+    assertEquals(2, observing.active)
+
+    val bar = teams.teams.indexOfFirst { it.id == "bar" }
+    teams.teams[bar] = teams.teams[bar].copy(managerId = "other-manager")
+    teams.teamsChanged()
+    runCurrent()
+
+    assertEquals(listOf("Set up"), titles())
+    assertEquals(1, observing.active)
+  }
+
+  @Test
+  fun lastTeamTakenAway_byTheServer_leavesNoAttendanceToWatch() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open("manager")
+
+    teams.teams.replaceAll { if (it.managerId == "manager") it.copy(managerId = null) else it }
+    teams.teamsChanged()
+    runCurrent()
+
+    assertEquals(false, viewModel.uiState.value.canViewAttendance)
+    assertTrue(viewModel.uiState.value.missions.isEmpty())
+  }
+
+  @Test
+  fun checkIns_ofAMissionStillListed_keepTheirCollection_whenTheListChanges() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    val observing = RecordingCheckIns()
+    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
+    advanceUntilIdle()
+    arrive(setUp.id, "ann")
+    runCurrent()
+
+    val drinks = addMission("Serve drinks", "bar", hour = 2)
+    runCurrent()
+
+    // The new mission gets its collection; the one still listed keeps its own, and who arrived.
+    assertEquals(listOf(setUp.id, drinks.id), observing.observed)
+    assertEquals(
+        listOf("ann"),
+        viewModel.uiState.value.missions.first().presentAssignees.map { it.userId },
+    )
+  }
+
+  @Test
+  fun checkInsThatFailed_stayFailedWhenTheListChanges_untilRetry() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    val failing = FailingOnArrival()
+    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, failing)
+    advanceUntilIdle()
+    arrive(setUp.id, "ann")
+    runCurrent()
+
+    addMission("Serve drinks", "bar", hour = 2)
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.missions.first().attendanceFailed)
+  }
+
+  @Test
+  fun connectionLost_afterTheLists_keepsThemWithTheNotice_andFollowsThemAgain() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open("manager")
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    val lost = viewModel.uiState.value
+    assertTrue(lost.offline)
+    assertFalse(lost.loadFailed)
+    assertEquals(listOf("Set up"), titles())
+
+    missions.failure = null
+    addMission("Serve drinks", "bar", hour = 2)
+    advanceTimeBy(AttendanceViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertEquals(listOf("Set up", "Serve drinks"), titles())
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun listenerRefused_afterTheLists_keepsThemWithTheError_andStopsFollowing() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open("manager")
+
+    // Not a lost connection, e.g. their access was removed: following again would fail the same
+    // way.
+    teams.failure = TeamRepositoryException.PermissionDenied()
+    runCurrent()
+
+    val refused = viewModel.uiState.value
+    assertTrue(refused.loadFailed)
+    assertFalse("the phone is not offline", refused.offline)
+    assertEquals(listOf("Set up"), titles())
+
+    teams.failure = null
+    addMission("Serve drinks", "bar", hour = 2)
+    advanceTimeBy(AttendanceViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertEquals(listOf("Set up"), titles())
   }
 
   /**
-   * A [MissionRepository] whose first read answers late, after a newer load has published. It reads
-   * before waiting, so the held load carries the missions as they were when it started.
+   * Counts the followings of the event's missions, to check a refresh replaces the previous one.
    */
-  private inner class SlowFirstRead : MissionRepository by missions {
-    private var reads = 0
+  private inner class FollowedMissions : MissionRepository by missions {
+    var followings = 0
+    var active = 0
 
-    override suspend fun getMissionsByTeams(eventId: String, teamIds: Set<String>): List<Mission> {
-      val read = missions.getMissionsByTeams(eventId, teamIds)
-      if (reads++ == 0) delay(1_000)
-      return read
+    override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> {
+      followings++
+      return missions.observeMissionsByEvent(eventId).onStart { active++ }.onCompletion { active-- }
     }
   }
 }
