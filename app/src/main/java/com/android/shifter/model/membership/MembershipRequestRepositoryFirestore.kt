@@ -296,7 +296,7 @@ class MembershipRequestRepositoryFirestore(
    */
   private suspend fun leaveEvent(eventId: String, userId: String) {
     val request = requests(eventId).document(userId)
-    val listing = shiftsListing(eventId, userId, Source.SERVER)
+    val listing = shiftsListing(eventId, userId, fromServer = true)
     val teams = teamsOf(eventId, userId)
     db.runTransaction { transaction ->
           val snapshot = transaction.get(request)
@@ -574,20 +574,19 @@ class MembershipRequestRepositoryFirestore(
    * cannot run a query. A request may stop listing a shift its volunteer is still in, so its
    * `shiftIds` alone could leave them there.
    */
-  /** [source] is given only by the account deletion, which reads from the server throughout. */
+  /** [fromServer] is asked only by the account deletion, which reads the server throughout. */
   private suspend fun shiftsListing(
       eventId: String,
       userId: String,
-      source: Source? = null,
+      fromServer: Boolean = false,
   ): List<DocumentReference> {
     val chosen =
         db.collection(EventSchema.COLLECTION)
             .document(eventId)
             .collection(ShiftSchema.COLLECTION)
             .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
-    return (if (source == null) chosen.get() else chosen.get(source)).await().documents.map {
-      it.reference
-    }
+    val read = if (fromServer) chosen.get(Source.SERVER) else chosen.get()
+    return read.await().documents.map { it.reference }
   }
 
   /**
