@@ -11,9 +11,6 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.shift.FakeShiftRepository
-import com.swent.shifter.model.shift.Shift
-import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
@@ -44,8 +41,6 @@ class MembershipRequestVMTest {
   /** An event that cannot be found, so it is taken as running. */
   private val eventRepository = mockk<EventRepository>()
   private val requests = listOf(request("alice"), request("bob"))
-  /** The shifts of the event, none until a test opens some. */
-  private val shiftRepository = FakeShiftRepository()
 
   @Before
   fun setUp() {
@@ -491,7 +486,7 @@ class MembershipRequestVMTest {
             )
           }
         }
-    return MembershipRequestVM("event", repository, userRepository, events, shiftRepository) { now }
+    return MembershipRequestVM("event", repository, userRepository, events) { now }
   }
 
   @Test
@@ -528,10 +523,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val events = mockk<EventRepository>()
         coEvery { events.getEvent("event") } throws IllegalStateException("offline")
-        val vm =
-            MembershipRequestVM("event", repository, userRepository, events, shiftRepository) {
-              now
-            }
+        val vm = MembershipRequestVM("event", repository, userRepository, events) { now }
         advanceUntilIdle()
 
         assertFalse(vm.uiState.value.hasEnded)
@@ -549,106 +541,57 @@ class MembershipRequestVMTest {
 
   // ── The shifts each volunteer chose (#602) ──
 
-  private val friday18 = shift("2026-07-03T18:00:00Z")
-  private val saturday10 = shift("2026-07-04T10:00:00Z")
-  private val saturday12 = shift("2026-07-04T12:00:00Z")
+  private val friday18 = slot("2026-07-03T18:00:00Z", hours = 2)
+  private val saturday10 = slot("2026-07-04T10:00:00Z", hours = 4)
 
   @Test
-  fun loadRequests_mapsTheChosenShiftsToTheirSlotsSortedByStart() =
+  fun loadRequests_withShifts_showsTheirStretchesSortedByStart() =
       runTest(dispatcher) {
-        listOf(friday18, saturday10, saturday12).forEach(shiftRepository::put)
-        val alice = request("alice").copy(shiftIds = listOf(saturday12.id, friday18.id))
-        val bob = request("bob").copy(shiftIds = listOf(saturday10.id))
-        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice, bob)
-        val vm = vm()
-        advanceUntilIdle()
-
-        val (aliceItem, bobItem) = vm.uiState.value.requests
-        assertEquals(listOf(slot(friday18), slot(saturday12)), aliceItem.shifts)
-        assertEquals(2, aliceItem.shiftCount)
-        assertEquals(listOf(slot(saturday10)), bobItem.shifts)
-        assertEquals(1, bobItem.shiftCount)
-        assertNull(vm.uiState.value.errorMsg)
-      }
-
-  @Test
-  fun loadRequests_withBackToBackShifts_joinsThemInOneSlot() =
-      runTest(dispatcher) {
-        listOf(saturday10, saturday12).forEach(shiftRepository::put)
-        val alice = request("alice").copy(shiftIds = listOf(saturday10.id, saturday12.id))
+        // The request's availability is what was written from its shifts: no shift is read.
+        val alice =
+            request("alice")
+                .copy(availability = listOf(saturday10, friday18), shiftIds = listOf("a", "b", "c"))
         coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
         val vm = vm()
         advanceUntilIdle()
 
         val item = vm.uiState.value.requests.single()
-        assertEquals(listOf(AvailabilitySlot(saturday10.startAt, saturday12.endAt)), item.shifts)
-        // Joined into one stretch, they are still two shifts.
-        assertEquals(2, item.shiftCount)
-      }
-
-  @Test
-  fun loadRequests_withADeletedShift_skipsIt() =
-      runTest(dispatcher) {
-        shiftRepository.put(friday18)
-        val alice = request("alice").copy(shiftIds = listOf(friday18.id, saturday10.id))
-        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
-        val vm = vm()
-        advanceUntilIdle()
-
-        assertEquals(listOf(slot(friday18)), vm.uiState.value.requests.single().shifts)
-        assertEquals(1, vm.uiState.value.requests.single().shiftCount)
+        assertEquals(listOf(friday18, saturday10), item.shifts)
+        // Saturday 10–14 joins two shifts: the count is of the shifts chosen, not the stretches.
+        assertEquals(3, item.shiftCount)
         assertNull(vm.uiState.value.errorMsg)
       }
 
   @Test
-  fun loadRequests_withoutShifts_hasNoSlotsAndDoesNotReadTheShifts() =
+  fun loadRequests_withAShiftListedTwice_countsItOnce() =
       runTest(dispatcher) {
-        // A read would fail: the requests load as if there were none to read.
-        shiftRepository.failure = ShiftRepositoryException.Unavailable()
+        val alice =
+            request("alice").copy(availability = listOf(friday18), shiftIds = listOf("a", "a"))
+        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.requests.single().shiftCount)
+      }
+
+  @Test
+  fun loadRequests_withoutShifts_showsNoStretch() =
+      runTest(dispatcher) {
+        // Its availability is the whole event, as for an event without shifts: not a shift.
         val vm = vm()
         advanceUntilIdle()
 
         assertEquals(items(requests), vm.uiState.value.requests)
-        assertTrue(vm.uiState.value.requests.all { it.shifts.isEmpty() })
-        assertNull(vm.uiState.value.errorMsg)
+        assertTrue(vm.uiState.value.requests.all { it.shifts.isEmpty() && it.shiftCount == 0 })
       }
 
-  @Test
-  fun loadRequests_whenTheShiftsCannotBeRead_keepsTheRequestsAndAllowsRetry() =
-      runTest(dispatcher) {
-        shiftRepository.put(friday18)
-        shiftRepository.failure = ShiftRepositoryException.Unavailable()
-        val alice = request("alice").copy(shiftIds = listOf(friday18.id))
-        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
-        val vm = vm()
-        advanceUntilIdle()
-
-        assertEquals("alice Smith", vm.uiState.value.requests.single().displayName)
-        assertTrue(vm.uiState.value.requests.single().shifts.isEmpty())
-        assertTrue(vm.uiState.value.errorMsg!!.contains("shifts"))
-
-        shiftRepository.failure = null
-        vm.loadRequests()
-        advanceUntilIdle()
-        assertEquals(listOf(slot(friday18)), vm.uiState.value.requests.single().shifts)
-        assertNull(vm.uiState.value.errorMsg)
-      }
-
-  private fun shift(startAt: String): Shift {
+  private fun slot(startAt: String, hours: Long): AvailabilitySlot {
     val start = Instant.parse(startAt)
-    return Shift(
-        eventId = "event",
-        startAt = start,
-        endAt = start.plusSeconds(2 * 3600),
-        createdAt = Instant.EPOCH,
-    )
+    return AvailabilitySlot(start, start.plusSeconds(hours * 3600))
   }
 
-  private fun slot(shift: Shift) = AvailabilitySlot(shift.startAt, shift.endAt)
-
   /** A view model over an event still running, as the ended one is tested on its own. */
-  private fun vm() =
-      MembershipRequestVM("event", repository, userRepository, eventRepository, shiftRepository)
+  private fun vm() = MembershipRequestVM("event", repository, userRepository, eventRepository)
 
   private fun items(requests: List<MembershipRequest>) = requests.map {
     MembershipRequestItemUIState(it, "${it.userId} Smith")
