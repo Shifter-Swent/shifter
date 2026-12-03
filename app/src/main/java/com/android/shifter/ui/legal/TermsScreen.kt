@@ -47,7 +47,10 @@ object TermsScreenTestTags {
   const val SIGN_OUT = "termsSignOut"
 }
 
-/** Figma "Before you start": [onAccepted] goes on once the user accepts the terms. */
+/**
+ * Figma "Before you start", or "Our terms have changed" for a user who accepted an older version:
+ * [onAccepted] goes on once the user accepts the terms.
+ */
 @Composable
 fun TermsScreen(viewModel: TermsViewModel, onAccepted: () -> Unit) {
   val uiState by viewModel.uiState.collectAsState()
@@ -58,6 +61,7 @@ fun TermsScreen(viewModel: TermsViewModel, onAccepted: () -> Unit) {
     }
   }
   TermsContent(
+      updated = viewModel.hasProfile,
       leaving = uiState.leaving,
       onAccept = viewModel::accept,
       onSignOut = viewModel::signOut,
@@ -66,10 +70,15 @@ fun TermsScreen(viewModel: TermsViewModel, onAccepted: () -> Unit) {
 
 /**
  * The texts to read, then "I accept" and "Sign out" at the bottom. The texts scroll, so the buttons
- * stay reachable in landscape and with a large font.
+ * stay reachable in landscape and with a large font. The title says when the terms are [updated].
  */
 @Composable
-internal fun TermsContent(leaving: Boolean, onAccept: () -> Unit, onSignOut: () -> Unit) {
+internal fun TermsContent(
+    updated: Boolean,
+    leaving: Boolean,
+    onAccept: () -> Unit,
+    onSignOut: () -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
   Column(
       modifier =
@@ -100,7 +109,8 @@ internal fun TermsContent(leaving: Boolean, onAccept: () -> Unit, onSignOut: () 
         )
       }
       Text(
-          text = stringResource(R.string.terms_title),
+          text =
+              stringResource(if (updated) R.string.terms_title_updated else R.string.terms_title),
           color = colors.onSurface,
           fontSize = 28.sp,
           fontWeight = FontWeight.Bold,

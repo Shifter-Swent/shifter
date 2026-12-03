@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * SignedOut
  *   └── SignIn
  * Starting: reads the mode saved on the profile, then enters Volunteer or Organizer
- * AcceptingTerms: asks a user without a profile to accept the terms, then ChoosingMode
+ * AcceptingTerms(mode): asks for the current terms, then enters mode, or ChoosingMode without one
  * ChoosingMode: asks a user without a profile Volunteer or Organizer, once
  * Volunteer
  *   ├── Events (VM-00), ProfileSettings (+ BlockedPeople), QrApply (+ Scan)
@@ -140,11 +140,14 @@ data object Starting : App {
 // ── Accepting the terms ─────────────────────────────────────────────────────
 
 /**
- * Opened for a signed-in user without a profile, before [ChoosingMode]: they accept the terms of
- * use and the privacy policy, or sign out. The mode choice saves the acceptance with the profile.
+ * Opened for a signed-in user who has not accepted the current terms of use and privacy policy:
+ * they accept them, or sign out.
+ *
+ * @property mode the mode saved on the user's profile, entered once they accept, or `null` without
+ *   a profile: they then go on to [ChoosingMode], which saves the acceptance with the profile.
  */
 @Serializable
-data object AcceptingTerms : App {
+data class AcceptingTerms(val mode: UserMode?) : App {
   override val start
     get() = Terms
 
