@@ -1194,31 +1194,50 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun teamsFromAPartialCache_keepTheRoleUnknownAndSayIt_untilTheServerAnswers() = runTest {
-    // #809: back from the background, Firestore answers from a cache that has the missions, read by
-    // the notification's check, but not the teams, never read.
-    addMission("Set up", "logistics", hour = 1)
-    val cachedTeams = MutableStateFlow(Synced(emptyList<Team>(), fromCache = true))
-    val partial =
-        object : TeamRepository by teams {
-          override fun observeTeamsByEvent(eventId: String) = cachedTeams
-        }
-    viewModel =
-        AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+  fun teamsFromAPartialCache_giveTheVolunteerViewWithTheNotice_untilTheServerListsTheirs() =
+      runTest {
+        // #809: back from the background, Firestore answers from a cache that has the missions,
+        // read by the notification's check, but not the teams, never read.
+        addMission("Set up", "logistics", hour = 1)
+        val cachedTeams = MutableStateFlow(Synced(emptyList<Team>(), fromCache = true))
+        val partial =
+            object : TeamRepository by teams {
+              override fun observeTeamsByEvent(eventId: String) = cachedTeams
+            }
+        viewModel =
+            AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+        advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
+        // Not "no team of theirs" at once: the cache may only miss them for a moment.
+        assertNull(viewModel.uiState.value.canViewAttendance)
+
+        advanceTimeBy(501)
+        val cached = viewModel.uiState.value
+        // Not silent: the volunteer's view says it shows saved data.
+        assertEquals(false, cached.canViewAttendance)
+        assertTrue("says it shows saved data", cached.offline)
+
+        cachedTeams.value = Synced(teams.teams.toList(), fromCache = false)
+        runCurrent()
+
+        val confirmed = viewModel.uiState.value
+        assertEquals(true, confirmed.canViewAttendance)
+        assertEquals(listOf("Set up"), titles())
+        assertFalse(confirmed.offline)
+      }
+
+  @Test
+  fun volunteer_withTeamsOnlyFromTheCache_getsTheirViewAfterTheGrace() = runTest {
+    addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    teams.fromCache = true
+
+    open("ann")
     advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS + 1)
 
-    val cached = viewModel.uiState.value
-    // Not "no team of theirs": the cache may only miss them, so the volunteer view is not shown.
-    assertNull(cached.canViewAttendance)
-    assertTrue("says it shows saved data", cached.offline)
-
-    cachedTeams.value = Synced(teams.teams.toList(), fromCache = false)
-    runCurrent()
-
-    val confirmed = viewModel.uiState.value
-    assertEquals(true, confirmed.canViewAttendance)
-    assertEquals(listOf("Set up"), titles())
-    assertFalse(confirmed.offline)
+    // Offline for as long as the phone is, a volunteer still gets their schedule.
+    val state = viewModel.uiState.value
+    assertEquals(false, state.canViewAttendance)
+    assertTrue(state.offline)
+    assertTrue(state.isEmpty)
   }
 
   @Test

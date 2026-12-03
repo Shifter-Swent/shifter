@@ -153,8 +153,10 @@ data class AttendanceMission(
  *   one of its teams, or they organize it, so it is wider than being a manager. It is null while
  *   that is not known, which is what a first load that failed leaves it at, so the attendance is
  *   never offered to someone whose part in the event is unknown. It is not read from [missions]
- *   being empty: someone allowed to watch may have none. Nor is it false while the teams come from
- *   the phone's cache, which may miss theirs (#809): only the backend's teams say they manage none.
+ *   being empty: someone allowed to watch may have none. Nor is it false at once while the teams
+ *   come from the phone's cache, which may miss theirs (#809): only after
+ *   [AttendanceViewModel.OFFLINE_GRACE_MILLIS] without one of theirs, so a volunteer offline gets
+ *   their schedule, and it becomes true as soon as one of theirs is listed.
  * @property offline whether the teams and missions shown may be out of date or incomplete: they
  *   came from the phone's cache for more than [AttendanceViewModel.OFFLINE_GRACE_MILLIS], or the
  *   connection was lost while they were followed.
@@ -320,7 +322,7 @@ class AttendanceViewModel(
         missions = { missionRepository.observeMissionsByEvent(eventId) },
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(isOrganizer, teams, missions, names) },
-        sayOffline = { offline -> _uiState.update { it.copy(offline = offline) } },
+        sayOffline = ::sayOffline,
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
@@ -366,13 +368,29 @@ class AttendanceViewModel(
     followCheckInsOf(ids)
   }
 
+  /**
+   * Says whether the teams and missions shown may be out of date ([offline]). Teams that have come
+   * from the cache that long without one of the user's give the volunteer's view, so a volunteer
+   * offline keeps their schedule; [roleFrom] switches it to the attendance as soon as one of theirs
+   * is listed.
+   */
+  private fun sayOffline(offline: Boolean) {
+    _uiState.update {
+      it.copy(
+          offline = offline,
+          canViewAttendance = it.canViewAttendance ?: false.takeIf { offline },
+      )
+    }
+  }
+
   /** Whether the user manages this team. */
   private fun Team.managedBy(): Boolean = managerId == currentUserId
 
   /**
    * Whether the user may watch the attendance, [watches] telling whether they organize the event or
    * manage one of the [teams]. Teams from the cache may miss theirs: they only say they manage none
-   * once the backend says so, and until then the role stays as it was.
+   * once the backend says so, and until then the role stays as it was, unknown until [sayOffline]
+   * gives up waiting.
    */
   private fun AttendanceUiState.roleFrom(watches: Boolean, teams: Synced<List<Team>>): Boolean? =
       when {

@@ -220,7 +220,7 @@ class EventOverviewScreenTest {
   }
 
   @Test
-  fun roleNotKnownOnSavedDataOnly_saysItIsOffline_ratherThanShowingThePlanning() {
+  fun teamsOnlySaved_showThePlanningAfterTheGrace_thenTheAttendanceOnceTheirsIsListed() {
     // #809: back from the background, offline, with teams the phone never cached.
     val dispatcher = UnconfinedTestDispatcher()
     Dispatchers.setMain(dispatcher)
@@ -244,9 +244,16 @@ class EventOverviewScreenTest {
       }
     }
 
-    dispatcher.scheduler.advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS + 1)
+    // The saved teams may only miss theirs for a moment: nothing is assumed yet.
+    dispatcher.scheduler.advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
+    compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
 
-    compose.onNodeWithTag(ManagerOverviewTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    // Offline that long, the user gets the Planning rather than a spinner for as long as it lasts.
+    dispatcher.scheduler.advanceTimeBy(501)
+    compose.onNodeWithText("Volunteer planning").assertIsDisplayed()
+
+    cachedTeams.value = Synced(teams.teams.toList(), fromCache = false)
+    compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertIsDisplayed()
     compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
   }
 
