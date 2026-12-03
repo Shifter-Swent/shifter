@@ -105,10 +105,9 @@ class DataStoreReadMarkerRepositoryTest {
   @Test
   fun lastRead_withAnotherError_fails() = runTest {
     val failingOnce = FailingOnceDataStore(dataStore, IllegalStateException("Not a read error"))
+    val failing = DataStoreReadMarkerRepository(failingOnce)
 
-    val error = runCatching {
-      DataStoreReadMarkerRepository(failingOnce).lastRead(ALICE, TEAM).first()
-    }.exceptionOrNull()
+    val error = runCatching { failing.lastRead(ALICE, TEAM).first() }.exceptionOrNull()
 
     assertTrue(error is IllegalStateException)
   }
