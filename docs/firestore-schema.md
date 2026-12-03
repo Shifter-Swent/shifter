@@ -571,7 +571,8 @@ deleted. Participation goes first, so a preserved assignment grants no write aft
 check-in needs the volunteer to still be a participant, whoever writes it.
 
 Running it again finishes a sweep that stopped halfway, and takes nothing out where nothing is
-left. What stays for the administrative cleanup: a team still naming the uid as its `managerId`
+left. Every event is tried and the first refusal is reported once they have all been, so one the
+backend keeps refusing fails the call alone, without blocking the others. What stays for the administrative cleanup: a team still naming the uid as its `managerId`
 after its index entry is gone, a position under a team the uid had already left when the sweep ran,
 and anything written during or after it.
 
