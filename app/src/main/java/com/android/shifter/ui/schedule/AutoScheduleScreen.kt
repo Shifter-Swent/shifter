@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.schedule
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,14 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,10 +53,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.EventDayPicker
 import com.swent.shifter.ui.components.days.EventDayStrip
@@ -78,6 +81,7 @@ object AutoScheduleTestTags {
   const val LOAD_ERROR = "AutoScheduleLoadError"
   const val RETRY = "AutoScheduleRetry"
   const val NOTHING_TO_PROPOSE = "AutoScheduleNothingToPropose"
+  const val NOTHING_REASON = "AutoScheduleNothingReason"
   const val EMPTY_DAY = "AutoScheduleEmptyDay"
   const val SAVE_ERROR = "AutoScheduleSaveError"
   const val SAVE_RELOAD = "AutoScheduleSaveReload"
@@ -141,9 +145,11 @@ fun AutoScheduleScreen(
 }
 
 /**
- * Stateless proposed schedule of an event: what the proposal adds over the whole event, then the
- * missions of one day at a time, and the buttons to accept or cancel it. Only the day shown is kept
- * here, across a configuration change.
+ * Stateless proposed schedule of an event, under the app's top bar: what the proposal adds over the
+ * whole event, then the missions of one day at a time, and the buttons to accept or cancel it at
+ * the bottom, as on the mission form. Going back from the top bar cancels, as Cancel does, and is
+ * ignored while the proposal is saved, as Cancel is disabled. Only the day shown is kept here,
+ * across a configuration change.
  *
  * The days are picked from a strip, as on the organizer's Overview: it opens on today (the first
  * day before the event, the last one after it), and an event of one day has no strip.
@@ -165,10 +171,27 @@ fun AutoScheduleContent(
   val dayPicker = rememberEventDayPicker(state.eventPeriod, starts, now, zone)
   // An event without days read yet is still accepted as a whole: "Accept", not "Accept all 0 days".
   val dayCount = dayPicker.days.size.coerceAtLeast(1)
-  Column(modifier = Modifier.fillMaxSize().testTag(AutoScheduleTestTags.SCREEN)) {
+  // While the proposal is saved, going back is ignored, as Cancel is disabled: leaving would stop
+  // the save being seen through, and the Overview would neither say it was saved nor reload.
+  BackHandler(enabled = state.isSaving) {}
+  // The app's top bar and bottom actions, as the other screens of an event: each keeps clear of
+  // its system bar, since the app draws edge to edge.
+  Scaffold(
+      topBar = {
+        ShifterTopBar(
+            stringResource(R.string.schedule_title),
+            onBack = { if (!state.isSaving) actions.onCancel() },
+        )
+      },
+      bottomBar = { BottomBar(state, actions, dayCount) },
+  ) { padding ->
     Column(
         modifier =
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                .testTag(AutoScheduleTestTags.SCREEN),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       when {
@@ -181,7 +204,7 @@ fun AutoScheduleContent(
                 strokeWidth = 2.dp,
             )
         state.missions.isEmpty() && state.loadFailed -> LoadError(actions.onRetry)
-        state.nothingToPropose -> NothingToPropose()
+        state.nothingToPropose -> NothingToPropose(allStaffed = state.missions.isNotEmpty())
         else -> {
           // A reload, or one that failed, keeps the proposal already shown under it.
           if (state.isLoading) {
@@ -194,7 +217,6 @@ fun AutoScheduleContent(
         }
       }
     }
-    BottomBar(state, actions, dayCount)
   }
   state.assigning?.let { assigning ->
     AssignDialog(
@@ -472,9 +494,12 @@ private fun ToFillByHand(
   }
 }
 
-/** Why there is nothing to accept: every mission is full, or nobody fits the ones left. */
+/**
+ * Why the proposal adds nobody, and what to do next: no mission is left to staff, or every mission
+ * already has its people ([allStaffed]). Nothing was done, so nothing looks like a success.
+ */
 @Composable
-private fun NothingToPropose() {
+private fun NothingToPropose(allStaffed: Boolean) {
   RoundedCard(Modifier.testTag(AutoScheduleTestTags.NOTHING_TO_PROPOSE)) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -485,26 +510,35 @@ private fun NothingToPropose() {
           modifier =
               Modifier.size(48.dp)
                   .clip(CircleShape)
-                  .background(MaterialTheme.shifterColors.successContainer),
+                  .background(MaterialTheme.colorScheme.surfaceVariant),
           contentAlignment = Alignment.Center,
       ) {
         Icon(
-            Icons.Filled.Check,
+            Icons.Outlined.Info,
             contentDescription = null,
-            tint = MaterialTheme.shifterColors.success,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
       Text(
-          text = stringResource(R.string.schedule_nothing_title),
+          text =
+              stringResource(
+                  if (allStaffed) R.string.schedule_nothing_staffed_title
+                  else R.string.schedule_nothing_no_missions_title
+              ),
           style = MaterialTheme.typography.titleSmall,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
-          text = stringResource(R.string.schedule_nothing_text),
+          text =
+              stringResource(
+                  if (allStaffed) R.string.schedule_nothing_staffed_text
+                  else R.string.schedule_nothing_no_missions_text
+              ),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
+          modifier = Modifier.testTag(AutoScheduleTestTags.NOTHING_REASON),
       )
     }
   }
@@ -523,46 +557,46 @@ private fun LoadError(onRetry: () -> Unit) {
 }
 
 /**
- * Why the last save failed, if it did, then Cancel and Accept for every day at once. Accept is on
- * only when [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved.
+ * Why the last save failed, if it did, then Accept for every day at once and Cancel below it, as on
+ * the mission form, kept above the navigation bar. Accept is on only when
+ * [AutoScheduleUiState.canAccept], and shows a spinner while the proposal is saved. With nothing to
+ * propose there is nothing to accept: only the way back is left.
  */
 @Composable
 private fun BottomBar(state: AutoScheduleUiState, actions: AutoScheduleActions, dayCount: Int) {
-  Column {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-    Column(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(MaterialTheme.colorScheme.background)
+              .navigationBarsPadding()
+              .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    state.saveError?.let { SaveError(it, actions.onRetry) }
+    if (!state.nothingToPropose) {
+      FormPrimaryButton(
+          text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
+          onClick = actions.onAccept,
+          testTag = AutoScheduleTestTags.ACCEPT,
+          enabled = state.canAccept,
+          isLoading = state.isSaving,
+          loadingIndicatorTestTag = AutoScheduleTestTags.SAVING,
+      )
+    }
+    OutlinedButton(
+        onClick = actions.onCancel,
+        enabled = !state.isSaving,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().height(44.dp).testTag(AutoScheduleTestTags.CANCEL),
     ) {
-      state.saveError?.let { SaveError(it, actions.onRetry) }
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(
-            onClick = actions.onCancel,
-            enabled = !state.isSaving,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).height(52.dp).testTag(AutoScheduleTestTags.CANCEL),
-        ) {
-          Text(stringResource(R.string.schedule_cancel), fontWeight = FontWeight.SemiBold)
-        }
-        Button(
-            onClick = actions.onAccept,
-            enabled = state.canAccept,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).height(52.dp).testTag(AutoScheduleTestTags.ACCEPT),
-        ) {
-          if (state.isSaving) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp).testTag(AutoScheduleTestTags.SAVING),
-                strokeWidth = 2.dp,
-            )
-          } else {
-            Text(
-                text = pluralStringResource(R.plurals.schedule_accept, dayCount, dayCount),
-                fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
-      }
+      Text(
+          text =
+              stringResource(
+                  if (state.nothingToPropose) R.string.schedule_back else R.string.schedule_cancel
+              ),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.SemiBold,
+      )
     }
   }
 }

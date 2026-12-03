@@ -126,10 +126,22 @@ private fun FillByHandPreview() =
         )
     )
 
-@Preview(name = "Nothing to propose", widthDp = 390, heightDp = 844)
+@Preview(name = "Nothing to propose, no mission", widthDp = 390, heightDp = 844)
 @Composable
-private fun NothingToProposePreview() =
+private fun NoMissionPreview() =
     PreviewHost(AutoScheduleUiState(isLoading = false, eventPeriod = FESTIVAL))
+
+@Preview(name = "Nothing to propose, every mission staffed", widthDp = 390, heightDp = 844)
+@Composable
+private fun EveryMissionStaffedPreview() =
+    PreviewHost(
+        PROPOSAL.copy(
+            missions =
+                PROPOSAL.missions.map {
+                  it.copy(assigned = it.assigned + it.proposed, proposed = emptyList(), missing = 0)
+                }
+        )
+    )
 
 @Preview(name = "Saving failed", widthDp = 390, heightDp = 988)
 @Composable
