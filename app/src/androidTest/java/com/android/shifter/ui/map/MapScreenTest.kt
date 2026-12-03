@@ -47,7 +47,7 @@ class MapScreenTest {
 
   private fun setContent(
       uiState: MapUiState,
-      volunteers: List<VolunteerPin> = emptyList(),
+      people: List<MapPerson> = emptyList(),
       myPosition: GeoPosition? = null,
       locationStatus: LocationStatus? = null,
   ) {
@@ -59,7 +59,7 @@ class MapScreenTest {
             onCloseCard = { closes++ },
             onRetry = { retries++ },
             myPosition = myPosition,
-            volunteers = volunteers,
+            people = people,
             locationStatus = locationStatus,
             onRefreshLocation = { refreshes++ },
         )
@@ -566,10 +566,17 @@ class MapScreenTest {
   fun loaded_withVolunteers_showsTheMapWithoutAnyCard() {
     setContent(
         LOADED,
-        volunteers =
+        people =
             listOf(
-                VolunteerPin("alice", "Alice", HERE, minutesAgo = 2, isStale = false),
-                VolunteerPin("bob", null, HERE, minutesAgo = 12, isStale = true),
+                MapPerson(
+                    "alice",
+                    PersonRole.VOLUNTEER,
+                    "Alice",
+                    HERE,
+                    minutesAgo = 2,
+                    isStale = false,
+                ),
+                MapPerson("bob", PersonRole.VOLUNTEER, null, HERE, minutesAgo = 12, isStale = true),
             ),
     )
 

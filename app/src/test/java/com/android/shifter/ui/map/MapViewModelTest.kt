@@ -454,17 +454,13 @@ class MapViewModelTest {
           UTC,
           FakeLocationProvider(),
           liveLocations = repository,
-          watchedTeams = { eventId, user -> teams.getTeamsManagedBy(eventId, user) },
+          audience = MapAudiences.manager(teams),
           userRepository = userRepository,
       )
 
-  /**
-   * Opens the map: the positions are only followed while [MapViewModel.volunteers] is collected.
-   */
+  /** Opens the map: the positions are only followed while [MapViewModel.people] is collected. */
   private fun TestScope.open(viewModel: MapViewModel): MapViewModel {
-    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-      viewModel.volunteers.collect {}
-    }
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.people.collect {} }
     runCurrent()
     return viewModel
   }
@@ -709,24 +705,72 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_showsTheSharedPositionsOfTheManagedTeamsOnly() = runTest {
+  fun people_showsTheSharedPositionsOfTheManagedTeamsOnly() = runTest {
     share("alice", "bar", TENT.position)
     share("carol", "stage", STAND.position)
     share("dave", "parking", STAND.position)
 
-    val volunteers = open(volunteerMap()).volunteers.value
+    val volunteers = open(volunteerMap()).people.value
 
     assertEquals(
         listOf(
-            VolunteerPin("alice", "Alice", TENT.position, minutesAgo = 0, isStale = false),
-            VolunteerPin("carol", null, STAND.position, minutesAgo = 0, isStale = false),
+            MapPerson(
+                "alice",
+                PersonRole.VOLUNTEER,
+                "Alice",
+                TENT.position,
+                minutesAgo = 0,
+                isStale = false,
+            ),
+            MapPerson(
+                "carol",
+                PersonRole.VOLUNTEER,
+                null,
+                STAND.position,
+                minutesAgo = 0,
+                isStale = false,
+            ),
         ),
         volunteers,
     )
   }
 
   @Test
-  fun volunteers_followAVolunteerWhoMoves() = runTest {
+  fun people_ofAManager_leaveOutTheOtherManagersAndTheOrganizer() = runTest {
+    // Positions the rules would not let them share there: the audience alone keeps them out.
+    share("someone-else", "bar", TENT.position)
+    share(EVENT.organizerId, "stage", STAND.position)
+    share("alice", "bar", TENT.position)
+
+    val people = open(volunteerMap()).people.value
+
+    assertEquals(listOf("alice"), people.map { it.userId })
+  }
+
+  @Test
+  fun people_whoMovedToAnotherManagedTeam_areNotShownAtTheOldTeamsPosition() = runTest {
+    teams.removeMember(EVENT.id, "stage", "carol")
+    teams.addMember(EVENT.id, "bar", "carol")
+    // Shared in the stage before she left it, newer than her first position in the bar.
+    share("carol", "bar", TENT.position, minutesAgo = 5)
+    share("carol", "stage", STAND.position, minutesAgo = 1)
+
+    val carol = open(volunteerMap()).people.value.single()
+
+    assertEquals(TENT.position, carol.position)
+  }
+
+  @Test
+  fun people_ofAManager_areReadInTheChannelsOfTheirTeamsOnly() = runTest {
+    val counting = CountsObservations(liveLocations)
+
+    open(volunteerMap(counting))
+
+    assertEquals(listOf("bar", "stage"), counting.teamIds.sorted())
+  }
+
+  @Test
+  fun people_followAVolunteerWhoMoves() = runTest {
     share("alice", "bar", TENT.position)
     val viewModel = open(volunteerMap())
 
@@ -734,103 +778,121 @@ class MapViewModelTest {
     share("alice", "bar", STAND.position)
     runCurrent()
 
-    assertEquals(STAND.position, viewModel.volunteers.value.single().position)
+    assertEquals(STAND.position, viewModel.people.value.single().position)
   }
 
   @Test
-  fun volunteers_whoLeftTheTeam_areNotShown() = runTest {
+  fun people_whoLeftTheTeam_areNotShown() = runTest {
     // The rules let a position stay readable for a while after its volunteer left the team.
     share("erin", "bar", TENT.position)
 
-    assertTrue(open(volunteerMap()).volunteers.value.isEmpty())
+    assertTrue(open(volunteerMap()).people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_inTwoManagedTeams_areShownOnceAtTheirLatestPosition() = runTest {
+  fun people_inTwoManagedTeams_areShownOnceAtTheirLatestPosition() = runTest {
     teams.addMember(EVENT.id, "stage", "alice")
     share("alice", "bar", TENT.position, minutesAgo = 3)
     share("alice", "stage", STAND.position, minutesAgo = 1)
 
-    val alice = open(volunteerMap()).volunteers.value.single()
+    val alice = open(volunteerMap()).people.value.single()
 
     assertEquals(STAND.position, alice.position)
     assertEquals(1, alice.minutesAgo)
   }
 
   @Test
-  fun volunteers_olderThanTenMinutes_areStale() = runTest {
+  fun people_olderThanTenMinutes_areStale() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 10)
     share("carol", "stage", STAND.position, minutesAgo = 11)
 
-    val volunteers = open(volunteerMap()).volunteers.value
+    val volunteers = open(volunteerMap()).people.value
 
     assertEquals(listOf(false, true), volunteers.map { it.isStale })
     assertEquals(listOf(10L, 11L), volunteers.map { it.minutesAgo })
   }
 
   @Test
-  fun volunteers_ageEveryMinuteWithoutANewPosition() = runTest {
+  fun people_ageEveryMinuteWithoutANewPosition() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 9)
     val viewModel = open(volunteerMap())
-    assertFalse(viewModel.volunteers.value.single().isStale)
+    assertFalse(viewModel.people.value.single().isStale)
 
     clock.advance(Duration.ofMinutes(2))
     runCurrent()
 
-    val alice = viewModel.volunteers.value.single()
+    val alice = viewModel.people.value.single()
     assertEquals(11, alice.minutesAgo)
     assertTrue(alice.isStale)
   }
 
   @Test
-  fun volunteers_olderThanAnHour_areLeftOut() = runTest {
+  fun people_olderThanAnHour_areLeftOut() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 60)
     share("carol", "stage", STAND.position, minutesAgo = 61)
 
-    val volunteers = open(volunteerMap()).volunteers.value
+    val volunteers = open(volunteerMap()).people.value
 
     // An hour old is still shown, greyed out; a minute more and the position is left out.
     assertEquals(
-        listOf(VolunteerPin("alice", "Alice", TENT.position, minutesAgo = 60, isStale = true)),
+        listOf(
+            MapPerson(
+                "alice",
+                PersonRole.VOLUNTEER,
+                "Alice",
+                TENT.position,
+                minutesAgo = 60,
+                isStale = true,
+            )
+        ),
         volunteers,
     )
   }
 
   @Test
-  fun volunteers_reachingAnHourWithoutANewPosition_disappear() = runTest {
+  fun people_reachingAnHourWithoutANewPosition_disappear() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 59)
     val viewModel = open(volunteerMap())
-    assertEquals(59, viewModel.volunteers.value.single().minutesAgo)
+    assertEquals(59, viewModel.people.value.single().minutesAgo)
 
     // Without reopening the map: the next refresh of the ages leaves it out.
     clock.advance(Duration.ofMinutes(2))
     runCurrent()
 
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_sharingAgainAfterBeingHidden_showUpAgain() = runTest {
+  fun people_sharingAgainAfterBeingHidden_showUpAgain() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 90)
     val viewModel = open(volunteerMap())
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
 
     share("alice", "bar", STAND.position)
     runCurrent()
 
     assertEquals(
-        listOf(VolunteerPin("alice", "Alice", STAND.position, minutesAgo = 0, isStale = false)),
-        viewModel.volunteers.value,
+        listOf(
+            MapPerson(
+                "alice",
+                PersonRole.VOLUNTEER,
+                "Alice",
+                STAND.position,
+                minutesAgo = 0,
+                isStale = false,
+            )
+        ),
+        viewModel.people.value,
     )
   }
 
   @Test
-  fun volunteers_inTwoTeamsWithAnOldAndARecentPosition_areShownAtTheRecentOne() = runTest {
+  fun people_inTwoTeamsWithAnOldAndARecentPosition_areShownAtTheRecentOne() = runTest {
     teams.addMember(EVENT.id, "stage", "alice")
     share("alice", "bar", TENT.position, minutesAgo = 90)
     share("alice", "stage", STAND.position, minutesAgo = 1)
 
-    val alice = open(volunteerMap()).volunteers.value.single()
+    val alice = open(volunteerMap()).people.value.single()
 
     // Only the newest position counts: the old one in the bar does not hide her.
     assertEquals(STAND.position, alice.position)
@@ -838,7 +900,7 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_olderThanAnHour_haveTheirNameNeverRead() = runTest {
+  fun people_olderThanAnHour_haveTheirNameNeverRead() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 90)
     share("carol", "stage", STAND.position)
     val counting = CountsProfiles(users)
@@ -849,44 +911,44 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_whenReadingIsRefused_areEmptyAndTheMapStillLoads() = runTest {
+  fun people_whenReadingIsRefused_areEmptyAndTheMapStillLoads() = runTest {
     missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
     share("alice", "bar", TENT.position)
     liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
 
     val viewModel = open(volunteerMap())
 
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
     assertEquals(1, viewModel.uiState.value.markers.size)
     assertNull(viewModel.uiState.value.error)
   }
 
   @Test
-  fun volunteers_forAUserWhoManagesNoTeam_readNoPosition() = runTest {
+  fun people_forAUserWhoManagesNoTeam_readNoPosition() = runTest {
     userId = "dave"
     val counting = CountsObservations(liveLocations)
 
-    val volunteers = open(volunteerMap(counting)).volunteers.value
+    val volunteers = open(volunteerMap(counting)).people.value
 
     assertTrue(volunteers.isEmpty())
     assertEquals(0, counting.observations)
   }
 
   @Test
-  fun volunteers_withoutLiveLocations_areEmpty() = runTest {
+  fun people_withoutLiveLocations_areEmpty() = runTest {
     // The organizer's map, which is given no live locations for now.
     share("alice", "bar", TENT.position)
 
-    assertTrue(open(viewModel()).volunteers.value.isEmpty())
+    assertTrue(open(viewModel()).people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_stopBeingFollowedWhenTheMapLeaves() = runTest {
+  fun people_stopBeingFollowedWhenTheMapLeaves() = runTest {
     val counting = CountsObservations(liveLocations)
     val viewModel = volunteerMap(counting)
     val screen =
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-          viewModel.volunteers.collect {}
+          viewModel.people.collect {}
         }
     runCurrent()
     assertEquals(2, counting.active)
@@ -901,23 +963,23 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_whenOneTeamIsRefused_keepShowingTheOtherTeams() = runTest {
+  fun people_whenOneTeamIsRefused_keepShowingTheOtherTeams() = runTest {
     share("alice", "bar", TENT.position)
     share("carol", "stage", STAND.position)
     val refusing =
         FailsTeam(liveLocations, "bar", LiveLocationRepositoryException.PermissionDenied())
     val viewModel = open(volunteerMap(refusing))
-    assertEquals(listOf("alice", "carol"), viewModel.volunteers.value.map { it.userId })
+    assertEquals(listOf("alice", "carol"), viewModel.people.value.map { it.userId })
 
     // The organizer gives the bar to another manager while the map is open.
     refusing.fail()
     runCurrent()
 
-    assertEquals(listOf("carol"), viewModel.volunteers.value.map { it.userId })
+    assertEquals(listOf("carol"), viewModel.people.value.map { it.userId })
   }
 
   @Test
-  fun volunteers_ofARefusedTeam_areTriedAgainOnceAMinute() = runTest {
+  fun people_ofARefusedTeam_areTriedAgainOnceAMinute() = runTest {
     liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
@@ -931,53 +993,53 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_whenTheMapIsOpenedBeforeTheEvent_showUpOnceReadingOpens() = runTest {
+  fun people_whenTheMapIsOpenedBeforeTheEvent_showUpOnceReadingOpens() = runTest {
     share("alice", "bar", TENT.position)
     // Too early: the rules refuse to read the positions until the event starts.
     liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
     val viewModel = open(volunteerMap())
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
 
     liveLocations.failure = null
     advanceTimeBy(MapViewModel.REFUSED_TEAM_RETRY_MILLIS)
     runCurrent()
 
-    assertEquals("alice", viewModel.volunteers.value.single().userId)
+    assertEquals("alice", viewModel.people.value.single().userId)
   }
 
   @Test
-  fun volunteers_duringAFailure_keepTheirLastPositionAndAge() = runTest {
+  fun people_duringAFailure_keepTheirLastPositionAndAge() = runTest {
     share("alice", "bar", TENT.position, minutesAgo = 8)
     val viewModel = open(volunteerMap())
-    assertFalse(viewModel.volunteers.value.single().isStale)
+    assertFalse(viewModel.people.value.single().isStale)
 
     // Offline: the teams can no longer be read, so no position comes.
     teams.failure = IllegalStateException("offline")
     clock.advance(Duration.ofMinutes(3))
     runCurrent()
 
-    val alice = viewModel.volunteers.value.single()
+    val alice = viewModel.people.value.single()
     assertEquals(TENT.position, alice.position)
     assertEquals(11, alice.minutesAgo)
     assertTrue(alice.isStale)
   }
 
   @Test
-  fun volunteers_afterAFailure_comeBackOnTheNextTry() = runTest {
+  fun people_afterAFailure_comeBackOnTheNextTry() = runTest {
     teams.failure = IllegalStateException("offline")
     val viewModel = open(volunteerMap())
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
 
     teams.failure = null
     share("alice", "bar", TENT.position)
     advanceTimeBy(MapViewModel.RETRY_DELAY_MILLIS)
     runCurrent()
 
-    assertEquals("alice", viewModel.volunteers.value.single().userId)
+    assertEquals("alice", viewModel.people.value.single().userId)
   }
 
   @Test
-  fun volunteers_whoLeaveTheTeamWhileTheMapIsOpen_goAfterTheNextRefresh() = runTest {
+  fun people_whoLeaveTheTeamWhileTheMapIsOpen_goAfterTheNextRefresh() = runTest {
     share("alice", "bar", TENT.position)
     val viewModel = open(volunteerMap())
 
@@ -985,50 +1047,50 @@ class MapViewModelTest {
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_whoJoinTheTeamWhileTheMapIsOpen_showUpAfterTheNextRefresh() = runTest {
+  fun people_whoJoinTheTeamWhileTheMapIsOpen_showUpAfterTheNextRefresh() = runTest {
     share("erin", "bar", TENT.position)
     val viewModel = open(volunteerMap())
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
 
     teams.addMember(EVENT.id, "bar", "erin")
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertEquals("erin", viewModel.volunteers.value.single().userId)
+    assertEquals("erin", viewModel.people.value.single().userId)
   }
 
   @Test
-  fun volunteers_ofATeamAssignedWhileTheMapIsOpen_showUpAfterTheNextRefresh() = runTest {
+  fun people_ofATeamAssignedWhileTheMapIsOpen_showUpAfterTheNextRefresh() = runTest {
     share("dave", "parking", STAND.position)
     val viewModel = open(volunteerMap())
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
 
     teams.setManager(EVENT.id, "parking", USER)
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertEquals("dave", viewModel.volunteers.value.single().userId)
+    assertEquals("dave", viewModel.people.value.single().userId)
   }
 
   @Test
-  fun volunteers_ofATeamNoLongerManaged_goAfterTheNextRefresh() = runTest {
+  fun people_ofATeamNoLongerManaged_goAfterTheNextRefresh() = runTest {
     share("carol", "stage", STAND.position)
     val viewModel = open(volunteerMap())
-    assertEquals("carol", viewModel.volunteers.value.single().userId)
+    assertEquals("carol", viewModel.people.value.single().userId)
 
     teams.setManager(EVENT.id, "stage", "someone-else")
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_whenTheTeamsDoNotChange_areNotObservedAgain() = runTest {
+  fun people_whenTheTeamsDoNotChange_areNotObservedAgain() = runTest {
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
     assertEquals(2, counting.observations)
@@ -1042,39 +1104,39 @@ class MapViewModelTest {
   }
 
   @Test
-  fun volunteers_afterLeavingTheMap_areForgotten() = runTest {
+  fun people_afterLeavingTheMap_areForgotten() = runTest {
     share("alice", "bar", TENT.position)
     val viewModel = volunteerMap()
     val screen =
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-          viewModel.volunteers.collect {}
+          viewModel.people.collect {}
         }
     runCurrent()
-    assertEquals(1, viewModel.volunteers.value.size)
+    assertEquals(1, viewModel.people.value.size)
 
     screen.cancel()
     advanceTimeBy(MapViewModel.STOP_TIMEOUT_MILLIS + 1)
 
     // Coming back must not show the old positions and ages before the new read.
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
   }
 
   @Test
-  fun volunteers_whoseNameCouldNotBeRead_getItOnALaterRefresh() = runTest {
+  fun people_whoseNameCouldNotBeRead_getItOnALaterRefresh() = runTest {
     users.failure = UserRepositoryException.Unavailable()
     share("alice", "bar", TENT.position)
     val viewModel = open(volunteerMap())
-    assertNull(viewModel.volunteers.value.single().name)
+    assertNull(viewModel.people.value.single().name)
 
     users.failure = null
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertEquals("Alice", viewModel.volunteers.value.single().name)
+    assertEquals("Alice", viewModel.people.value.single().name)
   }
 
   @Test
-  fun volunteers_anHourAfterTheEventEnds_stopBeingFollowed() = runTest {
+  fun people_anHourAfterTheEventEnds_stopBeingFollowed() = runTest {
     share("alice", "bar", TENT.position)
     val counting = CountsObservations(liveLocations)
     val viewModel = open(volunteerMap(counting))
@@ -1084,44 +1146,49 @@ class MapViewModelTest {
     clock.set(EVENT.endAt + MapViewModel.READABLE_AFTER_END)
     share("alice", "bar", TENT.position)
     runCurrent()
-    assertEquals("alice", viewModel.volunteers.value.single().userId)
+    assertEquals("alice", viewModel.people.value.single().userId)
 
     // Past it, no refusal comes, but the map stops following the positions on its own.
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
-    assertTrue(viewModel.volunteers.value.isEmpty())
+    assertTrue(viewModel.people.value.isEmpty())
     assertEquals(0, counting.active)
   }
 
   @Test
-  fun volunteers_ofAnEventThatNoLongerExists_areNotFollowed() = runTest {
+  fun people_ofAnEventThatNoLongerExists_areNotFollowed() = runTest {
     events.events.clear()
     val counting = CountsObservations(liveLocations)
 
-    assertTrue(open(volunteerMap(counting)).volunteers.value.isEmpty())
+    assertTrue(open(volunteerMap(counting)).people.value.isEmpty())
     assertEquals(0, counting.observations)
   }
 
   @Test
-  fun volunteers_measuredAheadOfOurClock_areJustMeasured() = runTest {
+  fun people_measuredAheadOfOurClock_areJustMeasured() = runTest {
     // The volunteer's phone is 3 minutes ahead of ours.
     share("alice", "bar", TENT.position, minutesAgo = -3)
 
-    val alice = open(volunteerMap()).volunteers.value.single()
+    val alice = open(volunteerMap()).people.value.single()
 
     assertEquals(0, alice.minutesAgo)
     assertFalse(alice.isStale)
   }
 
-  /** Delegates to [repository], counting the team observations started and still running. */
+  /**
+   * Delegates to [repository], counting the team observations started and still running, and
+   * recording the teams observed.
+   */
   private class CountsObservations(private val repository: LiveLocationRepository) :
       LiveLocationRepository by repository {
     var observations = 0
     var active = 0
+    val teamIds = mutableListOf<String>()
 
     override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
         flow {
           observations++
+          teamIds += teamId
           active++
           try {
             emitAll(repository.observeTeamLocations(eventId, teamId))

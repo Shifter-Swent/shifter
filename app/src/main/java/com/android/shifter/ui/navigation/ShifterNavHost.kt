@@ -83,9 +83,10 @@ import com.swent.shifter.ui.location.LiveLocationPublishing
 import com.swent.shifter.ui.location.LocalLocationSharing
 import com.swent.shifter.ui.location.LocationSharingUi
 import com.swent.shifter.ui.location.LocationSharingViewModel
+import com.swent.shifter.ui.map.MapAudienceSource
+import com.swent.shifter.ui.map.MapAudiences
 import com.swent.shifter.ui.map.MapScreen
 import com.swent.shifter.ui.map.MapViewModel
-import com.swent.shifter.ui.map.WatchedTeams
 import com.swent.shifter.ui.membership.MembershipRequestVM
 import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
@@ -522,9 +523,7 @@ private fun ShifterNavGraph(
             currentUserId,
             locationProvider,
             // A manager follows the volunteers of the teams they manage.
-            watchedTeams = { eventId, userId ->
-              repositories.teamRepository.getTeamsManagedBy(eventId, userId)
-            },
+            audience = MapAudiences.manager(repositories.teamRepository),
         )
         chatTab<
             VolunteerTabs.Chat,
@@ -924,8 +923,8 @@ private const val SCHEDULE_SAVED_KEY = "scheduleSaved"
 
 /**
  * Registers the Map [tab] of the event open in the graph [E], showing its missions on a map, the
- * user's position read from [locationProvider], and the volunteers of [watchedTeams] who share
- * their position. Without [watchedTeams], the map shows no volunteer.
+ * user's position read from [locationProvider], and the people of the user's [audience] who share
+ * their position. Without [audience], the map shows nobody.
  */
 private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
     .mapTab(
@@ -935,7 +934,7 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     locationProvider: LocationProvider,
-    watchedTeams: WatchedTeams? = null,
+    audience: MapAudienceSource? = null,
 ) {
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
@@ -951,7 +950,7 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
                       repositories.minuteClock,
                       locationProvider,
                       liveLocations = repositories.liveLocationRepository,
-                      watchedTeams = watchedTeams,
+                      audience = audience,
                       userRepository = repositories.userRepository,
                   )
           )
