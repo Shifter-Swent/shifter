@@ -270,7 +270,7 @@ class SignInViewModelTest {
     signInAda(viewModel)
 
     // The profile is created with the mode chosen, on the next screen.
-    assertTrue(viewModel.uiState.value.needsMode)
+    assertTrue(viewModel.uiState.value.noProfile)
     assertNull(viewModel.uiState.value.signedInAs)
     assertFalse("uid-1" in userRepository.users)
   }
@@ -283,7 +283,7 @@ class SignInViewModelTest {
 
     assertEquals(UserMode.ORGANIZER, userRepository.users.getValue("uid-1").mode)
     assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.signedInAs)
-    assertFalse(viewModel.uiState.value.needsMode)
+    assertFalse(viewModel.uiState.value.noProfile)
   }
 
   @Test
@@ -293,7 +293,7 @@ class SignInViewModelTest {
     signInAda(viewModel)
 
     assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.signedInAs)
-    assertFalse(viewModel.uiState.value.needsMode)
+    assertFalse(viewModel.uiState.value.noProfile)
   }
 
   @Test
