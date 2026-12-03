@@ -1,11 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
-import androidx.compose.foundation.background
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -21,15 +20,26 @@ private val HERE = GeoPosition(46.52, 6.57)
 
 /**
  * A position just shared, one a few minutes old, one greyed out, one hours old, and a volunteer
- * with no name.
+ * with no name, on each map.
  */
-@Preview(showBackground = true, backgroundColor = 0xFF151D27)
+@Preview(
+    name = "Dark",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true,
+    backgroundColor = 0xFF151D27,
+)
+@Preview(
+    name = "Light",
+    uiMode = Configuration.UI_MODE_NIGHT_NO,
+    showBackground = true,
+    backgroundColor = 0xFFEEF2F7,
+)
 @Composable
 private fun VolunteerLabelPreview() {
   val resources = LocalResources.current
   ShifterTheme {
     Column(
-        modifier = Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp),
+        modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       VolunteerLabel(MapMarker("Alice", HERE, "Alice", volunteerAge(resources, 0)), isStale = false)
