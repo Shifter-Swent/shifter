@@ -11,8 +11,8 @@
     <string name="membership_requests_reject">Reject</string>
     <string name="membership_requests_shifts_unfold">Show the shifts</string>
     <string name="membership_requests_shifts_fold">Hide the shifts</string>
-    <string name="membership_requests_shifts_folded">Folded</string>
-    <string name="membership_requests_shifts_unfolded">Unfolded</string>
+    <string name="membership_requests_shifts_collapsed">Collapsed</string>
+    <string name="membership_requests_shifts_expanded">Expanded</string>
     <plurals name="membership_requests_shifts">
         <item quantity="one">%d shift</item>
         <item quantity="other">%d shifts</item>

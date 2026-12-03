@@ -8,6 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -135,12 +138,16 @@ class PeopleScreenTest {
 
     val fold = compose.onNodeWithTag(MembershipRequestsTestTags.shiftsFold("alice"))
     fold.assertTextContains("6 hours").assertTextContains("Fri 3, Sat 4")
+    fold.assert(stateIs("Collapsed")).assert(clickLabelIs("Show the shifts"))
+    fold.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
     compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0)).assertDoesNotExist()
     compose.onNodeWithTag(MembershipRequestsTestTags.shiftsFold("bob")).assertDoesNotExist()
 
     fold.performClick()
 
     fold.assertTextContains("3 shifts")
+    fold.assert(stateIs("Expanded")).assert(clickLabelIs("Hide the shifts"))
+    fold.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
     compose
         .onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0))
         .assertTextContains("Fri 3: 18h – 20h")
@@ -151,11 +158,20 @@ class PeopleScreenTest {
         .assertTextContains("4 hours")
     compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 2)).assertDoesNotExist()
 
-    fold.performClick()
+    // TalkBack folds them back with the collapse action, as with a click.
+    fold.performSemanticsAction(SemanticsActions.Collapse)
 
-    fold.assertTextContains("6 hours")
+    fold.assertTextContains("6 hours").assert(stateIs("Collapsed"))
     compose.onNodeWithTag(MembershipRequestsTestTags.shiftRow("alice", 0)).assertDoesNotExist()
   }
+
+  private fun stateIs(state: String) =
+      SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
+
+  private fun clickLabelIs(label: String) =
+      SemanticsMatcher("has the click label $label") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+      }
 
   @Test
   fun participantsTab_showsTheParticipantsAndReloadsThemOnlyWhenComingBack() {

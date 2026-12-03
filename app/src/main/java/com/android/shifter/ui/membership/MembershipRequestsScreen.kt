@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -253,8 +255,8 @@ private fun ChosenShifts(item: MembershipRequestItemUIState, zone: ZoneId) {
       )
   val state =
       stringResource(
-          if (expanded) R.string.membership_requests_shifts_unfolded
-          else R.string.membership_requests_shifts_folded
+          if (expanded) R.string.membership_requests_shifts_expanded
+          else R.string.membership_requests_shifts_collapsed
       )
   val hours = item.shifts.sumOf { Duration.between(it.startAt, it.endAt).toHours() }.toInt()
   Column(
@@ -272,7 +274,22 @@ private fun ChosenShifts(item: MembershipRequestItemUIState, zone: ZoneId) {
                 .heightIn(min = 48.dp)
                 .clickable(onClickLabel = foldLabel, role = Role.Button) { expanded = !expanded }
                 .padding(horizontal = 12.dp, vertical = 10.dp)
-                .semantics(mergeDescendants = true) { stateDescription = state }
+                // Said as Android says any element that unfolds, with its expand and collapse
+                // actions.
+                .semantics(mergeDescendants = true) {
+                  stateDescription = state
+                  if (expanded) {
+                    collapse(label = foldLabel) {
+                      expanded = false
+                      true
+                    }
+                  } else {
+                    expand(label = foldLabel) {
+                      expanded = true
+                      true
+                    }
+                  }
+                }
                 .testTag(MembershipRequestsTestTags.shiftsFold(userId)),
     ) {
       Icon(
