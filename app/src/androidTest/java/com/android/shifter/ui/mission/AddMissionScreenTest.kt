@@ -589,7 +589,6 @@ class AddMissionScreenTest {
 }
 
 private class RecordingMissionRepository : MissionRepository {
-
   val created = mutableListOf<Mission>()
 
   override suspend fun createMission(mission: Mission): Mission =
