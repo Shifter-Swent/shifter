@@ -39,6 +39,7 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.theme.LocalDarkTheme
 import java.net.URL
 import java.util.Locale
 import kotlin.math.floor
@@ -100,6 +101,11 @@ internal fun photoOpacity(zoom: Float, zooms: ClosedFloatingPointRange<Float>): 
       }
     }
 
+/** The style of the map in the current theme: the dark one or the light one. */
+@Composable
+internal fun mapStyle(): Int =
+    if (LocalDarkTheme.current) R.raw.map_style else R.raw.map_style_light
+
 /**
  * Fetches the swisstopo photo of each tile the map asks for. One provider for every map, so an
  * overlay is never re-added for a new one.
@@ -116,11 +122,11 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * A Google map showing [markers]. It knows nothing about missions or events: the caller maps its
  * own data to [MapMarker]s and decides what a tap does through [onMarkerClick].
  *
- * The map is drawn in the app's dark style. Without [markerContent], each marker is the default
- * pin, whose title and info pop up when tapped; with it, each marker is drawn by [markerContent],
- * anchored by its bottom centre. Either way, a tap centres the camera on the marker, unless
- * [centerOnMarkerClick] is false, which also keeps the default pin's info from popping up, and a
- * [MapMarker.highlighted] marker is drawn above the others.
+ * The map and its markers are drawn in the current theme, dark or light. Without [markerContent],
+ * each marker is the default pin, whose title and info pop up when tapped; with it, each marker is
+ * drawn by [markerContent], anchored by its bottom centre. Either way, a tap centres the camera on
+ * the marker, unless [centerOnMarkerClick] is false, which also keeps the default pin's info from
+ * popping up, and a [MapMarker.highlighted] marker is drawn above the others.
  *
  * [onMapClick] receives the point tapped anywhere but on a marker, which Maps keeps for
  * [onMarkerClick]; it is how a caller lets the user pick a place, as [LocationPicker] does.
@@ -153,10 +159,11 @@ fun ShifterMap(
 ) {
   val context = LocalContext.current
   val hasPhotos = satelliteZooms != null
+  val style = mapStyle()
   val properties =
-      remember(hasPhotos) {
+      remember(hasPhotos, style) {
         MapProperties(
-            mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, R.raw.map_style),
+            mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, style),
             maxZoomPreference =
                 if (hasPhotos) PHOTO_MAX_ZOOM else MapProperties().maxZoomPreference,
         )
@@ -204,9 +211,11 @@ fun ShifterMap(
                 },
             )
           } else {
-            // The content is drawn once into a bitmap, redrawn only when the marker changes.
+            // The content is drawn once into a bitmap, redrawn only when the marker or the theme
+            // changes.
             MarkerComposable(
                 marker,
+                style,
                 state = state,
                 zIndex = zIndex,
                 onClick = {
@@ -221,6 +230,7 @@ fun ShifterMap(
       }
       myPosition?.let {
         MarkerComposable(
+            style,
             state = rememberUpdatedMarkerState(it.toLatLng()),
             contentDescription = myPositionLabel,
             anchor = Offset(0.5f, 0.5f),
@@ -261,7 +271,7 @@ private fun PhotoAttribution(modifier: Modifier) {
   }
 }
 
-/** The user's position on the map: a dot with a light ring, to stand out on the dark style. */
+/** The user's position on the map: a dot with a light ring. */
 @Composable
 internal fun MyPositionDot() {
   Box(

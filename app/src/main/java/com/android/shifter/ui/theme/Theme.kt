@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 
 private val DarkColorScheme =
     darkColorScheme(
@@ -98,13 +99,23 @@ fun ShifterTheme(content: @Composable () -> Unit) {
   ShifterTheme(darkTheme = isSystemInDarkTheme(), content = content)
 }
 
+/**
+ * Whether the current [ShifterTheme] is dark, for what is not a color, such as the style of the
+ * map. It is the theme's, not the phone's: a preview or a part drawn in the dark theme sees `true`.
+ * Outside a [ShifterTheme], `true`, like the dark colors of `LocalShifterColors`.
+ */
+val LocalDarkTheme = staticCompositionLocalOf { true }
+
 /** The app's theme, dark if [darkTheme] and light otherwise, whatever the phone's mode. */
 @Composable
 internal fun ShifterTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
   val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
   val shifterColors = if (darkTheme) DarkShifterColors else LightShifterColors
 
-  CompositionLocalProvider(LocalShifterColors provides shifterColors) {
+  CompositionLocalProvider(
+      LocalShifterColors provides shifterColors,
+      LocalDarkTheme provides darkTheme,
+  ) {
     MaterialTheme(colorScheme = colorScheme, typography = ShifterTypography, content = content)
   }
 }
