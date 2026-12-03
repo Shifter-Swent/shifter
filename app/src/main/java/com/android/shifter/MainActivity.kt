@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableShifterEdgeToEdge()
     notificationTarget = notificationTargetToOpen(intent, savedInstanceState)
-    val repositories = RepositoryProviderFactory.production
+    val repositories = RepositoryProviderFactory.production(this)
     scheduleNotificationWork(this)
     // Firebase restores the previous session synchronously, so a returning user skips sign-in.
     val isSignedIn = repositories.authRepository.currentUser() != null

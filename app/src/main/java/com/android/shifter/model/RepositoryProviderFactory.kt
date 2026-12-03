@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model
 
+import android.content.Context
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -9,7 +10,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.block.FirestoreBlockRepository
+import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
 import com.swent.shifter.model.chat.FirestoreChatRepository
+import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.checkin.FirestoreCheckInRepository
 import com.swent.shifter.model.event.FirestoreEventRepository
 import com.swent.shifter.model.location.FirestoreLiveLocationRepository
@@ -29,30 +32,49 @@ import com.swent.shifter.model.user.UserRepositoryFirestore
  */
 object RepositoryProviderFactory {
 
+  @Volatile private var process: RepositoryProvider? = null
+
   /**
    * The container the production app is built from: one instance for the whole process, created on
-   * first access and backed by the default `Firebase.firestore` and `Firebase.auth`.
+   * first call and backed by the default `Firebase.firestore` and `Firebase.auth`, and by the files
+   * of [context]'s application for what is kept on the phone.
    *
-   * Only `MainActivity` reads it: `ShifterNavHost` takes its [RepositoryProvider] as a required
-   * parameter with no default, so instrumented tests pass `create(FirestoreEmulator.firestore,
-   * AuthEmulator.auth)` and cannot reach production by forgetting it. Tests that launch
-   * `MainActivity` itself must initialize the emulator instances before the activity starts.
-   * Otherwise this one initializes the shared Firestore instance against the production backend,
-   * and every later `useEmulator` call in the same process throws. The notification worker reads it
-   * too, every 15 minutes once `MainActivity` has scheduled it: on an AVD kept between two local
-   * runs, a run due at the start of the process can read it before the tests point it at the
-   * emulators.
+   * Only `MainActivity`, `DeviceNotifications` and the notification worker read it:
+   * `ShifterNavHost` takes its [RepositoryProvider] as a required parameter with no default, so
+   * instrumented tests pass `create(FirestoreEmulator.firestore, AuthEmulator.auth,
+   * TestReadMarkers.freshRepository())` and cannot reach production by forgetting it, nor the read
+   * markers of the app. Tests that launch `MainActivity` itself must initialize the emulator
+   * instances before the activity starts. Otherwise this one initializes the shared Firestore
+   * instance against the production backend, and every later `useEmulator` call in the same process
+   * throws. The notification worker reads it too, every 15 minutes once `MainActivity` has
+   * scheduled it: on an AVD kept between two local runs, a run due at the start of the process can
+   * read it before the tests point it at the emulators.
    */
-  val production: RepositoryProvider by lazy { create(Firebase.firestore, Firebase.auth) }
+  fun production(context: Context): RepositoryProvider =
+      process
+          ?: synchronized(this) {
+            process
+                ?: create(
+                        Firebase.firestore,
+                        Firebase.auth,
+                        DataStoreReadMarkerRepository.of(context),
+                    )
+                    .also { process = it }
+          }
 
   /**
    * Builds a provider in which every Firestore repository shares [firestore], which is what lets a
    * batch or a transaction span two of them, and the authentication repository uses [auth].
    *
    * Both are parameters rather than read from `Firebase`, so a test can point the whole container
-   * at the emulators.
+   * at the emulators. [readMarkerRepository] is kept on the phone, not in Firebase, so it is given
+   * as it is: the app passes [DataStoreReadMarkerRepository.of].
    */
-  fun create(firestore: FirebaseFirestore, auth: FirebaseAuth): RepositoryProvider =
+  fun create(
+      firestore: FirebaseFirestore,
+      auth: FirebaseAuth,
+      readMarkerRepository: ReadMarkerRepository,
+  ): RepositoryProvider =
       RepositoryProvider(
           authRepository = AuthRepositoryFirebase(auth),
           eventRepository = FirestoreEventRepository(firestore),
@@ -67,5 +89,6 @@ object RepositoryProviderFactory {
           shiftRepository = FirestoreShiftRepository(firestore),
           blockRepository = FirestoreBlockRepository(firestore, auth),
           reportRepository = FirestoreReportRepository(firestore, auth),
+          readMarkerRepository = readMarkerRepository,
       )
 }

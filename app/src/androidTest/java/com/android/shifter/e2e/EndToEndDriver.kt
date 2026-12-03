@@ -29,6 +29,7 @@ import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.RepositoryProviderFactory
+import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
@@ -67,7 +68,11 @@ class EndToEndDriver(
 
   /** The production repositories, on the emulators, which the tests also read Firestore with. */
   val repositories =
-      RepositoryProviderFactory.create(FirestoreEmulator.firestore, AuthEmulator.auth)
+      RepositoryProviderFactory.create(
+          FirestoreEmulator.firestore,
+          AuthEmulator.auth,
+          TestReadMarkers.freshRepository(),
+      )
 
   val context: Context
     get() = InstrumentationRegistry.getInstrumentation().targetContext
