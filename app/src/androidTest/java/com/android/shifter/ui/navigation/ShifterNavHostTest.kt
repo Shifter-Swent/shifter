@@ -2662,7 +2662,7 @@ class ShifterNavHostTest {
     const val PUBLISH_TIMEOUT_MILLIS = 30_000L
 
     /** How the indicator describes a position the emulator confirmed. */
-    const val SHARED_DESCRIPTION = "Location shared with your manager"
+    const val SHARED_DESCRIPTION = "Location shared with your team"
 
     const val COORDINATE_TOLERANCE = 1e-9
 

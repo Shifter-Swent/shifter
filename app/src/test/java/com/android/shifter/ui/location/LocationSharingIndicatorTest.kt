@@ -83,7 +83,7 @@ class LocationSharingIndicatorTest {
       }
     }
     mapOf(
-            SHARED to "Location shared with your manager",
+            SHARED to "Location shared with your team",
             WAITING to "Waiting to share your position",
             REFUSED to "Position not accepted",
             NO_LOCATION_ACCESS to "Location access is off",
