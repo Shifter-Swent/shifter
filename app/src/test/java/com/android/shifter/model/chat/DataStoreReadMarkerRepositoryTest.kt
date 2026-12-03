@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -100,6 +101,18 @@ class DataStoreReadMarkerRepositoryTest {
     assertEquals(listOf(null, NOON), values)
   }
 
+  /** Only a file that cannot be read is retried: any other error is a bug, so it goes through. */
+  @Test
+  fun lastRead_withAnotherError_fails() = runTest {
+    val failingOnce = FailingOnceDataStore(dataStore, IllegalStateException("Not a read error"))
+
+    val error = runCatching {
+      DataStoreReadMarkerRepository(failingOnce).lastRead(ALICE, TEAM).first()
+    }.exceptionOrNull()
+
+    assertTrue(error is IllegalStateException)
+  }
+
   /** One edit reads and writes at once, so two calls at the same time cannot move a marker back. */
   @Test
   fun markRead_calledAtTheSameTime_neverMovesBack() = runTest {
@@ -166,15 +179,20 @@ class DataStoreReadMarkerRepositoryTest {
     assertNull(repository.lastRead("alice", ChatChannelId.Team("e/general", "x")).first())
   }
 
-  /** A [DataStore] whose first read fails as a file that cannot be read, then reads [store]. */
-  private class FailingOnceDataStore(private val store: DataStore<Preferences>) :
-      DataStore<Preferences> {
+  /**
+   * A [DataStore] whose first read fails with [error], by default as a file that cannot be read,
+   * then reads [store].
+   */
+  private class FailingOnceDataStore(
+      private val store: DataStore<Preferences>,
+      private val error: Throwable = IOException("The file cannot be read"),
+  ) : DataStore<Preferences> {
     private var failed = false
 
     override val data: Flow<Preferences> = flow {
       if (!failed) {
         failed = true
-        throw IOException("The file cannot be read")
+        throw error
       }
       emitAll(store.data)
     }
