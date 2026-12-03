@@ -4,36 +4,49 @@ package com.swent.shifter.ui.map
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.UrlTileProvider
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerComposable
+import com.google.maps.android.compose.TileOverlay
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
+import java.net.URL
+import java.util.Locale
+import kotlin.math.floor
 
 object ShifterMapTestTags {
   const val MAP = "ShifterMap"
   const val MY_POSITION = "ShifterMapMyPosition"
+  const val PHOTO_ATTRIBUTION = "ShifterMapPhotoAttribution"
 }
 
 /** EPFL, Lausanne: where the map opens when the caller doesn't move the camera. */
@@ -57,6 +70,45 @@ private const val HIGHLIGHTED_Z_INDEX = 1f
 /** Keeps the user's position above every mission, so it stays visible when they are at one. */
 private const val MY_POSITION_Z_INDEX = 2f
 
+/**
+ * The aerial photos of swisstopo (SWISSIMAGE, open data), as Web Mercator tiles: the zoom, then the
+ * column and the row. Outside Switzerland there are none, and the plan shows through.
+ */
+private const val SWISSIMAGE_TILE_URL =
+    "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/%d/%d/%d.jpeg"
+
+/** The size of a swisstopo tile, in pixels. */
+private const val PHOTO_TILE_SIZE = 256
+
+/** The closest zoom swisstopo has photos for: the map does not zoom past it while they show. */
+private const val PHOTO_MAX_ZOOM = 20f
+
+/** How many steps the photo fades in by over its zooms, so the overlay is redrawn only per step. */
+private const val PHOTO_OPACITY_STEPS = 8
+
+/**
+ * How opaque the aerial photo is at [zoom] over the plan, in [PHOTO_OPACITY_STEPS] steps: hidden
+ * until the first step past the start of [zooms], whole from its end on, and fading in between.
+ */
+internal fun photoOpacity(zoom: Float, zooms: ClosedFloatingPointRange<Float>): Float =
+    when {
+      zoom <= zooms.start -> 0f
+      zoom >= zooms.endInclusive -> 1f
+      else -> {
+        val fraction = (zoom - zooms.start) / (zooms.endInclusive - zooms.start)
+        floor(fraction * PHOTO_OPACITY_STEPS) / PHOTO_OPACITY_STEPS
+      }
+    }
+
+/** Fetches the swisstopo photo of each tile the map asks for. */
+private class SwissimageTileProvider : UrlTileProvider(PHOTO_TILE_SIZE, PHOTO_TILE_SIZE) {
+  override fun getTileUrl(x: Int, y: Int, zoom: Int): URL =
+      URL(String.format(Locale.ROOT, SWISSIMAGE_TILE_URL, zoom, x, y))
+}
+
+/** One provider for every map, so an overlay is never re-added for a new one. */
+private val PHOTO_TILES = SwissimageTileProvider()
+
 /** The callers draw their own controls, such as a recenter button, over the map. */
 private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false)
 
@@ -76,6 +128,12 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * no Maps key, although it keeps taking taps: a caller reading taps waits for it.
  *
  * [myPosition] is the user's position, drawn as a dot above the markers; a tap on it does nothing.
+ *
+ * With [satelliteZooms], the aerial photos of swisstopo fade in over the plan as the camera zooms
+ * across that range, under every marker, and are whole above it; the "© swisstopo" attribution then
+ * shows in the top end corner, below [contentPadding]. Where there is no photo, outside Switzerland
+ * or offline, the plan shows through. While they can show, the map zooms no closer than the photos
+ * go.
  */
 @Composable
 fun ShifterMap(
@@ -91,64 +149,115 @@ fun ShifterMap(
     onMapLoaded: (() -> Unit)? = null,
     centerOnMarkerClick: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(),
+    satelliteZooms: ClosedFloatingPointRange<Float>? = null,
 ) {
   val context = LocalContext.current
-  val properties = remember {
-    MapProperties(mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, R.raw.map_style))
-  }
+  val hasPhotos = satelliteZooms != null
+  val properties =
+      remember(hasPhotos) {
+        MapProperties(
+            mapStyleOptions = MapStyleOptions.loadRawResourceStyle(context, R.raw.map_style),
+            maxZoomPreference =
+                if (hasPhotos) PHOTO_MAX_ZOOM else MapProperties().maxZoomPreference,
+        )
+      }
+  // Read through a derived state, so a zoom recomposes the map only when the photo changes step.
+  val opacity by
+      remember(satelliteZooms, cameraPositionState) {
+        derivedStateOf {
+          satelliteZooms?.let { photoOpacity(cameraPositionState.position.zoom, it) } ?: 0f
+        }
+      }
   val myPositionLabel = stringResource(R.string.map_my_position)
-  GoogleMap(
-      modifier = modifier.testTag(ShifterMapTestTags.MAP),
-      cameraPositionState = cameraPositionState,
-      properties = properties,
-      uiSettings = UI_SETTINGS,
-      contentPadding = contentPadding,
-      onMapClick = { onMapClick?.invoke(it.toGeoPosition()) },
-      onMapLoaded = onMapLoaded,
-  ) {
-    markers.forEach { marker ->
-      // Keyed so each marker keeps its own state when the list changes.
-      key(marker.id) {
-        val state = rememberUpdatedMarkerState(marker.position.toLatLng())
-        val zIndex = if (marker.highlighted) HIGHLIGHTED_Z_INDEX else 0f
-        if (markerContent == null) {
-          Marker(
-              state = state,
-              title = marker.title,
-              snippet = marker.info,
-              zIndex = zIndex,
-              onClick = {
-                onMarkerClick(marker)
-                !centerOnMarkerClick
-              },
-          )
-        } else {
-          // The content is drawn once into a bitmap, redrawn only when the marker changes.
-          MarkerComposable(
-              marker,
-              state = state,
-              zIndex = zIndex,
-              onClick = {
-                onMarkerClick(marker)
-                !centerOnMarkerClick
-              },
-          ) {
-            markerContent(marker)
+  Box(modifier = modifier.testTag(ShifterMapTestTags.MAP)) {
+    GoogleMap(
+        modifier = Modifier.matchParentSize(),
+        cameraPositionState = cameraPositionState,
+        properties = properties,
+        uiSettings = UI_SETTINGS,
+        contentPadding = contentPadding,
+        onMapClick = { onMapClick?.invoke(it.toGeoPosition()) },
+        onMapLoaded = onMapLoaded,
+    ) {
+      // Markers are always drawn above a tile overlay. Hidden, it fetches no tile.
+      if (satelliteZooms != null) {
+        TileOverlay(
+            tileProvider = PHOTO_TILES,
+            transparency = 1f - opacity,
+            visible = opacity > 0f,
+        )
+      }
+      markers.forEach { marker ->
+        // Keyed so each marker keeps its own state when the list changes.
+        key(marker.id) {
+          val state = rememberUpdatedMarkerState(marker.position.toLatLng())
+          val zIndex = if (marker.highlighted) HIGHLIGHTED_Z_INDEX else 0f
+          if (markerContent == null) {
+            Marker(
+                state = state,
+                title = marker.title,
+                snippet = marker.info,
+                zIndex = zIndex,
+                onClick = {
+                  onMarkerClick(marker)
+                  !centerOnMarkerClick
+                },
+            )
+          } else {
+            // The content is drawn once into a bitmap, redrawn only when the marker changes.
+            MarkerComposable(
+                marker,
+                state = state,
+                zIndex = zIndex,
+                onClick = {
+                  onMarkerClick(marker)
+                  !centerOnMarkerClick
+                },
+            ) {
+              markerContent(marker)
+            }
           }
         }
       }
-    }
-    myPosition?.let {
-      MarkerComposable(
-          state = rememberUpdatedMarkerState(it.toLatLng()),
-          contentDescription = myPositionLabel,
-          anchor = Offset(0.5f, 0.5f),
-          zIndex = MY_POSITION_Z_INDEX,
-          onClick = { true },
-      ) {
-        MyPositionDot()
+      myPosition?.let {
+        MarkerComposable(
+            state = rememberUpdatedMarkerState(it.toLatLng()),
+            contentDescription = myPositionLabel,
+            anchor = Offset(0.5f, 0.5f),
+            zIndex = MY_POSITION_Z_INDEX,
+            onClick = { true },
+        ) {
+          MyPositionDot()
+        }
       }
     }
+    if (opacity > 0f) {
+      PhotoAttribution(
+          Modifier.align(Alignment.TopEnd)
+              .padding(
+                  top = contentPadding.calculateTopPadding(),
+                  end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+              )
+              .padding(8.dp)
+      )
+    }
+  }
+}
+
+/** The source of the aerial photos, which swisstopo's terms of use ask to show with them. */
+@Composable
+private fun PhotoAttribution(modifier: Modifier) {
+  Surface(
+      modifier = modifier.testTag(ShifterMapTestTags.PHOTO_ATTRIBUTION),
+      shape = MaterialTheme.shapes.extraSmall,
+      color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f),
+  ) {
+    Text(
+        text = stringResource(R.string.map_photo_attribution),
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
   }
 }
 

@@ -12,6 +12,8 @@
     <string name="map_error_unexpected">The map could not be loaded.</string>
     <string name="map_retry">Retry</string>
     <string name="map_close">Close</string>
+    <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
+    <string name="map_photo_attribution" translatable="false">© swisstopo</string>
     <!-- The location gate over the map: short, so the message fits beside its button. -->
     <string name="map_location_not_requested">Allow the location to see where you are.</string>
     <string name="map_location_denied">Location denied: the map cannot show you.</string>
