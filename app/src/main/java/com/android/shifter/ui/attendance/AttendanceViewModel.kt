@@ -17,24 +17,22 @@ import com.swent.shifter.model.checkin.checkInWindow
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
-import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
-import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.overview.LISTS_OFFLINE_GRACE_MILLIS
+import com.swent.shifter.ui.overview.LISTS_RETRY_DELAY_MILLIS
+import com.swent.shifter.ui.overview.followEventLists
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -309,72 +307,24 @@ class AttendanceViewModel(
   }
 
   /**
-   * Shows the teams and missions each time either changes. A failure before the first lists shows
-   * the error and its Retry. A later one keeps the lists shown: a lost connection with the offline
-   * notice, following them again after [RETRY_DELAY_MILLIS]; any other failure, such as access lost
-   * or a malformed document, with the error and its Retry, as following again would fail the same
-   * way.
+   * Shows the teams and missions each time either changes, as [followEventLists] says: the error
+   * and its Retry before the first lists, or after a failure that following again would not lift;
+   * the offline notice while they come from the cache, or the connection is lost.
    */
   private suspend fun follow(isOrganizer: Boolean) {
     // The names read by this following, by user id: the first lists read every name again, later
     // changes only those of the people newly assigned.
     val names = mutableMapOf<String, String?>()
-    while (true) {
-      try {
-        coroutineScope {
-          var offlineNotice: Job? = null
-          combine(
-                  teamRepository.observeTeamsByEvent(eventId),
-                  missionRepository.observeMissionsByEvent(eventId),
-                  ::Pair,
-              )
-              .collect { (teams, missions) ->
-                show(isOrganizer, teams, missions, names)
-                offlineNotice?.cancel()
-                offlineNotice = noticeIfCached(teams, missions)
-              }
-        }
-        // Lists that end, which a listener never does, stay as they were last shown.
-        return
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        // Still loading: nothing was shown, so the error and its Retry take the place of the lists.
-        if (_uiState.value.isLoading) {
-          _uiState.update { it.copy(isLoading = false, loadFailed = true) }
-          return
-        }
-        if (!e.isLostConnection()) {
-          _uiState.update { it.copy(loadFailed = true, offline = false) }
-          return
-        }
-        _uiState.update { it.copy(offline = true) }
-        delay(RETRY_DELAY_MILLIS)
-      }
-    }
-  }
-
-  /** Whether this failure of the lists followed only says the connection was lost. */
-  private fun Exception.isLostConnection() =
-      this is TeamRepositoryException.Unavailable || this is MissionRepositoryException.Unavailable
-
-  /**
-   * Says the lists are offline once they have come from the cache for [OFFLINE_GRACE_MILLIS], and
-   * clears it at once when they come from the backend. Online, the cache answers first for a moment
-   * on every opening: the notice would flash each time without the delay.
-   */
-  private fun CoroutineScope.noticeIfCached(
-      teams: Synced<List<Team>>,
-      missions: Synced<List<Mission>>,
-  ): Job? {
-    if (!teams.fromCache && !missions.fromCache) {
-      _uiState.update { it.copy(offline = false) }
-      return null
-    }
-    return launch {
-      delay(OFFLINE_GRACE_MILLIS)
-      _uiState.update { it.copy(offline = true) }
-    }
+    followEventLists(
+        teams = { teamRepository.observeTeamsByEvent(eventId) },
+        missions = { missionRepository.observeMissionsByEvent(eventId) },
+        listsShown = { !_uiState.value.isLoading },
+        show = { teams, missions -> show(isOrganizer, teams, missions, names) },
+        sayOffline = { offline -> _uiState.update { it.copy(offline = offline) } },
+        fail = {
+          _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
+        },
+    )
   }
 
   /**
@@ -718,12 +668,12 @@ class AttendanceViewModel(
      * How long the teams and missions may come from the phone's cache before the screen says it is
      * offline, as the organizer's Overview waits.
      */
-    const val OFFLINE_GRACE_MILLIS = 2_000L
+    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
 
     /**
      * How long to wait before following the teams and missions again after the connection drops.
      */
-    const val RETRY_DELAY_MILLIS = 10_000L
+    const val RETRY_DELAY_MILLIS = LISTS_RETRY_DELAY_MILLIS
 
     /** Builds the factory for `viewModel(factory = ...)`, as this ViewModel takes arguments. */
     fun factory(
