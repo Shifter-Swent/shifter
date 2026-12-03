@@ -17,7 +17,6 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.isCompleted
-import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserRepository
@@ -125,23 +124,17 @@ data class MapUiState(
 }
 
 /**
- * Which teams' volunteers the map shows to the signed-in user: the teams they manage, and later
- * every team of the event for its organizer. The map only follows the positions of these teams.
- */
-fun interface WatchedTeams {
-  suspend fun of(eventId: String, userId: String): List<Team>
-}
-
-/**
- * A volunteer of a watched team who shares their position, as the map shows them.
+ * A person of the map's audience who shares their position, as the map shows them.
  *
+ * @property role their role in the audience.
  * @property name their display name, or null when it is unknown: the screen shows a generic one.
  * @property minutesAgo how long ago [position] was measured, in whole minutes.
- * @property isStale whether [position] is older than [MapViewModel.STALE_AFTER]: the volunteer may
+ * @property isStale whether [position] is older than [MapViewModel.STALE_AFTER]: the person may
  *   have moved since, so the screen greys it out.
  */
-data class VolunteerPin(
+data class MapPerson(
     val userId: String,
+    val role: PersonRole,
     val name: String?,
     val position: GeoPosition,
     val minutesAgo: Long,
@@ -152,9 +145,9 @@ data class VolunteerPin(
  * Loads the event [eventId] and puts its missions on the map. Missions with no location have no
  * place on it and are left out.
  *
- * With [liveLocations] and [watchedTeams], it also follows the volunteers of the watched teams who
- * share their position, in [volunteers]. Without them, as on the organizer's map for now, it shows
- * no volunteer.
+ * With [liveLocations] and [audience], it also follows the people of the user's [MapAudience] who
+ * share their position, in [people]. Without them, as on the organizer's map for now, it shows
+ * nobody.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  * @param clock gives, each minute, the phase of each mission and how old a position is; replaceable
@@ -162,7 +155,7 @@ data class VolunteerPin(
  * @param zone the time zone the mission hours are shown in, replaceable in tests.
  * @param locationProvider gives the user's position to show on the map, and the [locationStatus]
  *   the screen asks for until it is granted.
- * @param userRepository reads the volunteers' names; without it, every name is unknown.
+ * @param userRepository reads the people's names; without it, every name is unknown.
  */
 class MapViewModel(
     private val eventId: String,
@@ -173,7 +166,7 @@ class MapViewModel(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val locationProvider: LocationProvider,
     private val liveLocations: LiveLocationRepository? = null,
-    private val watchedTeams: WatchedTeams? = null,
+    private val audience: MapAudienceSource? = null,
     private val userRepository: UserRepository? = null,
 ) : ViewModel() {
 
@@ -210,25 +203,25 @@ class MapViewModel(
           )
 
   /**
-   * The volunteers of the watched teams who share their position, followed live while the map is on
+   * The people of the user's audience who share their position, followed live while the map is on
    * screen, their age refreshed every minute even when no new position arrives. A position older
-   * than [HIDDEN_AFTER] is left out, so a volunteer who stopped sharing or left goes from the map
-   * on their own, and shows up again with their next position.
+   * than [HIDDEN_AFTER] is left out, so a person who stopped sharing or left goes from the map on
+   * their own, and shows up again with their next position.
    *
-   * Only the current members of a team are shown: the rules let a position stay readable for a
-   * while after its volunteer left the team. The teams are read again every minute, so a volunteer
-   * who joins or leaves, or a team the user starts or stops managing, shows up or goes within a
-   * minute. A volunteer in several watched teams is shown once, at their latest position.
+   * Only the people of the audience are shown: the rules let a position stay readable for a while
+   * after its volunteer left the team. The audience is read again every minute, so a volunteer who
+   * joins or leaves, or a team the user starts or stops managing, shows up or goes within a minute.
+   * A person whose position is read in several channels is shown once, at their latest position.
    *
-   * A team that cannot be read just has nobody to show, and is tried again every minute: reading
-   * only opens with the event, so a map opened early shows the volunteers once it starts.
+   * A channel that cannot be read just has nobody to show, and is tried again every minute: reading
+   * only opens with the event, so a map opened early shows the people once it starts.
    * [READABLE_AFTER_END] after the event's end, nothing is followed any more, without waiting for a
    * refusal that may never come. Any other failure keeps the last positions, which keep ageing
    * until they are greyed out, then left out, and is retried every [RETRY_DELAY_MILLIS]. Once the
    * map is left, the list is cleared, so coming back never shows old positions.
    */
-  val volunteers: StateFlow<List<VolunteerPin>> =
-      volunteerPins()
+  val people: StateFlow<List<MapPerson>> =
+      peoplePins()
           .stateIn(
               viewModelScope,
               SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
@@ -394,27 +387,27 @@ class MapViewModel(
           }
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private fun volunteerPins(): Flow<List<VolunteerPin>> {
+  private fun peoplePins(): Flow<List<MapPerson>> {
     val repository = liveLocations ?: return flowOf(emptyList())
-    val teamsToWatch = watchedTeams ?: return flowOf(emptyList())
-    // The teams are read again every minute, and their positions observed again only when they
+    val source = audience ?: return flowOf(emptyList())
+    // The audience is read again every minute, and its positions observed again only when it
     // changed, such as a volunteer who joined or left, or a team the user started or stopped
     // managing.
     val locations = flow {
       val userId = currentUserId()
-      // An open listener is only refused on the next change of the team's positions, which may
-      // never come once the event is over: past the end of reading, no team is watched any more.
+      // An open listener is only refused on the next change of a channel's positions, which may
+      // never come once the event is over: past the end of reading, nobody is followed any more.
       val readableUntil = eventRepository.getEvent(eventId)?.endAt?.plus(READABLE_AFTER_END)
-      if (userId == null || readableUntil == null) emit(emptyList<Team>())
+      if (userId == null || readableUntil == null) emit(MapAudience())
       else
           emitAll(
               clock.ticks.map { now ->
-                if (now > readableUntil) emptyList() else teamsToWatch.of(eventId, userId)
+                if (now > readableUntil) MapAudience() else source.of(eventId, userId)
               }
           )
     }
         .distinctUntilChanged()
-        .flatMapLatest { teams -> latestLocations(repository, teams) }
+        .flatMapLatest { followed -> latestLocations(repository, followed) }
         // Offline or any other failure: no position comes meanwhile, so the last ones stay on
         // the map and keep ageing until they are greyed out, then left out, while the read is
         // tried again.
@@ -424,43 +417,55 @@ class MapViewModel(
           retry
         }
     return flow {
-      // Read once per volunteer; a failed read is not kept, so it is tried again later.
+      // Read once per person; a failed read is not kept, so it is tried again later.
       val names = mutableMapOf<String, String?>()
       emitAll(
           // Each minute, so an age grows without a new position.
           combine(locations, clock.ticks) { latest, now -> latest to now }
               .map { (latest, now) ->
-                // Left out before the names, so a hidden volunteer's name is never read.
-                val shown = latest.filter { it.ageAt(now) <= HIDDEN_AFTER }
-                val unknown = shown.map { it.userId }.filter { it !in names }
+                // Left out before the names, so a hidden person's name is never read.
+                val shown = latest.filter { (location, _) -> location.ageAt(now) <= HIDDEN_AFTER }
+                val unknown = shown.map { (location, _) -> location.userId }.filter { it !in names }
                 if (unknown.isNotEmpty() && userRepository != null) {
                   names += userRepository.displayNames(unknown)
                 }
-                shown.map { it.toPin(names[it.userId], now) }.sortedBy { it.userId }
+                shown
+                    .map { (location, role) ->
+                      location.toPerson(role, names[location.userId], now)
+                    }
+                    .sortedBy { it.userId }
               }
       )
     }
   }
 
   /**
-   * The latest position of each current member of [teams] who shares it: a volunteer in several of
-   * them is kept once, at their latest position.
+   * The latest position of each person of [followed] who shares it, with their role, read in the
+   * channels where the audience takes it: a person read in several of them is kept once, at their
+   * latest position.
    */
   private fun latestLocations(
       repository: LiveLocationRepository,
-      teams: List<Team>,
-  ): Flow<List<LiveLocation>> {
-    if (teams.isEmpty()) return flowOf(emptyList())
+      followed: MapAudience,
+  ): Flow<List<Pair<LiveLocation, PersonRole>>> {
+    if (followed.channels.isEmpty()) return flowOf(emptyList())
     return combine(
-        teams.map { team ->
+        followed.channels.map { (teamId, readHere) ->
           repository
-              .observeTeamLocations(eventId, team.id)
-              .map { locations -> locations.filter { it.userId in team.memberIds } }
-              // A team that cannot be read, before the event or once the user is out of it, just
-              // has nobody to show: the other teams keep working. It is tried again after
-              // [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock, since reading
-              // only opens with the event; a team no longer managed stops being tried
-              // at the next read of the teams, and every team once the event is over.
+              .observeTeamLocations(eventId, teamId)
+              .map { locations ->
+                locations.mapNotNull { location ->
+                  followed.people[location.userId]
+                      ?.takeIf { location.userId in readHere }
+                      ?.let { role -> location to role }
+                }
+              }
+              // A channel that cannot be read, before the event or once the user no longer manages
+              // its team, just has nobody to show: the other channels keep working. It is tried
+              // again
+              // after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock, since
+              // reading only opens with the event; a channel no longer in the audience stops being
+              // tried at its next read, and every channel once the event is over.
               .retryWhen { cause, _ ->
                 val refused = cause is LiveLocationRepositoryException.PermissionDenied
                 if (refused) {
@@ -473,8 +478,8 @@ class MapViewModel(
     ) { lists ->
       lists
           .flatMap { it }
-          .groupBy { it.userId }
-          .map { (_, locations) -> locations.maxBy { it.measuredAt } }
+          .groupBy { (location, _) -> location.userId }
+          .map { (_, located) -> located.maxBy { (location, _) -> location.measuredAt } }
     }
   }
 
@@ -483,9 +488,9 @@ class MapViewModel(
       // A device clock ahead of ours could make the age negative: it is shown as just measured.
       Duration.between(measuredAt, now).coerceAtLeast(Duration.ZERO)
 
-  private fun LiveLocation.toPin(name: String?, now: Instant): VolunteerPin {
+  private fun LiveLocation.toPerson(role: PersonRole, name: String?, now: Instant): MapPerson {
     val age = ageAt(now)
-    return VolunteerPin(userId, name, position, age.toMinutes(), isStale = age > STALE_AFTER)
+    return MapPerson(userId, role, name, position, age.toMinutes(), isStale = age > STALE_AFTER)
   }
 
   /** The marker of this mission, titled with its name and its hours, or null with no location. */
@@ -504,11 +509,11 @@ class MapViewModel(
     /** Keeps the positions coming across a configuration change, not in the background. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
 
-    /** How old a volunteer's position may be before the map greys it out. */
+    /** How old a person's position may be before the map greys it out. */
     val STALE_AFTER: Duration = Duration.ofMinutes(10)
 
     /**
-     * How old a volunteer's position may be before the map leaves it out: they stopped sharing or
+     * How old a person's position may be before the map leaves it out: they stopped sharing or
      * left, so it no longer says where they are, and a busy map would fill with such positions.
      */
     val HIDDEN_AFTER: Duration = Duration.ofHours(1)
@@ -527,7 +532,7 @@ class MapViewModel(
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments. Without [liveLocations] and [watchedTeams], the map shows no volunteer.
+     * arguments. Without [liveLocations] and [audience], the map shows nobody.
      */
     fun factory( // NOSONAR: mirrors the constructor, which S107 exempts
         eventId: String,
@@ -537,7 +542,7 @@ class MapViewModel(
         clock: MinuteClock,
         locationProvider: LocationProvider,
         liveLocations: LiveLocationRepository? = null,
-        watchedTeams: WatchedTeams? = null,
+        audience: MapAudienceSource? = null,
         userRepository: UserRepository? = null,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
@@ -549,7 +554,7 @@ class MapViewModel(
             clock,
             locationProvider = locationProvider,
             liveLocations = liveLocations,
-            watchedTeams = watchedTeams,
+            audience = audience,
             userRepository = userRepository,
         )
       }

@@ -110,8 +110,8 @@ fun MapScreen(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   // With the lifecycle, so the GPS stops when the app goes to the background.
   val myPosition by viewModel.myPosition.collectAsStateWithLifecycle()
-  // Stops following the volunteers' positions while the app is in the background.
-  val volunteers by viewModel.volunteers.collectAsStateWithLifecycle()
+  // Stops following the people's positions while the app is in the background.
+  val people by viewModel.people.collectAsStateWithLifecycle()
   val locationStatus by viewModel.locationStatus.collectAsStateWithLifecycle()
   MapContent(
       uiState = uiState,
@@ -120,7 +120,7 @@ fun MapScreen(
       onRetry = viewModel::load,
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
-      volunteers = volunteers,
+      people = people,
       locationStatus = locationStatus,
       onRefreshLocation = viewModel::refreshLocation,
       contentPadding = contentPadding,
@@ -134,8 +134,8 @@ fun MapScreen(
  *   shows neither.
  * @param onFocusShown called once the camera was sent to [MapUiState.focus]; the move itself may
  *   wait for the map to be ready.
- * @param volunteers the volunteers of the manager's teams who share their position, drawn apart
- *   from the missions. A tap on one only centres the map on them.
+ * @param people the people of the user's map audience who share their position, drawn apart from
+ *   the missions. A tap on one only centres the map on them.
  * @param locationStatus whether the user's position can be read: until it is
  *   [LocationStatus.GRANTED], a compact [LocationPermissionGate] over the top of the map asks for
  *   it, and the map's own controls move below it. Null, for a map that locates nobody, asks for
@@ -154,7 +154,7 @@ fun MapContent(
     onRetry: () -> Unit,
     onFocusShown: () -> Unit = {},
     myPosition: GeoPosition? = null,
-    volunteers: List<VolunteerPin> = emptyList(),
+    people: List<MapPerson> = emptyList(),
     locationStatus: LocationStatus? = null,
     onRefreshLocation: () -> Unit = {},
     cameraPositionState: CameraPositionState = rememberCameraPositionState {
@@ -212,11 +212,11 @@ fun MapContent(
         }
       }
       val resources = LocalResources.current
-      // Each volunteer's marker, with whether their position is stale, rebuilt only when the
-      // volunteers change. The age is part of the marker, so its drawing is redone when it changes.
-      val volunteerMarkers =
-          remember(volunteers, resources) {
-            volunteers.associate {
+      // Each person's marker, with whether their position is stale, rebuilt only when the people
+      // change. The age is part of the marker, so its drawing is redone when it changes.
+      val personMarkers =
+          remember(people, resources) {
+            people.associate {
               MapMarker(
                   id = VOLUNTEER_MARKER_PREFIX + it.userId,
                   position = it.position,
@@ -237,15 +237,15 @@ fun MapContent(
                 } else {
                   it
                 }
-              } + volunteerMarkers.keys,
-          onMarkerClick = { if (it !in volunteerMarkers) onMarkerClick(it) },
+              } + personMarkers.keys,
+          onMarkerClick = { if (it !in personMarkers) onMarkerClick(it) },
           modifier = Modifier.fillMaxSize(),
           myPosition = myPosition,
           cameraPositionState = cameraPositionState,
           contentPadding =
               PaddingValues(top = if (showGate) gateHeight else 0.dp, bottom = bottomPadding),
           markerContent = {
-            val isStale = volunteerMarkers[it]
+            val isStale = personMarkers[it]
             if (isStale != null) VolunteerLabel(it, isStale) else MissionLabel(it)
           },
           satelliteZooms = SATELLITE_ZOOMS,
