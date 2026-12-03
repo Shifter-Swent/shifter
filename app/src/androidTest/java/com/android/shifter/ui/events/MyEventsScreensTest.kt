@@ -69,11 +69,12 @@ class MyEventsScreensTest : TestCase() {
     val withdrawn = mutableListOf<String>()
     val viewModel =
         StaffEventsViewModel(SampleMyEvents.staffLoader, EventWithdrawer { withdrawn += it })
+    val changeShifts = changeShiftsViewModel(InMemoryRequests(request = null))
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
             viewModel = viewModel,
-            changeShiftsViewModel = changeShiftsViewModel(InMemoryRequests(request = null)),
+            changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
             onScanQrClick = {},
@@ -173,11 +174,13 @@ class MyEventsScreensTest : TestCase() {
                     createdAt = NOW,
                 )
         )
+    val staff = StaffEventsViewModel({ listOf(confirmed, pending) }, {})
+    val changeShifts = changeShiftsViewModel(requests)
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
-            viewModel = StaffEventsViewModel({ listOf(confirmed, pending) }, {}),
-            changeShiftsViewModel = changeShiftsViewModel(requests),
+            viewModel = staff,
+            changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
             onScanQrClick = {},

@@ -106,17 +106,18 @@ class StaffEventsContentTest {
             },
             withdrawer = {},
         )
+    val changeShifts =
+        ChangeShiftsViewModel(
+            FakeEventRepository(),
+            FakeMembershipRequestRepository(),
+            FakeShiftRepository(),
+            { "volunteer" },
+        )
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
             viewModel = viewModel,
-            changeShiftsViewModel =
-                ChangeShiftsViewModel(
-                    FakeEventRepository(),
-                    FakeMembershipRequestRepository(),
-                    FakeShiftRepository(),
-                    { "volunteer" },
-                ),
+            changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
             onScanQrClick = {},

@@ -204,19 +204,20 @@ class ChangeShiftsSheetTest {
             { UID },
             { NOW },
         )
+    val staff =
+        StaffEventsViewModel(
+            MyEventsLoader {
+              loads++
+              listOf(card)
+            },
+            {},
+        )
     // The sheet reads the slots in the phone's zone.
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
     composeTestRule.setContent {
       ShifterTheme {
         StaffEventsScreen(
-            viewModel =
-                StaffEventsViewModel(
-                    MyEventsLoader {
-                      loads++
-                      listOf(card)
-                    },
-                    {},
-                ),
+            viewModel = staff,
             changeShiftsViewModel = changeShifts,
             avatarInitial = "J",
             onOpenEvent = {},
