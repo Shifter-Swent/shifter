@@ -36,7 +36,7 @@ fun StartScreen(
     when (val read = state) {
       StartState.Reading -> Unit
       is StartState.Enter -> onModeRead(read.mode)
-      StartState.ChooseMode -> onNoProfile()
+      StartState.NoProfile -> onNoProfile()
     }
   }
   Box(

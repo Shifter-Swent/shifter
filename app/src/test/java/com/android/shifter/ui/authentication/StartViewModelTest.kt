@@ -55,7 +55,7 @@ class StartViewModelTest {
   fun mode_noProfile_asksForTheModeWithoutWriting() {
     val users = FakeUserRepository()
 
-    assertEquals(StartState.ChooseMode, stateRead(users))
+    assertEquals(StartState.NoProfile, stateRead(users))
     assertTrue(users.users.isEmpty())
   }
 

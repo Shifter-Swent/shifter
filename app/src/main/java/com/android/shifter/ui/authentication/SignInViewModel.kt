@@ -42,11 +42,11 @@ data class AuthUIState(
      * One-shot event: the user signed in has no profile yet, so they must accept the terms and
      * choose their mode before it is created. Reset once the screen has navigated.
      */
-    val needsMode: Boolean = false,
+    val noProfile: Boolean = false,
 ) {
   /** Whether the sign-in event is waiting to be handled. */
   val signedIn: Boolean
-    get() = signedInAs != null || needsMode
+    get() = signedInAs != null || noProfile
 }
 
 /**
@@ -67,7 +67,7 @@ class SignInViewModel(
 
   /** Marks the sign-in event as handled, so the screen does not navigate again. */
   fun onSignedInHandled() {
-    _uiState.update { it.copy(signedInAs = null, needsMode = false) }
+    _uiState.update { it.copy(signedInAs = null, noProfile = false) }
   }
 
   /** Starts Google sign-in and updates the state with the result. */
@@ -140,7 +140,7 @@ class SignInViewModel(
       return
     }
     _uiState.value =
-        if (profile == null) AuthUIState(user = user, needsMode = true)
+        if (profile == null) AuthUIState(user = user, noProfile = true)
         else AuthUIState(user = user, signedInAs = profile.mode ?: UserMode.VOLUNTEER)
   }
 

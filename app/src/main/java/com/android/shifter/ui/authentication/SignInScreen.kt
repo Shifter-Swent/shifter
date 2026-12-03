@@ -72,9 +72,9 @@ fun SignInScreen(
   }
 
   // Navigate to the events of the saved mode, or to the mode choice, on successful login
-  LaunchedEffect(uiState.signedInAs, uiState.needsMode) {
+  LaunchedEffect(uiState.signedInAs, uiState.noProfile) {
     val mode = uiState.signedInAs
-    if (mode == null && !uiState.needsMode) return@LaunchedEffect
+    if (mode == null && !uiState.noProfile) return@LaunchedEffect
     Toast.makeText(context, R.string.sign_in_success, Toast.LENGTH_SHORT).show()
     if (mode != null) onSignedIn(mode) else onNewAccount()
     authViewModel.onSignedInHandled()

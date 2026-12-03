@@ -30,7 +30,7 @@ sealed interface StartState {
    * There is no profile, as the user left the terms or the mode choice without answering: both are
    * asked again.
    */
-  data object ChooseMode : StartState
+  data object NoProfile : StartState
 }
 
 /**
@@ -70,7 +70,7 @@ class StartViewModel(
         }
     return when {
       read == null -> StartState.Enter(UserMode.VOLUNTEER)
-      read.profile == null -> StartState.ChooseMode
+      read.profile == null -> StartState.NoProfile
       else -> StartState.Enter(read.profile.mode ?: UserMode.VOLUNTEER)
     }
   }
