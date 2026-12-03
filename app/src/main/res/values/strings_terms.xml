@@ -3,6 +3,8 @@
 <resources>
     <!-- "Before you start": the terms to accept at the first sign-in (#684). -->
     <string name="terms_title">Before you start</string>
+    <!-- The same screen, for a user who accepted an older version. -->
+    <string name="terms_title_updated">Our terms have changed</string>
     <string name="terms_explanation">Shifter is published by Shifter Association. Read how we use your data and the rules everyone follows in the chat.</string>
     <string name="terms_asked_again">If they change, you’ll be asked again.</string>
     <string name="terms_accept">I accept</string>

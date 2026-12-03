@@ -4,13 +4,18 @@ package com.swent.shifter.ui.legal
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.UserRepository
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * The state of the terms screen.
@@ -22,18 +27,45 @@ import kotlinx.coroutines.flow.update
 data class TermsUiState(val accepted: Boolean = false, val leaving: Boolean = false)
 
 /**
- * Asks a new user to accept the terms of use and the privacy policy before choosing their mode.
- * Nothing is saved here, as there is no profile yet: the mode choice saves the acceptance once it
- * has created the profile. Without accepting, the user can only sign out.
+ * Asks the user to accept the current terms of use and privacy policy. Without accepting, they can
+ * only sign out.
+ *
+ * Without a profile ([hasProfile] false), nothing is saved here: the mode choice saves the
+ * acceptance with the profile it creates. With one, as after a new version of the terms, the
+ * acceptance is saved on it.
  */
-class TermsViewModel(private val authRepository: AuthRepository) : ViewModel() {
+class TermsViewModel(
+    private val authRepository: AuthRepository,
+    private val userRepository: UserRepository,
+    /** Whether the user already has a profile, so is asked for a new version of the terms. */
+    val hasProfile: Boolean,
+) : ViewModel() {
 
   private val _uiState = MutableStateFlow(TermsUiState())
   val uiState: StateFlow<TermsUiState> = _uiState.asStateFlow()
 
   fun accept() {
     if (_uiState.value.leaving) return
+    if (hasProfile) authRepository.currentUser()?.uid?.let(::saveAcceptance)
     _uiState.value = TermsUiState(accepted = true, leaving = true)
+  }
+
+  /**
+   * Saves that [uid] accepted the current terms, without waiting: offline, the write only returns
+   * once the device reconnects, and entering the app must not depend on it. Firestore queues it at
+   * once, so leaving the screen does not cancel it. If it never reaches the server, the next launch
+   * asks again.
+   */
+  private fun saveAcceptance(uid: String) {
+    viewModelScope.launch {
+      try {
+        userRepository.acceptTerms(uid, CURRENT_TERMS_VERSION)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not save the terms accepted", e)
+      }
+    }
   }
 
   /** Marks the acceptance as handled, so the screen does not navigate again. */
@@ -52,8 +84,12 @@ class TermsViewModel(private val authRepository: AuthRepository) : ViewModel() {
   companion object {
     private const val TAG = "TermsViewModel"
 
-    fun factory(authRepository: AuthRepository): ViewModelProvider.Factory = viewModelFactory {
-      initializer { TermsViewModel(authRepository) }
+    fun factory(
+        authRepository: AuthRepository,
+        userRepository: UserRepository,
+        hasProfile: Boolean,
+    ): ViewModelProvider.Factory = viewModelFactory {
+      initializer { TermsViewModel(authRepository, userRepository, hasProfile) }
     }
   }
 }
