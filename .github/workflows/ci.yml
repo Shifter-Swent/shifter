@@ -93,6 +93,31 @@ jobs:
       - name: Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
+      # Robolectric downloads the Android jar it runs the tests on into ~/.m2, outside the Gradle
+      # folder, so a Maven Central outage failed every Robolectric test (#854). That jar depends on
+      # Robolectric's version and on the SDK the tests run on, so the key names both: a change of
+      # either downloads the new jar and saves it under a new key.
+      # Only a run that executes the Robolectric tests downloads the jar and saves this cache: when
+      # Gradle takes testDebugUnitTest from its build cache, the folder is missing and nothing is
+      # saved. So main's cache, the one every PR restores, exists once a push on main runs them.
+      - name: Read the Robolectric version
+        id: robolectric
+        run: |
+          version=$(grep -E '^robolectric = "' gradle/libs.versions.toml | cut -d '"' -f 2)
+          sdk=$(grep -E '^sdk=' app/src/test/resources/robolectric.properties | cut -d '=' -f 2)
+          if [ -z "$version" ] || [ -z "$sdk" ]; then
+            echo "::error::Could not read Robolectric's version ($version) or SDK ($sdk)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+
+      - name: Robolectric cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ steps.robolectric.outputs.version }}-sdk${{ steps.robolectric.outputs.sdk }}
+
       - name: Grant execute permission for gradlew
         run: |
           chmod +x ./gradlew
