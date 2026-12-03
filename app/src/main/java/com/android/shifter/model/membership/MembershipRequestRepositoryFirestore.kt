@@ -585,7 +585,7 @@ class MembershipRequestRepositoryFirestore(
             .document(eventId)
             .collection(ShiftSchema.COLLECTION)
             .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
-    val read = if (fromServer) chosen.get(Source.SERVER) else chosen.get()
+    val read = if (fromServer) chosen[Source.SERVER] else chosen.get()
     return read.await().documents.map { it.reference }
   }
 
