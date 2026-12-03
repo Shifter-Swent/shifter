@@ -9,4 +9,16 @@
     <string name="membership_requests_status_rejected">Rejected</string>
     <string name="membership_requests_accept">Accept</string>
     <string name="membership_requests_reject">Reject</string>
+    <string name="membership_requests_shifts_unfold">Show the shifts</string>
+    <string name="membership_requests_shifts_fold">Hide the shifts</string>
+    <string name="membership_requests_shifts_collapsed">Collapsed</string>
+    <string name="membership_requests_shifts_expanded">Expanded</string>
+    <plurals name="membership_requests_shifts">
+        <item quantity="one">%d shift</item>
+        <item quantity="other">%d shifts</item>
+    </plurals>
+    <plurals name="membership_requests_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
 </resources>

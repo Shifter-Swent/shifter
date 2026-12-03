@@ -6,6 +6,7 @@ import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.schedule.merged
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatHour
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -33,5 +34,31 @@ fun AvailabilitySlot.formatShiftHours(zone: ZoneId): String {
     end.toLocalDate() == startDay -> "$from–${formatHour(end.hour)}"
     endsAtMidnight && end.toLocalDate() == startDay.plusDays(1) -> "$from–24"
     else -> "$from–${end.toLocalDate().formatDayOfWeek()} ${formatHour(end.hour)}"
+  }
+}
+
+/** A day as the organizer's requests write it: "Fri 19". */
+private fun LocalDate.formatShortDay(): String = "${formatDayOfWeek()} $dayOfMonth"
+
+/** The days these stretches start on in [zone], in order and once each: "Fri 19, Sat 20". */
+fun List<AvailabilitySlot>.formatStartDays(zone: ZoneId): String {
+  val days = map { it.startAt.atZone(zone).toLocalDate() }.distinct()
+  return days.joinToString(", ") { it.formatShortDay() }
+}
+
+/**
+ * This stretch with its day and hours in [zone], as a request lists it: "Fri 19: 18h – 20h", "Fri
+ * 19: 22h – 24h" up to midnight, and "Fri 19: 22h – Sat 20: 02h" when it runs into another day.
+ */
+fun AvailabilitySlot.formatStretch(zone: ZoneId): String {
+  val start = startAt.atZone(zone)
+  val end = endAt.atZone(zone)
+  val startDay = start.toLocalDate()
+  val from = "${startDay.formatShortDay()}: ${formatHour(start.hour)}h"
+  return when {
+    end.toLocalDate() == startDay -> "$from – ${formatHour(end.hour)}h"
+    end.toLocalTime() == LocalTime.MIDNIGHT && end.toLocalDate() == startDay.plusDays(1) ->
+        "$from – 24h"
+    else -> "$from – ${end.toLocalDate().formatShortDay()}: ${formatHour(end.hour)}h"
   }
 }

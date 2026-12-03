@@ -65,6 +65,42 @@ class ShiftAvailabilityTest {
     assertEquals("Fri 22–Sat 02", stretch(FRIDAY, 22, SATURDAY, 2).formatShiftHours(ZURICH))
   }
 
+  @Test
+  fun formatStretch_withinADay_writesTheDayOfMonthAndTheHours() {
+    assertEquals("Fri 19: 18h – 20h", stretch(FRIDAY, 18, FRIDAY, 20).formatStretch(ZURICH))
+  }
+
+  @Test
+  fun formatStretch_upToMidnight_endsAt24() {
+    assertEquals("Fri 19: 22h – 24h", stretch(FRIDAY, 22, SATURDAY, 0).formatStretch(ZURICH))
+  }
+
+  @Test
+  fun formatStretch_intoAnotherDay_namesBothDays() {
+    assertEquals(
+        "Fri 19: 22h – Sat 20: 02h",
+        stretch(FRIDAY, 22, SATURDAY, 2).formatStretch(ZURICH),
+    )
+  }
+
+  @Test
+  fun formatStretch_onTheNightTheClocksGoBack_readsTheWallClock() {
+    // 25 October 2026: 03:00 comes back to 02:00, so 00–04 lasts 5 h but reads as on the clock.
+    val sunday = LocalDate.parse("2026-10-25")
+    assertEquals("Sun 25: 00h – 04h", stretch(sunday, 0, sunday, 4).formatStretch(ZURICH))
+  }
+
+  @Test
+  fun formatStartDays_namesEachDayOnceInOrder() {
+    val stretches =
+        listOf(
+            stretch(FRIDAY, 18, FRIDAY, 20),
+            stretch(FRIDAY, 22, SATURDAY, 2),
+            stretch(SATURDAY, 10, SATURDAY, 14),
+        )
+    assertEquals("Fri 19, Sat 20", stretches.formatStartDays(ZURICH))
+  }
+
   private fun shift(day: LocalDate, hour: Int): Shift {
     val slot = slotOf(day, hour, ZURICH)
     return Shift(

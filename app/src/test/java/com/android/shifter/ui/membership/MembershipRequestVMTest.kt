@@ -539,6 +539,57 @@ class MembershipRequestVMTest {
         assertFalse(vm.uiState.value.hasEnded)
       }
 
+  // ── The shifts each volunteer chose (#602) ──
+
+  private val friday18 = slot("2026-07-03T18:00:00Z", hours = 2)
+  private val saturday10 = slot("2026-07-04T10:00:00Z", hours = 4)
+
+  @Test
+  fun loadRequests_withShifts_showsTheirStretchesSortedByStart() =
+      runTest(dispatcher) {
+        // The request's availability is what was written from its shifts: no shift is read.
+        val alice =
+            request("alice")
+                .copy(availability = listOf(saturday10, friday18), shiftIds = listOf("a", "b", "c"))
+        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
+        val vm = vm()
+        advanceUntilIdle()
+
+        val item = vm.uiState.value.requests.single()
+        assertEquals(listOf(friday18, saturday10), item.shifts)
+        // Saturday 10–14 joins two shifts: the count is of the shifts chosen, not the stretches.
+        assertEquals(3, item.shiftCount)
+        assertNull(vm.uiState.value.errorMsg)
+      }
+
+  @Test
+  fun loadRequests_withAShiftListedTwice_countsItOnce() =
+      runTest(dispatcher) {
+        val alice =
+            request("alice").copy(availability = listOf(friday18), shiftIds = listOf("a", "a"))
+        coEvery { repository.getMembershipRequestsByEId("event") } returns listOf(alice)
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.requests.single().shiftCount)
+      }
+
+  @Test
+  fun loadRequests_withoutShifts_showsNoStretch() =
+      runTest(dispatcher) {
+        // Its availability is the whole event, as for an event without shifts: not a shift.
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.requests.all { it.shifts.isEmpty() && it.shiftCount == 0 })
+      }
+
+  private fun slot(startAt: String, hours: Long): AvailabilitySlot {
+    val start = Instant.parse(startAt)
+    return AvailabilitySlot(start, start.plusSeconds(hours * 3600))
+  }
+
   /** A view model over an event still running, as the ended one is tested on its own. */
   private fun vm() = MembershipRequestVM("event", repository, userRepository, eventRepository)
 

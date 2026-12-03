@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
@@ -24,10 +25,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** A request enriched with the public profile name needed by its card. */
+/**
+ * A request enriched with what its card shows besides the request itself.
+ *
+ * @property displayName the public profile name of the volunteer.
+ * @property shifts the stretches of the shifts the volunteer chose, back-to-back ones joined,
+ *   sorted by start: one line each. They are the request's availability, which is written from
+ *   these shifts, so the card needs no read of the shifts and shows them offline too. A request
+ *   without shifts has none.
+ * @property shiftCount how many shifts the volunteer chose, before joining.
+ */
 data class MembershipRequestItemUIState(
     val request: MembershipRequest,
     val displayName: String,
+    val shifts: List<AvailabilitySlot> = emptyList(),
+    val shiftCount: Int = 0,
 )
 
 /**
@@ -82,8 +94,16 @@ class MembershipRequestVM(
       try {
         val requests = membershipRequestRepository.getMembershipRequestsByEId(eventId)
         val names = userRepository.displayNames(requests.map { it.userId })
-        val items = requests.map {
-          MembershipRequestItemUIState(it, names[it.userId] ?: "Unknown volunteer")
+        val items = requests.map { request ->
+          val chosen = request.shiftIds.distinct()
+          MembershipRequestItemUIState(
+              request = request,
+              displayName = names[request.userId] ?: "Unknown volunteer",
+              shifts =
+                  if (chosen.isEmpty()) emptyList()
+                  else request.availability.sortedBy { it.startAt },
+              shiftCount = chosen.size,
+          )
         }
         val profileError =
             if (requests.any { it.userId !in names })
