@@ -6,8 +6,8 @@ import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Shares the positions of the volunteers of a team with their manager, on the event day. ViewModels
- * depend on this interface, never on an implementation.
+ * Shares the positions of the volunteers of a team with the team and its manager, on the event day.
+ * ViewModels depend on this interface, never on an implementation.
  *
  * The data contract every implementation keeps:
  * - A volunteer has at most one shared position per team, so [shareLocation] replaces the previous
@@ -23,10 +23,10 @@ import kotlinx.coroutines.flow.Flow
  * - **Writing** is the volunteer's own, and only while they are in the team, have sharing on and
  *   the event is running (its period, with an hour of margin). Removing their own position is the
  *   exception: the rules always allow it.
- * - **Reading** is the team's manager's and the event's organizer's, and only while the event is
- *   running. Neither the consent nor the membership is checked there, so a position already shared
- *   stays readable to them once sharing is turned off or the volunteer leaves the team, until it is
- *   deleted or the event's period ends.
+ * - **Reading** is the team's members', who see their teammates, its manager's and the event's
+ *   organizer's, and only while the event is running. Neither the consent nor the membership of the
+ *   volunteer is checked there, so a position already shared stays readable to them once sharing is
+ *   turned off or the volunteer leaves the team, until it is deleted or the event's period ends.
  *
  * The in-memory fake used by unit tests checks none of that on purpose, being a test double rather
  * than a second implementation of the policy.
@@ -83,14 +83,15 @@ interface LiveLocationRepository {
    * nobody shares their position.
    *
    * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector is
-   * neither the team's manager nor the event's organizer, or when the event is not running.
+   * neither a member nor the manager of the team, nor the event's organizer, or when the event is
+   * not running.
    *
    * That refusal also ends an observation already running, since the right to read can be lost
-   * while it is open: the event's period ends, or the organizer gives the team another manager. It
-   * is the expected end of every event rather than a fault, so a consumer should distinguish it
-   * from an unexpected failure and present it as sharing having ended. When it arrives is the
-   * implementation's business: a backend may only notice on the next change to the team's
-   * positions.
+   * while it is open: the event's period ends, or the organizer takes the collector out of the
+   * team. It is the expected end of every event rather than a fault, so a consumer should
+   * distinguish it from an unexpected failure and present it as sharing having ended. When it
+   * arrives is the implementation's business: a backend may only notice on the next change to the
+   * team's positions.
    */
   fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>>
 }

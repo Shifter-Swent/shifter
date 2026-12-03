@@ -558,9 +558,9 @@ service cloud.firestore {
         allow delete: if isOrganizer(eventId);
         allow update: if isWithdrawal() && isEventOpen(eventId);
 
-        // liveLocations/{uid}: where the volunteer uid is, shared with their manager while they
-        // have location sharing on. The document id is their uid, so a volunteer shares one
-        // position per team and can never write someone else's.
+        // liveLocations/{uid}: where the volunteer uid is, shared with their team, its manager and
+        // the event's organizer while they have location sharing on. The document id is their uid,
+        // so a volunteer shares one position per team and can never write someone else's.
         match /liveLocations/{uid} {
           function team() {
             return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId)).data;
@@ -595,20 +595,29 @@ service cloud.firestore {
               && data.position.longitude <= 180;
           }
 
-          function isTeamManagerOrOrganizer() {
-            return team().get('managerId', null) == request.auth.uid || isOrganizer(eventId);
+          // Who sees the team's positions: its members, who see their teammates (#890), its
+          // manager and the event's organizer. Checked on the team as it is now, so a volunteer
+          // taken out of it stops reading at once. A manager who is replaced goes back among the
+          // members, so they keep reading. The same people as canUseTeamChannel, kept apart so
+          // the map and the chat can change on their own.
+          function mayReadTheTeam() {
+            let current = team();
+            return request.auth.uid in current.get('memberIds', [])
+              || current.get('managerId', null) == request.auth.uid
+              || isOrganizer(eventId);
           }
 
           // Positions are shared on the event day, so both publishing and reading are bounded by
           // the event's period, with an hour of margin on each side for a volunteer arriving early
           // or leaving late. Without it, a volunteer who leaves sharing on keeps publishing weeks
-          // later, and the manager and the organizer keep reading it.
+          // later, and their team and the organizer keep reading it.
           //
           // It doubles as the check on the event itself: Firestore keeps a subcollection when the
           // document above it is deleted, and get() of a deleted event returns null, whose .data
-          // denies the request. The manager of a deleted event's team therefore stops reading the
-          // positions orphaned under it, and its members stop updating them. Only the delete below
-          // is left out, so a volunteer can still take their position out afterwards.
+          // denies the request. The manager and the members of a deleted event's team therefore
+          // stop reading the positions orphaned under it, and its members stop updating them. Only
+          // the delete below is left out, so a volunteer can still take their position out
+          // afterwards.
           //
           // The period is read from the event, never from the request, and both bounds are
           // required: an event without them shares no position at all rather than for ever.
@@ -631,16 +640,17 @@ service cloud.firestore {
               || request.resource.data.measuredAt >= resource.data.measuredAt;
           }
 
-          // A volunteer reads back the position they shared, and only their own.
+          // A volunteer reads back their own position, even once out of the team; the other
+          // positions of the team need mayReadTheTeam().
           allow get: if signedIn()
             && duringEvent()
-            && (request.auth.uid == uid || isTeamManagerOrOrganizer());
-          // The collection is the manager's and the organizer's, and listing it is allowed by the
-          // path alone: a condition on the documents would make their query fail whenever one of
-          // them did not satisfy it. Within the event's period a position therefore stays readable
-          // until it is deleted, even once its volunteer turns sharing off or leaves the team; see
-          // docs/firestore-schema.md for what has to delete it.
-          allow list: if signedIn() && duringEvent() && isTeamManagerOrOrganizer();
+            && (request.auth.uid == uid || mayReadTheTeam());
+          // Listing the collection is allowed by the path alone: a condition on the documents
+          // would make the query fail whenever one of them did not satisfy it. Within the event's
+          // period a position therefore stays readable until it is deleted, even once its
+          // volunteer turns sharing off or leaves the team; see docs/firestore-schema.md for what
+          // has to delete it.
+          allow list: if signedIn() && duringEvent() && mayReadTheTeam();
           // Nor while the event is being deleted (#799), so a position sent after the deletion of
           // the team read its members does not outlive it.
           allow create, update: if signedIn()

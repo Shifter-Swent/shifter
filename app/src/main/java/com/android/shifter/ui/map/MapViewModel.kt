@@ -456,7 +456,7 @@ class MapViewModel(
           repository
               .observeTeamLocations(eventId, team.id)
               .map { locations -> locations.filter { it.userId in team.memberIds } }
-              // A team that cannot be read, before the event or once it has another manager, just
+              // A team that cannot be read, before the event or once the user is out of it, just
               // has nobody to show: the other teams keep working. It is tried again after
               // [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock, since reading
               // only opens with the event; a team no longer managed stops being tried

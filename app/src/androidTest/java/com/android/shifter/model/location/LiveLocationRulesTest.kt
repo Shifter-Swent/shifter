@@ -85,7 +85,7 @@ class LiveLocationRulesTest {
     locationRef(volunteer).set(location()).await()
     locationRef(volunteer).set(location(LAUSANNE_LATITUDE, LAUSANNE_LONGITUDE)).await()
 
-    // Read back as the manager, the one the position is shared with.
+    // Read back as the manager, one of those the position is shared with.
     signIn(manager)
     val stored = locationRef(volunteer).get(Source.SERVER).await()
     assertEquals(LAUSANNE_LATITUDE, stored.getDouble("position.latitude"))
@@ -186,12 +186,15 @@ class LiveLocationRulesTest {
   fun access_beforeTheEventStarts_isDenied() = emulatorTest {
     setEventPeriod(minutesFromNow(24 * 60), minutesFromNow(48 * 60))
 
-    // A position is the event day's: nothing is published nor read the day before.
+    // A position is the event day's: nothing is published nor read the day before, neither by the
+    // manager nor by a teammate.
     signIn(volunteer)
     assertDenied { locationRef(volunteer).set(location()).await() }
-    signIn(manager)
-    assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
-    assertDenied { liveLocations().get(Source.SERVER).await() }
+    for (user in listOf(manager, otherVolunteer)) {
+      signIn(user)
+      assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
+      assertDenied { liveLocations().get(Source.SERVER).await() }
+    }
   }
 
   @Test
@@ -201,11 +204,13 @@ class LiveLocationRulesTest {
 
     setEventPeriod(minutesFromNow(-48 * 60), minutesFromNow(-24 * 60))
 
-    // A volunteer who leaves sharing on does not keep publishing days later, and neither the
-    // manager nor the organizer keeps reading what is already there.
-    signIn(manager)
-    assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
-    assertDenied { liveLocations().get(Source.SERVER).await() }
+    // A volunteer who leaves sharing on does not keep publishing days later, and neither their
+    // team nor the organizer keeps reading what is already there.
+    for (user in listOf(manager, otherVolunteer)) {
+      signIn(user)
+      assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
+      assertDenied { liveLocations().get(Source.SERVER).await() }
+    }
     signIn(organizer)
     assertDenied { liveLocations().get(Source.SERVER).await() }
 
@@ -237,33 +242,43 @@ class LiveLocationRulesTest {
   }
 
   @Test
-  fun read_byTheTeamsManagerOrTheOrganizer_isAllowedForOnePositionAndForTheQuery() = emulatorTest {
-    shareTeamPositions()
+  fun read_byTheTeamsMembersManagerOrTheOrganizer_isAllowedForOnePositionAndForTheQuery() =
+      emulatorTest {
+        shareTeamPositions()
 
-    for (user in listOf(manager, organizer)) {
-      signIn(user)
-      assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
-      assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
-    }
-  }
+        // A member sees their teammates (#890), as the manager and the organizer see the team.
+        for (user in listOf(volunteer, manager, organizer)) {
+          signIn(user)
+          val teammate = locationRef(otherVolunteer).get(Source.SERVER).await()
+          assertEquals(LAUSANNE_LATITUDE, teammate.getDouble("position.latitude"))
+          assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
+        }
+      }
 
   @Test
-  fun read_byTheVolunteer_isAllowedForTheirOwnPositionOnly() = emulatorTest {
+  fun read_byAVolunteerTakenOutOfTheTeam_isDeniedExceptTheirOwnPosition() = emulatorTest {
     shareTeamPositions()
 
+    signIn(organizer)
+    teamRef(TEAM_ID).update("memberIds", listOf(otherVolunteer.uid)).await()
+
+    // The team is read as it is now, so a former member no longer sees their teammates,
     signIn(volunteer)
-    val own = locationRef(volunteer).get(Source.SERVER).await()
-    assertEquals(GENEVA_LATITUDE, own.getDouble("position.latitude"))
-    // A teammate's position is their manager's business, and so is the collection as a whole.
     assertDenied { locationRef(otherVolunteer).get(Source.SERVER).await() }
     assertDenied { liveLocations().get(Source.SERVER).await() }
+    // but still reads back the position they shared, until they delete it.
+    assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
   }
 
   @Test
-  fun read_byAnotherTeamsManagerOrAnOutsider_isDenied() = emulatorTest {
+  fun read_byAnotherTeamsMemberOrManagerOrAnOutsider_isDenied() = emulatorTest {
+    val otherTeamMember = account()
+    signIn(organizer)
+    teamRef(OTHER_TEAM_ID).update("memberIds", listOf(otherTeamMember.uid)).await()
     shareTeamPositions()
 
-    for (user in listOf(otherManager, outsider)) {
+    // Being a member of a team of the same event is not enough: only this team's members read it.
+    for (user in listOf(otherTeamMember, otherManager, outsider)) {
       signIn(user)
       assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
       assertDenied { liveLocations().get(Source.SERVER).await() }
@@ -344,10 +359,12 @@ class LiveLocationRulesTest {
     // still stored under an event that is gone.
     assertTrue(teamRef(TEAM_ID).get(Source.SERVER).await().exists())
 
-    // The manager of that team reads neither the position nor the collection any more.
-    signIn(manager)
-    assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
-    assertDenied { liveLocations().get(Source.SERVER).await() }
+    // Neither the manager nor a member of that team reads the position or the collection any more.
+    for (user in listOf(manager, otherVolunteer)) {
+      signIn(user)
+      assertDenied { locationRef(volunteer).get(Source.SERVER).await() }
+      assertDenied { liveLocations().get(Source.SERVER).await() }
+    }
 
     // Nor does a volunteer share a position under it, whether a first one or an update.
     signIn(otherVolunteer)

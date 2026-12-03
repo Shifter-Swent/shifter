@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 /**
@@ -11,8 +12,8 @@ sealed class LiveLocationRepositoryException(message: String, cause: Throwable? 
   /**
    * The rules refused the operation. Several causes land here and the backend does not tell them
    * apart: location sharing being off, no longer being in the team, the event not running, a reader
-   * who is neither the manager of the team nor the organizer, and a measure older than the one
-   * already stored.
+   * who is neither a member nor the manager of the team, nor the organizer, and a measure older
+   * than the one already stored.
    *
    * It therefore does not mean the consent was revoked, and retrying the same measure will not help
    * either. In particular a publisher must not delete the stored position on every denial: doing so

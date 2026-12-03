@@ -1,11 +1,12 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import java.time.Instant
 
 /**
- * The last position a volunteer shared with their manager, while their location sharing is on. A
- * volunteer has at most one per team: see [LiveLocationRepository] for the rules.
+ * The last position a volunteer shared with their team and its manager, while their location
+ * sharing is on. A volunteer has at most one per team: see [LiveLocationRepository] for the rules.
  *
  * The model stays free of Firebase and Android types so it can be used by ViewModels and tested
  * without a backend.

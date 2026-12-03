@@ -103,20 +103,20 @@ class FirestoreLiveLocationRepository(
    * [LiveLocationRepositoryException].
    *
    * **Losing the right to read ends an open observation.** The rules bound reading by the event's
-   * period and by still being the team's manager, so an hour after `endAt`, or once the organizer
-   * hands the team to someone else, Firestore answers this listener with `PERMISSION_DENIED` and
-   * the flow fails with [LiveLocationRepositoryException.PermissionDenied]. Firestore re-reads the
-   * rules when the query's result changes rather than the moment the team document does, so the end
-   * arrives with the next position written, not necessarily at once. This is the normal end of
-   * every event: a screen should tell it from an unexpected failure and say that sharing has ended
-   * rather than show an error.
+   * period and by still being in the team, as a member or its manager, so an hour after `endAt`, or
+   * once the organizer takes the reader out of the team, Firestore answers this listener with
+   * `PERMISSION_DENIED` and the flow fails with [LiveLocationRepositoryException.PermissionDenied].
+   * Firestore re-reads the rules when the query's result changes rather than the moment the team
+   * document does, so the end arrives with the next position written, not necessarily at once. This
+   * is the normal end of every event: a screen should tell it from an unexpected failure and say
+   * that sharing has ended rather than show an error.
    *
    * **That next write may never come, so the denial may never arrive.** Past `endAt` plus the
-   * margin `duringEvent()` refuses the volunteers' writes as well, and a replaced manager sees
-   * nothing change while their former team is idle. With no snapshot to deliver, this flow emits
-   * nothing further: the listener stays open without a
-   * [LiveLocationRepositoryException.PermissionDenied], while the screen goes on displaying the
-   * positions it received last. No new position reaches it, only the ones already shown.
+   * margin `duringEvent()` refuses the volunteers' writes as well, and a reader taken out of the
+   * team sees nothing change while it is idle. With no snapshot to deliver, this flow emits nothing
+   * further: the listener stays open without a [LiveLocationRepositoryException.PermissionDenied],
+   * while the screen goes on displaying the positions it received last. No new position reaches it,
+   * only the ones already shown.
    *
    * A manager's screen therefore cannot wait for an error that may not come. It has to stop
    * observing on its own once `endAt` plus the hour has passed, and on a change of the team's
