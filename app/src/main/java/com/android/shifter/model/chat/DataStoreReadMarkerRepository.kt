@@ -12,10 +12,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import java.net.URLEncoder
 import java.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 
 /**
  * The one store of the markers for the whole process, in the file `read_markers` of the app: two
@@ -44,9 +45,15 @@ class DataStoreReadMarkerRepository(private val dataStore: DataStore<Preferences
   override fun lastRead(userId: String, channel: ChatChannelId): Flow<Instant?> {
     val key = keyOf(userId, channel)
     return dataStore.data
-        // A file that cannot be read loses the markers only: every channel then reads as unread,
-        // and this flow ends there.
-        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        // A file that cannot be read loses the markers only while it fails: every channel then
+        // reads as unread, and the file is read again [RETRY_DELAY_MILLIS] later, so the markers
+        // and the next moves show again once it can be read.
+        .retryWhen { cause, _ ->
+          if (cause !is IOException) throw cause
+          emit(emptyPreferences())
+          delay(RETRY_DELAY_MILLIS)
+          true
+        }
         .map { preferences -> preferences[key]?.let(Instant::parse) }
         .distinctUntilChanged()
   }
@@ -61,6 +68,9 @@ class DataStoreReadMarkerRepository(private val dataStore: DataStore<Preferences
   }
 
   companion object {
+    /** How long [lastRead] waits before reading the file again after it could not be read. */
+    private const val RETRY_DELAY_MILLIS = 5_000L
+
     /** The repository of the app, on the file of [context]'s application. */
     fun of(context: Context): DataStoreReadMarkerRepository =
         DataStoreReadMarkerRepository(context.applicationContext.readMarkers)

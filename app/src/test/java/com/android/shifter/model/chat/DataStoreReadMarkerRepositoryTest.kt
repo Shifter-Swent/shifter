@@ -1,14 +1,22 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.chat
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,13 +32,13 @@ class DataStoreReadMarkerRepositoryTest {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-  private val repository by lazy {
-    DataStoreReadMarkerRepository(
-        PreferenceDataStoreFactory.create(scope = scope) {
-          File(folder.root, "read_markers.preferences_pb")
-        }
-    )
+  private val dataStore by lazy {
+    PreferenceDataStoreFactory.create(scope = scope) {
+      File(folder.root, "read_markers.preferences_pb")
+    }
   }
+
+  private val repository by lazy { DataStoreReadMarkerRepository(dataStore) }
 
   @After
   fun tearDown() {
@@ -63,6 +71,17 @@ class DataStoreReadMarkerRepositoryTest {
     repository.markRead(ALICE, TEAM, NOON.minusSeconds(60))
 
     assertEquals(NOON, repository.lastRead(ALICE, TEAM).first())
+  }
+
+  /** A file that cannot be read gives no marker meanwhile, then the markers once it can be read. */
+  @Test
+  fun lastRead_afterAReadError_readsTheFileAgain() = runTest {
+    repository.markRead(ALICE, TEAM, NOON)
+    val failingOnce = FailingOnceDataStore(dataStore)
+
+    val values = DataStoreReadMarkerRepository(failingOnce).lastRead(ALICE, TEAM).take(2).toList()
+
+    assertEquals(listOf(null, NOON), values)
   }
 
   /** The backend's times have microseconds: rounding them would leave the last message unread. */
@@ -112,6 +131,24 @@ class DataStoreReadMarkerRepositoryTest {
     repository.markRead("alice/team/e", ChatChannelId.General("x"), NOON)
 
     assertNull(repository.lastRead("alice", ChatChannelId.Team("e/general", "x")).first())
+  }
+
+  /** A [DataStore] whose first read fails as a file that cannot be read, then reads [store]. */
+  private class FailingOnceDataStore(private val store: DataStore<Preferences>) :
+      DataStore<Preferences> {
+    private var failed = false
+
+    override val data: Flow<Preferences> = flow {
+      if (!failed) {
+        failed = true
+        throw IOException("The file cannot be read")
+      }
+      emitAll(store.data)
+    }
+
+    override suspend fun updateData(
+        transform: suspend (t: Preferences) -> Preferences
+    ): Preferences = store.updateData(transform)
   }
 
   private companion object {
