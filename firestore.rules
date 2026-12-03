@@ -44,6 +44,18 @@ service cloud.firestore {
           && settings.values().hasOnly([true, false]);
       }
 
+      // An acceptance of the terms changes nothing else: the version accepted, a short non-empty
+      // string, and its date, always the server's at the time of the write.
+      function isValidTermsAcceptance() {
+        let version = request.resource.data.get('acceptedTermsVersion', null);
+        return request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['acceptedTermsVersion', 'termsAcceptedAt'])
+          && version is string
+          && version.size() > 0
+          && version.size() <= 32
+          && request.resource.data.get('termsAcceptedAt', null) == request.time;
+      }
+
       allow read: if isOwner();
 
       // Location sharing is opt-in, so a profile always starts with it disabled. The mode of the
@@ -62,13 +74,18 @@ service cloud.firestore {
 
       // A new name is also written to the public profile in the same commit, so the two never
       // disagree. The mode can be set or changed, to a known mode only, but never removed. The
-      // notification choices change on their own (see isValidNotificationSettingsChange).
+      // notification choices and the acceptance of the terms change on their own (see
+      // isValidNotificationSettingsChange and isValidTermsAcceptance).
       allow update: if isOwner()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['displayName', 'locationSharingEnabled', 'mode', 'notificationSettings'])
+             .hasOnly(['displayName', 'locationSharingEnabled', 'mode', 'notificationSettings',
+                       'acceptedTermsVersion', 'termsAcceptedAt'])
         && (!request.resource.data.diff(resource.data).affectedKeys()
                .hasAny(['notificationSettings'])
             || isValidNotificationSettingsChange())
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['acceptedTermsVersion', 'termsAcceptedAt'])
+            || isValidTermsAcceptance())
         && request.resource.data.displayName is string
         && request.resource.data.locationSharingEnabled is bool
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['mode'])

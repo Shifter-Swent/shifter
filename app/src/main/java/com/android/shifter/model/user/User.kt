@@ -15,6 +15,9 @@ import java.time.Instant
  *   acknowledged.
  * @property mode How the user uses Shifter. `null` for a profile that has none yet; saved at
  *   sign-in when missing, and changed in Settings.
+ * @property acceptedTermsVersion The version of the terms of use and the privacy policy the user
+ *   last accepted, or `null` if they never accepted any. The date of the acceptance is stored with
+ *   it but not read: only the version decides whether to ask again.
  */
 data class User(
     val uid: String,
@@ -23,4 +26,5 @@ data class User(
     val locationSharingEnabled: Boolean = false,
     val createdAt: Instant? = null,
     val mode: UserMode? = null,
+    val acceptedTermsVersion: String? = null,
 )

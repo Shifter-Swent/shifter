@@ -155,6 +155,15 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     db.collection(USERS_COLLECTION).document(uid).update(MODE, mode.name).await()
   }
 
+  override suspend fun acceptTerms(uid: String, version: String): Unit = translatingErrors {
+    // The date is the server's, as the rules require: the device's clock could be anything. An
+    // update, not a set: the rules refuse it when there is no profile, rather than creating one.
+    db.collection(USERS_COLLECTION)
+        .document(uid)
+        .update(ACCEPTED_TERMS_VERSION, version, TERMS_ACCEPTED_AT, FieldValue.serverTimestamp())
+        .await()
+  }
+
   override suspend fun setLocationSharing(
       uid: String,
       enabled: Boolean,
@@ -294,6 +303,8 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     const val NOTIFICATION_SETTINGS = "notificationSettings"
     const val DELETED = "deleted"
     const val REQUESTED_AT = "requestedAt"
+    const val ACCEPTED_TERMS_VERSION = "acceptedTermsVersion"
+    const val TERMS_ACCEPTED_AT = "termsAcceptedAt"
 
     /**
      * Fields of a newly created profile, with [mode] when given. Location sharing starts disabled
@@ -331,9 +342,10 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
      *
      * Throws [IllegalStateException] when a field is missing or has an unexpected type, like the
      * other mappers: a malformed profile is a schema problem, not an empty one. Only
-     * [User.createdAt] may be absent, while the server timestamp is still pending, and [User.mode],
-     * until the user chooses it. A mode this version does not know, added by a later one, is read
-     * as `null` rather than failing the whole profile, so an older install can still sign in.
+     * [User.createdAt] may be absent, while the server timestamp is still pending, [User.mode],
+     * until the user chooses it, and [User.acceptedTermsVersion], until the user accepts the terms.
+     * A mode this version does not know, added by a later one, is read as `null` rather than
+     * failing the whole profile, so an older install can still sign in.
      */
     fun userFromFirestore(snapshot: DocumentSnapshot): User =
         User(
@@ -346,6 +358,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
                 snapshot.optionalString(ENTITY, MODE)?.let { name ->
                   UserMode.entries.firstOrNull { it.name == name }
                 },
+            acceptedTermsVersion = snapshot.optionalString(ENTITY, ACCEPTED_TERMS_VERSION),
         )
 
     /**

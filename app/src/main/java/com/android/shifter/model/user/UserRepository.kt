@@ -54,6 +54,17 @@ interface UserRepository {
   suspend fun setMode(uid: String, mode: UserMode)
 
   /**
+   * Records that [uid] accepted [version] of the terms of use and the privacy policy, with the
+   * server's date, on a profile created by [getOrCreateUser]. Accepting again, for instance after a
+   * new version, replaces both. Throws [UserRepositoryException.PermissionDenied] when there is no
+   * profile.
+   *
+   * Offline, the acceptance is saved locally at once but the call only returns once the device
+   * reconnects: a caller should stop waiting after a timeout, as for [setMode].
+   */
+  suspend fun acceptTerms(uid: String, version: String)
+
+  /**
    * Turns [uid]'s consent to share their location with their teams on or off, on a profile created
    * by [getOrCreateUser]. Throws [UserRepositoryException.PermissionDenied] when there is no
    * profile.
