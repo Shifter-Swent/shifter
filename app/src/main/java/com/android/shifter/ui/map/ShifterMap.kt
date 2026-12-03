@@ -100,14 +100,14 @@ internal fun photoOpacity(zoom: Float, zooms: ClosedFloatingPointRange<Float>): 
       }
     }
 
-/** Fetches the swisstopo photo of each tile the map asks for. */
-private class SwissimageTileProvider : UrlTileProvider(PHOTO_TILE_SIZE, PHOTO_TILE_SIZE) {
+/**
+ * Fetches the swisstopo photo of each tile the map asks for. One provider for every map, so an
+ * overlay is never re-added for a new one.
+ */
+private object SwissimageTiles : UrlTileProvider(PHOTO_TILE_SIZE, PHOTO_TILE_SIZE) {
   override fun getTileUrl(x: Int, y: Int, zoom: Int): URL =
       URL(String.format(Locale.ROOT, SWISSIMAGE_TILE_URL, zoom, x, y))
 }
-
-/** One provider for every map, so an overlay is never re-added for a new one. */
-private val PHOTO_TILES = SwissimageTileProvider()
 
 /** The callers draw their own controls, such as a recenter button, over the map. */
 private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false)
@@ -182,7 +182,7 @@ fun ShifterMap(
       // Markers are always drawn above a tile overlay. Hidden, it fetches no tile.
       if (satelliteZooms != null) {
         TileOverlay(
-            tileProvider = PHOTO_TILES,
+            tileProvider = SwissimageTiles,
             transparency = 1f - opacity,
             visible = opacity > 0f,
         )
