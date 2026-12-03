@@ -298,6 +298,3 @@ class ChangeShiftsViewModel(
     }
   }
 }
-
-/** Whether this shift has started at [now], so it can no longer be picked. */
-private fun Shift.hasStarted(now: Instant): Boolean = !now.isBefore(startAt)

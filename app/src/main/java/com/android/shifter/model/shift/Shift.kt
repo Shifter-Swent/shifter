@@ -39,4 +39,7 @@ data class Shift(
   /** The backend document id, taken from [startAt] (see [shiftIdOf]), so a slot is opened once. */
   val id: String
     get() = shiftIdOf(startAt)
+
+  /** Whether this shift has started at [now], so a volunteer can no longer pick it. */
+  fun hasStarted(now: Instant): Boolean = !now.isBefore(startAt)
 }
