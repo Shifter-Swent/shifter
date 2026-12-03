@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import com.swent.shifter.model.event.Event
@@ -14,10 +15,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * A team of an event the signed-in volunteer may share their position with, as
- * [LiveLocationRepository] addresses it, together with the event's period.
+ * A team of an event the signed-in user may share their position with, as a volunteer of it or as
+ * its manager, as [LiveLocationRepository] addresses it, together with the event's period.
  *
- * Whose position it is never appears: a volunteer can only ever write their own.
+ * Whose position it is never appears: a user can only ever write their own.
  *
  * [startAt] and [endAt] are the event's period. A session for this target publishes only within it
  * and stops starting new work at [endAt], rather than waiting for the coordinator's next
@@ -33,9 +34,9 @@ data class LiveLocationTarget(
 )
 
 /**
- * Where the signed-in volunteer may share their position, which is half of the sharing: it reads
- * nothing from the device and writes nothing, so a [LiveLocationPublisher] session per target is
- * the caller's job.
+ * Where the signed-in user may share their position, which is half of the sharing: it reads nothing
+ * from the device and writes nothing, so a [LiveLocationPublisher] session per target is the
+ * caller's job.
  *
  * Consent is not part of it, being read elsewhere and passed to [LiveLocationPublisher.publish]:
  * the targets are the same whether sharing is on or off, and a session starting with it off still
@@ -59,31 +60,30 @@ fun interface LiveLocationTargets {
 }
 
 /**
- * The eligible targets read from the repositories: the teams the signed-in volunteer belongs to, in
- * the events they were accepted into, while those events are running.
+ * The eligible targets read from the repositories: the teams the signed-in user belongs to or
+ * manages, in the events they were accepted into, while those events are running.
  *
  * Each condition comes from the one place that can answer it:
  * - **The event**, from an accepted [com.swent.shifter.model.membership.MembershipRequest]: a
  *   volunteer cannot list the participants of an event, so their own request is the only record of
  *   staffing it.
- * - **The team**, from [TeamRepository.getTeamsOfMember], never from
+ * - **The team**, from [TeamRepository.getTeamsOfMember] and [TeamRepository.getTeamsManagedBy],
+ *   never from
  *   [MembershipRequest.teamId][com.swent.shifter.model.membership.MembershipRequest.teamId], which
  *   records what they applied to and an organizer may have changed since. `firestore.rules` check
- *   the membership itself, so anything else would offer targets whose writes are refused. A
- *   volunteer in several teams of one event gets one target per team.
+ *   the membership or the management itself, so anything else would offer targets whose writes are
+ *   refused. A user in several teams of one event gets one target per team.
  * - **The period**, from [Event.startAt] and [Event.endAt], the two fields the rules check.
  *   [Event.status] is deliberately ignored, as the rules ignore it, so an organizer who forgets to
  *   mark their event ongoing does not stop their volunteers being located. The hour of margin the
  *   rules allow on each side is not taken: sharing starts with the event, never before it.
  *
- * **Only the teams the volunteer staffs, not the ones they lead.** A manager reads their team's
- * positions rather than sharing one of their own, and the rules accept a position only from a
- * member, which a manager never is. That is the current scope rather than a rule about managers -
- * showing a manager's position to their organizer would need its own readers, rules and consent -
- * and a manager keeps the targets of the teams they merely staff. [TeamRepository.getTeamsOfMember]
- * already leaves out the teams they lead; their
- * [managerId][com.swent.shifter.model.team.Team.managerId] is checked again so that a document
- * where the two overlap cannot slip one through.
+ * **The teams they lead as well as the ones they staff** (#888). A manager is never a member of the
+ * team they lead, so its manager's position is accepted by the rules on
+ * [managerId][com.swent.shifter.model.team.Team.managerId] rather than on the members: the team's
+ * volunteers and the event's other managers read it. A manager is appointed among the accepted
+ * volunteers, so their own accepted request still names the event. A document where the two overlap
+ * gives one target, not two.
  *
  * An event or a team deleted since the request was sent simply has no target: Firestore keeps the
  * request under the deleted event.
@@ -114,13 +114,14 @@ class RepositoryLiveLocationTargets(
         .map { (eventId, _) -> async { targetsIn(eventId, userId, now) } }
         .awaitAll()
         .flatten()
-        // Guards against the same pair arriving twice, which two sessions would publish twice over.
+        // Guards against the same pair arriving twice, which two sessions would publish twice over:
+        // a backend answering a team twice, or a team listing its manager among its members.
         .distinct()
   }
 
   /**
-   * The teams of [eventId] that [userId] may share their position with at [now], and none when the
-   * event or its teams cannot be read.
+   * The teams of [eventId] that [userId] staffs or manages, which they may share their position
+   * with at [now], and none when the event or its teams cannot be read.
    *
    * Each event is read on its own, so one answering badly loses its own targets instead of taking
    * the whole list down with it. A failure is therefore indistinguishable from ineligibility: an
@@ -140,9 +141,11 @@ class RepositoryLiveLocationTargets(
         val event = eventRepository.getEvent(eventId)
         if (event == null || !event.isRunning(now)) emptyList()
         else
-            teamRepository
-                .getTeamsOfMember(eventId, userId)
-                .filter { it.managerId != userId }
+            coroutineScope {
+              val staffed = async { teamRepository.getTeamsOfMember(eventId, userId) }
+              val managed = async { teamRepository.getTeamsManagedBy(eventId, userId) }
+              staffed.await() + managed.await()
+            }
                 .map { LiveLocationTarget(eventId, it.id, event.startAt, event.endAt) }
       } catch (_: EventRepositoryException) {
         emptyList()

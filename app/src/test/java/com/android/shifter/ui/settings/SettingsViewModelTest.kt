@@ -335,6 +335,22 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun setLocationSharing_off_alsoRemovesThePositionInTheTeamsTheyManage() {
+    users.users[UID] = users.users.getValue(UID).copy(locationSharingEnabled = true)
+    request("event-1", MembershipRequestStatus.ACCEPTED)
+    val bar = team("event-1", "bar", listOf(UID))
+    val gate = team("event-1", "gate", listOf("other"), managerId = UID)
+    team("event-1", "kitchen", listOf("other"), managerId = "someone-else")
+    idle(viewModel)
+
+    viewModel.setLocationSharing(false)
+    idle()
+
+    assertEquals(setOf(bar, gate), users.positionsRemovedFrom.toSet())
+    assertEquals(2, users.positionsRemovedFrom.size)
+  }
+
+  @Test
   fun setLocationSharing_whenTheTeamsCannotBeRead_savesNothingAndGoesBack() {
     users.users[UID] = users.users.getValue(UID).copy(locationSharingEnabled = true)
     request("event-1", MembershipRequestStatus.ACCEPTED)
@@ -407,6 +423,7 @@ class SettingsViewModelTest {
           reading.await()
           listOf(bar)
         }
+    coEvery { slowTeams.getTeamsManagedBy("event-1", UID) } returns emptyList()
     val store = ViewModelStore()
     val leftViewModel =
         ViewModelProvider(
@@ -672,13 +689,19 @@ class SettingsViewModelTest {
           ),
       )
 
-  private fun team(eventId: String, id: String, memberIds: List<String>) =
+  private fun team(
+      eventId: String,
+      id: String,
+      memberIds: List<String>,
+      managerId: String? = null,
+  ) =
       Team(
               id = id,
               eventId = eventId,
               name = id,
               description = "",
               icon = "",
+              managerId = managerId,
               memberIds = memberIds,
               createdAt = Instant.EPOCH,
           )

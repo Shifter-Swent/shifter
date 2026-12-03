@@ -324,6 +324,23 @@ class TeamDeletionTest {
         assertDenied { requestRef(late).set(applicationOf(late)).await() }
       }
 
+  /** #888: a manager shares their position too, which must not outlive their team. */
+  @Test
+  fun deleteTeam_deletesItsManagersPosition() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(manager)
+        val position =
+            teamRef(TEAM_ID).collection(LIVE_LOCATIONS).document(manager.uid).also {
+              paths += it.path
+            }
+        step("share") { position.set(location()).await() }
+
+        signIn(organizer)
+        teams.deleteTeam(eventId, TEAM_ID)
+
+        assertGone(position)
+      }
+
   /** #426: the admin channel lets in whoever the index lists, so the deletion shuts them out. */
   @Test
   fun deleteTeam_shutsItsManagerOutOfTheAdminChannelAtOnce() =

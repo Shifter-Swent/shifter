@@ -98,12 +98,12 @@ fun interface LiveLocationSessions {
  *
  * **Eligibility is polled**, every [refreshInterval], because [LiveLocationTargets.eligible] is a
  * snapshot and no repository offers a reactive query for it. So a target that stops being eligible
- * - the volunteer left the team or became its manager - keeps publishing until the next refresh
- *   notices, and `firestore.rules` accept those writes for an hour after the event ends rather than
- *   refusing them. A session is cancelled when a successful refresh no longer lists its target:
- *   normally up to about one [refreshInterval] after eligibility is lost, later when a refresh is
- *   slow, fails or times out (see [run]). **An event ending is the exception**: each session is
- *   bounded to its target's period and stops at `endAt` without waiting for a refresh; see
+ * - the volunteer left the team - keeps publishing until the next refresh notices, and
+ *   `firestore.rules` accept those writes for an hour after the event ends rather than refusing
+ *   them. A session is cancelled when a successful refresh no longer lists its target: normally up
+ *   to about one [refreshInterval] after eligibility is lost, later when a refresh is slow, fails
+ *   or times out (see [run]). **An event ending is the exception**: each session is bounded to its
+ *   target's period and stops at `endAt` without waiting for a refresh; see
  *   [LiveLocationSessions.of]. A period *edited* mid-event is a change of eligibility like the
  *   others, seen only at the next refresh: the new period makes a new target, so the session is
  *   restarted on it, and until then the session holds the period it began with. Shortening an event

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import com.swent.shifter.model.event.Event
@@ -111,32 +112,64 @@ class RepositoryLiveLocationTargetsTest {
   }
 
   @Test
-  fun eligible_whenTheVolunteerManagesTheTeam_isEmpty() = runTest {
+  fun eligible_whenTheyManageTheTeam_isTheirTeam() = runTest {
     event(EVENT)
     team(EVENT, TEAM, managerId = VOLUNTEER)
     accepted(EVENT, TEAM)
 
-    assertEquals(emptyList<LiveLocationTarget>(), targets.eligible())
+    assertEquals(listOf(target(EVENT, TEAM)), targets.eligible())
   }
 
   @Test
-  fun eligible_whenTheyAreBothManagerAndMemberOfTheTeam_isEmpty() = runTest {
+  fun eligible_whenTheyAreBothManagerAndMemberOfTheTeam_isTheTeamOnce() = runTest {
     event(EVENT)
-    // The two are disjoint on the backend; a document where they are not must still offer nothing.
+    // The two are disjoint on the backend; a document where they are not still gives one session.
     team(EVENT, TEAM, managerId = VOLUNTEER, members = listOf(VOLUNTEER))
     accepted(EVENT, TEAM)
 
-    assertEquals(emptyList<LiveLocationTarget>(), targets.eligible())
+    assertEquals(listOf(target(EVENT, TEAM)), targets.eligible())
   }
 
   @Test
-  fun eligible_whenTheyManageOneTeamAndStaffAnother_isOnlyTheOneTheyStaff() = runTest {
+  fun eligible_whenTheyManageOneTeamAndStaffAnother_isBothTeams() = runTest {
     event(EVENT)
     team(EVENT, TEAM, managerId = VOLUNTEER)
     team(EVENT, OTHER_TEAM, members = listOf(VOLUNTEER))
     accepted(EVENT, OTHER_TEAM)
 
-    assertEquals(listOf(target(EVENT, OTHER_TEAM)), targets.eligible())
+    val eligible = targets.eligible()
+
+    assertEquals(setOf(target(EVENT, TEAM), target(EVENT, OTHER_TEAM)), eligible.toSet())
+    assertEquals(2, eligible.size)
+  }
+
+  @Test
+  fun eligible_whenTheyManageATeamOfAnEventNotRunning_isEmpty() = runTest {
+    event(EVENT, startAt = NOW + Duration.ofDays(7), endAt = NOW + Duration.ofDays(8))
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    accepted(EVENT, TEAM)
+
+    assertEquals(emptyList<LiveLocationTarget>(), targets.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheyManageATeamWithoutAnAcceptedRequest_isEmpty() = runTest {
+    event(EVENT)
+    // Only an accepted request names the event: a rejected manager has no target left in it.
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    request(EVENT, TEAM, MembershipRequestStatus.REJECTED)
+
+    assertEquals(emptyList<LiveLocationTarget>(), targets.eligible())
+  }
+
+  @Test
+  fun eligible_whenAnotherUserManagesTheirTeam_isOnlyTheirTeam() = runTest {
+    event(EVENT)
+    team(EVENT, TEAM, managerId = SOMEONE_ELSE, members = listOf(VOLUNTEER))
+    team(EVENT, OTHER_TEAM, managerId = SOMEONE_ELSE)
+    accepted(EVENT, TEAM)
+
+    assertEquals(listOf(target(EVENT, TEAM)), targets.eligible())
   }
 
   @Test
@@ -299,6 +332,26 @@ class RepositoryLiveLocationTargetsTest {
           override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> =
               if (eventId == EVENT) throw TeamRepositoryException.Unavailable()
               else teams.getTeamsOfMember(eventId, userId)
+        }
+    val failing =
+        RepositoryLiveLocationTargets(events, requests, unreadableTeams, { VOLUNTEER }, { clock })
+
+    assertEquals(listOf(target(OTHER_EVENT, OTHER_TEAM)), failing.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheManagedTeamsOfOneEventCannotBeRead_keepsTheOthers() = runTest {
+    event(EVENT)
+    event(OTHER_EVENT)
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    team(OTHER_EVENT, OTHER_TEAM, managerId = VOLUNTEER)
+    accepted(EVENT, TEAM)
+    accepted(OTHER_EVENT, OTHER_TEAM)
+    val unreadableTeams =
+        object : TeamRepository by teams {
+          override suspend fun getTeamsManagedBy(eventId: String, userId: String): List<Team> =
+              if (eventId == EVENT) throw TeamRepositoryException.Unavailable()
+              else teams.getTeamsManagedBy(eventId, userId)
         }
     val failing =
         RepositoryLiveLocationTargets(events, requests, unreadableTeams, { VOLUNTEER }, { clock })

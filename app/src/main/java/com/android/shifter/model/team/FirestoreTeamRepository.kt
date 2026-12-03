@@ -119,11 +119,11 @@ class FirestoreTeamRepository(
                 ),
             )
             transaction.indexManagerChange(document, team.managerId, managerId)
-            // Appointing a member leaves them out of the members, so the position they shared as a
-            // volunteer goes with it, in the same commit: a manager is not a member and cannot
-            // share one, so nothing would replace or remove it afterwards (#305). Nothing to clean
-            // up when the team loses its manager instead: the previous one goes back to the
-            // members, and a manager has no position stored.
+            // Appointing a member takes them out of the members, and their position with it, in the
+            // same commit (#305). Since #888 a manager shares one too, under the same uid, so this
+            // only resets it: their app shares it again at its next update. Nothing to clean up
+            // for the previous manager: they go back to the members, where the position they
+            // shared as the manager stays theirs to update or remove.
             if (managerId != null) transaction.delete(liveLocationOf(document, managerId))
             null
           }
@@ -240,19 +240,20 @@ class FirestoreTeamRepository(
    *    organizer accepting an applicant, who then loses their shifts and makes the final batch fail
    *    until the deletion is run again: both need someone to act in a few round trips.
    * 5. The team itself last, in one batch with its manager's index entry, the positions its members
-   *    shared with it and the pending applications to it, all taken from the team as it is then:
-   *    the rules read the team to let the organizer list its messages and to delete those
-   *    applications, so nothing under it could be found once it is gone.
+   *    and its manager shared with it and the pending applications to it, all taken from the team
+   *    as it is then: the rules read the team to let the organizer list its messages and to delete
+   *    those applications, so nothing under it could be found once it is gone.
    *
    * Everything is read from the server: offline, the cache could miss documents, which would be
    * left behind once the team is gone.
    *
    * Check-ins recorded after a mission's were read are left behind: the window lasts a few round
    * trips and needs someone to act in it, unlike a member's app, which republishes its position on
-   * its own. The final batch holds one write per member and per pending application, plus two, so a
-   * team with more than 498 of them together cannot be deleted. The same for a position of a former
-   * member, who left the team outside these repositories without deleting it: positions are deleted
-   * by the uids of the members, since the rules only let the organizer list them during the event.
+   * its own. The final batch holds one write per member and per pending application, plus three, so
+   * a team with more than 497 of them together cannot be deleted. The same for a position of a
+   * former member, who left the team outside these repositories without deleting it: positions are
+   * deleted by the uids of the members and the manager, since the rules only let the organizer list
+   * them during the event.
    */
   override suspend fun deleteTeam(eventId: String, teamId: String) {
     val document = teamDocument(eventId, teamId)
@@ -275,9 +276,12 @@ class FirestoreTeamRepository(
       val current = document.get(Source.SERVER).await()
       if (!current.exists()) return
       val batch = firestore.batch().delete(document)
-      current.teamManagerId()?.let { batch.unindexManager(document, it) }
-      // In this commit rather than before it: a member's app republishes its position every few
-      // minutes, which the rules refuse only once the team is gone.
+      // In this commit rather than before it: a member's or the manager's app republishes its
+      // position every few minutes, which the rules refuse only once the team is gone (#888).
+      current.teamManagerId()?.let {
+        batch.unindexManager(document, it)
+        batch.delete(liveLocationOf(document, it))
+      }
       current.teamMemberIds().forEach { batch.delete(liveLocationOf(document, it)) }
       pendingApplications.documents.forEach { batch.delete(it.reference) }
       batch.commit().await()
