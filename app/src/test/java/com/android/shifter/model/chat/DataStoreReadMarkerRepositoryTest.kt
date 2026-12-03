@@ -10,13 +10,17 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,6 +77,18 @@ class DataStoreReadMarkerRepositoryTest {
     assertEquals(NOON, repository.lastRead(ALICE, TEAM).first())
   }
 
+  /** The ViewModels of #705 and #707 follow the marker: a move must reach a running collector. */
+  @Test
+  fun lastRead_afterMarkRead_emitsTheNewMarker() = runTest {
+    val values = Channel<Instant?>(Channel.UNLIMITED)
+    backgroundScope.launch { repository.lastRead(ALICE, TEAM).collect { values.send(it) } }
+    assertNull(values.receive())
+
+    repository.markRead(ALICE, TEAM, NOON)
+
+    assertEquals(NOON, values.receive())
+  }
+
   /** A file that cannot be read gives no marker meanwhile, then the markers once it can be read. */
   @Test
   fun lastRead_afterAReadError_readsTheFileAgain() = runTest {
@@ -82,6 +98,23 @@ class DataStoreReadMarkerRepositoryTest {
     val values = DataStoreReadMarkerRepository(failingOnce).lastRead(ALICE, TEAM).take(2).toList()
 
     assertEquals(listOf(null, NOON), values)
+  }
+
+  /** One edit reads and writes at once, so two calls at the same time cannot move a marker back. */
+  @Test
+  fun markRead_calledAtTheSameTime_neverMovesBack() = runTest {
+    val channels = (1..ROUNDS).map { ChatChannelId.Team(EVENT, "team-$it") }
+
+    channels
+        .flatMapIndexed { index, channel ->
+          val times = listOf(NOON, NOON.minusSeconds(60))
+          (if (index % 2 == 0) times else times.reversed()).map { upTo ->
+            async(Dispatchers.Default) { repository.markRead(ALICE, channel, upTo) }
+          }
+        }
+        .awaitAll()
+
+    channels.forEach { assertEquals(NOON, repository.lastRead(ALICE, it).first()) }
   }
 
   /** The backend's times have microseconds: rounding them would leave the last message unread. */
@@ -152,6 +185,7 @@ class DataStoreReadMarkerRepositoryTest {
   }
 
   private companion object {
+    const val ROUNDS = 50
     const val ALICE = "alice"
     const val BOB = "bob"
     const val EVENT = "event-1"
