@@ -75,6 +75,7 @@ class SettingsRouteTest {
             onBack = {},
             onSignedOut = { signedOut++ },
             onModeChanged = {},
+            onOpenBlockedPeople = {},
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
             credentialManager = credentialManager,
@@ -139,6 +140,7 @@ class SettingsRouteTest {
             onBack = {},
             onSignedOut = {},
             onModeChanged = onModeChanged,
+            onOpenBlockedPeople = {},
             viewModel = viewModel,
             credentialManager = credentialManager,
         )

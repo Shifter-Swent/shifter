@@ -17,8 +17,8 @@
     <string name="settings_notifications_load_failed">Your notification choices could not be loaded.</string>
     <string name="settings_notifications_save_failed">The change could not be saved.</string>
 
-    <!-- Location sharing (#404) -->
-    <string name="settings_privacy_section">Privacy and location</string>
+    <!-- Privacy and safety: location sharing (#404) and the people blocked (#693) -->
+    <string name="settings_privacy_section">Privacy and safety</string>
     <string name="settings_location_sharing_title">Share my location with my team</string>
     <string name="settings_location_sharing_explanation">During an event, your teammates, the manager of each of your teams and the organizer see where you are while Shifter is open. Turning it off removes the position they see.</string>
     <string name="settings_location_sharing_load_failed">Your location sharing setting could not be loaded. Check your connection and open Settings again.</string>
@@ -27,4 +27,20 @@
 
     <!-- About (#684). The rows are in strings_legal.xml, shared with the sign-in. -->
     <string name="settings_about_section">About</string>
+
+    <!-- Blocked people (#693) -->
+    <string name="settings_blocked_people">Blocked people</string>
+    <string name="settings_blocked_people_open">Open</string>
+    <string name="settings_blocked_people_explanation">You don\'t see the messages of the people you block.</string>
+    <string name="blocked_people_explanation">You don\'t see the messages of the people you block, in any event. They aren\'t told.</string>
+    <string name="blocked_people_empty">You haven\'t blocked anyone.</string>
+    <string name="blocked_people_load_failed">The people you blocked could not be loaded.</string>
+    <string name="blocked_people_retry">Retry</string>
+    <string name="blocked_people_unnamed">Unnamed member</string>
+    <string name="blocked_people_blocked_today">Blocked today</string>
+    <string name="blocked_people_blocked_yesterday">Blocked yesterday</string>
+    <string name="blocked_people_blocked_on">Blocked on %1$s</string>
+    <string name="blocked_people_unblock">Unblock</string>
+    <string name="blocked_people_unblock_named">Unblock %1$s</string>
+    <string name="blocked_people_unblock_failed">%1$s could not be unblocked. Try again.</string>
 </resources>

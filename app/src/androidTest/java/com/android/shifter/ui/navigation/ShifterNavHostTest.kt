@@ -90,6 +90,7 @@ import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
 import com.swent.shifter.ui.scan.ScanScreenTestTags
 import com.swent.shifter.ui.schedule.AutoScheduleTestTags
+import com.swent.shifter.ui.settings.BlockedPeopleTestTags
 import com.swent.shifter.ui.settings.SettingsScreenTestTags
 import com.swent.shifter.ui.sharing.EventSharer
 import com.swent.shifter.ui.sharing.SharingScreenTestTags
@@ -218,6 +219,21 @@ class ShifterNavHostTest {
 
     composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun settings_blockedPeopleOpensTheListAndBackReturns() {
+    signInAndShowApp()
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.AVATAR).performClick()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.BLOCKED_PEOPLE)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BlockedPeopleTestTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTestTags.SCREEN).assertIsDisplayed()
   }
 
   @Test
