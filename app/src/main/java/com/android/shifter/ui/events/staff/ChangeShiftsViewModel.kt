@@ -27,12 +27,18 @@ import kotlinx.coroutines.launch
 
 /**
  * Why the Change my shifts sheet shows an error. The sheet turns each into a translated message.
+ *
+ * @property isFinal whether the shifts can no longer change at all, so the sheet offers no save.
  */
-enum class ChangeShiftsError {
-  /** The event, the request or the shifts could not be read. */
+enum class ChangeShiftsError(val isFinal: Boolean = false) {
+  /** The event, the request or the shifts could not be read, or nobody is signed in. */
   LOAD_FAILED,
   /** The organizer answered the application, or it is gone: its shifts can no longer change. */
-  NO_LONGER_PENDING,
+  NO_LONGER_PENDING(isFinal = true),
+  /** The event has ended: the security rules no longer let a request change. */
+  EVENT_ENDED(isFinal = true),
+  /** The event has no shifts, so there is nothing to pick. */
+  NO_SHIFTS(isFinal = true),
   /** The shifts could not be saved; trying again may work. */
   SAVE_FAILED,
   /** The organizer closed a shift the volunteer picked: it was unticked, and nothing was saved. */
@@ -62,12 +68,7 @@ data class ChangeShiftsUiState(
 
   /** Whether the shifts can be saved: they are loaded, and at least one stays picked. */
   val canSave: Boolean
-    get() =
-        event != null &&
-            !isLoading &&
-            !isSaving &&
-            error != ChangeShiftsError.NO_LONGER_PENDING &&
-            shiftPicking.picked.isNotEmpty()
+    get() = event != null && !isSaving && error?.isFinal != true && shiftPicking.picked.isNotEmpty()
 }
 
 /**
@@ -123,8 +124,14 @@ class ChangeShiftsViewModel(
     if (event == null || request?.status != MembershipRequestStatus.PENDING) {
       return ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.NO_LONGER_PENDING)
     }
-    requestShiftIds = request.shiftIds.toSet()
+    if (event.hasEnded()) {
+      return ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.EVENT_ENDED)
+    }
     val shifts = shiftRepository.getShifts(eventId)
+    if (shifts.isEmpty()) {
+      return ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.NO_SHIFTS)
+    }
+    requestShiftIds = request.shiftIds.toSet()
     return ChangeShiftsUiState(
         eventId = eventId,
         event = event,
@@ -149,13 +156,12 @@ class ChangeShiftsViewModel(
 
   /**
    * Picks the shift [shiftId], or lets it go when it was picked. Ignored while loading or saving,
-   * once the application is no longer pending, for a shift the grid does not offer, and for one
-   * that has started since the sheet opened and is not already the request's.
+   * once the shifts can no longer change, for a shift the grid does not offer, and for one that has
+   * started since the sheet opened and is not already the request's.
    */
   fun onShiftPicked(shiftId: String) {
     val state = _uiState.value
-    if (state.event == null || state.isLoading || state.isSaving) return
-    if (state.error == ChangeShiftsError.NO_LONGER_PENDING) return
+    if (state.event == null || state.isSaving || state.error?.isFinal == true) return
     val picking = state.shiftPicking
     val shift = picking.shifts.find { it.id == shiftId } ?: return
     val isPicked = shiftId in picking.pickedShiftIds
@@ -169,20 +175,23 @@ class ChangeShiftsViewModel(
    * Saves the shifts picked, with their slots joined back to back as the availability, and closes
    * the sheet once the backend confirmed it. A failure keeps the sheet open with its message.
    *
-   * A newly picked shift that has started since is not sent: it is dropped from the grid instead,
-   * and the volunteer saves again with the ones left. A shift the organizer closed meanwhile is
-   * unticked, after reading the shifts again.
+   * Nothing is sent once the event has ended, as the backend would refuse it. A newly picked shift
+   * that has started since is not sent: it is dropped from the grid instead, and the volunteer
+   * saves again with the ones left. A shift the organizer closed meanwhile is unticked, after
+   * reading the shifts again.
    */
   fun save() {
     val state = _uiState.value
     val eventId = state.eventId ?: return
+    val event = state.event ?: return
     if (!state.canSave) return
+    if (event.hasEnded()) return _uiState.update { it.copy(error = ChangeShiftsError.EVENT_ENDED) }
     val at = now()
     if (state.shiftPicking.picked.any { it.id !in requestShiftIds && it.hasStarted(at) }) {
       return dropStartedShifts()
     }
     val userId = currentUserId()
-    if (userId == null) return _uiState.update { it.copy(error = ChangeShiftsError.SAVE_FAILED) }
+    if (userId == null) return _uiState.update { it.copy(error = ChangeShiftsError.LOAD_FAILED) }
     val picked = state.shiftPicking.picked
     _uiState.update { it.copy(isSaving = true, error = null) }
     viewModelScope.launch {
@@ -199,20 +208,22 @@ class ChangeShiftsViewModel(
           untickClosedShift(eventId, e.shiftId)
         } else {
           Log.e(TAG, "Could not save the shifts of $eventId", e)
-          _uiState.update { it.copy(isSaving = false, error = saveErrorOf(eventId, userId)) }
+          _uiState.update { it.copy(isSaving = false, error = saveErrorOf(event, userId)) }
         }
       }
     }
   }
 
   /**
-   * Why a save failed: the organizer may have answered the application since the sheet opened,
-   * which the backend refuses like any other failure, and which trying again cannot fix.
+   * Why a save failed: the event may have ended, or the organizer may have answered the application
+   * since the sheet opened, which the backend refuses like any other failure, and which trying
+   * again cannot fix.
    */
-  private suspend fun saveErrorOf(eventId: String, userId: String): ChangeShiftsError {
+  private suspend fun saveErrorOf(event: Event, userId: String): ChangeShiftsError {
+    if (event.hasEnded()) return ChangeShiftsError.EVENT_ENDED
     val stillPending =
         attempt({
-          membershipRequestRepository.getMembershipRequest(eventId, userId)?.status ==
+          membershipRequestRepository.getMembershipRequest(event.id, userId)?.status ==
               MembershipRequestStatus.PENDING
         }) {
           // Unknown: trying again is still worth it.
@@ -220,6 +231,9 @@ class ChangeShiftsViewModel(
         }
     return if (stillPending) ChangeShiftsError.SAVE_FAILED else ChangeShiftsError.NO_LONGER_PENDING
   }
+
+  /** Whether this event has ended, so its requests can no longer change. */
+  private fun Event.hasEnded(): Boolean = !now().isBefore(endAt)
 
   /** Takes the shifts picked since the sheet opened that have started out of the grid. */
   private fun dropStartedShifts() {
