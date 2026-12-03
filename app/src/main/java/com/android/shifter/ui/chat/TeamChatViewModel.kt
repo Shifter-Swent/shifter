@@ -285,22 +285,32 @@ class TeamChatViewModel(
    * Blocks the sender of the message being confirmed: their messages leave every channel, and the
    * user is told, with the option to undo it. When the block cannot be recorded, the confirmation
    * stays, with the error.
+   *
+   * The messages are hidden here too, not only once the list of the people blocked changes: that
+   * list stops following them after it failed to load, and the block must still hide them.
    */
   fun block() {
     val confirm = _uiState.value.action as? MessageAction.ConfirmBlock ?: return
     val sender = confirm.message
     launchAsMe(onFailure = { it.copy(action = confirm.copy(failed = true)) }) { me ->
       blockRepository.block(me, sender.senderId)
+      blocked = blocked + sender.senderId
+      show()
       _uiState.update {
         it.copy(action = null, notice = ChatNotice.Blocked(sender.senderId, sender.senderName))
       }
     }
   }
 
-  /** Unblocks [userId], blocked a moment ago, whose messages show again. */
+  /**
+   * Unblocks [userId], blocked a moment ago, whose messages show again, here too for the same
+   * reason as [block].
+   */
   fun unblock(userId: String) {
     launchAsMe(onFailure = { it.copy(notice = ChatNotice.UnblockFailed(names[userId])) }) { me ->
       blockRepository.unblock(me, userId)
+      blocked = blocked - userId
+      show()
     }
   }
 

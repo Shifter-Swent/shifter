@@ -716,6 +716,22 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun block_afterThePeopleBlockedFailed_stillHidesThenShowsTheSender() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    blocks.failure = BlockRepositoryException.Unknown()
+    // The list of the people blocked no longer follows them; the backend works again.
+    blocks.failure = null
+
+    viewModel.blockSenderOf("1")
+    val hidden = viewModel.uiState.value.messages
+    viewModel.unblock(OTHER)
+
+    assertEquals(emptyList<ChatMessageItem>(), hidden)
+    assertEquals(listOf("Hello"), viewModel.uiState.value.messages.map { it.text })
+  }
+
+  @Test
   fun openActions_onSomeoneElsesMessage_opensItsActions() = runTest {
     receive("1", OTHER, "Hello")
     val viewModel = viewModel()
