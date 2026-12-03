@@ -274,7 +274,20 @@ class MembershipRequestRepositoryFirestore(
               .await()
               .documents
               .mapNotNull { it.reference.parent.parent?.id }
-      (requested + alsoLeaving).toSet().forEach { leaveEvent(it, userId) }
+      // Each event is left on its own, so one the backend keeps refusing — a commit over its
+      // write limit, or an event that is gone — blocks itself and not the events after it. The
+      // first refusal is kept and thrown once they have all been tried, so the sweep never reports
+      // success while an event is left behind. Anything else, a cancellation included, ends it at
+      // once.
+      var refused: FirebaseFirestoreException? = null
+      (requested + alsoLeaving).toSet().forEach { eventId ->
+        try {
+          leaveEvent(eventId, userId)
+        } catch (e: FirebaseFirestoreException) {
+          if (refused == null) refused = e else refused?.addSuppressed(e)
+        }
+      }
+      refused?.let { throw it }
     }
   }
 

@@ -104,8 +104,10 @@ interface MembershipRequestRepository {
    *
    * @throws MembershipRequestRepositoryException.PermissionDenied when [userId] is not the
    *   signed-in user, or when the backend refuses: only an account being deleted may do this.
-   * @throws MembershipRequestRepositoryException when an event cannot be read or left; the events
-   *   already left stay left, and calling it again finishes the job.
+   * @throws MembershipRequestRepositoryException when an event cannot be read or left. Every event
+   *   is tried: the ones that can be left are, and the first refusal is reported once they have all
+   *   been. So running it again finishes what was only interrupted, while an event the backend
+   *   keeps refusing keeps failing the call, alone.
    */
   suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String> = emptySet())
 
