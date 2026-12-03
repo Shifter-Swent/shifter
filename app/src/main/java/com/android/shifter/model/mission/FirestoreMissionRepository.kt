@@ -456,7 +456,6 @@ class FirestoreMissionRepository(
   }
 
   companion object {
-
     /** Translates a Firestore error into the [MissionRepositoryException] callers handle. */
     internal fun toRepositoryException(e: FirebaseFirestoreException): MissionRepositoryException =
         when (e.code) {
