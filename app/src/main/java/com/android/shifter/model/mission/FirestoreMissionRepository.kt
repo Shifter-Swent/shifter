@@ -160,7 +160,19 @@ class FirestoreMissionRepository(
 
   override suspend fun leaveAssignedMissions(userId: String) {
     if (auth.currentUser?.uid != userId) throw MissionRepositoryException.PermissionDenied()
-    translatingErrors { assignedDocuments(userId).forEach { leaveMission(it.reference, userId) } }
+    translatingErrors {
+      // As leaveEveryEvent does: a mission the backend keeps refusing blocks itself, not the ones
+      // after it, and the first refusal is thrown once they have all been tried.
+      var refused: FirebaseFirestoreException? = null
+      assignedDocuments(userId).forEach { document ->
+        try {
+          leaveMission(document.reference, userId)
+        } catch (e: FirebaseFirestoreException) {
+          if (refused == null) refused = e else refused?.addSuppressed(e)
+        }
+      }
+      refused?.let { throw it }
+    }
   }
 
   /**

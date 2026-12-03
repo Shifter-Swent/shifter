@@ -93,8 +93,10 @@ interface MissionRepository {
    *
    * @throws MissionRepositoryException.PermissionDenied when [userId] is not the signed-in user, or
    *   when the backend refuses: only an account being deleted may do this.
-   * @throws MissionRepositoryException when a mission cannot be read or written; the missions
-   *   already left stay left, and calling it again finishes the job.
+   * @throws MissionRepositoryException when a mission cannot be read or written. Every mission is
+   *   tried: the ones that can be left are, and the first refusal is reported once they have all
+   *   been. So running it again finishes what was only interrupted, while a mission the backend
+   *   keeps refusing keeps failing the call, alone.
    */
   suspend fun leaveAssignedMissions(userId: String)
 
