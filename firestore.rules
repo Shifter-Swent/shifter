@@ -1271,6 +1271,7 @@ service cloud.firestore {
       // through one without ever having joined. It may only write the empty list, under an event
       // that exists, which says what was already true.
       allow create: if signedIn()
+        && isEventOpen(eventId)
         && request.resource.data.keys().hasOnly(['participantIds'])
         && request.resource.data.participantIds == []
         && exists(/databases/$(database)/documents/events/$(eventId))
