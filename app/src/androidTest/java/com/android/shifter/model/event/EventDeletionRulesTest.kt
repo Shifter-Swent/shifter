@@ -39,8 +39,8 @@ import org.junit.runner.RunWith
 class EventDeletionRulesTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val teams = FirestoreTeamRepository(db)
-  private val requests = MembershipRequestRepositoryFirestore(db)
+  private val teams = FirestoreTeamRepository(db, auth)
+  private val requests = MembershipRequestRepositoryFirestore(db, auth)
 
   /** Paths deleted in [cleanUp] through the emulator's admin API, whatever the rules allow. */
   private val paths = mutableSetOf<String>()
