@@ -43,6 +43,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val teamRepository = FirestoreTeamRepository(db, auth)
   private val paths = mutableSetOf<String>()
+  /** Every account a test creates, whose inbox the cleanup empties. */
+  private val accounts = mutableListOf<Account>()
   private lateinit var organizer: Account
   private lateinit var volunteer: Account
 
@@ -55,7 +57,11 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   @After
   fun cleanUp() = emulatorTest {
     try {
-      step("cleanup") { paths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) } }
+      step("cleanup") {
+        // A decision notifies the volunteer and the manager: their inboxes are cleaned up too.
+        accounts.forEach { inboxOf(it) }
+        paths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
+      }
     } finally {
       auth.signOut()
     }
@@ -1008,7 +1014,9 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
         auth
             .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
             .user!!
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
+    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
+      accounts += it
+    }
   }
 
   private suspend fun signIn(user: Account) {
