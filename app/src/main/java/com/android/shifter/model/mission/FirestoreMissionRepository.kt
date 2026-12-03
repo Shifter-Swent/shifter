@@ -79,29 +79,17 @@ class FirestoreMissionRepository(
    * Listens with the metadata changes, so the backend confirming missions first read from the cache
    * is delivered even when they did not change: otherwise [Synced.fromCache] would stay true.
    */
-  override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> = callbackFlow {
-    val registration =
-        missionsOf(eventId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null ->
-                try {
-                  trySend(
-                      Synced(
-                          snapshot.documents.map { it.toMission() },
-                          snapshot.metadata.isFromCache,
-                      )
-                  )
-                } catch (e: IllegalStateException) {
-                  close(MissionRepositoryException.Unknown(e))
-                }
+  override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> =
+      missionsOf(eventId)
+          .listen(
+              ::toRepositoryException,
+              MissionRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) {
+            Synced(it.documents.map { mission -> mission.toMission() }, it.metadata.isFromCache)
           }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      // The other metadata changes, such as a pending write confirmed, give the same missions.
-      .distinctUntilChanged()
+          // The other metadata changes, such as a pending write confirmed, give the same missions.
+          .distinctUntilChanged()
 
   /**
    * One query per team on [MissionSchema.TEAM_ID], inside the event's subcollection, so the server

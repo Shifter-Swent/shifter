@@ -8,22 +8,20 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.chat.ChatMessageSchema
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 
@@ -89,29 +87,17 @@ class FirestoreTeamRepository(
    * Listens with the metadata changes, so the backend confirming teams first read from the cache is
    * delivered even when they did not change: otherwise [Synced.fromCache] would stay true.
    */
-  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> = callbackFlow {
-    val registration =
-        teamsOf(eventId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null ->
-                try {
-                  trySend(
-                      Synced(
-                          snapshot.documents.map { it.toTeam() },
-                          snapshot.metadata.isFromCache,
-                      )
-                  )
-                } catch (e: IllegalStateException) {
-                  close(TeamRepositoryException.Unknown(e))
-                }
+  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
+      teamsOf(eventId)
+          .listen(
+              ::toRepositoryException,
+              TeamRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) {
+            Synced(it.documents.map { team -> team.toTeam() }, it.metadata.isFromCache)
           }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
-  }
-      // The other metadata changes, such as a pending write confirmed, give the same teams.
-      .distinctUntilChanged()
+          // The other metadata changes, such as a pending write confirmed, give the same teams.
+          .distinctUntilChanged()
 
   override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> =
       teamsOf(eventId).whereArrayContains(TeamSchema.MEMBER_IDS, userId).fetch()
