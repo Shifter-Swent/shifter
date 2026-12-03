@@ -4,8 +4,10 @@ package com.swent.shifter.ui.legal
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +58,13 @@ class TermsScreenTest {
     composeTestRule.onNodeWithText("If they change, you’ll be asked again.").assertIsDisplayed()
     composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).assertIsDisplayed()
+  }
+
+  @Test
+  fun title_isAHeading() {
+    showTerms()
+
+    composeTestRule.onNodeWithText("Before you start").assert(isHeading())
   }
 
   @Test
