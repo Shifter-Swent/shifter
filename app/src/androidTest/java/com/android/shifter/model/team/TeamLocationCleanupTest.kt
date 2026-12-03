@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -149,9 +150,10 @@ class TeamLocationCleanupTest {
 
         // Promoted out of the members, so nothing of theirs would replace or remove the position.
         assertEquals(listOf(teammate.uid, manager.uid), memberIds())
-        // Read as the organizer: the previous manager no longer leads this team and may not list
-        // it.
+        // Read as the organizer, who sees the team whoever leads it, and as the previous manager,
+        // who keeps reading it as a member (#890).
         assertEquals(setOf(teammate.uid), positionsSeenBy(organizer))
+        assertEquals(setOf(teammate.uid), positionsSeenBy(manager))
       }
 
   @Test
@@ -211,7 +213,7 @@ class TeamLocationCleanupTest {
 
   /**
    * The position is keyed by team, so leaving one team must not touch the other: a volunteer in two
-   * teams of the same event shares a position with each manager, and only the team they are removed
+   * teams of the same event shares a position with each team, and only the team they are removed
    * from loses it.
    */
   @Test

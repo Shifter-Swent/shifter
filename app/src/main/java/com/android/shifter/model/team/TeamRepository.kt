@@ -80,7 +80,7 @@ interface TeamRepository {
    * effect.
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with this team, in
-   * the same write (#305), so their former manager stops seeing it; the position they shared with
+   * the same write (#305), so their former team stops seeing it; the position they shared with
    * another team of the event is left alone. The in-memory fakes do not model it.
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.

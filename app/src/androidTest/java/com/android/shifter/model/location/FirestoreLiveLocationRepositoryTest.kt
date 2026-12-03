@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -68,7 +69,8 @@ class FirestoreLiveLocationRepositoryTest {
 
     share(volunteer, GENEVA)
 
-    // Read as the manager, the one allowed to: the stored fields are the ones the rules validate.
+    // Read as the manager, one of those allowed to: the stored fields are the ones the rules
+    // validate.
     signIn(manager)
     val stored = locationRef(volunteer).get(Source.SERVER).await()
     assertEquals(setOf("position", "measuredAt"), stored.data?.keys)
@@ -213,8 +215,10 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
-  fun observeTeamLocations_byAVolunteer_failsWithPermissionDenied() = emulatorTest {
-    signIn(volunteer)
+  fun observeTeamLocations_byAUserOutsideTheTeam_failsWithPermissionDenied() = emulatorTest {
+    // The team's members read it too (#890), so the refusal needs someone outside it.
+    val outsider = account()
+    signIn(outsider)
 
     assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
       repository.observeTeamLocations(eventId, TEAM_ID).first()
@@ -222,9 +226,12 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   /**
-   * The end of every event, and of a manager handing their team over: the right to read is lost
-   * while the flow is open, and the flow has to end with the refusal rather than go quiet. The
-   * screen of a later PR turns it into "sharing has ended" instead of an error.
+   * The end of every event, and of a reader taken out of the team: the right to read is lost while
+   * the flow is open, and the flow has to end with the refusal rather than go quiet. The screen of
+   * a later PR turns it into "sharing has ended" instead of an error.
+   *
+   * A manager replaced through `setManager` goes back among the members and keeps reading (#890),
+   * so the team is rewritten here without them: a manager taken out of the team altogether.
    */
   @Test
   fun observeTeamLocations_whenTheManagerIsReplaced_failsWithPermissionDenied() = emulatorTest {
@@ -349,11 +356,11 @@ class FirestoreLiveLocationRepositoryTest {
       FirestoreEmulatorAdmin.deleteDocument(locationPath(user))
 
   /**
-   * Makes [user] the manager of the team, as the organizer handing it over would, whatever the
-   * rules say and without touching who is signed in.
+   * Makes [user] the manager of the team and leaves the previous one out of it altogether, whatever
+   * the rules say and without touching who is signed in.
    *
-   * The rewritten document keeps only `managerId`: the members are of no use to a test that has
-   * stopped writing positions through the repository, and the admin API stores no list.
+   * The rewritten document keeps only `managerId`, so the previous manager is in no member list
+   * either; the admin API stores no list anyway.
    */
   private suspend fun replaceManagerAsAdmin(user: Account) {
     val path = "events/$eventId/teams/$TEAM_ID"

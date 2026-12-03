@@ -89,7 +89,7 @@ data class SettingsUiState(
 
 /**
  * Signs the user out, changes the mode saved on their profile from [mode] to the other one, turns
- * their consent to share their location with their managers on and off (#404), and each kind of
+ * their consent to share their location with their teams on and off (#404), and each kind of
  * notification (#620). Sharing the position itself is not done here (#377).
  */
 class SettingsViewModel(

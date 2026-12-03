@@ -315,8 +315,9 @@ the same manager included.
 
 ### `events/{eventId}/teams/{teamId}/liveLocations/{uid}`
 
-The last position a volunteer shared with their manager, while their `locationSharingEnabled` is
-on and the event is running. The document id is their uid, so a volunteer shares one position per
+The last position a volunteer shared with their team, while their `locationSharingEnabled` is on
+and the event is running. The team's members see their teammates' positions (#890), as its manager
+and the event's organizer do. The document id is their uid, so a volunteer shares one position per
 team, and overwriting it is the only way to update it.
 
 At `endAt` the client stops starting new work: it collects no more GPS and starts no new write,
@@ -334,7 +335,7 @@ deliberately separate:
   what the server eventually receives.
 - **The stored position stays readable until `endAt` plus one hour, not at `endAt` itself.** The
   end of the event deletes nothing, and the rules' read margin (`duringEvent`, an hour on each
-  side) lets the team's manager and the event's organizer still read it during the wind-down.
+  side) lets the team and the event's organizer still read it during the wind-down.
   `MapViewModel.READABLE_AFTER_END` mirrors it: the map follows the positions for that same hour
   after the end.
 - **After `endAt` plus one hour, nobody reads it.** The rules deny every `get` and `list` past that
@@ -574,7 +575,7 @@ every access to it is denied.
 | `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
-| `teams/{teamId}/liveLocations/{uid}` | `get`: the volunteer themself, the manager of that team and the event's organizer. `list`: the manager and the organizer only, checked on the path so the whole collection can be queried. Both only within the event's period (see below) | Create and update by the volunteer themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the volunteer, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
+| `teams/{teamId}/liveLocations/{uid}` | `get`: the volunteer themself, the members (`memberIds`) and the manager of that team, and the event's organizer. `list`: the members, the manager and the organizer only, checked on the team as it is now, so a volunteer taken out of it stops reading at once, and on the path, so the whole collection can be queried. Both only within the event's period (see below) | Create and update by the volunteer themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the volunteer, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
 | `teams/{teamId}/messages/{messageId}` | The team's members (`memberIds`), its manager (`managerId`) and the event's organizer, checked on the team as it is now, so someone removed from the team or who withdraws loses access at once. Checked on the path, so the whole channel can be queried | Create only, by the same users, with only `senderId` equal to the signed-in user, `sentAt` equal to the request time and a trimmed `text` of 1 to 1000 characters, and an optional boolean `announcement`, `true` only from the team's manager, and none while the team is `deleting`. No update. Delete by the organizer while the team is `deleting` |
 | `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
 | `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
@@ -687,20 +688,21 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **`displayName` is in both `users/{uid}` and `publicProfiles/{uid}`.** The rules keep them equal,
   so the copy cannot go stale; #234 proposes to keep it in the public profile only.
 - **Deleting an event does not delete its subcollections.** Whoever implements event deletion has
-  to remove them explicitly, as "Deleting an event" lets the organizer do. `liveLocations` is the one place the rules already account for it:
-  every read and write under a deleted event is denied, since a team's manager would otherwise go
-  on reading the positions orphaned under it. Only the volunteer's own delete still works, so the
-  orphans can be cleaned up: the organizer's delete is not an exception here, because it is granted
-  by reading the event's `organizerId`, which a deleted event no longer has. Its
+  to remove them explicitly, as "Deleting an event" lets the organizer do. `liveLocations` is the
+  one place the rules already account for it: every read and write under a deleted event is
+  denied, since a team's manager and members would otherwise go on reading the positions orphaned
+  under it. Only the volunteer's own delete still works, so the orphans can be cleaned up: the
+  organizer's delete is not an exception here, because it is granted by reading the event's
+  `organizerId`, which a deleted event no longer has. Its
   `joinCodes/{code}` is in the same case: its delete is granted by reading the event, so the code
   has to be deleted before the event, or in the same batch, or it stays reserved for good.
 - **A shared position outlives the consent, until an hour after the event ends.** Listing
   `liveLocations` is allowed by the path alone, because a condition on each document would make the
-  manager's query of the collection fail as soon as one volunteer no longer satisfied it (rules are
+  team's query of the collection fail as soon as one volunteer no longer satisfied it (rules are
   not query filters). Turning `locationSharingEnabled` off, or leaving the team, therefore stops
   the updates at once but does not hide the last position, and neither does the rest of the rules:
   `memberIds` and the consent are read with the document's `uid`, so requiring either of them for
-  `list` would break the manager's query instead of hiding one document.
+  `list` would break the readers' query instead of hiding one document.
 
   What bounds the exposure is the event's period: once `endAt` plus the hour of margin has passed,
   nobody reads the position any more, whatever happened to the consent or the membership. Inside
@@ -708,13 +710,13 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 
   - **Sharing turned off:** done in Settings (#404). `UserRepository.setLocationSharing` writes
     the setting and deletes the volunteer's position in each of their teams **in one batch**, so
-    the server receives both at once and the manager stops seeing the position at that moment.
+    the server receives both at once and the team stops seeing the position at that moment.
     The teams are those of every event the volunteer was accepted to.
 
-    What the manager still sees while the change has not reached the server:
+    What the team still sees while the change has not reached the server:
 
     - **Offline:** the batch is saved on the device and sent as a whole once it reconnects, also
-      after the app was closed. Until then the manager sees the **last position this device shared
+      after the app was closed. Until then the team sees the **last position this device shared
       before going offline**, and no newer one from it: a device sends its queued writes in order,
       so a position it queued after the change arrives after the setting and is refused. Settings
       tells the volunteer so.
@@ -728,7 +730,7 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
     - **Uninstalled, or never reconnected:** the batch never leaves the device, and the position
       stays readable until an hour after `endAt`.
   - **Leaving the team:** done. Every path that takes a volunteer out of a team's `memberIds`
-    deletes their position in the same commit, so the manager stops seeing it at once:
+    deletes their position in the same commit, so the team stops seeing it at once:
 
     | Path | Who writes it | Atomic because |
     |---|---|---|
