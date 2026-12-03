@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -343,6 +344,19 @@ class AccountDeletionRulesTest {
   }
 
   @Test
+  fun tombstonedUser_whileTheEventIsBeingDeleted_freesNoMission() = emulatorTest {
+    // The same write frees the mission of an event that is not being deleted, as above.
+    val eventId = recruitingEvent(beingDeleted = true)
+    val missionId = storedMission(eventId, listOf(other.uid, user.uid, STRANGER))
+    signIn(user)
+    deletionBatch(user).commit().await()
+
+    assertDenied {
+      missionRef(eventId, missionId).update(ASSIGNEE_IDS, FieldValue.arrayRemove(user.uid)).await()
+    }
+  }
+
+  @Test
   fun missionsRecordingAttendance_areNotFreed() = emulatorTest {
     val eventId = recruitingEvent()
     val over = storedMission(eventId, listOf(user.uid), endsIn = ONE_HOUR.negated())
@@ -499,14 +513,18 @@ class AccountDeletionRulesTest {
 
   /**
    * An event recruiting for one team, written as an admin so the application rules are checked
-   * without the ones that open an event and its teams. Returns the event id.
+   * without the ones that open an event and its teams, and [beingDeleted] by its organizer (#799)
+   * if asked. Returns the event id.
    */
-  private suspend fun recruitingEvent(): String {
+  private suspend fun recruitingEvent(beingDeleted: Boolean = false): String {
     val eventId = "deletion-${UUID.randomUUID()}"
     val event = "$EVENTS/$eventId"
     val team = "$event/$TEAMS/$TEAM"
     FirestoreEmulatorAdmin.createDocuments(
-        mapOf(event to mapOf(ORGANIZER_ID to other.uid), team to mapOf(DISPLAY_NAME to "Bar"))
+        mapOf(
+            event to mapOf(ORGANIZER_ID to other.uid, "deleting" to beingDeleted),
+            team to mapOf(DISPLAY_NAME to "Bar"),
+        )
     )
     paths += listOf(event, team)
     return eventId

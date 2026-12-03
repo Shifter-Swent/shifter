@@ -51,7 +51,7 @@ class FirestoreMissionRepositoryTest {
   @After
   fun tearDown() = emulatorTest {
     // Children first: once its event is gone, the rules refuse to delete them.
-    step("cleanup") { createdDocuments.asReversed().forEach { it.delete().await() } }
+    step("cleanup") { createdDocuments.asReversed().forEach { ScratchEvents.delete(it) } }
     createdDocuments.clear()
     auth.signOut()
   }

@@ -62,6 +62,16 @@ private constructor(
     FirestoreEmulatorAdmin.createDocument(path, team() + ("deleting" to true))
   }
 
+  /**
+   * Marks the event as being deleted (#799), as its organizer does before deleting it, whatever the
+   * rules say.
+   */
+  suspend fun markEventBeingDeleted() {
+    val path = "events/$eventId"
+    FirestoreEmulatorAdmin.deleteDocument(path)
+    FirestoreEmulatorAdmin.createDocument(path, event() + ("deleting" to true))
+  }
+
   /** Deletes everything the scene and its tests stored, in one commit. */
   suspend fun cleanUp() {
     FirestoreEmulatorAdmin.deleteDocuments(paths.distinct())
@@ -71,7 +81,7 @@ private constructor(
     val event = "events/$eventId"
     val documents =
         mapOf(
-            event to mapOf("organizerId" to organizer.uid, "title" to "Festival"),
+            event to event(),
             "$event/teams/$TEAM_ID" to team(),
             "$event/teams/$OTHER_TEAM_ID" to
                 mapOf("managerId" to null, "memberIds" to listOf(otherTeamMember.uid)),
@@ -91,6 +101,10 @@ private constructor(
     paths += documents.keys
     FirestoreEmulatorAdmin.createDocuments(documents)
   }
+
+  /** The event, organized by [organizer]. */
+  private fun event(): Map<String, Any?> =
+      mapOf("organizerId" to organizer.uid, "title" to "Festival")
 
   /** The team [TEAM_ID], led by [manager], with [member] in it. */
   private fun team(): Map<String, Any?> =

@@ -216,6 +216,20 @@ service cloud.firestore {
            == request.auth.uid;
     }
 
+    // Set by the organizer before they delete the event and everything under it (#170), so no
+    // document arrives after the deletion read its collection and outlives the event. An event
+    // that does not exist is not being deleted: the rules under it stay as they were.
+    function isEventBeingDeleted(eventId) {
+      let event = /databases/$(database)/documents/events/$(eventId);
+      return exists(event) && get(event).data.get('deleting', false) == true;
+    }
+
+    // While an event is being deleted, every write under it is refused, except those its
+    // deletion needs, which each block allows to the organizer.
+    function isEventOpen(eventId) {
+      return !isEventBeingDeleted(eventId);
+    }
+
     // Whether uid is an accepted volunteer of the event, listed in its participants document.
     function hasJoined(eventId, uid) {
       let participants = /databases/$(database)/documents/eventParticipants/$(eventId);
@@ -308,14 +322,29 @@ service cloud.firestore {
       allow list: if signedIn() && resource.data.organizerId == request.auth.uid;
       // A uid being deleted opens no event: the deletion is refused while the user organizes one,
       // and this keeps that true from the commit that starts it on.
+      // An event is never created already being deleted (#799), which would close it from the
+      // start with no way back.
       allow create: if signedIn() && request.resource.data.organizerId == request.auth.uid
-        && !hasDeletionTombstone(request.auth.uid);
+        && !hasDeletionTombstone(request.auth.uid)
+        && request.resource.data.get('deleting', false) == false;
       // The join code never changes: joinCodes/{code} only trusts it because it stays the one
       // reserved with the event, so another event's code cannot be taken over this way.
+      // Once marked as being deleted, the event no longer changes, so a deletion is never undone:
+      // what it already deleted would not come back. Marking it again changes nothing, so a
+      // deletion tried again may start the same way.
       allow update: if signedIn() && resource.data.organizerId == request.auth.uid
         && request.resource.data.organizerId == resource.data.organizerId
-        && request.resource.data.get('joinCode', null) == resource.data.get('joinCode', null);
-      allow delete: if signedIn() && resource.data.organizerId == request.auth.uid;
+        && request.resource.data.get('joinCode', null) == resource.data.get('joinCode', null)
+        && (resource.data.get('deleting', false) != true
+            || request.resource.data.diff(resource.data).affectedKeys().size() == 0)
+        && request.resource.data.get('deleting', false) is bool;
+      // Only once marked as being deleted, in an earlier commit: once the event is gone, nobody can
+      // delete what is left under it, so it must be deleted through its deletion, which closes
+      // every write first. An event already deleted is no longer there to check, and deleting it
+      // again changes nothing, so a deletion tried again after its last commit still succeeds.
+      allow delete: if resource == null
+        || (signedIn() && resource.data.organizerId == request.auth.uid
+            && isEventBeingDeleted(eventId));
 
       match /membershipRequests/{uid} {
         function isRequester() {
@@ -344,8 +373,11 @@ service cloud.firestore {
         }
 
         allow read: if isRequester() || isOrganizer(eventId);
+        // While the event is being deleted (#799), nobody applies, changes their shifts, withdraws,
+        // is moved, accepted or rejected: only its organizer deletes the requests, with the event.
         // The event and the team must exist: get() of a missing document denies.
         allow create: if isRequester()
+          && isEventOpen(eventId)
           && eventRunning()
           && request.resource.data.keys().hasOnly(
                ['userId', 'teamId', 'availability', 'shiftIds', 'status', 'createdAt'])
@@ -372,6 +404,7 @@ service cloud.firestore {
         // A pending volunteer changes the shifts they chose, and so their availability (#601),
         // while the event runs and their team is not being deleted, as when they applied.
         allow update: if isRequester()
+          && isEventOpen(eventId)
           && resource.data.status == 'PENDING'
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['shiftIds', 'availability'])
@@ -390,6 +423,7 @@ service cloud.firestore {
           let next = /databases/$(database)/documents/events/$(eventId)/teams/$(request.resource.data.teamId);
           let previous = /databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId);
           return isOrganizer(eventId)
+            && isEventOpen(eventId)
             && resource.data.status == 'ACCEPTED'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teamId'])
             && request.resource.data.teamId is string
@@ -404,6 +438,7 @@ service cloud.firestore {
 
         // Decisions must agree with participation and team membership after the same commit.
         allow update: if isOrganizer(eventId)
+          && isEventOpen(eventId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
           && request.resource.data.status in ['ACCEPTED', 'REJECTED']
           && ((request.resource.data.status == 'ACCEPTED'
@@ -419,6 +454,7 @@ service cloud.firestore {
         // participants and their team in the same commit. A rejected request stays, so the
         // rejection cannot be undone by applying again.
         allow delete: if isRequester()
+          && isEventOpen(eventId)
           && (resource == null
               || (resource.data.status != 'REJECTED' && !isTeamMemberAfter()))
           && !isParticipantAfter();
@@ -439,6 +475,9 @@ service cloud.firestore {
               || (resource.data.status == 'PENDING'
                   && !existsAfter(
                        /databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId))));
+        // While the event is being deleted, every request goes with it, whatever its status: a
+        // pending one left by a team deleted outside the repositories included.
+        allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
       // Rules do not cascade into subcollections, so teams, shifts and missions each need their
@@ -502,12 +541,22 @@ service cloud.firestore {
             && (!('deleting' in data) || data.deleting is bool);
         }
 
+        // While the event is being deleted (#799), the organizer only marks the team as being
+        // deleted too, which is how its deletion starts (#398), whether or not it already is.
+        function isMarkedAsBeingDeleted() {
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting'])
+            && request.resource.data.deleting == true;
+        }
+
         // A volunteer picks their team before applying, so before being a participant: any
         // signed-in user lists an event's teams. memberIds holds uids only (trade-off of #170).
         allow read: if signedIn();
-        allow create, update: if isOrganizer(eventId) && managerIsNotAMember() && isValidTeam();
+        allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
+          && isValidTeam();
+        allow update: if isOrganizer(eventId) && managerIsNotAMember() && isValidTeam()
+          && (isEventOpen(eventId) || isMarkedAsBeingDeleted());
         allow delete: if isOrganizer(eventId);
-        allow update: if isWithdrawal();
+        allow update: if isWithdrawal() && isEventOpen(eventId);
 
         // liveLocations/{uid}: where the volunteer uid is, shared with their manager while they
         // have location sharing on. The document id is their uid, so a volunteer shares one
@@ -592,7 +641,10 @@ service cloud.firestore {
           // until it is deleted, even once its volunteer turns sharing off or leaves the team; see
           // docs/firestore-schema.md for what has to delete it.
           allow list: if signedIn() && duringEvent() && isTeamManagerOrOrganizer();
+          // Nor while the event is being deleted (#799), so a position sent after the deletion of
+          // the team read its members does not outlive it.
           allow create, update: if signedIn()
+            && isEventOpen(eventId)
             && duringEvent()
             && request.auth.uid == uid
             && uid in team().get('memberIds', [])
@@ -622,6 +674,9 @@ service cloud.firestore {
           // memberIds directly, instead of going through the repositories, therefore leaves the
           // position behind. The repositories are what keep the two together; see
           // docs/firestore-schema.md.
+          //
+          // Still allowed while the event is being deleted (#799): a delete leaves nothing behind,
+          // and turning sharing off must still hide the position.
           allow delete: if signedIn() && (request.auth.uid == uid || isOrganizer(eventId));
         }
 
@@ -647,8 +702,9 @@ service cloud.firestore {
           }
 
           allow read: if canUseTeamChannel(eventId, teamId);
+          // Nor while the event is being deleted (#799), before its teams are marked one by one.
           allow create: if canUseTeamChannel(eventId, teamId)
-            && isValidMessage() && mayAnnounce() && !isBeingDeleted();
+            && isValidMessage() && mayAnnounce() && !isBeingDeleted() && isEventOpen(eventId);
           // A message is final, so the channel stays a faithful record of what was said, and is
           // never turned into an announcement or back. It is only deleted with its team, by the
           // organizer.
@@ -688,17 +744,24 @@ service cloud.firestore {
             && (removed.size() == 0 || !managesAfter(removed[0]));
         }
 
+        function addsNoTeam() {
+          return teamsAfter().removeAll(teamsBefore()).size() == 0;
+        }
+
         allow read: if isOrganizer(eventId) || (signedIn() && request.auth.uid == uid);
         // The organizer appoints and replaces managers; a manager only takes themself out, when
         // they withdraw, and only under an event that exists: isOrganizer fails without one, which
-        // would otherwise leave this branch open to an entry under any event id.
+        // would otherwise leave this branch open to an entry under any event id. While the event is
+        // being deleted (#799), the organizer only takes teams out, as deleting a team does, and
+        // never adds one; a manager no longer leaves, as they no longer withdraw.
         allow create, update: if signedIn()
           && teamsAfter() is list
           && teamsAfter().size() == teamsAfter().toSet().size()
-          && (isOrganizer(eventId)
+          && ((isOrganizer(eventId) && (isEventOpen(eventId) || addsNoTeam()))
               || (request.auth.uid == uid
-                  && teamsAfter().removeAll(teamsBefore()).size() == 0
-                  && exists(/databases/$(database)/documents/events/$(eventId))))
+                  && addsNoTeam()
+                  && exists(/databases/$(database)/documents/events/$(eventId))
+                  && isEventOpen(eventId)))
           && isValidChange();
         // The organizer takes a manager out, and so does the manager themself while their account
         // is being deleted. The entry only ever granted its own user the admin channel, so giving
@@ -719,9 +782,13 @@ service cloud.firestore {
         }
 
         allow read: if canReadEventContent(eventId);
-        allow create: if canReadEventContent(eventId) && isValidMessage() && mayAnnounce();
-        // A message is final, like in a team's channel.
-        allow update, delete: if false;
+        // Nobody sends one while the event is being deleted (#799).
+        allow create: if canReadEventContent(eventId) && isValidMessage() && mayAnnounce()
+          && isEventOpen(eventId);
+        // A message is final, like in a team's channel. It is only deleted with the event, by its
+        // organizer.
+        allow update: if false;
+        allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
       // channels/admin/messages/{messageId}: the event's admin channel, where its organizer and the
@@ -734,9 +801,12 @@ service cloud.firestore {
         }
 
         allow read: if canUseAdminChannel(eventId);
-        allow create: if canUseAdminChannel(eventId) && isValidMessage() && mayAnnounce();
-        // A message is final, like in the other channels.
-        allow update, delete: if false;
+        // Nobody sends one while the event is being deleted (#799).
+        allow create: if canUseAdminChannel(eventId) && isValidMessage() && mayAnnounce()
+          && isEventOpen(eventId);
+        // A message is final, like in the other channels, and only deleted with the event.
+        allow update: if false;
+        allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
       // reports/{reportId}: what the members of the event report, for its organizer to handle
@@ -817,7 +887,9 @@ service cloud.firestore {
         }
 
         allow read: if isOrganizer(eventId);
-        allow create: if signedIn() && isValidReport();
+        // Nor while the event is being deleted (#799): a report sent after the deletion read the
+        // reports would outlive the event, and keep a copy of the message nobody handles.
+        allow create: if signedIn() && isEventOpen(eventId) && isValidReport();
         // A report is never changed. The organizer handles it by deleting it, as the privacy
         // policy keeps a report about someone only until it is handled. Deleting one already gone
         // succeeds, so a handling repeated offline is harmless.
@@ -892,8 +964,10 @@ service cloud.firestore {
         // Candidates read the shifts too, since a volunteer chooses them before applying.
         allow read: if signedIn();
         // The slot itself is never edited, only opened and closed.
-        allow create: if isOrganizer(eventId) && isNewSlot();
-        allow update: if signedIn() && isOwnChoice();
+        // While the event is being deleted (#799), no slot opens and no volunteer joins or leaves
+        // one: only the organizer takes volunteers out and closes the slots, with the event.
+        allow create: if isOrganizer(eventId) && isEventOpen(eventId) && isNewSlot();
+        allow update: if signedIn() && isEventOpen(eventId) && isOwnChoice();
         // The organizer takes volunteers out, when they reject them or delete their team, but never
         // puts one in. A rule cannot check each of several volunteers removed at once, and the
         // organizer may reject anyone anyway. The order of those left is theirs to change.
@@ -1027,7 +1101,10 @@ service cloud.firestore {
         }
 
         allow read: if canReadEventContent(eventId);
+        // While the event is being deleted (#799), no mission is added or changed, and only the
+        // organizer deletes them, with the event.
         allow create: if request.resource.data.completed is bool
+          && isEventOpen(eventId)
           && isValidMission()
           && !isBeingDeleted(teamAfter())
           && (isOrganizer(eventId)
@@ -1035,6 +1112,7 @@ service cloud.firestore {
         // Checking the team before and after keeps a manager from moving a mission to a team they
         // do not manage. Nor is a mission moved to a team being deleted.
         allow update: if keepsCompletion()
+          && isEventOpen(eventId)
           && keepsDetailsOnceCompleted()
           && isValidMission()
           && (teamAfter() == teamBefore() || !isBeingDeleted(teamAfter()))
@@ -1042,8 +1120,11 @@ service cloud.firestore {
               || (managesTeam(teamBefore())
                   && managesTeam(teamAfter())
                   && validAssignees(teamAfter(), resource.data.get('assigneeIds', []))));
-        allow update: if isOwnUnassignment();
-        allow delete: if isOrganizer(eventId) || managesTeam(teamBefore());
+        // Nor while the event is being deleted (#799), as every other change of a mission: the
+        // account is deleted once the event is gone. Its deletes stay open, as they leave nothing.
+        allow update: if isOwnUnassignment() && isEventOpen(eventId);
+        allow delete: if isOrganizer(eventId)
+          || (managesTeam(teamBefore()) && isEventOpen(eventId));
 
         // checkIns/{uid}: the proof that volunteer uid was present at the mission. The document id
         // is their uid, so they are checked in at most once, and a check-in is never changed.
@@ -1069,8 +1150,10 @@ service cloud.firestore {
           // checkedInAt and checkedInBy must equal the server's time and the signed-in user, so
           // nobody can backdate a check-in or pretend someone else recorded it. A volunteer who
           // withdrew or was rejected stays in assigneeIds until unassigned, so they must also
-          // still be a participant.
+          // still be a participant. Nobody is checked in while the event is being deleted (#799):
+          // a check-in recorded after the deletion read those of its mission would outlive it.
           allow create: if signedIn()
+            && isEventOpen(eventId)
             && request.resource.data.keys().hasOnly(['userId', 'method', 'checkedInAt', 'checkedInBy'])
             && request.resource.data.userId == uid
             && request.resource.data.checkedInBy == request.auth.uid
@@ -1126,7 +1209,10 @@ service cloud.firestore {
       // Only the organizer lists the participants. isParticipant still works, because get() in
       // rules ignores them; a volunteer learns they take part from their own request.
       allow read: if isOrganizer(eventId);
+      // While the event is being deleted (#799), nobody joins or leaves it, and only its organizer
+      // deletes the participants, with the event.
       allow create: if isOrganizer(eventId)
+        && isEventOpen(eventId)
         && request.resource.data.keys().hasOnly(['participantIds'])
         && request.resource.data.participantIds is list
         && (request.resource.data.participantIds.size() == 0
@@ -1143,10 +1229,11 @@ service cloud.firestore {
       }
 
       allow update: if signedIn()
+        && isEventOpen(eventId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
         && request.resource.data.participantIds is list
         && ((isOrganizer(eventId) && validChange()) || isWithdrawal());
-      allow delete: if false;
+      allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
     }
 
     // joinCodes/{code}: the event a join code opens. Read one at a time only, by a volunteer who
@@ -1161,9 +1248,15 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/events/$(request.resource.data.eventId))
              .data.organizerId == request.auth.uid
         && getAfter(/databases/$(database)/documents/events/$(request.resource.data.eventId))
-             .data.get('joinCode', null) == code;
+             .data.get('joinCode', null) == code
+        // Nor while the event is being deleted (#799), so a code deleted with it does not come
+        // back pointing to it.
+        && getAfter(/databases/$(database)/documents/events/$(request.resource.data.eventId))
+             .data.get('deleting', false) != true;
       allow update: if false;
-      allow delete: if isOrganizer(resource.data.eventId);
+      // A code already deleted is no longer there to check, and deleting it again changes nothing,
+      // so a deletion of the event tried again goes on.
+      allow delete: if resource == null || isOrganizer(resource.data.eventId);
     }
   }
 }

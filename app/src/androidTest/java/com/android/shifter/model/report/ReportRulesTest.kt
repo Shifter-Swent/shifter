@@ -215,6 +215,18 @@ class ReportRulesTest {
   }
 
   @Test
+  fun create_whileTheEventIsBeingDeleted_isDenied() = emulatorTest {
+    // The same report is allowed until the event is marked.
+    val ref = reportedByMember()
+    signIn(scene.organizer)
+    ref.delete().await()
+    scene.markEventBeingDeleted()
+
+    signIn(scene.member)
+    assertDenied { ref.set(report(scene.teamMessage, scene.member)).await() }
+  }
+
+  @Test
   fun create_again_isDenied() = emulatorTest {
     signIn(scene.member)
     val ref = reportRef(scene.teamMessage, scene.member)
