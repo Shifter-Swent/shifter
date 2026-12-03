@@ -242,8 +242,9 @@ nothing behind only if:
 What it costs:
 
 - A volunteer cannot withdraw while one of their events is being deleted, and an account being
-  deleted (#689) cannot leave its missions, so neither can their account be deleted until the
-  event is gone. Its rejected application and manager index entry may still be deleted.
+  deleted (#689) cannot leave the event at all: neither its participants, its teams, its shifts
+  nor its missions, so neither can their account be deleted until the event is gone. Its rejected
+  application and manager index entry may still be deleted.
 - Check-ins a manager recorded offline and syncs during the deletion are refused, and lost with the
   event.
 - Every write under the event now reads it, one more document among those the rules may read in a
@@ -563,6 +564,8 @@ room for three teams of one event, and beyond that the commit is refused and not
 The participants are written with a merging `arrayRemove`, so an event with no such document, which
 an organizer assigning someone who never joined leaves, gets the empty list instead of a refusal;
 that write is skipped for a request still `PENDING`, the one state with no participation to take.
+An event being deleted refuses the commit outright, so it is swept once the event is gone (see
+"Deleting an event").
 
 Then the uid leaves the missions that record nothing of it, one transaction per mission, each
 reading the mission and its own check-in first. A mission that is completed, at or past its end, or
@@ -572,7 +575,8 @@ check-in needs the volunteer to still be a participant, whoever writes it.
 
 Running it again finishes a sweep that stopped halfway, and takes nothing out where nothing is
 left. Every event is tried and the first refusal is reported once they have all been, so one the
-backend keeps refusing fails the call alone, without blocking the others. What stays for the administrative cleanup: a team still naming the uid as its `managerId`
+backend keeps refusing fails the call alone, without blocking the others. What stays for the
+administrative cleanup: a team still naming the uid as its `managerId`
 after its index entry is gone, a position under a team the uid had already left when the sweep ran,
 and anything written during or after it.
 
