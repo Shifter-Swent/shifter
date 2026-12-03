@@ -84,7 +84,10 @@ class ChooseModeScreenTest {
   @Test
   fun saving_showsTheSpinnerInsteadOfTheModes() {
     val users = mockk<UserRepository>()
-    coEvery { users.getOrCreateUser(UID, any(), any(), any()) } coAnswers { awaitCancellation() }
+    coEvery { users.getOrCreateUser(UID, any(), any(), any(), any()) } coAnswers
+        {
+          awaitCancellation()
+        }
     showChoice(users)
 
     composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).performClick()

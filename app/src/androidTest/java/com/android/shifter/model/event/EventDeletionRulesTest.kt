@@ -19,6 +19,7 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -659,6 +660,8 @@ class EventDeletionRulesTest {
                   "email" to "${user.uid}@example.test",
                   LOCATION_SHARING_ENABLED to false,
                   "createdAt" to FieldValue.serverTimestamp(),
+                  "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
+                  "termsAcceptedAt" to FieldValue.serverTimestamp(),
               )
           )
           .await()

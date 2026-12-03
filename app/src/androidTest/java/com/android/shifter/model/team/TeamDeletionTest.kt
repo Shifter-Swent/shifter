@@ -20,6 +20,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.membership.toFirestoreMap
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -605,6 +606,8 @@ class TeamDeletionTest {
                 "email" to email,
                 LOCATION_SHARING_ENABLED to false,
                 "createdAt" to FieldValue.serverTimestamp(),
+                "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
+                "termsAcceptedAt" to FieldValue.serverTimestamp(),
             )
         )
         .await()

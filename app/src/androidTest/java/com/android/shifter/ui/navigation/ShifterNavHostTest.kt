@@ -69,6 +69,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.eventDay
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
@@ -83,6 +84,7 @@ import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
+import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
@@ -178,21 +180,44 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun signedIn_withoutProfile_asksForTheModeThenEntersIt() {
+  fun signedIn_withoutProfile_asksForTheTermsThenTheModeThenEntersIt() {
     // As after a first sign-in left before choosing: the session is open, but no profile exists.
     val user = signIn(googleCredential("Ada"))
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
     val navController = showAppWithNavController()
-    waitForNode(ChooseModeTestTags.SCREEN)
+    waitForNode(TermsScreenTestTags.SCREEN)
     // Not yet in the app: MainActivity does not ask for the notification permission here.
     assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
 
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).performClick()
+    waitForNode(ChooseModeTestTags.SCREEN)
+    assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
     composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).performClick()
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
+    // The acceptance is saved right after the profile, without being waited for.
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      runBlocking { repositories.userRepository.getUser(user.uid) }?.acceptedTermsVersion ==
+          CURRENT_TERMS_VERSION
+    }
     val saved = runBlocking { repositories.userRepository.getUser(user.uid) }
     assertEquals(UserMode.ORGANIZER, saved?.mode)
-    assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
+  }
+
+  @Test
+  fun signedIn_withoutProfile_signingOutOfTheTermsReturnsToSignInWithoutAProfile() {
+    val user = signIn(googleCredential("Ada"))
+    createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
+    showAppWithNavController()
+    waitForNode(TermsScreenTestTags.SIGN_OUT)
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).performClick()
+
+    waitForNode(SignInScreenTestTags.LOGIN_BUTTON)
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.SCREEN).assertDoesNotExist()
+    // Nothing was saved before accepting. Read as admin: the rules no longer let a signed-out user.
+    assertFalse(runBlocking { FirestoreEmulatorAdmin.documentExists("users/${user.uid}") })
   }
 
   @Test
@@ -201,6 +226,7 @@ class ShifterNavHostTest {
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
     val navController = showAppWithNavController()
 
+    acceptTheTerms()
     waitForNode(ChooseModeTestTags.VOLUNTEER)
     assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
     composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).performClick()
@@ -561,7 +587,13 @@ class ShifterNavHostTest {
     signInAndShowApp()
     val user = checkNotNull(repositories.authRepository.currentUser())
     runBlocking {
-      repositories.userRepository.getOrCreateUser(user.uid, "Ada", "", UserMode.VOLUNTEER)
+      repositories.userRepository.getOrCreateUser(
+          user.uid,
+          "Ada",
+          "",
+          CURRENT_TERMS_VERSION,
+          UserMode.VOLUNTEER,
+      )
     }
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
 
@@ -1789,6 +1821,7 @@ class ShifterNavHostTest {
     val user = signIn()
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
     showAppTapping(NotificationTarget.MyEvents(UserMode.ORGANIZER))
+    acceptTheTerms()
     waitForNode(ChooseModeTestTags.VOLUNTEER)
     assertEquals(0, targetsOpened)
 
@@ -2287,6 +2320,7 @@ class ShifterNavHostTest {
           volunteer.uid,
           "Vera",
           volunteer.email ?: "vera@example.com",
+          CURRENT_TERMS_VERSION,
       )
       repositories.userRepository.setLocationSharing(volunteer.uid, true, emptyList())
     }
@@ -2329,6 +2363,7 @@ class ShifterNavHostTest {
           volunteer.uid,
           "Vera",
           volunteer.email ?: "vera@example.com",
+          CURRENT_TERMS_VERSION,
       )
       repositories.userRepository.setLocationSharing(volunteer.uid, true, emptyList())
     }
@@ -2507,7 +2542,9 @@ class ShifterNavHostTest {
    */
   private fun saveMode(uid: String, mode: UserMode) {
     val name = AuthEmulator.auth.currentUser?.displayName ?: "Ada"
-    runBlocking { repositories.userRepository.getOrCreateUser(uid, name, "", mode) }
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(uid, name, "", CURRENT_TERMS_VERSION, mode)
+    }
     createdPaths += listOf("users/$uid", "publicProfiles/$uid").filter { it !in createdPaths }
   }
 
@@ -2663,6 +2700,12 @@ class ShifterNavHostTest {
         .performClick()
     waitForNode(ScanScreenTestTags.HINT)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) { qrScanner.isListening }
+  }
+
+  /** Accepts the terms a user without a profile is asked first, before the mode. */
+  private fun acceptTheTerms() {
+    waitForNode(TermsScreenTestTags.ACCEPT)
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).performClick()
   }
 
   private fun waitForNode(tag: String) {

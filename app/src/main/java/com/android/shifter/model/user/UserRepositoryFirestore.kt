@@ -61,6 +61,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
       uid: String,
       displayName: String,
       email: String,
+      acceptedTermsVersion: String?,
       mode: UserMode?,
   ): User = translatingErrors {
     val ref = db.collection(USERS_COLLECTION).document(uid)
@@ -91,12 +92,25 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
                     transaction.createUser(
                         ref,
                         publicRef,
-                        User(uid = uid, displayName = displayName, email = email, mode = mode),
+                        User(
+                            uid = uid,
+                            displayName = displayName,
+                            email = email,
+                            mode = mode,
+                            acceptedTermsVersion = acceptedTermsVersion,
+                        ),
                         hasPublicProfile,
                     )
                 )
               } else {
-                transaction.completeStoredUser(ref, publicRef, stored, hasPublicProfile, mode)
+                transaction.completeStoredUser(
+                    ref,
+                    publicRef,
+                    stored,
+                    hasPublicProfile,
+                    mode,
+                    acceptedTermsVersion,
+                )
               }
             }
             .await()
@@ -115,15 +129,16 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
       user: User,
       hasPublicProfile: Boolean,
   ): User {
-    set(ref, newUserFields(user.displayName, user.email, user.mode))
+    set(ref, newUserFields(user.displayName, user.email, user.acceptedTermsVersion, user.mode))
     if (!hasPublicProfile) set(publicRef, publicProfileFields(user.displayName))
     return user
   }
 
   /**
    * Maps the [stored] profile at [ref], then gives it what it lacks: its public profile at
-   * [publicRef] unless [hasPublicProfile], and the [mode] of this sign-in if it has none. Returns
-   * the profile, or why the stored one could not be mapped.
+   * [publicRef] unless [hasPublicProfile], and the [mode] of this sign-in if it has none. It also
+   * takes the [acceptedTermsVersion] just accepted, when given. Returns the profile, or why the
+   * stored one could not be mapped.
    */
   private fun Transaction.completeStoredUser(
       ref: DocumentReference,
@@ -131,6 +146,7 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
       stored: DocumentSnapshot,
       hasPublicProfile: Boolean,
       mode: UserMode?,
+      acceptedTermsVersion: String?,
   ): Result<User> {
     // Mapped before writing anything: a malformed profile gets neither a mode nor a public
     // profile, so a sign-in that fails leaves nothing behind. Only this pure call is guarded, as an
@@ -145,9 +161,18 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     if (!hasPublicProfile) set(publicRef, publicProfileFields(user.displayName))
     // A profile from before modes takes the mode of this sign-in. One already set, even unknown to
     // this version, is never overwritten at sign-in.
-    if (mode == null || stored.get(MODE) != null) return Result.success(user)
-    update(ref, mapOf(MODE to mode.name))
-    return Result.success(user.copy(mode = mode))
+    val newMode = mode?.takeIf { stored.get(MODE) == null }
+    // A single update, which the rules accept with both.
+    val changes =
+        listOfNotNull(newMode?.let { MODE to it.name }) +
+            acceptedTermsFields(acceptedTermsVersion).toList()
+    if (changes.isNotEmpty()) update(ref, changes.toMap())
+    return Result.success(
+        user.copy(
+            mode = newMode ?: user.mode,
+            acceptedTermsVersion = acceptedTermsVersion ?: user.acceptedTermsVersion,
+        )
+    )
   }
 
   override suspend fun setMode(uid: String, mode: UserMode): Unit = translatingErrors {
@@ -307,12 +332,13 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     const val TERMS_ACCEPTED_AT = "termsAcceptedAt"
 
     /**
-     * Fields of a newly created profile, with [mode] when given. Location sharing starts disabled
-     * until opt-in.
+     * Fields of a newly created profile, with the [acceptedTermsVersion] and [mode] when given.
+     * Location sharing starts disabled until opt-in.
      */
     fun newUserFields(
         displayName: String,
         email: String,
+        acceptedTermsVersion: String?,
         mode: UserMode? = null,
     ): Map<String, Any> =
         mapOf(
@@ -320,7 +346,19 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
             EMAIL to email,
             LOCATION_SHARING_ENABLED to false,
             CREATED_AT to FieldValue.serverTimestamp(),
-        ) + listOfNotNull(mode?.let { MODE to it.name })
+        ) + listOfNotNull(mode?.let { MODE to it.name }) + acceptedTermsFields(acceptedTermsVersion)
+
+    /**
+     * Fields of an acceptance of [version] of the terms, none when `null`. The date is the
+     * server's, as the rules require: the device's clock could be anything.
+     */
+    private fun acceptedTermsFields(version: String?): Map<String, Any> =
+        if (version == null) emptyMap()
+        else
+            mapOf(
+                ACCEPTED_TERMS_VERSION to version,
+                TERMS_ACCEPTED_AT to FieldValue.serverTimestamp(),
+            )
 
     /** Fields of a public profile: only what any signed-in user may see. */
     fun publicProfileFields(displayName: String): Map<String, Any> =

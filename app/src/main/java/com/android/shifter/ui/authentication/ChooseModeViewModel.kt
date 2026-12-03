@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,6 +39,9 @@ data class ChooseModeUiState(
 /**
  * Asks a signed-in user without a profile whether they are a Volunteer or an Organizer, once, then
  * creates their profile with it. The mode is changed later in Settings.
+ *
+ * The user reaches it only after accepting the terms, which could not be saved without a profile:
+ * the acceptance of the [CURRENT_TERMS_VERSION] is saved with the profile, in the same transaction.
  */
 class ChooseModeViewModel(
     private val authRepository: AuthRepository,
@@ -63,6 +67,7 @@ class ChooseModeViewModel(
                 user.uid,
                 user.displayName.orEmpty(),
                 user.email.orEmpty(),
+                CURRENT_TERMS_VERSION,
                 mode,
             )
         // Still saving until the screen has left, so the choices do not show again meanwhile.

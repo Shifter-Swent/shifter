@@ -19,6 +19,7 @@ import com.swent.shifter.model.notification.AppNotification
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.notification.notificationTapIntent
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -63,7 +64,13 @@ class MainActivitySignedInTest {
                     .getOrThrow()
             // An account that already chose Volunteer: without a profile, the app would ask.
             UserRepositoryFirestore(firestore)
-                .getOrCreateUser(user.uid, "Ada", user.email.orEmpty(), UserMode.VOLUNTEER)
+                .getOrCreateUser(
+                    user.uid,
+                    "Ada",
+                    user.email.orEmpty(),
+                    CURRENT_TERMS_VERSION,
+                    UserMode.VOLUNTEER,
+                )
           }
         }
 

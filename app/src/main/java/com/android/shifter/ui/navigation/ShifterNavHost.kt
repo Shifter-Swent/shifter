@@ -79,6 +79,8 @@ import com.swent.shifter.ui.events.avatarInitial
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
+import com.swent.shifter.ui.legal.TermsScreen
+import com.swent.shifter.ui.legal.TermsViewModel
 import com.swent.shifter.ui.location.LiveLocationPublishing
 import com.swent.shifter.ui.location.LocalLocationSharing
 import com.swent.shifter.ui.location.LocationSharingUi
@@ -251,14 +253,15 @@ private fun ShifterNavGraph(
 
   NavHost(navController, startDestination = start, modifier = modifier) {
     navigation<SignedOut>(startDestination = SignedOut.SignIn) {
-      // The user enters the mode saved on their profile, or chooses one without a profile.
+      // The user enters the mode saved on their profile, or accepts the terms and chooses a mode
+      // without a profile.
       composable<SignedOut.SignIn> {
         SignInScreen(
             authViewModel =
                 viewModel(factory = SignInViewModel.factory(auth, repositories.userRepository)),
             credentialManager = credentialManager,
             onSignedIn = { saved -> enterAppOrTarget(saved) },
-            onNewAccount = { nav.enterApp(ChoosingMode) },
+            onNewAccount = { nav.enterApp(AcceptingTerms) },
         )
       }
     }
@@ -269,7 +272,17 @@ private fun ShifterNavGraph(
             viewModel =
                 viewModel(factory = StartViewModel.factory(auth, repositories.userRepository)),
             onModeRead = { mode -> enterAppOrTarget(mode) },
-            onNoProfile = { nav.enterApp(ChoosingMode) },
+            onNoProfile = { nav.enterApp(AcceptingTerms) },
+        )
+      }
+    }
+
+    // A user without a profile accepts the terms first; the mode choice saves them with it.
+    navigation<AcceptingTerms>(startDestination = AcceptingTerms.Terms) {
+      composable<AcceptingTerms.Terms> {
+        TermsScreen(
+            viewModel = viewModel(factory = TermsViewModel.factory(auth)),
+            onAccepted = { nav.enterApp(ChoosingMode) },
         )
       }
     }

@@ -21,7 +21,8 @@ interface UserRepository {
 
   /**
    * Returns the profile of [uid], creating it first if it does not exist yet. Call it after every
-   * successful sign-in: an existing profile is returned as is and never overwritten.
+   * successful sign-in: an existing profile is returned and never overwritten, apart from [mode]
+   * and [acceptedTermsVersion] below.
    *
    * Its [PublicProfile] is created at the same time, with the same name, when it is missing: also
    * for a profile created before public profiles existed.
@@ -29,6 +30,12 @@ interface UserRepository {
    * [mode] is the mode of the sign-in screen used. It is saved on a new profile, and on an existing
    * one without a mode, but never replaces a mode already set: only [setMode] changes it. When
    * `null`, the mode is left as it is.
+   *
+   * [acceptedTermsVersion] is the version of the terms the user has just accepted, saved with the
+   * server's date in the same transaction as the profile, so a profile never exists without it: the
+   * rules refuse a new profile without an acceptance. On an existing profile it replaces the one
+   * stored, as [acceptTerms] does. When `null`, as at sign-in, an existing profile keeps its
+   * acceptance, and none is created: the call throws [UserRepositoryException.PermissionDenied].
    *
    * A newly created profile has [User.createdAt] set to `null`, since the server sets the date.
    *
@@ -40,6 +47,7 @@ interface UserRepository {
       uid: String,
       displayName: String,
       email: String,
+      acceptedTermsVersion: String?,
       mode: UserMode? = null,
   ): User
 

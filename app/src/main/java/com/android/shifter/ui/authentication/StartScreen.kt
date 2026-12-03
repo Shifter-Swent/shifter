@@ -23,7 +23,7 @@ object StartScreenTestTags {
 
 /**
  * A spinner while [viewModel] reads the user's mode, then [onModeRead] enters it, or [onNoProfile]
- * asks for it when the user has no profile.
+ * asks a user without a profile to accept the terms, then to choose it.
  */
 @Composable
 fun StartScreen(

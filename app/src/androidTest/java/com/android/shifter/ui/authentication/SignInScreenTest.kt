@@ -23,6 +23,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.authentication.DefaultGoogleSignInHelper
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -116,7 +117,7 @@ class SignInScreenTest {
     // The account already has an Organizer profile, from an earlier sign-in.
     runBlocking {
       val uid = authRepository.signInWithGoogle(credential).getOrThrow().uid
-      userRepository.getOrCreateUser(uid, "Olga", email, UserMode.ORGANIZER)
+      userRepository.getOrCreateUser(uid, "Olga", email, CURRENT_TERMS_VERSION, UserMode.ORGANIZER)
     }
     composeTestRule.setContent {
       SignInContent(FakeCredentialManager { GetCredentialResponse(credential) })

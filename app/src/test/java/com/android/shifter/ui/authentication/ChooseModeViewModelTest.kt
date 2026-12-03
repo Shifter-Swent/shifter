@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -54,6 +55,15 @@ class ChooseModeViewModelTest {
   }
 
   @Test
+  fun choose_recordsTheCurrentTermsOnTheNewProfile() {
+    choose(UserMode.VOLUNTEER)
+
+    // The user came here through the terms, which could not be saved before the profile existed:
+    // they are saved with it.
+    assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
+  }
+
+  @Test
   fun choose_accountWithoutNameOrEmail_createsTheProfileWithEmptyFields() {
     val anonymous = FakeAuthRepository(AuthUser(uid = UID, email = null, displayName = null))
 
@@ -80,6 +90,8 @@ class ChooseModeViewModelTest {
     // The mode already saved is never replaced here: only Settings changes it.
     assertEquals(UserMode.VOLUNTEER, users.users.getValue(UID).mode)
     assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
+    // The terms the user has just accepted are saved on it all the same.
+    assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
   }
 
   @Test

@@ -39,8 +39,8 @@ data class AuthUIState(
     /** One-shot event: the mode to enter after a sign-in, reset once the screen has navigated. */
     val signedInAs: UserMode? = null,
     /**
-     * One-shot event: the user signed in has no profile yet, so they must choose their mode before
-     * it is created. Reset once the screen has navigated.
+     * One-shot event: the user signed in has no profile yet, so they must accept the terms and
+     * choose their mode before it is created. Reset once the screen has navigated.
      */
     val needsMode: Boolean = false,
 ) {
@@ -107,9 +107,10 @@ class SignInViewModel(
   }
 
   /**
-   * Reads the profile of [user]. A new account has none: nothing is created, as its mode must be
-   * chosen first. An existing one goes through [UserRepository.getOrCreateUser], which also creates
-   * its public profile when it predates them, and enters its mode, Volunteer when it has none.
+   * Reads the profile of [user]. A new account has none: nothing is created, as the terms must be
+   * accepted and its mode chosen first. An existing one goes through
+   * [UserRepository.getOrCreateUser], which also creates its public profile when it predates them,
+   * and enters its mode, Volunteer when it has none.
    *
    * Without a readable profile the app cannot work, so a failure signs the user out again:
    * otherwise the next launch would skip this screen.
@@ -123,6 +124,8 @@ class SignInViewModel(
                 user.uid,
                 user.displayName.orEmpty(),
                 user.email.orEmpty(),
+                // The profile exists, so it keeps the acceptance it holds.
+                acceptedTermsVersion = null,
             )
           }
     } catch (e: CancellationException) {

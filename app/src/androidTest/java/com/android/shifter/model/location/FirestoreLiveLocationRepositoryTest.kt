@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -424,6 +425,8 @@ class FirestoreLiveLocationRepositoryTest {
                 "email" to email,
                 "locationSharingEnabled" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
+                "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
+                "termsAcceptedAt" to FieldValue.serverTimestamp(),
             )
         )
         .await()

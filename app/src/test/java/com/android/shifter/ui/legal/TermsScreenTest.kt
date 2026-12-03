@@ -1,0 +1,106 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.legal
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.authentication.AuthUser
+import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.ui.theme.ShifterTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TermsScreenTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private val auth = FakeAuthRepository(AuthUser(uid = "uid-1", email = null, displayName = "Ada"))
+  private val opened = mutableListOf<String>()
+  private var acceptedCalls = 0
+
+  private fun showTerms() {
+    val viewModel = TermsViewModel(auth)
+    val uriHandler =
+        object : UriHandler {
+          override fun openUri(uri: String) {
+            opened += uri
+          }
+        }
+    composeTestRule.setContent {
+      ShifterTheme {
+        CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+          TermsScreen(viewModel, onAccepted = { acceptedCalls++ })
+        }
+      }
+    }
+  }
+
+  @Test
+  fun display_showsTheTitleBothTextsAndTheActions() {
+    showTerms()
+
+    composeTestRule.onNodeWithText("Before you start").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Privacy policy").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Terms of use").assertIsDisplayed()
+    composeTestRule.onNodeWithText("If they change, you’ll be asked again.").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).assertIsDisplayed()
+  }
+
+  @Test
+  fun title_isAHeading() {
+    showTerms()
+
+    composeTestRule.onNodeWithText("Before you start").assert(isHeading())
+  }
+
+  @Test
+  fun eachRow_opensItsOwnText() {
+    showTerms()
+
+    composeTestRule
+        .onNodeWithTag(TermsScreenTestTags.PRIVACY_POLICY)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.TERMS_OF_USE).performScrollTo().performClick()
+
+    assertEquals(listOf(LegalPage.PRIVACY_POLICY.url, LegalPage.TERMS_OF_USE.url), opened)
+  }
+
+  @Test
+  fun accept_goesOnOnce() {
+    showTerms()
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, acceptedCalls)
+    // Both actions are off while the screen leaves, so nothing happens twice.
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).assertIsNotEnabled()
+  }
+
+  @Test
+  fun signOut_endsTheSessionWithoutGoingOn() {
+    showTerms()
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, auth.signOutCalls)
+    assertEquals(0, acceptedCalls)
+  }
+}

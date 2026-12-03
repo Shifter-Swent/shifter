@@ -18,6 +18,7 @@ class NavigationRoutesTest {
       listOf(
           SignedOut.SignIn,
           Starting.Loading,
+          AcceptingTerms.Terms,
           ChoosingMode.Choice,
           Volunteer.Events,
           Volunteer.ProfileSettings,
@@ -42,6 +43,7 @@ class NavigationRoutesTest {
   fun apps_startOnTheirFirstScreen() {
     assertEquals(SignedOut.SignIn, SignedOut.start)
     assertEquals(Starting.Loading, Starting.start)
+    assertEquals(AcceptingTerms.Terms, AcceptingTerms.start)
     assertEquals(ChoosingMode.Choice, ChoosingMode.start)
     assertEquals(Volunteer.Events, Volunteer.start)
     assertEquals(Organizer.Events, Organizer.start)

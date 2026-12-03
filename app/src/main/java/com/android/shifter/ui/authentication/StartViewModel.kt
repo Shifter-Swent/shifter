@@ -26,7 +26,10 @@ sealed interface StartState {
   /** The profile exists: the app enters [mode]. */
   data class Enter(val mode: UserMode) : StartState
 
-  /** There is no profile, as the user left the mode choice without answering: it is asked again. */
+  /**
+   * There is no profile, as the user left the terms or the mode choice without answering: both are
+   * asked again.
+   */
   data object ChooseMode : StartState
 }
 

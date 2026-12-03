@@ -50,7 +50,7 @@ object SignInScreenTestTags {
 
 /**
  * The only sign-in, for both modes. [onSignedIn] enters the mode saved on the profile, and
- * [onNewAccount] asks a user without a profile to choose theirs.
+ * [onNewAccount] asks a user without a profile to accept the terms, then to choose their mode.
  */
 @Composable
 fun SignInScreen(
