@@ -1409,6 +1409,20 @@ class OrganizerOverviewViewModelTest {
     assertEquals(listOf("Set up"), viewModel.uiState.value.missions.map { it.title })
   }
 
+  @Test
+  fun openMission_listedAfterARefusedListener_isRevealedAtOnce() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1)
+    open()
+    missions.failure = MissionRepositoryException.PermissionDenied()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.loadFailed)
+
+    // The lists are still shown with the error: a notification about one of them shows it.
+    viewModel.openMission(setUp.id)
+
+    assertEquals(setUp.id, viewModel.uiState.value.revealMissionId)
+  }
+
   private companion object {
     /** A mission the backend has, but not the cache. */
     const val RECENT = "recent"

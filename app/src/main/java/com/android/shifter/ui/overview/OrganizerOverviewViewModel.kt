@@ -151,8 +151,7 @@ class OrganizerOverviewViewModel(
 
   // A mission a notification asked to show before the missions were read, or that the missions
   // read from the cache did not have yet: the next missions that hold it show it, and the first
-  // ones
-  // from the backend drop it either way (#809).
+  // ones from the backend drop it either way (#809).
   private var pendingReveal: String? = null
 
   // Whether the missions shown came from the phone's cache, which may miss recent ones.
@@ -478,7 +477,8 @@ class OrganizerOverviewViewModel(
 
   /**
    * Shows the mission [missionId], as a notification about it asks: every team is listed, so the
-   * mission is too, and the screen brings it into view on its day. While the missions are read, or
+   * mission is too, and the screen brings it into view on its day. A mission listed is shown at
+   * once, even when a listener failed after the lists. Otherwise, while the missions are read, or
    * when they could not be, it waits for the next missions that hold it, so Retry still shows it;
    * so it does when the missions shown came from the cache, which may miss a recent one. A mission
    * the backend does not list is ignored, and the Overview stays as it is.
@@ -486,8 +486,8 @@ class OrganizerOverviewViewModel(
   fun openMission(missionId: String) {
     val state = _uiState.value
     when {
-      state.isLoading || state.loadFailed -> pendingReveal = missionId
       state.missions.any { it.id == missionId } -> _uiState.update { it.revealing(missionId) }
+      state.isLoading || state.loadFailed -> pendingReveal = missionId
       missionsFromCache -> pendingReveal = missionId
     }
   }
