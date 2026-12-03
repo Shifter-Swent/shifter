@@ -74,21 +74,24 @@ object RepositoryProviderFactory {
       firestore: FirebaseFirestore,
       auth: FirebaseAuth,
       readMarkerRepository: ReadMarkerRepository,
-  ): RepositoryProvider =
-      RepositoryProvider(
-          authRepository = AuthRepositoryFirebase(auth),
-          eventRepository = FirestoreEventRepository(firestore),
-          userRepository = UserRepositoryFirestore(firestore),
-          membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),
-          missionRepository = FirestoreMissionRepository(firestore, auth),
-          teamRepository = FirestoreTeamRepository(firestore, auth),
-          checkInRepository = FirestoreCheckInRepository(firestore, auth),
-          chatRepository = FirestoreChatRepository(firestore, auth),
-          liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
-          notificationInbox = FirestoreNotificationInbox(firestore),
-          shiftRepository = FirestoreShiftRepository(firestore),
-          blockRepository = FirestoreBlockRepository(firestore, auth),
-          reportRepository = FirestoreReportRepository(firestore, auth),
-          readMarkerRepository = readMarkerRepository,
-      )
+  ): RepositoryProvider {
+    // The event's deletion deletes its teams through this one.
+    val teamRepository = FirestoreTeamRepository(firestore, auth)
+    return RepositoryProvider(
+        authRepository = AuthRepositoryFirebase(auth),
+        eventRepository = FirestoreEventRepository(firestore, teamRepository),
+        userRepository = UserRepositoryFirestore(firestore),
+        membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),
+        missionRepository = FirestoreMissionRepository(firestore, auth),
+        teamRepository = teamRepository,
+        checkInRepository = FirestoreCheckInRepository(firestore, auth),
+        chatRepository = FirestoreChatRepository(firestore, auth),
+        liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
+        notificationInbox = FirestoreNotificationInbox(firestore),
+        shiftRepository = FirestoreShiftRepository(firestore),
+        blockRepository = FirestoreBlockRepository(firestore, auth),
+        reportRepository = FirestoreReportRepository(firestore, auth),
+        readMarkerRepository = readMarkerRepository,
+    )
+  }
 }

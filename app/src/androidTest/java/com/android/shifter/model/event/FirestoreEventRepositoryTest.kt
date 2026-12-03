@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.team.FirestoreTeamRepository
 import java.time.Instant
 import java.util.UUID
 import kotlin.random.Random
@@ -41,7 +42,8 @@ class FirestoreEventRepositoryTest {
 
   private val auth = FirestoreEmulator.auth
   private val firestore = FirestoreEmulator.firestore
-  private val repository = FirestoreEventRepository(firestore)
+  private val teams = FirestoreTeamRepository(firestore, auth)
+  private val repository = FirestoreEventRepository(firestore, teams)
 
   /** Ids of the documents this test created, deleted in [tearDown]. */
   private val createdEventIds = mutableListOf<String>()
@@ -136,6 +138,20 @@ class FirestoreEventRepositoryTest {
   }
 
   @Test
+  fun getEvent_ofAnEventBeingDeleted_readsDeletingAsTrue() = emulatorTest {
+    val created = create(richEvent(uniqueOrganizerId()))
+
+    // As its deletion starts, signed in as its organizer since create.
+    firestore
+        .collection(EventSchema.COLLECTION)
+        .document(created.id)
+        .update(EventSchema.DELETING, true)
+        .await()
+
+    assertEquals(created.copy(deleting = true), repository.getEvent(created.id))
+  }
+
+  @Test
   fun getEvent_roundTripsAnEventWithoutCoordinates() = emulatorTest {
     // What the creation screen produces until geocoding exists: an address and no map pin.
     val created =
@@ -202,8 +218,8 @@ class FirestoreEventRepositoryTest {
     val organizerId = uniqueOrganizerId()
     // Two repositories seeded identically draw the same first candidate, so the second create has
     // to notice the collision and draw again.
-    val first = FirestoreEventRepository(firestore, Random(JOIN_CODE_SEED))
-    val second = FirestoreEventRepository(firestore, Random(JOIN_CODE_SEED))
+    val first = FirestoreEventRepository(firestore, teams, Random(JOIN_CODE_SEED))
+    val second = FirestoreEventRepository(firestore, teams, Random(JOIN_CODE_SEED))
 
     val firstEvent = track(first.createEvent(richEvent(organizerId)))
     val secondEvent = track(second.createEvent(richEvent(organizerId)))

@@ -84,6 +84,8 @@ class CreateEventScreenTest {
     override suspend fun getEventByJoinCode(joinCode: String): Event? = null
 
     override suspend fun getEventsByOrganizer(organizerId: String): List<Event> = emptyList()
+
+    override suspend fun deleteEvent(eventId: String) = throw UnsupportedOperationException()
   }
 
   private fun setScreen(

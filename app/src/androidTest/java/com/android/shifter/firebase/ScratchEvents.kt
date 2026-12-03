@@ -44,13 +44,10 @@ object ScratchEvents {
    */
   suspend fun delete(document: DocumentReference) {
     if (document.parent.id == EventSchema.COLLECTION) {
-      document.update(DELETING, true).await()
+      document.update(EventSchema.DELETING, true).await()
     }
     document.delete().await()
   }
-
-  /** The field that marks an event as being deleted, which only the rules read so far. */
-  private const val DELETING = "deleting"
 
   /** The title of every scratch event, unless [create] is given another. */
   private const val TITLE = "Scratch event"

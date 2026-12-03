@@ -199,7 +199,7 @@ assignee — and only a check-in written in a transaction that reads the mission
 | `joinCode` | string | Unique, generated on creation and reserved in `joinCodes/{code}`. Never changes |
 | `status` | string | `PREPARATION`, `ONGOING`, `COMPLETED`, `ARCHIVED` |
 | `createdAt` | timestamp | |
-| `deleting` | boolean | `true` once the organizer starts deleting the event, until it is gone; it never goes back to `false`. Absent or `false` otherwise, and when the event is created (see "Deleting an event" below) |
+| `deleting` | boolean | `true` once the organizer starts deleting the event, until it is gone; it never goes back to `false`. Absent or `false` otherwise, and when the event is created (see "Deleting an event" below). Read by the app as `Event.deleting` |
 
 #### Deleting an event
 
@@ -250,6 +250,37 @@ What it costs:
 - Every write under the event now reads it, one more document among those the rules may read in a
   commit for the few that did not already, such as a member's message, a `SELF` check-in or a
   volunteer's own shift change and withdrawal.
+
+`EventRepository.deleteEvent` deletes it in this order (#800), each step reading from the server
+once the mark is acknowledged, so a deletion interrupted halfway is completed by calling it again:
+
+1. The event is marked `deleting: true`.
+2. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
+   check-ins, messages, shared positions and pending applications.
+3. The missions left, which belong to no team by then, each in one commit with its check-ins.
+4. The shifts: emptied of their volunteers, then deleted in another commit, since the rules only
+   delete a shift that nobody is in before the commit.
+5. The messages of the general and admin channels, the reports, the requests left, whatever their
+   status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules read
+   the team of each one, and a batch may read at most 20 documents. The others go 500 per batch.
+6. `eventParticipants/{eventId}`, `joinCodes/{code}` and the event, in one batch.
+
+Deleting an event that no longer exists does nothing, and a deletion that finds the event deleted
+by another one running at the same time ends without an error. Anyone but the organizer is refused
+at the mark, before anything is deleted. Offline, the deletion fails at its first read; if the
+connection drops halfway, it fails at its next read, or waits for the connection while a write is
+queued, like any write.
+
+Once marked, nothing new arrives under the event, so the deletion leaves nothing behind under it,
+except what an earlier deletion of one of its teams left (see "Deleting a team" below), which
+nothing can find any more: the position of a former member who left a team outside the
+repositories, and a check-in recorded while its mission was being deleted. Outside the event, the
+notifications its members received stay in their inboxes, and the apps keep what they cached until
+they read the event again (#802).
+
+Known limits, which no event of the app comes near: a batch holds at most 500 writes, so a team
+with more than 498 members and pending applications together, or a mission with more than 499
+check-ins, can never be deleted. Since the mark cannot be undone, its event then stays closed.
 
 ### `events/{eventId}/teams/{teamId}`
 

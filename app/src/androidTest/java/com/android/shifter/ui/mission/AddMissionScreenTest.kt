@@ -643,6 +643,8 @@ private class SingleEventRepository(private val event: Event) : EventRepository 
   override suspend fun getEventByJoinCode(joinCode: String): Event? = null
 
   override suspend fun getEventsByOrganizer(organizerId: String): List<Event> = emptyList()
+
+  override suspend fun deleteEvent(eventId: String) = throw UnsupportedOperationException()
 }
 
 /** A [TeamOption] as the [Team] of [eventId] it stands for. */

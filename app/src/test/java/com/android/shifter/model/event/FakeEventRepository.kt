@@ -45,4 +45,9 @@ class FakeEventRepository(
     failure?.let { throw it }
     return events.filter { it.organizerId == organizerId }
   }
+
+  override suspend fun deleteEvent(eventId: String) {
+    failure?.let { throw it }
+    events.removeAll { it.id == eventId }
+  }
 }
