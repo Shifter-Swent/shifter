@@ -72,6 +72,15 @@ class PlanningScreenTest {
 
     compose.onNodeWithTag(PlanningScreenTestTags.CHECK_INS_UNAVAILABLE).assertDoesNotExist()
     compose.onNodeWithTag(PlanningScreenTestTags.MISSIONS_OUTDATED).assertDoesNotExist()
+    compose.onNodeWithTag(PlanningScreenTestTags.OFFLINE_NOTICE).assertDoesNotExist()
+  }
+
+  @Test
+  fun offlineMissions_showTheNoticeAboveThePlanning() {
+    show(PlanningUiState(isLoading = false, offline = true))
+
+    compose.onNodeWithTag(PlanningScreenTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    compose.onNodeWithTag(PlanningTestTags.PLANNING).assertIsDisplayed()
   }
 
   @Test

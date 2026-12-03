@@ -425,7 +425,8 @@ private fun ShifterNavGraph(
                                 repositories.checkInRepository,
                             )
                     )
-                // Shows the missions a manager added or changed while the form was on top.
+                // The missions are followed live; following them again on each return also takes
+                // the screen out of a failure, such as a listener refused, without a Retry.
                 RefreshOnReturn(viewModel::refresh)
                 val generalChannel = stringResource(R.string.chat_channel_general)
                 EventOverviewScreen(

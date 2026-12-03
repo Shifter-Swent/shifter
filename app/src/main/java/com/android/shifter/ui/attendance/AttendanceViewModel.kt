@@ -8,21 +8,25 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.CheckInRepository
 import com.swent.shifter.model.checkin.CheckInRepositoryException
 import com.swent.shifter.model.checkin.checkInWindow
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.overview.LISTS_OFFLINE_GRACE_MILLIS
+import com.swent.shifter.ui.overview.LISTS_RETRY_DELAY_MILLIS
+import com.swent.shifter.ui.overview.followEventLists
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -149,7 +153,16 @@ data class AttendanceMission(
  *   one of its teams, or they organize it, so it is wider than being a manager. It is null while
  *   that is not known, which is what a first load that failed leaves it at, so the attendance is
  *   never offered to someone whose part in the event is unknown. It is not read from [missions]
- *   being empty: someone allowed to watch may have none.
+ *   being empty: someone allowed to watch may have none. Nor is it false at once while the teams
+ *   come from the phone's cache, which may miss theirs (#809): only after
+ *   [AttendanceViewModel.OFFLINE_GRACE_MILLIS] without one of theirs, so a volunteer offline gets
+ *   their schedule, and it becomes true as soon as one of theirs is listed.
+ * @property offline whether the teams and missions shown may be out of date or incomplete: they
+ *   came from the phone's cache for more than [AttendanceViewModel.OFFLINE_GRACE_MILLIS], or the
+ *   connection was lost while they were followed.
+ * @property missionsConfirmed whether the missions shown come from the backend rather than the
+ *   phone's cache, which may miss a recent one: a mission asked for by a notification and not
+ *   listed is only given up once they do.
  * @property eventPeriod when the event starts and ends, so the screen can offer each of its days,
  *   or null until the event has been read.
  * @property undoableCheckIn the manual check-in just made, while it can still be undone.
@@ -164,6 +177,8 @@ data class AttendanceUiState(
     val loadFailed: Boolean = false,
     val isOrganizer: Boolean = false,
     val canViewAttendance: Boolean? = null,
+    val offline: Boolean = false,
+    val missionsConfirmed: Boolean = false,
     val missions: List<AttendanceMission> = emptyList(),
     val eventPeriod: ClosedRange<Instant>? = null,
     val undoableCheckIn: UndoableCheckIn? = null,
@@ -193,12 +208,19 @@ data class AttendanceUiState(
 }
 
 /**
- * Loads the missions whose attendance [currentUserId] may watch in the event [eventId], by start
+ * Follows the missions whose attendance [currentUserId] may watch in the event [eventId], by start
  * time, with the people assigned to each of them, and keeps who is present up to date from the
  * check-ins.
  *
  * The organizer watches all missions of the event, including the "General" ones of no team. Anyone
  * else watches those of the teams they manage, and none at all when they manage none.
+ *
+ * The teams and missions are followed live, so a mission added, a team appointed or taken away, or
+ * an assignee changed elsewhere shows without reloading. After the app sat in the background,
+ * Firestore may be offline for a moment and answer from a cache that misses some of them (#809):
+ * they are shown, the screen says so ([AttendanceUiState.offline]), and the backend's replace them
+ * once it answers. Every team and mission of the event is followed, which the rules allow its
+ * participants, and those of the user's teams are kept here, so a team appointed shows at once.
  *
  * They can also check a missing assignee in by hand ([checkIn]), when the automatic check-in fails.
  * The check-in shows at once and can be undone until the screen's "Undo" goes away, which then
@@ -224,13 +246,17 @@ class AttendanceViewModel(
   private val _uiState = MutableStateFlow(AttendanceUiState())
   val uiState: StateFlow<AttendanceUiState> = _uiState.asStateFlow()
 
-  /** The load running, if any: a newer one cancels it so it cannot publish stale missions. */
+  /**
+   * The read of the event and the following of its teams and missions, if any: a newer one cancels
+   * it, so they are never followed twice.
+   */
   private var loadJob: Job? = null
 
   /**
-   * The collections of the check-ins of the missions shown, replaced by each load that succeeds.
+   * The collection of the check-ins of each mission shown, by mission id: one starts when a mission
+   * appears and stops when it goes, and one still listed keeps running through any other change.
    */
-  private var observeJob: Job? = null
+  private val checkInJobs = mutableMapOf<String, Job>()
 
   /** The check-ins last observed, by mission id: only missions whose attendance is known. */
   private val observed = mutableMapOf<String, List<CheckIn>>()
@@ -254,56 +280,145 @@ class AttendanceViewModel(
     refresh()
   }
 
-  /** Loads the missions and their assignees again, e.g. after a load failed. */
+  /**
+   * Reads the event, then follows its teams and missions again, e.g. after they could not be
+   * followed. The previous following stops first, so they are never followed twice. The check-ins
+   * of the missions still listed keep being followed; those that failed are followed again.
+   */
   fun refresh() {
     loadJob?.cancel()
+    checkInJobs.values.removeAll { !it.isActive }
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
     loadJob = viewModelScope.launch {
-      try {
-        // An unknown event is a failure: the role cannot be decided without its organizer.
-        val event = eventRepository.getEvent(eventId) ?: error("No event '$eventId'")
-        val isOrganizer = event.organizerId == currentUserId
-        val teams =
-            if (isOrganizer) teamRepository.getTeamsByEvent(eventId)
-            else teamRepository.getTeamsManagedBy(eventId, currentUserId)
-        val missions = missions(isOrganizer, teams)
-        // The collections of the previous load stop here, not when this one started, so a load
-        // that fails leaves the attendance shown still followed.
-        observeJob?.cancel()
-        // The check-ins of a mission still listed describe it as well as before: kept until its
-        // new collection delivers, so a reload never shows its volunteers as not known for a
-        // moment, nor drops the check-in still in its undo window.
-        val ids = missions.map { it.id }.toSet()
-        observed.keys.retainAll(ids)
-        _uiState.update { state ->
-          observed.keys.fold(
-              state.copy(
-                  isLoading = false,
-                  isOrganizer = isOrganizer,
-                  eventPeriod = event.startAt..event.endAt,
-                  // The teams already read say whether they manage any, so no role is asked for
-                  // twice.
-                  canViewAttendance = isOrganizer || teams.isNotEmpty(),
-                  missions =
-                      missions.map { mission ->
-                        if (mission.id in state.markingCompletedIds) mission.copy(completed = true)
-                        else mission
-                      },
-              )
-          ) { withKnown, missionId ->
-            withKnown.withAttendance(missionId)
+      val isOrganizer =
+          try {
+            // An unknown event is a failure: the role cannot be decided without its organizer.
+            val event = eventRepository.getEvent(eventId) ?: error("No event '$eventId'")
+            _uiState.update { it.copy(eventPeriod = event.startAt..event.endAt) }
+            event.organizerId == currentUserId
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            // The missions already shown stay, with their attendance still followed: a reload that
+            // fails, e.g. a pull on a weak network, must not empty the screen.
+            _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+            return@launch
           }
-        }
-        observeJob = viewModelScope.launch { observeAttendance(missions) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
-        // The missions already shown stay, with their attendance still followed: a reload that
-        // fails, e.g. a pull on a weak network, must not empty the screen.
-        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
-      }
+      follow(isOrganizer)
     }
   }
+
+  /**
+   * Shows the teams and missions each time either changes, as [followEventLists] says: the error
+   * and its Retry before the first lists, or after a failure that following again would not lift;
+   * the offline notice while they come from the cache, or the connection is lost.
+   */
+  private suspend fun follow(isOrganizer: Boolean) {
+    // The names read by this following, by user id: the first lists read every name again, later
+    // changes only those of the people newly assigned.
+    val names = mutableMapOf<String, String?>()
+    followEventLists(
+        teams = { teamRepository.observeTeamsByEvent(eventId) },
+        missions = { missionRepository.observeMissionsByEvent(eventId) },
+        listsShown = { !_uiState.value.isLoading },
+        show = { teams, missions -> show(isOrganizer, teams, missions, names) },
+        sayOffline = ::sayOffline,
+        fail = {
+          _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
+        },
+    )
+  }
+
+  /**
+   * Shows the missions of the teams in [teams] the user may watch, with the names of the people
+   * assigned, and follows the check-ins of each. The names not in [names] are read before the
+   * missions are shown, so their people never appear without a name first; a profile that could not
+   * be read is asked again with the next change.
+   */
+  private suspend fun show(
+      isOrganizer: Boolean,
+      teams: Synced<List<Team>>,
+      missions: Synced<List<Mission>>,
+      names: MutableMap<String, String?>,
+  ) {
+    val watched = if (isOrganizer) teams.value else teams.value.filter { it.managedBy() }
+    val teamNames = watched.associate { it.id to it.name }
+    val shown =
+        missions.value
+            .filter { isOrganizer || it.teamId?.let { id -> id in teamNames } == true }
+            .sortedBy { it.startAt }
+    names += userRepository.displayNames(shown.flatMap { it.assigneeIds }.toSet() - names.keys)
+    val ids = shown.map { it.id }.toSet()
+    // Before the state, so a mission that is gone takes its check-ins with it.
+    stopCheckInsNotIn(ids)
+    _uiState.update { state ->
+      observed.keys.fold(
+          state.copy(
+              isLoading = false,
+              loadFailed = false,
+              isOrganizer = isOrganizer,
+              canViewAttendance = state.roleFrom(isOrganizer || watched.isNotEmpty(), teams),
+              missionsConfirmed = !missions.fromCache,
+              missions = shown.map { it.toAttendanceMission(teamNames, names).asFollowed(state) },
+          )
+      ) { withKnown, missionId ->
+        withKnown.withAttendance(missionId)
+      }
+    }
+    followCheckInsOf(ids)
+  }
+
+  /**
+   * Says whether the teams and missions shown may be out of date ([offline]). Teams that have come
+   * from the cache that long without one of the user's give the volunteer's view, so a volunteer
+   * offline keeps their schedule; [roleFrom] switches it to the attendance as soon as one of theirs
+   * is listed.
+   */
+  private fun sayOffline(offline: Boolean) {
+    _uiState.update {
+      it.copy(
+          offline = offline,
+          canViewAttendance = it.canViewAttendance ?: false.takeIf { offline },
+      )
+    }
+  }
+
+  /** Whether the user manages this team. */
+  private fun Team.managedBy(): Boolean = managerId == currentUserId
+
+  /**
+   * Whether the user may watch the attendance, [watches] telling whether they organize the event or
+   * manage one of the [teams]. Teams from the cache may miss theirs: they only say they manage none
+   * once the backend says so, and until then the role stays as it was, unknown until [sayOffline]
+   * gives up waiting.
+   */
+  private fun AttendanceUiState.roleFrom(watches: Boolean, teams: Synced<List<Team>>): Boolean? =
+      when {
+        watches -> true
+        teams.fromCache -> canViewAttendance
+        else -> false
+      }
+
+  /**
+   * This mission as the attendance shows it, named after its team in [teamNames], with the names of
+   * its people in [names].
+   */
+  private fun Mission.toAttendanceMission(
+      teamNames: Map<String, String>,
+      names: Map<String, String?>,
+  ) =
+      AttendanceMission(
+          id = id,
+          title = title,
+          teamId = teamId,
+          teamName = teamId?.let { teamNames[it] },
+          volunteersNeeded = volunteersNeeded,
+          startAt = startAt,
+          endAt = endAt,
+          assignees = assigneeIds.map { AttendanceVolunteer(it, names[it]) },
+          address = location?.address,
+          completed = completed,
+      )
 
   /**
    * Shows [missionId] as completed immediately while the repository waits for confirmation.
@@ -352,75 +467,67 @@ class AttendanceViewModel(
   }
 
   /**
-   * The missions of [teams], or all those of the event when the user is its organizer. A manager is
-   * asked for their teams' missions only, so the others are never downloaded, and someone managing
-   * no team is asked for nothing at all.
+   * This mission as this screen knows it beyond what is stored: shown closed while it is being
+   * closed by hand ([state]'s `markingCompletedIds`), and with its attendance failed while its
+   * check-ins could not be followed, until Retry follows them again.
    */
-  private suspend fun missions(isOrganizer: Boolean, teams: List<Team>): List<AttendanceMission> {
-    val teamNames = teams.associate { it.id to it.name }
-    val missions =
-        when {
-          isOrganizer -> missionRepository.getMissionsByEvent(eventId)
-          teamNames.isEmpty() -> return emptyList()
-          else -> missionRepository.getMissionsByTeams(eventId, teamNames.keys)
-        }.sortedBy { it.startAt }
-    val names = userRepository.displayNames(missions.flatMap { it.assigneeIds })
-    return missions.map { mission ->
-      AttendanceMission(
-          id = mission.id,
-          title = mission.title,
-          teamId = mission.teamId,
-          teamName = mission.teamId?.let { teamNames[it] },
-          volunteersNeeded = mission.volunteersNeeded,
-          startAt = mission.startAt,
-          endAt = mission.endAt,
-          assignees = mission.assigneeIds.map { AttendanceVolunteer(it, names[it]) },
-          address = mission.location?.address,
-          completed = mission.completed,
+  private fun AttendanceMission.asFollowed(state: AttendanceUiState): AttendanceMission =
+      copy(
+          completed = completed || id in state.markingCompletedIds,
+          attendanceFailed = checkInJobs[id]?.isActive == false,
       )
+
+  /** Stops following the check-ins of the missions no longer in [ids], and forgets them. */
+  private fun stopCheckInsNotIn(ids: Set<String>) {
+    (checkInJobs.keys - ids).forEach { checkInJobs.remove(it)?.cancel() }
+    observed.keys.retainAll(ids)
+  }
+
+  /**
+   * Follows the check-ins of each mission of [ids] not followed yet, so an arrival shows up without
+   * a refresh. A mission still listed keeps its collection, so a change of the missions neither
+   * shows its volunteers as not known for a moment nor drops the check-in still in its undo window.
+   */
+  private fun followCheckInsOf(ids: Set<String>) {
+    (ids - checkInJobs.keys).forEach { id ->
+      checkInJobs[id] = viewModelScope.launch { observeAttendance(id) }
     }
   }
 
   /**
-   * Collects the check-ins of each mission, so an arrival shows up without a refresh.
-   *
-   * One collection per mission, each updating that mission only, so a check-in to one leaves the
-   * attendance of the others untouched and no mission, team or profile is read again. They are
-   * children of the observing job, which the next load that succeeds cancels, taking them with it;
-   * no mission means no collection at all.
+   * Collects the check-ins of the mission [missionId], updating that mission only, so a check-in to
+   * one leaves the attendance of the others untouched and no mission, team or profile is read
+   * again.
    */
-  private fun CoroutineScope.observeAttendance(missions: List<AttendanceMission>) {
-    missions.forEach { mission ->
-      launch {
-        try {
-          checkInRepository.observeCheckIns(eventId, mission.id).collect { checkIns ->
-            observed[mission.id] = checkIns
-            _uiState.update { it.withAttendance(mission.id) }
-          }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // Its attendance stops being known rather than being read as nobody present, or, once
-          // something was collected, left shown as current when it may already be out of date. The
-          // other missions keep theirs, and the missions themselves loaded, so the load has not
-          // failed. Who was shown present is cleared with it, so an undo, which can no longer be
-          // applied to check-ins not observed, does not leave someone shown present.
-          observed.remove(mission.id)
-          _uiState.update { state ->
-            state.copy(
-                missions =
-                    state.missions.map {
-                      if (it.id == mission.id)
-                          it.copy(
-                              attendanceKnown = false,
-                              attendanceFailed = true,
-                              assignees = it.assignees.map { assignee -> assignee.absent() },
-                          )
-                      else it
-                    },
-            )
-          }
-        }
+  private suspend fun observeAttendance(missionId: String) {
+    try {
+      checkInRepository.observeCheckIns(eventId, missionId).collect { checkIns ->
+        observed[missionId] = checkIns
+        _uiState.update { it.withAttendance(missionId) }
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // Its attendance stops being known rather than being read as nobody present, or, once
+      // something was collected, left shown as current when it may already be out of date. The
+      // other missions keep theirs, and the missions themselves are followed, so the load has not
+      // failed. Who was shown present is cleared with it, so an undo, which can no longer be
+      // applied to check-ins not observed, does not leave someone shown present. Retry follows it
+      // again.
+      observed.remove(missionId)
+      _uiState.update { state ->
+        state.copy(
+            missions =
+                state.missions.map {
+                  if (it.id == missionId)
+                      it.copy(
+                          attendanceKnown = false,
+                          attendanceFailed = true,
+                          assignees = it.assignees.map { assignee -> assignee.absent() },
+                      )
+                  else it
+                },
+        )
       }
     }
   }
@@ -574,6 +681,17 @@ class AttendanceViewModel(
      * snackbar, even one an accessibility setting has lengthened, so it never cuts an "Undo" short.
      */
     const val UNDO_TIMEOUT_MILLIS = 30_000L
+
+    /**
+     * How long the teams and missions may come from the phone's cache before the screen says it is
+     * offline, as the organizer's Overview waits.
+     */
+    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
+
+    /**
+     * How long to wait before following the teams and missions again after the connection drops.
+     */
+    const val RETRY_DELAY_MILLIS = LISTS_RETRY_DELAY_MILLIS
 
     /** Builds the factory for `viewModel(factory = ...)`, as this ViewModel takes arguments. */
     fun factory(

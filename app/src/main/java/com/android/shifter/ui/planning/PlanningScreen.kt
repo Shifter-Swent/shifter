@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 
@@ -28,6 +29,7 @@ object PlanningScreenTestTags {
   const val RETRY_BUTTON = "planningRetryButton"
   const val CHECK_INS_UNAVAILABLE = "planningCheckInsUnavailable"
   const val MISSIONS_OUTDATED = "planningMissionsOutdated"
+  const val OFFLINE_NOTICE = "planningOfflineNotice"
 }
 
 /**
@@ -70,6 +72,7 @@ fun PlanningContent(
               modifier = Modifier.testTag(PlanningScreenTestTags.CHECK_INS_UNAVAILABLE),
           )
         }
+        if (state.offline) OfflineNotice(Modifier.testTag(PlanningScreenTestTags.OFFLINE_NOTICE))
         if (state.missionsOutdated) {
           Text(
               text = stringResource(R.string.planning_missions_outdated),

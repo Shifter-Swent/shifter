@@ -649,6 +649,37 @@ class PlanningViewModelTest {
   }
 
   @Test
+  fun missionsFromTheCache_sayItAfterTheGrace_andNoLongerOnceTheServerAnswers() = runTest {
+    // #809: opened from a notification after the app sat in the background, Firestore is offline
+    // for a moment and answers from the phone's cache.
+    val mission = create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS + 1)
+
+    assertTrue("says it shows saved missions", viewModel.uiState.value.offline)
+    assertEquals(listOf(mission.id), viewModel.uiState.value.missions.map { it.id })
+
+    missions.fromCache = false
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun cacheAnsweringFirstForAMoment_doesNotSayOffline() = runTest {
+    create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS - 500)
+
+    missions.fromCache = false
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS)
+
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
   fun missions_whenTheyFailAfterAList_keepTheListAndSaySo() = runTest {
     val mission = create("Hand out water")
     val viewModel = viewModel()

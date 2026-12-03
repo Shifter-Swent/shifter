@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.FakeCheckInRepository
 import com.swent.shifter.model.event.Event
@@ -27,6 +28,7 @@ import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
@@ -35,6 +37,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -214,6 +217,44 @@ class EventOverviewScreenTest {
     compose.onNodeWithText("Retry").performClick()
 
     compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun teamsOnlySaved_showThePlanningAfterTheGrace_thenTheAttendanceOnceTheirsIsListed() {
+    // #809: back from the background, offline, with teams the phone never cached.
+    val dispatcher = UnconfinedTestDispatcher()
+    Dispatchers.setMain(dispatcher)
+    val cachedTeams = MutableStateFlow(Synced(emptyList<Team>(), fromCache = true))
+    val partial =
+        object : TeamRepository by teams {
+          override fun observeTeamsByEvent(eventId: String) = cachedTeams
+        }
+    val viewModel =
+        AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+    compose.setContent {
+      ShifterTheme {
+        EventOverviewScreen(
+            viewModel = viewModel,
+            volunteerOverview = { Text("Volunteer planning") },
+            clock = clock,
+            onViewOnMap = {},
+            onAddMission = {},
+            onEditMission = null,
+        )
+      }
+    }
+
+    // The saved teams may only miss theirs for a moment: nothing is assumed yet.
+    dispatcher.scheduler.advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
+    compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
+
+    // Offline that long, the user gets the Planning rather than a spinner for as long as it lasts.
+    dispatcher.scheduler.advanceTimeBy(501)
+    compose.onNodeWithText("Volunteer planning").assertIsDisplayed()
+
+    cachedTeams.value = Synced(teams.teams.toList(), fromCache = false)
+    compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertIsDisplayed()
+    compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
   }
 
   @Test

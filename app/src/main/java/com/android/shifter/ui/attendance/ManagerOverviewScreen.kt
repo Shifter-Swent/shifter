@@ -67,6 +67,7 @@ import com.swent.shifter.model.checkin.CheckInRules
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
@@ -90,6 +91,7 @@ object ManagerOverviewTestTags {
   const val LOADING = "managerOverviewLoading"
   const val LOAD_ERROR = "managerOverviewLoadError"
   const val RETRY = "managerOverviewRetry"
+  const val OFFLINE_NOTICE = "managerOverviewOfflineNotice"
   const val EMPTY = "managerOverviewEmpty"
   const val EMPTY_DAY = "managerOverviewEmptyDay"
   const val MARK_COMPLETED_DIALOG = "managerOverviewMarkCompletedDialog"
@@ -299,6 +301,9 @@ fun ManagerOverviewContent(
         }
       }
       if (state.loadFailed) item { LoadError(onRetry) }
+      if (state.offline) {
+        item { OfflineNotice(Modifier.testTag(ManagerOverviewTestTags.OFFLINE_NOTICE)) }
+      }
       if (state.pendingCheckInCount > 0) item { PendingBanner(state.pendingCheckInCount) }
       item {
         // Never "0 missions" before there is an answer: that reads as having none.
@@ -534,7 +539,8 @@ private fun MarkCompletedDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
  * Shows the mission [missionId] once, as a notification about it asks. Once [state] has read it,
  * [onReveal] lists every team and expands its card, [dayPicker] shows its day, and [listState]
  * scrolls to its card among [shown], the cards of that day. Read before it, it waits, through a
- * failed load too, so Retry still shows it; a load that comes back without it drops it.
+ * failed load too, so Retry still shows it; so it does while the missions come from the phone's
+ * cache, which may miss a recent one. Missions from the backend without it drop it.
  *
  * The cards are the last items of the list, so a card's index is counted from the end: the items
  * above them, which depend on the role and the state, are not counted again here.
@@ -555,8 +561,11 @@ private fun RevealMission(
   LaunchedEffect(pending, state.missions, state.isLoaded) {
     val id = pending ?: return@LaunchedEffect
     if (!state.isLoaded) return@LaunchedEffect
+    val mission = state.missions.firstOrNull { it.id == id }
+    // Missions from the phone's cache may not have it yet: it waits for the backend's (#809).
+    if (mission == null && !state.missionsConfirmed) return@LaunchedEffect
     pending = null
-    val mission = state.missions.firstOrNull { it.id == id } ?: return@LaunchedEffect
+    if (mission == null) return@LaunchedEffect
     onReveal(id)
     dayPicker.show(mission.startAt.eventDay(zone))
     scrollTo = id
