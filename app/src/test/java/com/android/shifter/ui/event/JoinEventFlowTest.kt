@@ -91,6 +91,9 @@ class JoinEventFlowTest {
             notifyManager: Boolean,
         ): Unit = error("unused")
 
+        override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>): Unit =
+            error("unused")
+
         override suspend fun moveToTeam(eventId: String, userId: String, teamId: String): Unit =
             error("unused")
 

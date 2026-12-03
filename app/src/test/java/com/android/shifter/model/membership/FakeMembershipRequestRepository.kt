@@ -62,6 +62,16 @@ class FakeMembershipRequestRepository(
   }
 
   /**
+   * Deletes the requests of [userId] whatever their status, for an account deletion, and notifies
+   * nobody. [alsoLeaving] is accepted and ignored: the fakes model neither the participants nor the
+   * teams, so an event reached only through a mission has nothing here to take.
+   */
+  override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) {
+    failure?.let { throw it }
+    requests.values.forEach { byUser -> byUser.remove(userId) }
+  }
+
+  /**
    * Like the backend, the volunteer leaves their team, when it still exists, for [teamId], and
    * their request follows; already in [teamId], they are only put back among its members if they
    * are missing from them. Given teams, a manager or a missing [teamId] is refused with

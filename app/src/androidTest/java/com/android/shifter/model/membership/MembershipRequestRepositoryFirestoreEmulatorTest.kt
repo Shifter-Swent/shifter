@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
@@ -14,10 +15,14 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.checkin.CheckInMethod.MANAGER
+import com.swent.shifter.model.checkin.FirestoreCheckInRepository
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FirestoreEventRepository
+import com.swent.shifter.model.mission.FirestoreMissionRepository
+import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.NotificationData
@@ -44,6 +49,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private val db = FirestoreEmulator.firestore
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val teamRepository = FirestoreTeamRepository(db, auth)
+  private val missionRepository = FirestoreMissionRepository(db, auth)
+  private val checkInRepository = FirestoreCheckInRepository(db, auth)
   private val paths = mutableSetOf<String>()
   /** Every account a test creates, whose inbox the cleanup empties. */
   private val accounts = mutableListOf<Account>()
@@ -763,6 +770,203 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   /**
+   * An account deletion takes everything of the volunteer out of the event in one commit, and tells
+   * nobody: their request, the participants, every team they are in or manage — including one the
+   * request does not name — the positions shared with those teams, their shifts, and their entry in
+   * the index of the event's managers.
+   */
+  @Test
+  fun leaveEveryEvent_takesTheVolunteerOutOfTheEventWithoutTellingAnyone() = emulatorTest {
+    val eventId = event()
+    openShifts(eventId, SHIFT_10)
+    applyWithShifts(eventId, SHIFT_10)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    teamRepository.addMember(eventId, OTHER_TEAM_ID, volunteer.uid)
+    teamRepository.setManager(eventId, OTHER_TEAM_ID, volunteer.uid)
+    // Someone to tell: the manager of the team the volunteer is a member of, appointed among its
+    // members as the repository requires, and before any change the deletion makes.
+    val manager = account()
+    signIn(organizer)
+    teamRepository.addMember(eventId, TEAM_ID, manager.uid)
+    teamRepository.setManager(eventId, TEAM_ID, manager.uid)
+    sharePosition(eventId, TEAM_ID)
+    tombstone(volunteer)
+    // The decision of the acceptance is already in the volunteer's inbox: the deletion adds
+    // nothing to any of the three, rather than leaving them all empty.
+    val toldBefore = inboxPathsOf(manager, organizer, volunteer)
+    assertEquals("the acceptance told the volunteer", 1, toldBefore.size)
+
+    signIn(volunteer)
+    repository.leaveEveryEvent(volunteer.uid)
+
+    // The participants and the teams are the organizer's to read.
+    val toldAfter = inboxPathsOf(manager, organizer, volunteer)
+    signIn(organizer)
+    assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
+    assertEquals(emptyList<String>(), participantIds(eventId))
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+    assertNull(team(eventId, OTHER_TEAM_ID).get(Source.SERVER).await().get("managerId"))
+    assertNull(managedTeams(eventId, volunteer))
+    assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
+    // Read as an admin: a position is for the team's manager and its owner, not the organizer.
+    assertFalse(FirestoreEmulatorAdmin.documentExists(position(eventId, TEAM_ID).path))
+    assertEquals(toldBefore, toldAfter)
+  }
+
+  /**
+   * The event a deletion only reaches through a mission its attendance preserves: no request is
+   * left to delete with the participants, which the rules allow only while the account is being
+   * deleted. Running it again then takes nothing out and still succeeds.
+   */
+  @Test
+  fun leaveEveryEvent_ofAnEventReachedOnlyByAMission_takesTheVolunteerOffTheParticipants() =
+      emulatorTest {
+        val eventId = event()
+        apply(eventId, volunteer)
+        signIn(organizer)
+        repository.accept(eventId, volunteer.uid)
+        val path = mission(eventId, TEAM_ID, volunteer, completed = true)
+        // The state an interrupted sweep leaves: no request, the participation still there.
+        FirestoreEmulatorAdmin.deleteDocument(requestRef(eventId, volunteer).path)
+        tombstone(volunteer)
+
+        signIn(volunteer)
+        val reached = missionRepository.assignedMissionEvents(volunteer.uid)
+        repository.leaveEveryEvent(volunteer.uid, reached)
+        repository.leaveEveryEvent(volunteer.uid, reached)
+
+        signIn(organizer)
+        assertEquals(setOf(eventId), reached)
+        assertEquals(emptyList<String>(), participantIds(eventId))
+        assertEquals(listOf(volunteer.uid), assigneeIds(path))
+      }
+
+  /**
+   * An event the backend keeps refusing blocks itself, not the ones after it: an accepted request
+   * left under an event that no longer exists, whose participants the rules let nobody write. The
+   * other event is left all the same, and the call still fails, so a sweep never reports success
+   * while an event is left behind.
+   */
+  @Test
+  fun leaveEveryEvent_withAnEventTheBackendRefuses_leavesTheOthersAndStillFails() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    // Swept first: the collection group orders by path, and '-' sorts below every generated id.
+    val gone = "0-deleted-${UUID.randomUUID()}"
+    val orphan = "events/$gone/${MembershipRequestSchema.COLLECTION}/${volunteer.uid}"
+    paths += orphan
+    FirestoreEmulatorAdmin.createDocument(
+        orphan,
+        mapOf(
+            MembershipRequestSchema.USER_ID to volunteer.uid,
+            MembershipRequestSchema.TEAM_ID to TEAM_ID,
+            MembershipRequestSchema.STATUS to "ACCEPTED",
+            MembershipRequestSchema.CREATED_AT to Instant.EPOCH,
+        ),
+    )
+    tombstone(volunteer)
+
+    signIn(volunteer)
+    assertDenied { repository.leaveEveryEvent(volunteer.uid) }
+
+    signIn(organizer)
+    assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
+    assertEquals(emptyList<String>(), participantIds(eventId))
+  }
+
+  /**
+   * A rejected request is deleted too: the uid can never apply again, so it protects nothing. A
+   * pending one goes as well, and its event has no participants document to take anybody out of,
+   * since nobody was ever accepted to it.
+   */
+  @Test
+  fun leaveEveryEvent_ofARejectedOrPendingRequest_deletesBoth() = emulatorTest {
+    val rejected = event()
+    apply(rejected, volunteer)
+    signIn(organizer)
+    repository.reject(rejected, volunteer.uid)
+    val pending = event()
+    apply(pending, volunteer)
+    tombstone(volunteer)
+
+    signIn(volunteer)
+    repository.leaveEveryEvent(volunteer.uid)
+
+    signIn(organizer)
+    assertFalse(requestRef(rejected, volunteer).get(Source.SERVER).await().exists())
+    assertFalse(requestRef(pending, volunteer).get(Source.SERVER).await().exists())
+    assertEquals(emptyList<String>(), participantIds(rejected))
+    assertFalse(participants(pending).get(Source.SERVER).await().exists())
+  }
+
+  /** Neither sweep runs for anybody but the signed-in user, whatever the rules would say. */
+  @Test
+  fun theSweeps_ofAnotherUser_areNotAllowed() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    val path = mission(eventId, TEAM_ID, volunteer)
+    tombstone(volunteer)
+
+    assertDenied { repository.leaveEveryEvent(volunteer.uid) }
+    val thrown = runCatching { missionRepository.leaveAssignedMissions(volunteer.uid) }
+    assertTrue(thrown.exceptionOrNull() is MissionRepositoryException.PermissionDenied)
+    assertEquals(listOf(volunteer.uid), participantIds(eventId))
+    assertEquals(listOf(volunteer.uid), assigneeIds(path))
+  }
+
+  /**
+   * The missions that record nothing are freed; one completed, one over and one holding the
+   * volunteer's check-in keep them among the assignees, and the check-in itself is kept. Once the
+   * participants no longer hold them, that preserved assignment lets nobody check them in.
+   */
+  @Test
+  fun leaveAssignedMissions_freesTheOpenOnesAndKeepsWhatRecordsTheVolunteer() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    val open = mission(eventId, TEAM_ID, volunteer)
+    val completed = mission(eventId, TEAM_ID, volunteer, completed = true)
+    val over = mission(eventId, TEAM_ID, volunteer, endAt = Timestamp(Instant.EPOCH.epochSecond, 0))
+    val attended = mission(eventId, TEAM_ID, volunteer)
+    val checkIn = db.document(attended).collection("checkIns").document(volunteer.uid)
+    paths += checkIn.path
+    checkInRepository.checkIn(eventId, attended.substringAfterLast('/'), volunteer.uid, MANAGER)
+    tombstone(volunteer)
+
+    signIn(volunteer)
+    repository.leaveEveryEvent(
+        volunteer.uid,
+        missionRepository.assignedMissionEvents(volunteer.uid),
+    )
+    missionRepository.leaveAssignedMissions(volunteer.uid)
+
+    signIn(organizer)
+    assertEquals(emptyList<String>(), assigneeIds(open))
+    assertEquals(listOf(volunteer.uid), assigneeIds(completed))
+    assertEquals(listOf(volunteer.uid), assigneeIds(over))
+    assertEquals(listOf(volunteer.uid), assigneeIds(attended))
+    assertTrue(checkIn.get(Source.SERVER).await().exists())
+    // Checking in needs the volunteer among the participants, whoever writes it.
+    assertTrue(
+        runCatching {
+          checkInRepository.checkIn(
+              eventId,
+              completed.substringAfterLast('/'),
+              volunteer.uid,
+              MANAGER,
+          )
+        }
+            .isFailure
+    )
+  }
+
+  /**
    * Writes a move of [volunteer] from [TEAM_ID] to [OTHER_TEAM_ID] directly, without the
    * repository: the request and both teams, in one batch.
    */
@@ -1050,6 +1254,40 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     return step("apply") { repository.apply(eventId, request(user, teamId)) }
   }
 
+  /**
+   * The tombstone of [user], as the commit that starts a deletion leaves it, written as an admin:
+   * the rules only accept it together with the two other writes of that commit.
+   */
+  private suspend fun tombstone(user: Account) {
+    val path = "publicProfiles/${user.uid}"
+    paths += path
+    FirestoreEmulatorAdmin.createDocument(
+        path,
+        mapOf("displayName" to "Deleted user", "deleted" to true),
+    )
+  }
+
+  private fun position(eventId: String, teamId: String) =
+      team(eventId, teamId).collection("liveLocations").document(volunteer.uid)
+
+  /** A position the volunteer shared with [teamId], written as an admin: sharing is opt-in. */
+  private suspend fun sharePosition(eventId: String, teamId: String) {
+    val ref = position(eventId, teamId)
+    paths += ref.path
+    FirestoreEmulatorAdmin.createDocument(
+        ref.path,
+        mapOf(
+            "position" to mapOf("latitude" to 46.5, "longitude" to 6.6),
+            "measuredAt" to Timestamp.now(),
+        ),
+    )
+  }
+
+  /** The paths of the documents in the inboxes of [users], in order, each read as its owner. */
+  private suspend fun inboxPathsOf(vararg users: Account): List<String> = users.flatMap { user ->
+    inboxDocumentsOf(user).map { it.reference.path }
+  }
+
   private suspend fun account(): Account {
     val email = "membership-${UUID.randomUUID()}@example.test"
     val password = "test-password-123"
@@ -1066,13 +1304,17 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
   }
 
-  /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
-  private suspend fun inboxOf(owner: Account): List<InboxNotification> {
+  /** The documents of [owner]'s inbox, read from the server as them; they are cleaned up. */
+  private suspend fun inboxDocumentsOf(owner: Account): List<DocumentSnapshot> {
     signIn(owner)
     val documents = InboxDocs.inbox(db, owner.uid).get(Source.SERVER).await().documents
     paths += documents.map { it.reference.path }
-    return documents.mapNotNull { it.toInboxNotification() }
+    return documents
   }
+
+  /** The notifications of [owner]'s inbox this app can show. */
+  private suspend fun inboxOf(owner: Account): List<InboxNotification> =
+      inboxDocumentsOf(owner).mapNotNull { it.toInboxNotification() }
 
   /** That [received] tells the volunteer of the [decision] of the organizer on [eventId]. */
   private fun assertDecision(eventId: String, decision: String, received: InboxNotification) {

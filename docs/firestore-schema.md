@@ -242,8 +242,9 @@ nothing behind only if:
 What it costs:
 
 - A volunteer cannot withdraw while one of their events is being deleted, and an account being
-  deleted (#689) cannot leave its missions, so neither can their account be deleted until the
-  event is gone. Its rejected application and manager index entry may still be deleted.
+  deleted (#689) cannot leave the event at all: neither its participants, its teams, its shifts
+  nor its missions, so neither can their account be deleted until the event is gone. Its rejected
+  application and manager index entry may still be deleted.
 - Check-ins a manager recorded offline and syncs during the deletion are refused, and lost with the
   event.
 - Every write under the event now reads it, one more document among those the rules may read in a
@@ -535,7 +536,7 @@ The document id is the volunteer's uid, so a volunteer can send only one request
 
 | Field | Type | Notes |
 |---|---|---|
-| `participantIds` | list of string | uids of the volunteers whose request is `ACCEPTED` |
+| `participantIds` | list of string | uids of the volunteers whose request is `ACCEPTED`; an account being deleted takes itself out, see "What an account deletion leaves in an event" |
 
 Accepting or rejecting a request updates the request, this document and the `memberIds` of the
 requested team in the same transaction, which also tells the team's manager. The rules check that
@@ -544,6 +545,40 @@ and their team in the same transaction, so they can apply again later. The organ
 accepted volunteer to another team in one transaction too: their request names the new team, they
 join its `memberIds`, and they leave the old team, the position they shared with it, and its
 missions that are neither completed nor over.
+
+#### What an account deletion leaves in an event
+
+Once the public profile is a tombstone, the uid takes itself out of every event it is still part of,
+with no notification: a departure would copy the name being deleted into a manager's inbox. The
+events are the ones its membership requests name, plus the ones it only reaches through a mission
+assignment, found by the collection-group query on `missions.assigneeIds`. Both reads go to the
+server, after the writes this device still has queued are settled.
+
+Each event is left in **one commit**: the request deleted whatever its status, the uid taken out of
+`participantIds`, every team of the event it is in or manages left, the positions it shared with
+those teams deleted, its chosen shifts freed, and `managers/{uid}` deleted outright rather than
+mirrored. One commit, never several, because the request is the only thing a later run finds the
+event by once no mission of it is assigned, and a team may only be left after that request is gone.
+The five hundred writes a commit holds are the bound: with the 490 shifts the rules allow there is
+room for three teams of one event, and beyond that the commit is refused and nothing is written.
+The participants are written with a merging `arrayRemove`, so an event with no such document, which
+an organizer assigning someone who never joined leaves, gets the empty list instead of a refusal;
+that write is skipped for a request still `PENDING`, the one state with no participation to take.
+An event being deleted refuses the commit outright, so it is swept once the event is gone (see
+"Deleting an event").
+
+Then the uid leaves the missions that record nothing of it, one transaction per mission, each
+reading the mission and its own check-in first. A mission that is completed, at or past its end, or
+holding that check-in keeps the uid among its `assigneeIds`, pseudonymously, and no check-in is ever
+deleted. Participation goes first, so a preserved assignment grants no write afterwards: creating a
+check-in needs the volunteer to still be a participant, whoever writes it.
+
+Running it again finishes a sweep that stopped halfway, and takes nothing out where nothing is
+left. Every event is tried and the first refusal is reported once they have all been, so one the
+backend keeps refusing fails the call alone, without blocking the others. What stays for the
+administrative cleanup: a team still naming the uid as its `managerId`
+after its index entry is gone, a position under a team the uid had already left when the sweep ran,
+and anything written during or after it.
 
 ### `joinCodes/{code}`
 

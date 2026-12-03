@@ -594,6 +594,10 @@ private class RecordingMissionRepository : MissionRepository {
   override suspend fun createMission(mission: Mission): Mission =
       mission.copy(id = "mission-${created.size + 1}").also { created += it }
 
+  override suspend fun assignedMissionEvents(userId: String): Set<String> = emptySet()
+
+  override suspend fun leaveAssignedMissions(userId: String) = Unit
+
   override suspend fun getMission(eventId: String, missionId: String): Mission? =
       created.firstOrNull {
         it.id == missionId

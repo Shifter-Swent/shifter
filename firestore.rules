@@ -1266,21 +1266,48 @@ service cloud.firestore {
         && (request.resource.data.participantIds.size() == 0
             || (request.resource.data.participantIds.size() == 1
                 && hasStatus(request.resource.data.participantIds[0], 'ACCEPTED')));
-      // A volunteer leaves on their own, deleting their request in the same commit.
+      // An event with no participants document yet, which an account deletion still has to take
+      // itself out of: the organizer may assign anyone to a mission, so the uid can be reached
+      // through one without ever having joined. It may only write the empty list, under an event
+      // that exists, which says what was already true.
+      allow create: if signedIn()
+        && isEventOpen(eventId)
+        && request.resource.data.keys().hasOnly(['participantIds'])
+        && request.resource.data.participantIds == []
+        && exists(/databases/$(database)/documents/events/$(eventId))
+        && hasDeletionTombstone(request.auth.uid);
+      // A volunteer leaves on their own, deleting their request in the same commit. The next list
+      // must be the stored one without them and nothing else, as arrayRemove writes it, so leaving
+      // cannot duplicate, drop or reorder another participant along the way.
       function isWithdrawal() {
         let previous = resource.data.participantIds;
-        let next = request.resource.data.participantIds;
-        return previous.removeAll(next) == [request.auth.uid]
-          && next.removeAll(previous).size() == 0
+        return request.auth.uid in previous
+          && request.resource.data.participantIds == previous.removeAll([request.auth.uid])
           && !existsAfter(
                /databases/$(database)/documents/events/$(eventId)/membershipRequests/$(request.auth.uid));
+      }
+
+      // A uid that gave up its identity takes itself out of every event it is still listed in,
+      // including one it only reaches through a mission assignment its attendance preserves, where
+      // no request is left to delete. Taking out nothing is allowed as well, so an event it never
+      // joined, or a sweep that runs again, is not refused. The next list must be the stored one
+      // without that uid and nothing else, so no other participant is added, dropped, duplicated
+      // or moved; arrayRemove computes it on the server, so the roster stays unreadable here.
+      function isDeletionWithdrawal() {
+        return request.resource.data.participantIds
+            == resource.data.participantIds.removeAll([request.auth.uid])
+          && !existsAfter(
+               /databases/$(database)/documents/events/$(eventId)/membershipRequests/$(request.auth.uid))
+          && hasDeletionTombstone(request.auth.uid);
       }
 
       allow update: if signedIn()
         && isEventOpen(eventId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
         && request.resource.data.participantIds is list
-        && ((isOrganizer(eventId) && validChange()) || isWithdrawal());
+        && ((isOrganizer(eventId) && validChange())
+            || isWithdrawal()
+            || isDeletionWithdrawal());
       allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
     }
 

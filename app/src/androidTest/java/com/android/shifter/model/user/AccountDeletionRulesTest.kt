@@ -9,6 +9,7 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.firebase.FirestoreEmulator
@@ -440,6 +441,96 @@ class AccountDeletionRulesTest {
   }
 
   /**
+   * The participants of an event hold the uids of its accepted volunteers, and nobody but their
+   * organizer reads them. A uid giving up its identity still takes itself out of that list, and out
+   * of nothing when it is not on it, so an event it only reaches through a mission, or a sweep that
+   * runs again, is not refused. It may touch no other participant, and only with the tombstone.
+   */
+  @Test
+  fun tombstonedUser_takesOnlyItselfOffTheParticipants() = emulatorTest {
+    // The organizer of the event is `other`: this is the volunteer's own write.
+    signIn(user)
+    val eventId = recruitingEvent()
+    val roster = participantsRef(eventId)
+    FirestoreEmulatorAdmin.createDocument(roster.path, mapOf(PARTICIPANT_IDS to listOf(other.uid)))
+
+    // Without the tombstone, even taking out nothing is refused.
+    assertDenied { roster.update(PARTICIPANT_IDS, FieldValue.arrayRemove(user.uid)).await() }
+    deletionBatch(user).commit().await()
+    for (next in
+        listOf(
+            listOf(other.uid, user.uid),
+            listOf<String>(),
+            listOf(other.uid, other.uid),
+        )) {
+      assertDenied { roster.update(PARTICIPANT_IDS, next).await() }
+    }
+    roster.update(PARTICIPANT_IDS, FieldValue.arrayRemove(user.uid)).await()
+    FirestoreEmulatorAdmin.deleteDocument(roster.path)
+    // No document at all: only the empty list, and only under an event that exists.
+    assertDenied { roster.set(mapOf(PARTICIPANT_IDS to listOf(other.uid))).await() }
+    assertDenied {
+      participantsRef("no-such-event").set(mapOf(PARTICIPANT_IDS to emptyList<String>())).await()
+    }
+    roster
+        .set(mapOf(PARTICIPANT_IDS to FieldValue.arrayRemove(user.uid)), SetOptions.merge())
+        .await()
+
+    assertEquals(emptyList<String>(), stored(roster))
+  }
+
+  /**
+   * A volunteer withdrawing leaves the participants in the same commit as their request, as the
+   * repository writes it with `arrayRemove`. The list it leaves must be the stored one without them
+   * and nothing else, so the commit cannot duplicate, drop or reorder the others on the way.
+   */
+  @Test
+  fun withdrawal_takesOnlyItselfOffTheParticipants() = emulatorTest {
+    // The organizer of the event is `other`: this is the volunteer's own write.
+    signIn(user)
+    val eventId = recruitingEvent()
+    val roster = participantsRef(eventId)
+    storedApplication(eventId, user, ACCEPTED)
+    FirestoreEmulatorAdmin.createDocument(
+        roster.path,
+        mapOf(PARTICIPANT_IDS to listOf(other.uid, user.uid, THIRD_UID)),
+    )
+
+    // Each really takes the caller out, and deletes their request in the same commit, as a
+    // withdrawal does; each also changes another participant, which is refused.
+    for (next in
+        listOf(
+            listOf(other.uid, other.uid, THIRD_UID),
+            listOf(THIRD_UID, other.uid),
+            listOf(other.uid),
+        )) {
+      assertDenied {
+        db.batch()
+            .delete(applicationRef(eventId, user))
+            .update(roster, PARTICIPANT_IDS, next)
+            .commit()
+            .await()
+      }
+    }
+    db.batch()
+        .delete(applicationRef(eventId, user))
+        .update(roster, PARTICIPANT_IDS, FieldValue.arrayRemove(user.uid))
+        .commit()
+        .await()
+
+    assertEquals(listOf(other.uid, THIRD_UID), stored(roster))
+  }
+
+  private fun participantsRef(eventId: String): DocumentReference =
+      db.collection("eventParticipants").document(eventId).also { paths += it.path }
+
+  /** Read as the organizer of [recruitingEvent], the only one the rules let list them. */
+  private suspend fun stored(roster: DocumentReference): Any? {
+    signIn(other)
+    return roster.get(Source.SERVER).await().get(PARTICIPANT_IDS)
+  }
+
+  /**
    * The batch that starts a deletion, holding only the [writes] asked for: the private profile
    * deleted, the tombstone, and the administrative request, written for [requestOwner] when a test
    * checks that it must be the deleted uid's own.
@@ -653,6 +744,10 @@ class AccountDeletionRulesTest {
     const val STATUS = "status"
     const val REJECTED = "REJECTED"
     const val ACCEPTED = "ACCEPTED"
+    const val PARTICIPANT_IDS = "participantIds"
+
+    /** A participant this test never signs in as: only the list it sits in is checked. */
+    const val THIRD_UID = "participant-of-this-event"
     const val STRANGER = "someone-else"
     val ONE_HOUR: Duration = Duration.ofHours(1)
     val EPOCH: Timestamp = Timestamp(0, 0)

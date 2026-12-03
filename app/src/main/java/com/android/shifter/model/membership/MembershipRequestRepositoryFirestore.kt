@@ -24,6 +24,7 @@ import com.swent.shifter.model.notification.MissionLine
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.ManagerIndexSchema
 import com.swent.shifter.model.team.TeamChange
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.team.hasMember
@@ -260,6 +261,108 @@ class MembershipRequestRepositoryFirestore(
     }
   }
 
+  override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) {
+    if (auth.currentUser?.uid != userId) {
+      throw MembershipRequestRepositoryException.PermissionDenied()
+    }
+    translatingErrors {
+      db.waitForPendingWrites().await()
+      val requested =
+          db.collectionGroup(MembershipRequestSchema.COLLECTION)
+              .whereEqualTo(MembershipRequestSchema.USER_ID, userId)
+              .get(Source.SERVER)
+              .await()
+              .documents
+              .mapNotNull { it.reference.parent.parent?.id }
+      // Each event is left on its own, so one the backend keeps refusing — a commit over its
+      // write limit, or an event that is gone — blocks itself and not the events after it. The
+      // first refusal is kept and thrown once they have all been tried, so the sweep never reports
+      // success while an event is left behind. Anything else, a cancellation included, ends it at
+      // once.
+      var refused: FirebaseFirestoreException? = null
+      (requested + alsoLeaving).toSet().forEach { eventId ->
+        try {
+          leaveEvent(eventId, userId)
+        } catch (e: FirebaseFirestoreException) {
+          val first = refused
+          if (first == null) refused = e else first.addSuppressed(e)
+        }
+      }
+      refused?.let { throw it }
+    }
+  }
+
+  /**
+   * Leaves [eventId] in one commit. The teams and the shifts are found first, as a transaction
+   * cannot run a query, and read again inside it: one left or deleted meanwhile is skipped.
+   *
+   * One commit, never several: the request is the only thing a later run finds this event by once
+   * no mission of it is assigned, and the rules only let a team be left after that request is gone,
+   * so splitting the work would leave the rest unreachable. The five hundred writes a commit holds
+   * are the bound, the request, the participants and the index, two per team and one per shift, so
+   * the 490 shifts the rules allow leave room for three teams. Beyond that the commit is refused
+   * and nothing is written, which the caller sees as a failure, not a half deletion.
+   *
+   * The participants are written without being read, which the rules do not allow this user to do:
+   * `arrayRemove` leaves the next list to the server, and a merging set writes the empty list when
+   * the event has no such document, which an organizer assigning someone who never joined leaves.
+   * It is skipped for a request still pending, the one state with no participation to take.
+   */
+  private suspend fun leaveEvent(eventId: String, userId: String) {
+    val request = requests(eventId).document(userId)
+    val listing = shiftsListing(eventId, userId, fromServer = true)
+    val teams = teamsOf(eventId, userId)
+    db.runTransaction { transaction ->
+          val snapshot = transaction.get(request)
+          // Read before any write, as a transaction requires, and read now rather than trusted
+          // from the search: the status may have changed since.
+          val snapshots = teams.map { it to transaction.get(it) }
+          val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
+          val pending =
+              snapshot.getString(MembershipRequestSchema.STATUS) ==
+                  MembershipRequestStatus.PENDING.name
+          if (!pending) {
+            transaction.set(
+                participants(eventId),
+                mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayRemove(userId)),
+                SetOptions.merge(),
+            )
+          }
+          snapshots.forEach { (team, teamSnapshot) ->
+            if (teamSnapshot.exists()) {
+              transaction.leaveTeam(team, teamSnapshot, userId, mirrorIndex = false)
+            }
+          }
+          // Deleted outright, not mirrored: nothing of it is left to agree with, and a team the
+          // deletion cannot reach is for the administrative cleanup.
+          transaction.delete(managerIndexEntry(eventId, userId))
+          if (snapshot.exists()) transaction.delete(request)
+          shifts.forEach { transaction.leave(it, userId) }
+          null
+        }
+        .await()
+  }
+
+  /**
+   * The teams of [eventId] that [userId] is in or manages, read from the server: any signed-in user
+   * reads an event's teams, so the deletion finds the ones its request does not name.
+   */
+  private suspend fun teamsOf(eventId: String, userId: String): List<DocumentReference> =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
+          .collection(TeamSchema.COLLECTION)
+          .get(Source.SERVER)
+          .await()
+          .documents
+          .filter { it.hasMember(userId) || it.getString(TeamSchema.MANAGER_ID) == userId }
+          .map { it.reference }
+
+  private fun managerIndexEntry(eventId: String, userId: String): DocumentReference =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
+          .collection(ManagerIndexSchema.COLLECTION)
+          .document(userId)
+
   /**
    * The missions are found before the transaction, which cannot run a query: the open missions of
    * the old team that [userId] is assigned to. A mission assigned to them meanwhile keeps them, as
@@ -483,17 +586,22 @@ class MembershipRequestRepositoryFirestore(
   /**
    * The shifts of [eventId] whose volunteers list [userId], found before the transaction, which
    * cannot run a query. A request may stop listing a shift its volunteer is still in, so its
-   * `shiftIds` alone could leave them there.
+   * `shiftIds` alone could leave them there. [fromServer] is asked only by the account deletion,
+   * which reads the server throughout.
    */
-  private suspend fun shiftsListing(eventId: String, userId: String): List<DocumentReference> =
-      db.collection(EventSchema.COLLECTION)
-          .document(eventId)
-          .collection(ShiftSchema.COLLECTION)
-          .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
-          .get()
-          .await()
-          .documents
-          .map { it.reference }
+  private suspend fun shiftsListing(
+      eventId: String,
+      userId: String,
+      fromServer: Boolean = false,
+  ): List<DocumentReference> {
+    val chosen =
+        db.collection(EventSchema.COLLECTION)
+            .document(eventId)
+            .collection(ShiftSchema.COLLECTION)
+            .whereArrayContains(ShiftSchema.VOLUNTEER_IDS, userId)
+    val read = if (fromServer) chosen[Source.SERVER] else chosen.get()
+    return read.await().documents.map { it.reference }
+  }
 
   /**
    * The shifts the volunteer leaves, read in this transaction: those [listing] found, and those the
@@ -608,13 +716,17 @@ class MembershipRequestRepositoryFirestore(
       team: DocumentReference,
       snapshot: DocumentSnapshot,
       userId: String,
+      mirrorIndex: Boolean = true,
   ) {
     if (snapshot.hasMember(userId)) {
       update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayRemove(userId))
     }
     if (snapshot.getString(TeamSchema.MANAGER_ID) == userId) {
       update(team, TeamSchema.MANAGER_ID, null)
-      indexManagerChange(team, previous = userId, next = null)
+      // An account deletion deletes the whole entry instead, in the same commit: mirroring it
+      // first would write a document that commit removes, and one write per team would break the
+      // one change at a time the index allows.
+      if (mirrorIndex) indexManagerChange(team, previous = userId, next = null)
     }
     delete(team.collection(LiveLocationSchema.COLLECTION).document(userId))
   }
