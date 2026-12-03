@@ -237,6 +237,29 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun signedIn_withOlderTerms_signingOutReturnsToSignInAndKeepsTheProfile() {
+    val user = signIn(googleCredential("Ada"))
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(
+          user.uid,
+          "Ada",
+          "",
+          OLDER_TERMS,
+          UserMode.ORGANIZER,
+      )
+    }
+    createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
+    showAppWithNavController()
+    waitForNode(TermsScreenTestTags.SIGN_OUT)
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).performClick()
+
+    waitForNode(SignInScreenTestTags.LOGIN_BUTTON)
+    // The profile stays as it was, with the older version: the next sign-in asks again.
+    assertTrue(runBlocking { FirestoreEmulatorAdmin.documentExists("users/${user.uid}") })
+  }
+
+  @Test
   fun signedIn_withoutProfile_signingOutOfTheTermsReturnsToSignInWithoutAProfile() {
     val user = signIn(googleCredential("Ada"))
     createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")

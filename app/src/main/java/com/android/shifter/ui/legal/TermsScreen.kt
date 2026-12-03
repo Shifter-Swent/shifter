@@ -61,7 +61,7 @@ fun TermsScreen(viewModel: TermsViewModel, onAccepted: () -> Unit) {
     }
   }
   TermsContent(
-      updated = viewModel.hasProfile,
+      updated = uiState.updated,
       leaving = uiState.leaving,
       onAccept = viewModel::accept,
       onSignOut = viewModel::signOut,

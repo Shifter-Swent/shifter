@@ -23,8 +23,14 @@ import kotlinx.coroutines.launch
  * @property accepted one-shot event: the user accepted, reset once the screen has navigated.
  * @property leaving whether the user accepted; it stays true until the screen has left, so a second
  *   tap during the transition does not navigate again.
+ * @property updated whether the user accepted an older version, so the screen says the terms have
+ *   changed.
  */
-data class TermsUiState(val accepted: Boolean = false, val leaving: Boolean = false)
+data class TermsUiState(
+    val accepted: Boolean = false,
+    val leaving: Boolean = false,
+    val updated: Boolean = false,
+)
 
 /**
  * Asks the user to accept the current terms of use and privacy policy. Without accepting, they can
@@ -37,24 +43,24 @@ data class TermsUiState(val accepted: Boolean = false, val leaving: Boolean = fa
 class TermsViewModel(
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
-    /** Whether the user already has a profile, so is asked for a new version of the terms. */
-    val hasProfile: Boolean,
+    private val hasProfile: Boolean,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(TermsUiState())
+  private val _uiState = MutableStateFlow(TermsUiState(updated = hasProfile))
   val uiState: StateFlow<TermsUiState> = _uiState.asStateFlow()
 
   fun accept() {
     if (_uiState.value.leaving) return
     if (hasProfile) authRepository.currentUser()?.uid?.let(::saveAcceptance)
-    _uiState.value = TermsUiState(accepted = true, leaving = true)
+    _uiState.update { it.copy(accepted = true, leaving = true) }
   }
 
   /**
    * Saves that [uid] accepted the current terms, without waiting: offline, the write only returns
    * once the device reconnects, and entering the app must not depend on it. Firestore queues it at
-   * once, so leaving the screen does not cancel it. If it never reaches the server, the next launch
-   * asks again.
+   * once, so leaving the screen, which stops waiting for it, does not cancel it. Only a failure
+   * before the screen leaves is logged; if the write never reaches the server, the next launch asks
+   * again.
    */
   private fun saveAcceptance(uid: String) {
     viewModelScope.launch {

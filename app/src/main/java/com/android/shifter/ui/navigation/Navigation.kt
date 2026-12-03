@@ -153,6 +153,7 @@ data class AcceptingTerms(val mode: UserMode?) : App {
 
   @Serializable
   data object Terms : Destination {
+    // "Our terms have changed" on screen for a user with a profile; the route has one title.
     override val title = "Before you start"
   }
 }
