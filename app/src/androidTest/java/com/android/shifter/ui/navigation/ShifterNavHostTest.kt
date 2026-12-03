@@ -47,7 +47,7 @@ import com.swent.shifter.model.RepositoryProviderFactory
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
-import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
+import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
@@ -133,9 +133,7 @@ class ShifterNavHostTest {
       RepositoryProviderFactory.create(
           FirestoreEmulator.firestore,
           AuthEmulator.auth,
-          DataStoreReadMarkerRepository.of(
-              InstrumentationRegistry.getInstrumentation().targetContext
-          ),
+          TestReadMarkers.freshRepository(),
       )
 
   @Before

@@ -16,7 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.model.RepositoryProviderFactory
-import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
+import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.PublicProfile
@@ -52,9 +52,7 @@ class SettingsRouteTest {
       RepositoryProviderFactory.create(
           FirestoreEmulator.firestore,
           AuthEmulator.auth,
-          DataStoreReadMarkerRepository.of(
-              InstrumentationRegistry.getInstrumentation().targetContext
-          ),
+          TestReadMarkers.freshRepository(),
       )
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()
