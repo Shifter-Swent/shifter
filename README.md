@@ -1,3 +1,4 @@
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 # Shifter
 
 ## Pitch
@@ -61,7 +62,7 @@ Lateness prediction. Before a shift starts, Shifter compares each volunteer's cu
 Live coverage. Managers see on-shift volunteers and each post's status (covered, at risk, empty) on a map. A volunteer who leaves their zone during a shift turns the post to "at risk".
 Nearest-volunteer reassignment. When a gap appears, Shifter ranks available volunteers by distance to the empty post. The manager reassigns one with a single tap, and that volunteer is guided there.
 
-Privacy and battery. Location is shared only during a volunteer's active shift, plus a short window before it starts. It is visible only to that volunteer's own manager and to the event's organizers. Volunteers can always see when sharing is on. Outside shifts, the app does not track location.
+Privacy and battery. Location is shared only during a volunteer's active shift, plus a short window before it starts. It is visible only to that volunteer's own team (their teammates and their manager) and to the event's organizers. Volunteers can always see when sharing is on. Outside shifts, the app does not track location.
 
 Camera. A QR code scanned by the manager serves as a fallback check-in where GPS is unreliable, such as indoors or in very dense crowds.
 
