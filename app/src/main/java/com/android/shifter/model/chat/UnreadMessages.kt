@@ -21,7 +21,7 @@ fun countUnread(
     messages: List<ChatMessage>,
     userId: String,
     lastRead: Instant?,
-    blockedIds: Set<String> = emptySet(),
+    blockedIds: Set<String>,
 ): Int = messages.count { message ->
   message.senderId != userId &&
       message.senderId !in blockedIds &&
