@@ -99,9 +99,20 @@ class FirestoreEventRepository(
   }
 
   override suspend fun getEventsByOrganizer(organizerId: String): List<Event> = translatingErrors {
-    events.whereEqualTo(EventSchema.ORGANIZER_ID, organizerId).get().await().documents.map {
-      it.toEvent()
-    }
+    organizedBy(organizerId, Source.DEFAULT)
+  }
+
+  override suspend fun getEventsByOrganizerFromServer(organizerId: String): List<Event> =
+      translatingErrors {
+        // Settled first, as the deletion's other server reads are: an event deletion this device
+        // has queued hides the event from the answer, and the backend puts it back if it refuses.
+        firestore.waitForPendingWrites().await()
+        organizedBy(organizerId, Source.SERVER)
+      }
+
+  private suspend fun organizedBy(organizerId: String, source: Source): List<Event> {
+    val found = events.whereEqualTo(EventSchema.ORGANIZER_ID, organizerId).get(source).await()
+    return found.documents.map { it.toEvent() }
   }
 
   /**

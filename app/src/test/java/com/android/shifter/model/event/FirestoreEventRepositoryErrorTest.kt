@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QueryDocumentSnapshot
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
@@ -17,6 +18,7 @@ import com.swent.shifter.model.team.TeamSchema
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verifyOrder
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -48,6 +50,32 @@ class FirestoreEventRepositoryErrorTest {
 
     assertTrue(thrown is EventRepositoryException.Unavailable)
     assertEquals(error, thrown!!.cause)
+  }
+
+  @Test
+  fun getEventsByOrganizerFromServer_settlesThisDevicesWritesBeforeReadingTheServer() = runTest {
+    val firestore = mockk<FirebaseFirestore>()
+    val query = mockk<Query>()
+    val documents = mockk<QuerySnapshot>()
+    every { firestore.waitForPendingWrites() } returns Tasks.forResult(null)
+    every {
+      firestore.collection(EventSchema.COLLECTION).whereEqualTo(EventSchema.ORGANIZER_ID, "o1")
+    } returns query
+    every { query.get(Source.SERVER) } returns Tasks.forResult(documents)
+    every { documents.documents } returns emptyList()
+
+    assertEquals(
+        emptyList<Event>(),
+        FirestoreEventRepository(firestore, mockk<TeamRepository>())
+            .getEventsByOrganizerFromServer("o1"),
+    )
+
+    // An event deletion this device has queued would otherwise hide the event from the answer,
+    // and the backend puts it back if it refuses the deletion.
+    verifyOrder {
+      firestore.waitForPendingWrites()
+      query.get(Source.SERVER)
+    }
   }
 
   @Test
