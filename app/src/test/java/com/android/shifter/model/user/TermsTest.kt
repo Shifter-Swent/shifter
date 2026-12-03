@@ -11,13 +11,17 @@ class TermsTest {
   fun currentVersion_isTheNewestOfThePublishedTexts() {
     // Gradle runs the unit tests from the app module; the pages are published from site/.
     val versions =
-        listOf("terms.html", "privacy.html").map { page ->
+        // The French translations carry the same versions, so a page forgotten there fails too.
+        listOf("terms.html", "privacy.html", "fr/terms.html", "fr/privacy.html").map { page ->
           val html = File("../site/$page").readText()
           VERSION.find(html)?.groupValues?.get(1) ?: error("No version in site/$page")
         }
 
     // Versions are year-month, so the newest is the greatest string.
     assertEquals(versions.max(), CURRENT_TERMS_VERSION)
+    // Each translation is at the version of its English page.
+    assertEquals(versions[0], versions[2])
+    assertEquals(versions[1], versions[3])
   }
 
   private companion object {

@@ -86,7 +86,8 @@ class ChooseModeViewModel(
   /**
    * Saves that [uid] accepted the current terms, without waiting: offline, the write only returns
    * once the device reconnects, and the app must not wait for it. If it never reaches the server,
-   * the next launch asks for the terms again.
+   * the profile has no accepted version: the comparison of versions at sign-in and launch, to come
+   * in #684, will then ask for the terms again.
    */
   private fun recordTermsAccepted(uid: String) {
     viewModelScope.launch {

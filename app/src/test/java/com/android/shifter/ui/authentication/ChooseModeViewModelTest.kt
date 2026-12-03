@@ -75,7 +75,7 @@ class ChooseModeViewModelTest {
 
   @Test
   fun choose_termsRefused_stillEntersTheMode() {
-    // The server refusing the acceptance once online: the next launch will ask for the terms again.
+    // The server refusing the acceptance once online: entering does not depend on it.
     users.unconfirmedWrite =
         CompletableDeferred<Unit>().apply {
           completeExceptionally(UserRepositoryException.PermissionDenied())
