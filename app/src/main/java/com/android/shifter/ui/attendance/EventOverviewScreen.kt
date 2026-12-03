@@ -17,12 +17,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.time.rememberNow
 
 /**
@@ -91,13 +93,21 @@ fun EventOverviewScreen(
     false -> volunteerOverview()
     // Not known yet, which a first load that failed also leaves it at: neither screen is shown,
     // since the attendance is not offered to someone whose part in the event is unknown.
-    null -> UnknownRole(state.loadFailed, viewModel::refresh, modifier)
+    null -> UnknownRole(state.loadFailed, state.offline, viewModel::refresh, modifier)
   }
 }
 
-/** Either the read is still running, or it failed and is worth another try. */
+/**
+ * Either the read is still running, or it failed and is worth another try. While it runs on saved
+ * data only ([offline]), e.g. teams the phone never cached, the offline notice says why it waits.
+ */
 @Composable
-private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+private fun UnknownRole(
+    loadFailed: Boolean,
+    offline: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
   Column(
       modifier = modifier.fillMaxSize().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -111,6 +121,7 @@ private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modi
       TextButton(onClick = onRetry) { Text(stringResource(R.string.attendance_retry)) }
     } else {
       CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+      if (offline) OfflineNotice(Modifier.testTag(ManagerOverviewTestTags.OFFLINE_NOTICE))
     }
   }
 }

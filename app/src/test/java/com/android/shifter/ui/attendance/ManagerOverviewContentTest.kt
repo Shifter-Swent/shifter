@@ -1223,7 +1223,11 @@ class ManagerOverviewContentTest {
 
   @Test
   fun revealMission_notInTheEvent_leavesTheOverviewAsItIs() {
-    show(threeDays, initialTeamId = "bar", revealMissionId = "deleted")
+    show(
+        threeDays.copy(missionsConfirmed = true),
+        initialTeamId = "bar",
+        revealMissionId = "deleted",
+    )
 
     compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assertTextEquals("Bar")
     compose.onNodeWithTag(DayStripTestTags.day(today)).assertIsSelected()
@@ -1271,6 +1275,71 @@ class ManagerOverviewContentTest {
 
     compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
     compose.onNodeWithText("Close the bar").assertIsDisplayed()
+  }
+
+  @Test
+  fun revealMission_onCachedMissionsWithoutIt_waitsForTheConfirmedOnes() {
+    // #809: back from the background, the cache answers first and may miss a recent mission.
+    val cached = threeDays.copy(missions = threeDays.missions - barTomorrow)
+    var state by mutableStateOf(cached)
+    compose.setContent {
+      ShifterTheme {
+        ManagerOverviewContent(
+            state = state,
+            now = now,
+            onRetry = {},
+            zone = utc,
+            revealMissionId = barTomorrow.id,
+        )
+      }
+    }
+
+    state = threeDays.copy(missionsConfirmed = true)
+
+    compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
+    compose.onNodeWithText("Close the bar").assertIsDisplayed()
+  }
+
+  @Test
+  fun revealMission_thatTheConfirmedMissionsLack_isDropped() {
+    val confirmed =
+        threeDays.copy(missions = threeDays.missions - barTomorrow, missionsConfirmed = true)
+    var state by mutableStateOf(confirmed)
+    compose.setContent {
+      ShifterTheme {
+        ManagerOverviewContent(
+            state = state,
+            now = now,
+            onRetry = {},
+            zone = utc,
+            revealMissionId = barTomorrow.id,
+        )
+      }
+    }
+
+    // Added later, it is not the mission the notification was about any more: nothing jumps to it.
+    state = threeDays.copy(missionsConfirmed = true)
+
+    compose.onNodeWithTag(DayStripTestTags.day(today)).assertIsSelected()
+  }
+
+  @Test
+  fun offline_saysTheDataMayBeIncomplete_andKeepsTheMissions() {
+    show(loaded.copy(offline = true))
+
+    compose
+        .onNodeWithTag(ManagerOverviewTestTags.OFFLINE_NOTICE)
+        .assertIsDisplayed()
+        .assertTextEquals(resources.getString(R.string.offline_saved_data))
+    compose.onNodeWithTag(ManagerOverviewTestTags.mission(setUp.id)).assertExists()
+    compose.onNodeWithTag(ManagerOverviewTestTags.LOAD_ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun online_hasNoOfflineNotice() {
+    show(loaded)
+
+    compose.onNodeWithTag(ManagerOverviewTestTags.OFFLINE_NOTICE).assertDoesNotExist()
   }
 
   @Test
