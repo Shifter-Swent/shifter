@@ -23,8 +23,14 @@ private const val TAG = "FirestoreSignIn"
  * later Firestore call is ordered after the switch. That order is not documented:
  * `FirestoreSignInTest` would catch a change in it on an SDK upgrade.
  *
+ * Firebase calls a listener once on registration, with the user signed in when that call runs, and
+ * posts that call before any later notification. A registration call that comes late, once signed
+ * in, reports the new user too: it is never taken for the sign-in's notification, which is only
+ * looked for among the calls after it.
+ *
  * Each wait is bounded by [FIRESTORE_SWITCH_TIMEOUT_MILLIS], so a notification that never comes
- * cannot block the sign-in: the result is then returned as if nothing was awaited, which is logged.
+ * cannot block the sign-in. Without the registration call in time, the sign-in goes on and still
+ * waits for its own notification. Without that one, the result is returned anyway, which is logged.
  */
 suspend fun <T> FirebaseAuth.signInForFirestore(signIn: suspend () -> T): T {
   val notified = MutableStateFlow<List<String?>>(emptyList())
@@ -33,14 +39,17 @@ suspend fun <T> FirebaseAuth.signInForFirestore(signIn: suspend () -> T): T {
   }
   addIdTokenListener(listener)
   try {
-    // The first call reports the state at registration: it must not be taken for the sign-in's.
     val registration = withinTimeout("registration") { notified.first { it.isNotEmpty() } }
+    // The calls before the sign-in's notification: the registration one, even if it is still to
+    // come.
+    val before = registration?.size ?: 1
+    val previous = currentUser?.uid
     val result = signIn()
     val uid = currentUser?.uid
     // Without a user, or as the same user again, nothing changes for Firestore: nothing to wait
     // for.
-    if (registration != null && uid != null && uid != registration.last()) {
-      withinTimeout("sign-in") { notified.first { uid in it.drop(registration.size) } }
+    if (uid != null && uid != previous) {
+      withinTimeout("sign-in") { notified.first { uid in it.drop(before) } }
     }
     return result
   } finally {

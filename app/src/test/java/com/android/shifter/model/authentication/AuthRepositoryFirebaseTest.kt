@@ -25,7 +25,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,6 +138,28 @@ class AuthRepositoryFirebaseTest {
     assertEquals(AUTH_USER, result.getOrNull())
     assertEquals("it waits for the notification first", 5_000L, currentTime)
   }
+
+  @Test
+  fun signInWithGoogle_whenTheRegistrationCallComesLate_stillWaitsForTheSignInNotification() =
+      runTest {
+        every { auth.currentUser } returns null
+        // Firebase has not called the listener on registration yet: the call comes once signed in.
+        every { auth.addIdTokenListener(capture(idTokenListener)) } just runs
+        every { auth.removeIdTokenListener(any<FirebaseAuth.IdTokenListener>()) } just runs
+        signInWith(signedInUser(), notifies = false)
+
+        val signingIn = async { repository.signInWithGoogle(googleCredential()) }
+        // The wait for the registration call gives up, and the sign-in goes on.
+        advanceTimeBy(5_001)
+        // The late registration call reads the new user, but it is not the sign-in's notification.
+        idTokenListener.captured.onIdTokenChanged(auth)
+        runCurrent()
+        assertFalse("still waiting for the sign-in's notification", signingIn.isCompleted)
+
+        idTokenListener.captured.onIdTokenChanged(auth)
+        assertEquals(AUTH_USER, signingIn.await().getOrNull())
+        assertTrue("returned before the second wait timed out", currentTime < 10_000)
+      }
 
   @Test
   fun signInWithGoogle_asTheUserAlreadySignedIn_doesNotWait() = runTest {

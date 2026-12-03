@@ -7,6 +7,7 @@ import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.model.user.UserRepositoryFirestore
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -130,7 +131,8 @@ class AuthRepositoryFirebaseEmulatorTest {
   /**
    * Follows the profile of [uid] as Settings does until the user signs out, so Firestore's watch
    * stream is still open when the next account signs in. Returns once the server has answered, and
-   * ends quietly when the sign-out gets the listener refused.
+   * ends quietly when the sign-out gets the listener refused. Any other failure, or one before the
+   * server answered, fails the test.
    */
   private suspend fun CoroutineScope.followProfileUntilRefused(
       users: UserRepositoryFirestore,
@@ -141,7 +143,11 @@ class AuthRepositoryFirebaseEmulatorTest {
       users
           .observeDisabledNotifications(uid)
           .onEach { listening.complete(Unit) }
-          .catch { listening.complete(Unit) }
+          .catch { e ->
+            val refusedOnceSignedOut =
+                listening.isCompleted && e is UserRepositoryException.PermissionDenied
+            if (!refusedOnceSignedOut) throw e
+          }
           .collect {}
     }
     step("profile listener") { listening.await() }

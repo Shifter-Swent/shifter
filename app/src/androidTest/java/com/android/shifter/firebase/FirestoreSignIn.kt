@@ -6,7 +6,12 @@ import com.swent.shifter.model.authentication.signInForFirestore as signInForFir
 
 /**
  * Runs [signIn] and returns its result once Firestore has switched to the signed-in user, as the
- * app's own [signInForFirestoreInTheApp] does, in a step an [emulatorTest] timeout names.
+ * app's own [signInForFirestoreInTheApp] does, in a step an [emulatorTest] timeout names. A sign-in
+ * that leaves nobody signed in fails at once.
  */
 suspend fun <T> FirebaseAuth.signInForFirestore(signIn: suspend () -> T): T =
-    step("sign-in") { signInForFirestoreInTheApp(signIn) }
+    step("sign-in") {
+      signInForFirestoreInTheApp(signIn).also {
+        checkNotNull(currentUser) { "signing in left no user signed in" }
+      }
+    }
