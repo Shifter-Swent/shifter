@@ -16,13 +16,15 @@ plugins {
 }
 
 // The Maps key lives in local.properties (never committed). Without it the map stays grey, but
-// the app still builds and runs, e.g. on CI.
+// the app still builds and runs, e.g. on CI. A blank key counts as missing, like the upload key's
+// values, so the release check below catches it.
 val localProperties =
     Properties().apply {
       rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     }
 val defaultMapsApiKey = "DEFAULT_API_KEY"
-val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY") ?: defaultMapsApiKey
+val mapsApiKey: String =
+    localProperties.getProperty("MAPS_API_KEY")?.takeIf { it.isNotBlank() } ?: defaultMapsApiKey
 
 /**
  * A value of the upload key, given by the release workflow from its secrets (#687), never stored in
