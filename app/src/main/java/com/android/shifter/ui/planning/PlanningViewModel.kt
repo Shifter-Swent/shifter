@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.CheckInRepository
@@ -23,6 +24,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -60,6 +62,9 @@ enum class PlanningError {
  * @property missionsOutdated whether the missions stopped being followed after they were shown, so
  *   a change made since may be missing. They are followed again every
  *   [PlanningViewModel.RETRY_DELAY_MILLIS], and the flag is cleared by the next list read.
+ * @property offline whether the missions shown came from the phone's cache for more than
+ *   [PlanningViewModel.OFFLINE_GRACE_MILLIS], so they may be out of date or incomplete until the
+ *   backend answers (#809).
  * @property now what the volunteer should do now, for the now card, from the missions of the
  *   current event day (04:00 to 04:00, as the Planning groups them). Null while it is not known:
  *   before the missions and the check-ins are loaded, after they failed to load, and until the
@@ -79,6 +84,7 @@ data class PlanningUiState(
     val error: PlanningError? = null,
     val checkInsUnavailable: Boolean = false,
     val missionsOutdated: Boolean = false,
+    val offline: Boolean = false,
     val now: NowState? = null,
     val eventPeriod: ClosedRange<Instant>? = null,
 )
@@ -213,6 +219,7 @@ class PlanningViewModel(
           error = null,
           checkInsUnavailable = false,
           missionsOutdated = false,
+          offline = false,
           now = null,
       )
     }
@@ -228,12 +235,15 @@ class PlanningViewModel(
       lateinit var missions: List<Mission>
       var missionsRead = false
       var checkIns: List<CheckIn>? = null
+      var offlineNotice: Job? = null
       try {
         // Nobody signed in only happens while the app is going back to sign-in.
         checkNotNull(userId) { "No signed-in user" }
         missionRepository
             .observeMissionsAssignedTo(userId)
-            .map { assigned -> assigned.missions.filter { it.eventId == eventId } }
+            .map { assigned ->
+              Synced(assigned.missions.filter { it.eventId == eventId }, assigned.fromCache)
+            }
             .retryWhen { cause, _ ->
               // A failure before the first list shows the error screen and its Retry instead.
               val retry = cause is Exception && missionsRead
@@ -243,8 +253,13 @@ class PlanningViewModel(
               }
               retry
             }
-            // Before distinctUntilChanged, so the same list read again still clears the notice.
-            .onEach { _uiState.update { it.copy(missionsOutdated = false) } }
+            // Before distinctUntilChanged, so the same list read again still clears the notices.
+            .onEach { read ->
+              _uiState.update { it.copy(missionsOutdated = false) }
+              offlineNotice?.cancel()
+              offlineNotice = noticeIfCached(read.fromCache)
+            }
+            .map { it.value }
             .distinctUntilChanged()
             .collect { latest ->
               missions = latest
@@ -272,6 +287,22 @@ class PlanningViewModel(
             else PlanningError.UNEXPECTED
         _uiState.update { it.copy(isLoading = false, error = error) }
       }
+    }
+  }
+
+  /**
+   * Says the missions are offline once they have come from the cache for [OFFLINE_GRACE_MILLIS],
+   * and clears it at once when they come from the backend. Online, the cache answers first for a
+   * moment on every opening: the notice would flash each time without the delay.
+   */
+  private fun CoroutineScope.noticeIfCached(fromCache: Boolean): Job? {
+    if (!fromCache) {
+      _uiState.update { it.copy(offline = false) }
+      return null
+    }
+    return launch {
+      delay(OFFLINE_GRACE_MILLIS)
+      _uiState.update { it.copy(offline = true) }
     }
   }
 
@@ -350,6 +381,12 @@ class PlanningViewModel(
   companion object {
     /** How long the missions wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
+
+    /**
+     * How long the missions may come from the phone's cache before the Planning says it is offline,
+     * as the Overviews wait.
+     */
+    const val OFFLINE_GRACE_MILLIS = 2_000L
 
     /**
      * How much later than its writing the backend must confirm a check-in for it to have waited for
