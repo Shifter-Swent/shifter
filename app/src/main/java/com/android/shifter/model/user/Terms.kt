@@ -9,3 +9,11 @@ package com.swent.shifter.model.user
  * Change it in the same PR as the page whose version changes; `TermsTest` fails until then.
  */
 const val CURRENT_TERMS_VERSION = "2026-12"
+
+/**
+ * Whether this profile accepted [CURRENT_TERMS_VERSION] or a newer one. Versions are year-month, so
+ * comparing the strings compares the dates: a version accepted in a newer app, on another device,
+ * is not asked again here. A profile without any, from before the terms were stored, has not.
+ */
+fun User.hasAcceptedCurrentTerms(): Boolean =
+    acceptedTermsVersion?.let { it >= CURRENT_TERMS_VERSION } == true

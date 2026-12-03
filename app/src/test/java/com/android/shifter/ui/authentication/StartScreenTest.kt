@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -33,10 +34,17 @@ class StartScreenTest {
 
   private var askedForMode = false
 
+  private var termsChangedFor: UserMode? = null
+
   private fun showStartScreen(users: UserRepository) {
     val viewModel = StartViewModel(session, users)
     composeTestRule.setContent {
-      StartScreen(viewModel, onModeRead = { entered = it }, onNoProfile = { askedForMode = true })
+      StartScreen(
+          viewModel,
+          onModeRead = { entered = it },
+          onNoProfile = { askedForMode = true },
+          onTermsChanged = { termsChangedFor = it },
+      )
     }
   }
 
@@ -69,11 +77,31 @@ class StartScreenTest {
             email = "",
             createdAt = Instant.EPOCH,
             mode = UserMode.ORGANIZER,
+            acceptedTermsVersion = CURRENT_TERMS_VERSION,
         )
     showStartScreen(FakeUserRepository(listOf(organizer)))
 
     composeTestRule.waitForIdle()
     assertEquals(UserMode.ORGANIZER, entered)
+    assertNull(termsChangedFor)
+  }
+
+  @Test
+  fun olderTerms_asksForThemBeforeTheSavedMode() {
+    val organizer =
+        User(
+            uid = UID,
+            displayName = "Ada",
+            email = "",
+            createdAt = Instant.EPOCH,
+            mode = UserMode.ORGANIZER,
+            acceptedTermsVersion = "2026-01",
+        )
+    showStartScreen(FakeUserRepository(listOf(organizer)))
+
+    composeTestRule.waitForIdle()
+    assertEquals(UserMode.ORGANIZER, termsChangedFor)
+    assertNull(entered)
   }
 
   private companion object {

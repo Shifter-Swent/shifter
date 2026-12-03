@@ -197,13 +197,43 @@ class ShifterNavHostTest {
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
-    // The acceptance is saved right after the profile, without being waited for.
+    // The acceptance is saved with the profile.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       runBlocking { repositories.userRepository.getUser(user.uid) }?.acceptedTermsVersion ==
           CURRENT_TERMS_VERSION
     }
     val saved = runBlocking { repositories.userRepository.getUser(user.uid) }
     assertEquals(UserMode.ORGANIZER, saved?.mode)
+  }
+
+  @Test
+  fun signedIn_withOlderTerms_asksForThemThenEntersTheSavedMode() {
+    // The profile accepted a version older than the current one.
+    val user = signIn(googleCredential("Ada"))
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(
+          user.uid,
+          "Ada",
+          "",
+          OLDER_TERMS,
+          UserMode.ORGANIZER,
+      )
+    }
+    createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
+    val navController = showAppWithNavController()
+    waitForNode(TermsScreenTestTags.SCREEN)
+    composeTestRule.onNodeWithText("Our terms have changed").assertIsDisplayed()
+    assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).performClick()
+
+    // Straight into the saved mode: the mode is not asked again.
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.SCREEN).assertDoesNotExist()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      runBlocking { repositories.userRepository.getUser(user.uid) }?.acceptedTermsVersion ==
+          CURRENT_TERMS_VERSION
+    }
   }
 
   @Test
@@ -1821,6 +1851,31 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun notificationTarget_signedOutWithOlderTerms_opensOnceTheyAreAccepted() {
+    val account = googleCredential()
+    val user = signIn(account)
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(
+          user.uid,
+          "Ada",
+          "",
+          OLDER_TERMS,
+          UserMode.VOLUNTEER,
+      )
+    }
+    createdPaths += listOf("users/${user.uid}", "publicProfiles/${user.uid}")
+    AuthEmulator.auth.signOut()
+
+    showAppTapping(NotificationTarget.MyEvents(UserMode.ORGANIZER), false, account)
+    composeTestRule.onNodeWithTag(SignInScreenTestTags.LOGIN_BUTTON).performClick()
+    acceptTheTerms()
+
+    // The saved mode is Volunteer: only the target leads to the organizer's events.
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    assertEquals(1, targetsOpened)
+  }
+
+  @Test
   fun notificationTarget_ofANewAccount_opensOnceTheModeIsChosen() {
     // Signed in without a profile: the mode is chosen before the target opens.
     val user = signIn()
@@ -2741,6 +2796,9 @@ class ShifterNavHostTest {
 
   private companion object {
     const val TIMEOUT_MILLIS = 20_000L
+
+    /** A version of the terms older than every published one. */
+    const val OLDER_TERMS = "2026-01"
 
     /** Long enough for the coordinator to resolve the target and the publisher to write once. */
     const val PUBLISH_TIMEOUT_MILLIS = 30_000L

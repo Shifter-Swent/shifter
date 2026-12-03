@@ -262,6 +262,7 @@ private fun ShifterNavGraph(
             credentialManager = credentialManager,
             onSignedIn = { saved -> enterAppOrTarget(saved) },
             onNewAccount = { nav.enterApp(AcceptingTerms(mode = null)) },
+            onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
         )
       }
     }
@@ -273,6 +274,7 @@ private fun ShifterNavGraph(
                 viewModel(factory = StartViewModel.factory(auth, repositories.userRepository)),
             onModeRead = { mode -> enterAppOrTarget(mode) },
             onNoProfile = { nav.enterApp(AcceptingTerms(mode = null)) },
+            onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
         )
       }
     }

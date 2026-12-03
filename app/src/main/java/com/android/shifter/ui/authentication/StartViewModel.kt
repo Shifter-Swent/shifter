@@ -11,6 +11,7 @@ import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.hasAcceptedCurrentTerms
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,9 @@ sealed interface StartState {
   /** The profile exists: the app enters [mode]. */
   data class Enter(val mode: UserMode) : StartState
 
+  /** The profile has not accepted the current terms: they are asked before entering [mode]. */
+  data class AcceptTerms(val mode: UserMode) : StartState
+
   /**
    * There is no profile, as the user left the terms or the mode choice without answering: both are
    * asked again.
@@ -35,7 +39,8 @@ sealed interface StartState {
 
 /**
  * Reads, at launch with a session, the mode the user enters: the one saved on their profile, read
- * from the Firestore cache when offline.
+ * from the Firestore cache when offline. A profile that has not accepted the current terms is asked
+ * for them first.
  *
  * A profile without a mode enters Volunteer, and nothing is written. So does a profile that cannot
  * be read in [READ_TIMEOUT_MILLIS], so the app never stays stuck on the loading screen. Only a
@@ -71,6 +76,8 @@ class StartViewModel(
     return when {
       read == null -> StartState.Enter(UserMode.VOLUNTEER)
       read.profile == null -> StartState.NoProfile
+      !read.profile.hasAcceptedCurrentTerms() ->
+          StartState.AcceptTerms(read.profile.mode ?: UserMode.VOLUNTEER)
       else -> StartState.Enter(read.profile.mode ?: UserMode.VOLUNTEER)
     }
   }

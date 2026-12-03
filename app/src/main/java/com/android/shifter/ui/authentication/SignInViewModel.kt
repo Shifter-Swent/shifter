@@ -24,6 +24,7 @@ import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.hasAcceptedCurrentTerms
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,10 +44,15 @@ data class AuthUIState(
      * choose their mode before it is created. Reset once the screen has navigated.
      */
     val noProfile: Boolean = false,
+    /**
+     * One-shot event: the profile has not accepted the current terms, so the user accepts them
+     * before entering this mode. Reset once the screen has navigated.
+     */
+    val termsChangedFor: UserMode? = null,
 ) {
   /** Whether the sign-in event is waiting to be handled. */
   val signedIn: Boolean
-    get() = signedInAs != null || noProfile
+    get() = signedInAs != null || noProfile || termsChangedFor != null
 }
 
 /**
@@ -67,7 +73,7 @@ class SignInViewModel(
 
   /** Marks the sign-in event as handled, so the screen does not navigate again. */
   fun onSignedInHandled() {
-    _uiState.update { it.copy(signedInAs = null, noProfile = false) }
+    _uiState.update { it.copy(signedInAs = null, noProfile = false, termsChangedFor = null) }
   }
 
   /** Starts Google sign-in and updates the state with the result. */
@@ -110,7 +116,7 @@ class SignInViewModel(
    * Reads the profile of [user]. A new account has none: nothing is created, as the terms must be
    * accepted and its mode chosen first. An existing one goes through
    * [UserRepository.getOrCreateUser], which also creates its public profile when it predates them,
-   * and enters its mode, Volunteer when it has none.
+   * and enters its mode, Volunteer when it has none, once it has accepted the current terms.
    *
    * Without a readable profile the app cannot work, so a failure signs the user out again:
    * otherwise the next launch would skip this screen.
@@ -139,9 +145,13 @@ class SignInViewModel(
       showError(R.string.sign_in_error_profile, e)
       return
     }
+    val mode = profile?.mode ?: UserMode.VOLUNTEER
     _uiState.value =
-        if (profile == null) AuthUIState(user = user, noProfile = true)
-        else AuthUIState(user = user, signedInAs = profile.mode ?: UserMode.VOLUNTEER)
+        when {
+          profile == null -> AuthUIState(user = user, noProfile = true)
+          !profile.hasAcceptedCurrentTerms() -> AuthUIState(user = user, termsChangedFor = mode)
+          else -> AuthUIState(user = user, signedInAs = mode)
+        }
   }
 
   /** Closes the session left without a profile. Returns `false`, after logging, if it could not. */

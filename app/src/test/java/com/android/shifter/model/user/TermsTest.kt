@@ -3,6 +3,8 @@ package com.swent.shifter.model.user
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TermsTest {
@@ -22,6 +24,19 @@ class TermsTest {
     // Each translation is at the version of its English page.
     assertEquals(versions[0], versions[2])
     assertEquals(versions[1], versions[3])
+  }
+
+  @Test
+  fun hasAcceptedCurrentTerms_onlyForTheCurrentVersionOrANewerOne() {
+    fun accepted(version: String?) =
+        User(uid = "uid-1", displayName = "Ada", email = "", acceptedTermsVersion = version)
+
+    assertTrue(accepted(CURRENT_TERMS_VERSION).hasAcceptedCurrentTerms())
+    // Accepted in a newer version of the app, on another device.
+    assertTrue(accepted("2099-01").hasAcceptedCurrentTerms())
+    assertFalse(accepted("2026-01").hasAcceptedCurrentTerms())
+    // A profile from before the terms were stored.
+    assertFalse(accepted(null).hasAcceptedCurrentTerms())
   }
 
   private companion object {
