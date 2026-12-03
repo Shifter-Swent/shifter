@@ -795,6 +795,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     // The decision of the acceptance is already in the volunteer's inbox: the deletion adds
     // nothing to any of the three, rather than leaving them all empty.
     val toldBefore = inboxPathsOf(manager, organizer, volunteer)
+    assertEquals("the acceptance told the volunteer", 1, toldBefore.size)
 
     signIn(volunteer)
     repository.leaveEveryEvent(volunteer.uid)
