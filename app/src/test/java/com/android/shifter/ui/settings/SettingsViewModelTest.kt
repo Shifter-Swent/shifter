@@ -30,7 +30,6 @@ import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -38,11 +37,15 @@ import io.mockk.runs
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -174,8 +177,7 @@ class SettingsViewModelTest {
 
     assertEquals(UserMode.ORGANIZER, users.users.getValue(UID).mode)
     assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.modeChanged)
-    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.mode)
-    assertFalse(viewModel.uiState.value.changingMode)
+    assertTrue(viewModel.uiState.value.changingMode)
   }
 
   @Test
@@ -192,73 +194,78 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun changeMode_onFailure_reportsItAndKeepsTheMode() {
-    users.failure = UserRepositoryException.Unavailable()
-
-    viewModel.changeMode()
-    idle()
-
-    assertTrue(viewModel.uiState.value.modeChangeFailed)
-    assertNull(viewModel.uiState.value.modeChanged)
-    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.mode)
-    assertFalse(viewModel.uiState.value.changingMode)
-  }
-
-  @Test
-  fun changeMode_withoutAnswer_timesOutAndQueuesTheModeBack() {
-    // Offline, the write is queued but never answers.
+  fun changeMode_withoutAnswer_reportsTheOtherModeAtOnce() {
+    // Offline, Firestore keeps the write on the phone, but the server never answers.
     val offline = mockk<UserRepository>()
-    coEvery { offline.setMode(UID, UserMode.ORGANIZER) } coAnswers { awaitCancellation() }
-    coEvery { offline.setMode(UID, UserMode.VOLUNTEER) } just runs
+    coEvery { offline.setMode(UID, any()) } coAnswers { awaitCancellation() }
     every { offline.observeDisabledNotifications(UID) } returns emptyFlow()
-    val waiting =
-        SettingsViewModel(repository, offline, requests, teams, UserMode.VOLUNTEER, consent)
 
-    waiting.changeMode()
-    idle()
-    assertTrue(waiting.uiState.value.changingMode)
-    shadowOf(Looper.getMainLooper())
-        .idleFor(Duration.ofMillis(SettingsViewModel.MODE_CHANGE_TIMEOUT_MILLIS))
+    UserMode.entries.forEach { from ->
+      val waiting = SettingsViewModel(repository, offline, requests, teams, from, consent)
 
-    assertTrue(waiting.uiState.value.modeChangeFailed)
-    assertNull(waiting.uiState.value.modeChanged)
-    assertFalse(waiting.uiState.value.changingMode)
-    // The mode queued back must land after the write that timed out.
-    coVerifyOrder {
-      offline.setMode(UID, UserMode.ORGANIZER)
-      offline.setMode(UID, UserMode.VOLUNTEER)
+      waiting.changeMode()
+      idle()
+
+      val to = UserMode.entries.single { it != from }
+      assertEquals(to, waiting.uiState.value.modeChanged)
+      coVerify(exactly = 1) { offline.setMode(UID, to) }
     }
   }
 
   @Test
-  fun changeMode_whileChanging_isIgnored() {
-    val pending = CompletableDeferred<Unit>()
-    val slow = mockk<UserRepository>()
-    coEvery { slow.setMode(any(), any()) } coAnswers { pending.await() }
-    every { slow.observeDisabledNotifications(UID) } returns emptyFlow()
-    val changing = SettingsViewModel(repository, slow, requests, teams, UserMode.VOLUNTEER, consent)
+  fun changeMode_whenTheWriteFails_stillReportsTheOtherMode() {
+    // The server's refusal comes once Settings has left for the new mode: it is only logged.
+    users.failure = UserRepositoryException.PermissionDenied()
 
-    changing.changeMode()
-    idle()
-    changing.changeMode()
-    pending.complete(Unit)
+    viewModel.changeMode()
     idle()
 
-    coVerify(exactly = 1) { slow.setMode(any(), any()) }
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.modeChanged)
   }
 
   @Test
-  fun changeMode_eventsAreResetOnceHandled() {
+  fun changeMode_whenSettingsLeavesAtOnce_stillSavesTheMode() {
+    // Entering the new mode clears the back stack, and so this ViewModel, as soon as it is told.
+    // A test dispatcher queues what viewModelScope launches, where the main looper runs it inline:
+    // a write merely launched would be cancelled by the clear before it starts.
+    val dispatcher = StandardTestDispatcher()
+    Dispatchers.setMain(dispatcher)
+    try {
+      val store = ViewModelStore()
+      val leaving =
+          ViewModelProvider(store, SettingsViewModel.factory(repositories(), UserMode.VOLUNTEER))[
+              SettingsViewModel::class.java]
+
+      leaving.changeMode()
+      store.clear()
+      dispatcher.scheduler.advanceUntilIdle()
+
+      assertEquals(UserMode.ORGANIZER, users.users.getValue(UID).mode)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun changeMode_tappedTwice_changesTheModeOnce() {
     viewModel.changeMode()
     idle()
     viewModel.onModeChangeHandled()
-    assertNull(viewModel.uiState.value.modeChanged)
 
-    users.failure = UserRepositoryException.Unavailable()
     viewModel.changeMode()
     idle()
-    viewModel.onModeChangeErrorShown()
-    assertFalse(viewModel.uiState.value.modeChangeFailed)
+
+    assertNull(viewModel.uiState.value.modeChanged)
+  }
+
+  @Test
+  fun onModeChangeHandled_resetsTheEvent() {
+    viewModel.changeMode()
+    idle()
+
+    viewModel.onModeChangeHandled()
+
+    assertNull(viewModel.uiState.value.modeChanged)
   }
 
   @Test

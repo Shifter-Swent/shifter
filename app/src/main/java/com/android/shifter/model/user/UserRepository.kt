@@ -47,8 +47,9 @@ interface UserRepository {
    * Sets [mode] as how [uid] uses Shifter, replacing the current one, on a profile created by
    * [getOrCreateUser]. Throws [UserRepositoryException.PermissionDenied] when there is no profile.
    *
-   * Offline, the mode is saved locally at once but the call only returns once the device
-   * reconnects: a caller should stop waiting after a timeout, as for the other offline writes.
+   * Offline, the mode is saved locally at once, where [getUser] reads it, but the call only returns
+   * once the device reconnects: a caller should not wait for it, or stop waiting after a timeout,
+   * as for the other offline writes.
    */
   suspend fun setMode(uid: String, mode: UserMode)
 

@@ -4,9 +4,7 @@
 package com.swent.shifter.ui.settings
 
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.credentials.ClearCredentialStateRequest
@@ -15,7 +13,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.swent.shifter.R
 import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.model.RepositoryProviderFactory
@@ -25,9 +22,9 @@ import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
-import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.util.UUID
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -54,7 +51,6 @@ class SettingsRouteTest {
       RepositoryProviderFactory.create(FirestoreEmulator.firestore, AuthEmulator.auth)
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()
-  private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
   @Before
   fun setUp() {
@@ -110,21 +106,15 @@ class SettingsRouteTest {
   }
 
   @Test
-  fun changeMode_whenItFails_showsTheSnackbarAndRetryRunsItAgain() {
-    val modes = ModeRecorder(failuresLeft = 1)
+  fun changeMode_withoutAnswer_reportsTheOtherModeAtOnce() {
+    val modes = ModeRecorder(answers = false)
     val changedTo = mutableListOf<UserMode>()
     setRoute(modes, onModeChanged = { changedTo += it })
-    val error = context.getString(R.string.settings_change_mode_error)
 
     changeModeButton().performClick()
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty()
-    }
-    assertEquals(emptyList<UserMode>(), changedTo)
-
-    composeTestRule.onNodeWithText(context.getString(R.string.settings_retry)).performClick()
 
     composeTestRule.waitUntil(TIMEOUT_MILLIS) { changedTo.isNotEmpty() }
+    assertEquals(listOf(UserMode.ORGANIZER), modes.saved)
     assertEquals(listOf(UserMode.ORGANIZER), changedTo)
   }
 
@@ -156,16 +146,13 @@ class SettingsRouteTest {
     }
   }
 
-  /** Records the modes saved, failing the first [failuresLeft] times as when offline. */
-  private class ModeRecorder(private var failuresLeft: Int = 0) : UserRepository {
+  /** Records the modes saved; unless [answers], the server never confirms them, as offline. */
+  private class ModeRecorder(private val answers: Boolean = true) : UserRepository {
     val saved = mutableListOf<UserMode>()
 
     override suspend fun setMode(uid: String, mode: UserMode) {
-      if (failuresLeft > 0) {
-        failuresLeft--
-        throw UserRepositoryException.Unavailable()
-      }
       saved += mode
+      if (!answers) awaitCancellation()
     }
 
     override suspend fun getUser(uid: String): User? = null
