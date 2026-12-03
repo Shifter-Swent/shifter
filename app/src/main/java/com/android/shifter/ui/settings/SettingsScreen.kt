@@ -412,7 +412,12 @@ private fun BlockedPeopleRow(onClick: () -> Unit) {
       title = stringResource(R.string.settings_blocked_people),
       explanation = stringResource(R.string.settings_blocked_people_explanation),
       modifier =
-          Modifier.clickable(onClick = onClick).testTag(SettingsScreenTestTags.BLOCKED_PEOPLE),
+          Modifier.clickable(
+                  role = Role.Button,
+                  onClickLabel = stringResource(R.string.settings_blocked_people_open),
+                  onClick = onClick,
+              )
+              .testTag(SettingsScreenTestTags.BLOCKED_PEOPLE),
       icon = {
         Icon(
             Icons.Outlined.Block,

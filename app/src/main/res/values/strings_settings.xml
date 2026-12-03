@@ -30,6 +30,7 @@
 
     <!-- Blocked people (#693) -->
     <string name="settings_blocked_people">Blocked people</string>
+    <string name="settings_blocked_people_open">Open</string>
     <string name="settings_blocked_people_explanation">You don\'t see the messages of the people you block.</string>
     <string name="blocked_people_explanation">You don\'t see the messages of the people you block, in any event. They aren\'t told.</string>
     <string name="blocked_people_empty">You haven\'t blocked anyone.</string>

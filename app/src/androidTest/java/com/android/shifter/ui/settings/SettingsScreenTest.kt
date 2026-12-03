@@ -7,6 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -222,6 +228,22 @@ class SettingsScreenTest {
         .performClick()
 
     assertEquals(1, blockedPeopleClicks)
+  }
+
+  @Test
+  fun blockedPeople_isAnnouncedAsAButtonThatOpens() {
+    setScreen()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.BLOCKED_PEOPLE)
+        .performScrollTo()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        .assert(
+            SemanticsMatcher("has the click label Open") {
+              it.config.getOrNull(SemanticsActions.OnClick)?.label ==
+                  context.getString(R.string.settings_blocked_people_open)
+            }
+        )
   }
 
   @Test
