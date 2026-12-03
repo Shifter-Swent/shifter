@@ -22,14 +22,16 @@ object StartScreenTestTags {
 }
 
 /**
- * A spinner while [viewModel] reads the user's mode, then [onModeRead] enters it, or [onNoProfile]
- * asks a user without a profile to accept the terms, then to choose it.
+ * A spinner while [viewModel] reads the user's mode, then [onModeRead] enters it, [onTermsChanged]
+ * asks for the current terms before entering it, or [onNoProfile] asks a user without a profile to
+ * accept the terms, then to choose it.
  */
 @Composable
 fun StartScreen(
     viewModel: StartViewModel,
     onModeRead: (UserMode) -> Unit,
     onNoProfile: () -> Unit = {},
+    onTermsChanged: (UserMode) -> Unit,
 ) {
   val state by viewModel.state.collectAsState()
   LaunchedEffect(state) {
@@ -37,6 +39,7 @@ fun StartScreen(
       StartState.Reading -> Unit
       is StartState.Enter -> onModeRead(read.mode)
       StartState.NoProfile -> onNoProfile()
+      is StartState.AcceptTerms -> onTermsChanged(read.mode)
     }
   }
   Box(

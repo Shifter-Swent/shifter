@@ -49,8 +49,10 @@ object SignInScreenTestTags {
 }
 
 /**
- * The only sign-in, for both modes. [onSignedIn] enters the mode saved on the profile, and
- * [onNewAccount] asks a user without a profile to accept the terms, then to choose their mode.
+ * The only sign-in, for both modes. [onSignedIn] enters the mode saved on the profile,
+ * [onTermsChanged] asks a profile that has not accepted the current terms to accept them before
+ * entering its mode, and [onNewAccount] asks a user without a profile to accept the terms, then to
+ * choose their mode.
  */
 @Composable
 fun SignInScreen(
@@ -58,6 +60,7 @@ fun SignInScreen(
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
     onSignedIn: (UserMode) -> Unit = {},
     onNewAccount: () -> Unit = {},
+    onTermsChanged: (UserMode) -> Unit,
 ) {
   val context = LocalContext.current
   val colors = MaterialTheme.colorScheme
@@ -72,11 +75,16 @@ fun SignInScreen(
   }
 
   // Navigate to the events of the saved mode, or to the mode choice, on successful login
-  LaunchedEffect(uiState.signedInAs, uiState.noProfile) {
-    val mode = uiState.signedInAs
-    if (mode == null && !uiState.noProfile) return@LaunchedEffect
+  LaunchedEffect(uiState.signedIn) {
+    if (!uiState.signedIn) return@LaunchedEffect
     Toast.makeText(context, R.string.sign_in_success, Toast.LENGTH_SHORT).show()
-    if (mode != null) onSignedIn(mode) else onNewAccount()
+    val mode = uiState.signedInAs
+    val termsChangedFor = uiState.termsChangedFor
+    when {
+      mode != null -> onSignedIn(mode)
+      termsChangedFor != null -> onTermsChanged(termsChangedFor)
+      else -> onNewAccount()
+    }
     authViewModel.onSignedInHandled()
   }
 
