@@ -13,6 +13,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.notification.NotificationInbox
 import com.swent.shifter.model.notification.NotificationPreferences
+import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.time.DeviceMinuteClock
@@ -49,6 +50,8 @@ class RepositoryProvider(
     val shiftRepository: ShiftRepository,
     /** The people each user blocked, whose messages the chat hides from them (#692, #693). */
     val blockRepository: BlockRepository,
+    /** The reports of each event, made from the chat and handled by its organizer (#692). */
+    val reportRepository: ReportRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a
