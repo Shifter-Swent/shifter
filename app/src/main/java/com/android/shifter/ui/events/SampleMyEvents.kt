@@ -34,6 +34,15 @@ object SampleMyEvents {
               footer = EventCardFooter.AWAITING_APPROVAL,
           ),
           EventCardUi(
+              id = "summer-festival",
+              title = "Summer Festival",
+              dateLabel = "Fri 20 Jun 2025",
+              locationLabel = "Lakeside Park",
+              timeLabel = "Fri 17:00 – Sun 13:00",
+              badge = EventBadge.REJECTED,
+              footer = EventCardFooter.DECLINED,
+          ),
+          EventCardUi(
               id = "winter-food-bank",
               title = "Winter Food Bank",
               dateLabel = "Sat 18 Jan 2025",

@@ -18,6 +18,11 @@ import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FirestoreEventRepository
+import com.swent.shifter.model.notification.InboxDocs
+import com.swent.shifter.model.notification.InboxNotification
+import com.swent.shifter.model.notification.NotificationData
+import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.notification.toInboxNotification
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.team.Team
@@ -38,6 +43,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val teamRepository = FirestoreTeamRepository(db, auth)
   private val paths = mutableSetOf<String>()
+  /** Every account a test creates, whose inbox the cleanup empties. */
+  private val accounts = mutableListOf<Account>()
   private lateinit var organizer: Account
   private lateinit var volunteer: Account
 
@@ -50,7 +57,11 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   @After
   fun cleanUp() = emulatorTest {
     try {
-      step("cleanup") { paths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) } }
+      step("cleanup") {
+        // A decision notifies the volunteer and the manager: their inboxes are cleaned up too.
+        accounts.forEach { inboxOf(it) }
+        paths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
+      }
     } finally {
       auth.signOut()
     }
@@ -78,6 +89,32 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     )
     signIn(volunteer)
     assertEquals(accepted, repository.apply(eventId, request(volunteer)))
+  }
+
+  @Test
+  fun accept_dropsOneAcceptanceInTheVolunteersInbox() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    // Accepted again: nothing new to tell.
+    repository.accept(eventId, volunteer.uid)
+
+    val received = inboxOf(volunteer).single()
+    assertDecision(eventId, NotificationData.Value.ACCEPTED, received)
+  }
+
+  @Test
+  fun reject_dropsOneRejectionInTheVolunteersInbox() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid)
+    // Rejected again: nothing new to tell.
+    repository.reject(eventId, volunteer.uid)
+
+    val received = inboxOf(volunteer).single()
+    assertDecision(eventId, NotificationData.Value.REJECTED, received)
   }
 
   @Test
@@ -915,7 +952,9 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     val ref = db.collection("events").document()
     paths += ref.path
     paths += participants(ref.id).path
-    step("write event") { ref.set(mapOf("organizerId" to organizer.uid)).await() }
+    step("write event") {
+      ref.set(mapOf("organizerId" to organizer.uid, "title" to EVENT_TITLE)).await()
+    }
     createTeam(ref.id, TEAM_ID)
     createTeam(ref.id, OTHER_TEAM_ID)
     return ref.id
@@ -975,11 +1014,30 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
         auth
             .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
             .user!!
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
+    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
+      accounts += it
+    }
   }
 
   private suspend fun signIn(user: Account) {
     auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
+  }
+
+  /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
+  private suspend fun inboxOf(owner: Account): List<InboxNotification> {
+    signIn(owner)
+    val documents = InboxDocs.inbox(db, owner.uid).get(Source.SERVER).await().documents
+    paths += documents.map { it.reference.path }
+    return documents.mapNotNull { it.toInboxNotification() }
+  }
+
+  /** That [received] tells the volunteer of the [decision] of the organizer on [eventId]. */
+  private fun assertDecision(eventId: String, decision: String, received: InboxNotification) {
+    assertEquals(NotificationKind.APPLICATION_DECIDED, received.kind)
+    assertEquals(eventId, received.eventId)
+    assertEquals(EVENT_TITLE, received.eventTitle)
+    assertEquals(organizer.uid, received.senderId)
+    assertEquals(mapOf(NotificationData.Key.DECISION to decision), received.data)
   }
 
   private fun participants(eventId: String) = db.collection("eventParticipants").document(eventId)
@@ -1064,6 +1122,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private companion object {
     const val TEAM_ID = "team-bar"
     const val OTHER_TEAM_ID = "team-logistics"
+    const val EVENT_TITLE = "Summer Festival"
 
     // 10:00, 12:00 and 14:00 UTC on 1 January 2100.
     const val SHIFT_10 = "4102480800000"

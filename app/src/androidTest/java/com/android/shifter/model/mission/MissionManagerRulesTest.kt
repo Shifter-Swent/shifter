@@ -297,8 +297,8 @@ class MissionManagerRulesTest {
     signIn(manager)
     missions.updateAssignees(eventId, created.id, listOf(member.uid))
 
-    val received = inboxOf(member).single()
-    assertEquals(NotificationKind.MISSION_ASSIGNED, received.kind)
+    // Their acceptance into the event told them too (#603).
+    val received = inboxOf(member).single { it.kind == NotificationKind.MISSION_ASSIGNED }
     assertEquals(NotificationData.Value.ADDED, received.data[NotificationData.Key.CHANGE])
     assertEquals(manager.uid, received.senderId)
   }

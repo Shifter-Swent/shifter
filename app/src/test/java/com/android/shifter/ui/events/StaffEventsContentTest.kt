@@ -245,6 +245,22 @@ class StaffEventsContentTest {
   }
 
   @Test
+  fun card_ofARejectedApplication_showsItsBadgeWithoutWithdrawNorOpening() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.statusPill("summer-festival"))
+        .assertTextEquals("● Rejected")
+    composeTestRule.onNodeWithText("The organizer declined your application").assertExists()
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.eventAction("summer-festival"))
+        .assertDoesNotExist()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("summer-festival")).performClick()
+
+    assertEquals(emptyList<EventCardUi>(), opened)
+  }
+
+  @Test
   fun pastTab_showsEndedEventsWithoutWithdraw() {
     setContent(MyEventsUiState(upcoming = upcoming, past = past))
 

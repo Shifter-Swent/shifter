@@ -18,8 +18,10 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.MissionLine
 import com.swent.shifter.model.notification.NotificationData
+import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.TeamChange
 import com.swent.shifter.model.team.TeamSchema
@@ -39,7 +41,8 @@ import kotlinx.coroutines.tasks.await
  * event and the security rules can check they only write their own.
  *
  * A decision that changes a team's members tells its manager in the same commit, sent by the
- * signed-in user that [auth] gives: the organizer who decides, or the volunteer who withdraws.
+ * signed-in user that [auth] gives: the organizer who decides, or the volunteer who withdraws. A
+ * decision also drops an APPLICATION_DECIDED in the volunteer's inbox in the same commit (#603).
  */
 class MembershipRequestRepositoryFirestore(
     private val db: FirebaseFirestore,
@@ -82,13 +85,17 @@ class MembershipRequestRepositoryFirestore(
       }
 
   /**
-   * The request, the participants, the team and the notification of its manager commit atomically:
-   * a failed write prevents the others from being applied.
+   * The request, the participants, the team and the notifications of its manager and of the
+   * volunteer commit atomically: a failed write prevents the others from being applied.
    *
    * A transaction, because whether the volunteer really joins the team, and so whether its manager
    * is told, depends on the members the write lands on. Unlike the batch it replaces, it needs a
    * connection, so an offline acceptance now fails instead of landing on reconnection. A request
    * that cannot be decided is returned by it and reported after it, as in [reject].
+   *
+   * The volunteer is told only when the request the transaction reads was not accepted already, so
+   * two acceptances never notify them twice, and when the event has a title, which the notification
+   * shows.
    */
   override suspend fun accept(eventId: String, userId: String) {
     val senderId = signedInUserId()
@@ -99,6 +106,12 @@ class MembershipRequestRepositoryFirestore(
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
                 val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
+                val acceptedAlready =
+                    snapshot.get(MembershipRequestSchema.STATUS) ==
+                        MembershipRequestStatus.ACCEPTED.name
+                // Every read before any write, as a transaction requires.
+                val eventTitle =
+                    if (acceptedAlready) null else transaction.get(event(eventId)).eventTitle()
                 val team = team(eventId, teamId)
                 val teamSnapshot = transaction.get(team)
                 // A volunteer already in the team joins nothing, so nothing is told.
@@ -116,6 +129,16 @@ class MembershipRequestRepositoryFirestore(
                     SetOptions.merge(),
                 )
                 transaction.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+                eventTitle?.let {
+                  decisionNotifications(
+                          eventId,
+                          it,
+                          userId,
+                          senderId,
+                          NotificationData.Value.ACCEPTED,
+                      )
+                      .forEach { (document, fields) -> transaction.set(document, fields) }
+                }
                 null
               }
               .await()
@@ -123,6 +146,10 @@ class MembershipRequestRepositoryFirestore(
     }
   }
 
+  /**
+   * The volunteer is told only when the request was not rejected already, as in [accept]. The
+   * event's title is read in the transaction, with the other reads.
+   */
   override suspend fun reject(eventId: String, userId: String) {
     val senderId = signedInUserId()
     translatingErrors {
@@ -139,6 +166,12 @@ class MembershipRequestRepositoryFirestore(
                       it.isNotBlank()
                     }
                 if (!snapshot.exists() || teamId == null) return@runTransaction snapshot
+                val rejectedAlready =
+                    snapshot.get(MembershipRequestSchema.STATUS) ==
+                        MembershipRequestStatus.REJECTED.name
+                // Every read before any write, as a transaction requires.
+                val eventTitle =
+                    if (rejectedAlready) null else transaction.get(event(eventId)).eventTitle()
                 val team = team(eventId, teamId)
                 val teamSnapshot = transaction.get(team)
                 val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
@@ -163,6 +196,16 @@ class MembershipRequestRepositoryFirestore(
                 // Rejecting an accepted request takes the volunteer out of their team as well,
                 // unless the team was deleted meanwhile: then there is nothing to leave.
                 if (teamSnapshot.exists()) transaction.leaveTeam(team, teamSnapshot, userId)
+                eventTitle?.let {
+                  decisionNotifications(
+                          eventId,
+                          it,
+                          userId,
+                          senderId,
+                          NotificationData.Value.REJECTED,
+                      )
+                      .forEach { (document, fields) -> transaction.set(document, fields) }
+                }
                 null
               }
               .await()
@@ -585,9 +628,40 @@ class MembershipRequestRepositoryFirestore(
     update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
   }
 
+  /**
+   * The APPLICATION_DECIDED of [decision] for [userId], from [senderId], to write with the
+   * decision. None when the organizer decides on their own request.
+   */
+  private fun decisionNotifications(
+      eventId: String,
+      eventTitle: String,
+      userId: String,
+      senderId: String,
+      decision: String,
+  ): List<Pair<DocumentReference, Map<String, Any>>> =
+      InboxDocs.documents(
+          db,
+          listOf(userId),
+          NotificationKind.APPLICATION_DECIDED,
+          eventId,
+          eventTitle,
+          senderId,
+          mapOf(NotificationData.Key.DECISION to decision),
+      )
+
   /** The signed-in user, who acts and so sends the notifications, read before any request. */
   private fun signedInUserId(): String =
       auth.currentUser?.uid ?: throw MembershipRequestRepositoryException.PermissionDenied()
+
+  private fun event(eventId: String): DocumentReference =
+      db.collection(EventSchema.COLLECTION).document(eventId)
+
+  /**
+   * The title of the event in this snapshot, which the notification shows, or null when it has
+   * none. The app always writes one, but the rules do not require it: such an event is decided
+   * without telling the volunteer, rather than not at all.
+   */
+  private fun DocumentSnapshot.eventTitle(): String? = get(EventSchema.TITLE) as? String
 
   /**
    * Why the request in [snapshot] cannot be decided: it does not exist, or it does not match the

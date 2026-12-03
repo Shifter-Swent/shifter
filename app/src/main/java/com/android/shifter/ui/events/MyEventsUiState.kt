@@ -10,13 +10,15 @@ enum class EventTab {
 /**
  * The status pill shown on an event card.
  *
- * Staff cards show the user's participation status ([CONFIRMED], [PENDING_APPROVAL]), organizer
- * cards show the event lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once the event is
- * over. A single enum on purpose: it describes what the shared card displays, not a domain status.
+ * Staff cards show the user's participation status ([CONFIRMED], [PENDING_APPROVAL], [REJECTED]),
+ * organizer cards show the event lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once
+ * the event is over. A single enum on purpose: it describes what the shared card displays, not a
+ * domain status.
  */
 enum class EventBadge {
   CONFIRMED,
   PENDING_APPROVAL,
+  REJECTED,
   IN_PREPARATION,
   ONGOING,
   ENDED,
@@ -28,6 +30,7 @@ enum class EventCardFooter {
   MANAGER,
   ORGANIZER,
   AWAITING_APPROVAL,
+  DECLINED,
 }
 
 /**

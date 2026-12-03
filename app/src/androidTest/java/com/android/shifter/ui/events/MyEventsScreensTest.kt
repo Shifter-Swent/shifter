@@ -2,7 +2,10 @@
 package com.swent.shifter.ui.events
 
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
@@ -29,6 +32,8 @@ class MyEventsScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
   fun card(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.eventCard(id)) }
 
   fun action(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.eventAction(id)) }
+
+  fun pill(id: String): KNode = onNode { hasTestTag(MyEventsTestTags.statusPill(id)) }
 }
 
 /**
@@ -71,6 +76,14 @@ class MyEventsScreensTest : TestCase() {
         composeTestRule.waitForIdle()
         assertEquals(listOf("city-marathon"), withdrawn)
         card("city-marathon").assertDoesNotExist()
+      }
+      step("A rejected application shows its badge and no Withdraw") {
+        // Below the fold on a small screen: the list only composes the cards it shows.
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+            .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("summer-festival")))
+        pill("summer-festival").assertTextEquals("● Rejected")
+        action("summer-festival").assertDoesNotExist()
       }
       step("Past only shows ended events") {
         pastTab { performClick() }

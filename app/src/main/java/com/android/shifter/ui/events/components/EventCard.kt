@@ -193,6 +193,7 @@ fun StatusPill(badge: EventBadge, modifier: Modifier = Modifier) {
                 MaterialTheme.shifterColors.warning,
                 MaterialTheme.shifterColors.warningContainer,
             )
+        EventBadge.REJECTED -> PillColors(colors.error, colors.errorContainer)
         EventBadge.IN_PREPARATION -> PillColors(colors.primary, colors.primaryContainer)
         EventBadge.ENDED -> PillColors(colors.onSurfaceVariant, MaterialTheme.shifterColors.divider)
       }
@@ -234,6 +235,7 @@ private val EventBadge.labelRes: Int
       when (this) {
         EventBadge.CONFIRMED -> R.string.my_events_badge_confirmed
         EventBadge.PENDING_APPROVAL -> R.string.my_events_badge_pending_approval
+        EventBadge.REJECTED -> R.string.my_events_badge_rejected
         EventBadge.IN_PREPARATION -> R.string.my_events_badge_in_preparation
         EventBadge.ONGOING -> R.string.my_events_badge_ongoing
         EventBadge.ENDED -> R.string.my_events_badge_ended
@@ -247,6 +249,7 @@ private val EventCardFooter.labelRes: Int
         EventCardFooter.MANAGER -> R.string.my_events_footer_manager
         EventCardFooter.ORGANIZER -> R.string.my_events_footer_organizer
         EventCardFooter.AWAITING_APPROVAL -> R.string.my_events_footer_awaiting_approval
+        EventCardFooter.DECLINED -> R.string.my_events_footer_declined
       }
 
 @get:StringRes

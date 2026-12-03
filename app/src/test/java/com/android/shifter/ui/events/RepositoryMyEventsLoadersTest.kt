@@ -59,7 +59,7 @@ class RepositoryMyEventsLoadersTest {
   }
 
   @Test
-  fun staff_showsAcceptedAndPendingEventsAndLeavesRejectedOnesOut() = runTest {
+  fun staff_showsAcceptedPendingAndRejectedEvents() = runTest {
     events.events += listOf(upcoming, past, testEvent(id = "pending"), testEvent(id = "rejected"))
     requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
     requests.add("past", request(MembershipRequestStatus.ACCEPTED))
@@ -72,6 +72,7 @@ class RepositoryMyEventsLoadersTest {
         mapOf(
             "upcoming" to EventBadge.CONFIRMED,
             "pending" to EventBadge.PENDING_APPROVAL,
+            "rejected" to EventBadge.REJECTED,
             "past" to EventBadge.ENDED,
         ),
         cards,
@@ -149,9 +150,23 @@ class RepositoryMyEventsLoadersTest {
   }
 
   @Test
-  fun staff_leavesOutPendingRequestsOfOverEventsAndDeletedEvents() = runTest {
-    events.events += past
+  fun staff_withARejectedRequest_saysTheOrganizerDeclinedIt() = runTest {
+    events.events += testEvent(id = "rejected")
+    requests.add("rejected", request(MembershipRequestStatus.REJECTED))
+    // A query would throw this: someone rejected manages no team.
+    teams.failure = TeamRepositoryException.Unavailable()
+
+    val card = staffLoader().load().single()
+
+    assertEquals(EventBadge.REJECTED, card.badge)
+    assertEquals(EventCardFooter.DECLINED, card.footer)
+  }
+
+  @Test
+  fun staff_leavesOutPendingAndRejectedRequestsOfOverEventsAndDeletedEvents() = runTest {
+    events.events += listOf(past, past.copy(id = "pastRejected"))
     requests.add("past", request(MembershipRequestStatus.PENDING))
+    requests.add("pastRejected", request(MembershipRequestStatus.REJECTED))
     requests.add("deleted", request(MembershipRequestStatus.ACCEPTED))
 
     assertEquals(emptyList<EventCardUi>(), staffLoader().load())
