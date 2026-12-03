@@ -16,11 +16,14 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -42,6 +45,12 @@ class TeamChatContentTest {
   private var sends = 0
   private var retries = 0
   private val announcementChanges = mutableListOf<Boolean>()
+  private val opened = mutableListOf<String>()
+  private var dismissals = 0
+  private var askedToBlock = 0
+  private var blocks = 0
+  private val unblocked = mutableListOf<String>()
+  private val noticesShown = mutableListOf<ChatNotice>()
 
   private val state = mutableStateOf(TeamChatUiState())
 
@@ -56,6 +65,16 @@ class TeamChatContentTest {
             onSend = { sends++ },
             onRetry = { retries++ },
             onAnnouncementChange = { announcementChanges += it },
+            actions =
+                MessageActionCallbacks(
+                    onOpen = { opened += it },
+                    onDismiss = { dismissals++ },
+                    onAskToBlock = { askedToBlock++ },
+                    onBlock = { blocks++ },
+                    onUnblock = { unblocked += it },
+                    onNoticeShown = { noticesShown += it },
+                ),
+            channelName = "Bar",
             zone = ZoneOffset.UTC,
             today = TODAY,
         )
@@ -64,6 +83,12 @@ class TeamChatContentTest {
   }
 
   private fun tag(tag: String) = composeTestRule.onNodeWithTag(tag)
+
+  /** Shows Alice's message, with [action] open on it or [notice] to show. */
+  private fun showWith(action: MessageAction? = null, notice: ChatNotice? = null) =
+      setContent(
+          TeamChatUiState(messages = SHOWN, isLoading = false, action = action, notice = notice)
+      )
 
   @Test
   fun loading_showsTheSpinner() {
@@ -423,6 +448,97 @@ class TeamChatContentTest {
     tag(TeamChatTestTags.ANNOUNCEMENT_REFUSED).assertIsDisplayed()
     tag(TeamChatTestTags.SEND_FAILED).assertDoesNotExist()
     tag(TeamChatTestTags.INPUT).assert(hasText("Gates open at 9:00"))
+  }
+
+  @Test
+  fun longPress_onSomeoneElsesMessage_opensItsActions() {
+    setContent(TeamChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
+
+    tag(TeamChatTestTags.message(FROM_ALICE.id)).performTouchInput { longClick() }
+
+    assertEquals(listOf(FROM_ALICE.id), opened)
+  }
+
+  @Test
+  fun longPress_onSomeoneElsesAnnouncement_opensItsActions() {
+    setContent(TeamChatUiState(messages = listOf(ANNOUNCEMENT), isLoading = false))
+
+    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).performTouchInput { longClick() }
+
+    assertEquals(listOf(ANNOUNCEMENT.id), opened)
+  }
+
+  @Test
+  fun longPress_onTheUsersOwnMessage_opensNothing() {
+    setContent(TeamChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
+
+    tag(TeamChatTestTags.message(MINE.id)).performTouchInput { longClick() }
+
+    assertTrue(opened.isEmpty())
+  }
+
+  @Test
+  fun actions_quoteTheMessageAndOfferToBlockItsSender() {
+    showWith(MessageAction.Menu(FROM_ALICE))
+
+    tag(MessageActionsTestTags.SHEET).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Alice · Bar · 09:30").assertIsDisplayed()
+    tag(MessageActionsTestTags.BLOCK).performClick()
+
+    assertEquals(1, askedToBlock)
+  }
+
+  @Test
+  fun blockConfirmation_block_confirmsIt() {
+    showWith(MessageAction.ConfirmBlock(FROM_ALICE))
+
+    composeTestRule.onNodeWithText("Block Alice?").assertIsDisplayed()
+    tag(BlockDialogTestTags.ERROR).assertDoesNotExist()
+    tag(BlockDialogTestTags.CONFIRM).performClick()
+
+    assertEquals(1, blocks)
+  }
+
+  @Test
+  fun blockConfirmation_cancel_dismissesIt() {
+    showWith(MessageAction.ConfirmBlock(FROM_ALICE))
+
+    tag(BlockDialogTestTags.CANCEL).performClick()
+
+    assertEquals(1, dismissals)
+    assertEquals(0, blocks)
+  }
+
+  @Test
+  fun blockConfirmation_afterAFailure_showsTheError() {
+    showWith(MessageAction.ConfirmBlock(FROM_ALICE, failed = true))
+
+    tag(BlockDialogTestTags.ERROR).assertIsDisplayed()
+  }
+
+  @Test
+  fun blockedNotice_undo_unblocksTheSender() {
+    val notice = ChatNotice.Blocked("alice", "Alice")
+    showWith(notice = notice)
+
+    composeTestRule.onNodeWithText("Alice blocked").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Undo").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("alice"), unblocked)
+    assertEquals(listOf<ChatNotice>(notice), noticesShown)
+  }
+
+  @Test
+  fun unblockFailedNotice_namesTheUnnamedMember() {
+    showWith(notice = ChatNotice.UnblockFailed(null))
+
+    composeTestRule
+        .onNodeWithText(
+            "Unnamed member could not be unblocked. Try again from Settings, in Blocked people."
+        )
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Undo").assertDoesNotExist()
   }
 
   @Test

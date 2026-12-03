@@ -105,9 +105,19 @@ internal fun chatRows(
   return rows
 }
 
+/**
+ * The [messages] by day and by run, following the latest one.
+ *
+ * @param onLongPress called with the id of someone else's message long-pressed.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ChatMessageList(messages: List<ChatMessageItem>, zone: ZoneId, today: LocalDate) {
+internal fun ChatMessageList(
+    messages: List<ChatMessageItem>,
+    zone: ZoneId,
+    today: LocalDate,
+    onLongPress: (messageId: String) -> Unit = {},
+) {
   val rows = remember(messages, zone, today) { chatRows(messages, zone, today) }
   val listState = rememberLazyListState()
   val latest = messages.last()
@@ -135,7 +145,7 @@ internal fun ChatMessageList(messages: List<ChatMessageItem>, zone: ZoneId, toda
         // bottom, where an old message would otherwise show only its time and read as a current
         // one.
         is ChatRow.Day -> stickyHeader(key = row.key) { DayChip(row.day, today) }
-        is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone) }
+        is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone, onLongPress) }
       }
     }
   }
