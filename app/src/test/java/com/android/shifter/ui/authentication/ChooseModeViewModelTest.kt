@@ -6,11 +6,13 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryException
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -51,6 +53,38 @@ class ChooseModeViewModelTest {
 
     assertEquals(UserMode.VOLUNTEER, users.users.getValue(UID).mode)
     assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
+  }
+
+  @Test
+  fun choose_recordsTheCurrentTermsOnTheNewProfile() {
+    choose(UserMode.VOLUNTEER)
+
+    // The user came here through the terms, which could not be saved before the profile existed.
+    assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
+  }
+
+  @Test
+  fun choose_offline_entersWithoutWaitingForTheTerms() {
+    // Offline, the acceptance is saved locally but its write returns only once reconnected.
+    users.unconfirmedWrite = CompletableDeferred()
+
+    choose(UserMode.ORGANIZER)
+
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.entered)
+  }
+
+  @Test
+  fun choose_termsRefused_stillEntersTheMode() {
+    // The server refusing the acceptance once online: the next launch will ask for the terms again.
+    users.unconfirmedWrite =
+        CompletableDeferred<Unit>().apply {
+          completeExceptionally(UserRepositoryException.PermissionDenied())
+        }
+
+    choose(UserMode.VOLUNTEER)
+
+    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
+    assertNull(viewModel.uiState.value.error)
   }
 
   @Test

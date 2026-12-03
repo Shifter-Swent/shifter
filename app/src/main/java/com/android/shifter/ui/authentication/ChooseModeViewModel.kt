@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,6 +39,9 @@ data class ChooseModeUiState(
 /**
  * Asks a signed-in user without a profile whether they are a Volunteer or an Organizer, once, then
  * creates their profile with it. The mode is changed later in Settings.
+ *
+ * The user reaches it only after accepting the terms, which could not be saved without a profile:
+ * the acceptance is saved right after the profile is created.
  */
 class ChooseModeViewModel(
     private val authRepository: AuthRepository,
@@ -65,6 +69,7 @@ class ChooseModeViewModel(
                 user.email.orEmpty(),
                 mode,
             )
+        recordTermsAccepted(user.uid)
         // Still saving until the screen has left, so the choices do not show again meanwhile.
         _uiState.update { it.copy(entered = profile.mode ?: mode) }
       } catch (e: CancellationException) {
@@ -74,6 +79,23 @@ class ChooseModeViewModel(
         // The exception's text is technical: logged, never shown.
         Log.w(TAG, "Could not create the profile", e)
         _uiState.value = ChooseModeUiState(error = R.string.choose_mode_error_profile)
+      }
+    }
+  }
+
+  /**
+   * Saves that [uid] accepted the current terms, without waiting: offline, the write only returns
+   * once the device reconnects, and the app must not wait for it. If it never reaches the server,
+   * the next launch asks for the terms again.
+   */
+  private fun recordTermsAccepted(uid: String) {
+    viewModelScope.launch {
+      try {
+        userRepository.acceptTerms(uid, CURRENT_TERMS_VERSION)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not save the terms accepted", e)
       }
     }
   }
