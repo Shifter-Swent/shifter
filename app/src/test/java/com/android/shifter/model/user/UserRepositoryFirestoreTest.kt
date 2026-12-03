@@ -15,6 +15,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.ACCEPTED_TERMS_VERSION
@@ -30,6 +31,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -407,6 +409,22 @@ class UserRepositoryFirestoreTest {
         PublicProfile(UID, "Deleted user", deleted = true),
         repository.getPublicProfile(UID),
     )
+  }
+
+  @Test
+  fun hasDeletionTombstone_settlesThisDevicesWritesBeforeReadingTheServer() = runTest {
+    every { db.waitForPendingWrites() } returns Tasks.forResult(null)
+    every { publicRef.get(Source.SERVER) } returns Tasks.forResult(publicSnapshot)
+    every { publicSnapshot.getBoolean(DELETED) } returns true
+
+    assertTrue(repository.hasDeletionTombstone(UID))
+
+    // A commit still queued would otherwise read as a tombstone the backend may never have seen,
+    // since Source.SERVER merges this device's unconfirmed writes into the answer.
+    verifyOrder {
+      db.waitForPendingWrites()
+      publicRef.get(Source.SERVER)
+    }
   }
 
   @Test

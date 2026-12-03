@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.invalidField
@@ -292,6 +293,14 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         .await()
         .takeIf { it.exists() }
         ?.let { publicProfileFromFirestoreOrThrow(it) }
+  }
+
+  override suspend fun hasDeletionTombstone(uid: String): Boolean = translatingErrors {
+    // Settled before the read: Source.SERVER still merges this device's unconfirmed writes, so a
+    // commit still queued would read as a tombstone the backend may never have seen.
+    db.waitForPendingWrites().await()
+    val profile = profileOf(PUBLIC_PROFILES_COLLECTION, uid).get(Source.SERVER).await()
+    profile.getBoolean(DELETED) == true
   }
 
   override suspend fun deleteAccountData(uid: String): Unit = translatingErrors {
