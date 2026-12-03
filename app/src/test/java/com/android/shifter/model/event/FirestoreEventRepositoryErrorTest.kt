@@ -87,7 +87,7 @@ class FirestoreEventRepositoryErrorTest {
   }
 
   @Test
-  fun deleteEvent_refusedAndUnableToCheckTheEvent_keepsTheRefusal() = runTest {
+  fun deleteEvent_refusedAndUnableToCheckTheEvent_throwsTheCheckWithTheRefusal() = runTest {
     val teams = mockk<TeamRepository>()
     val refusal = TeamRepositoryException.PermissionDenied()
     coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } throws refusal

@@ -186,7 +186,8 @@ class EventDeletionTest {
    * member, a message, a shared position, a mission and a check-in; a mission of no team with a
    * check-in; a shift a volunteer is in; a message in each event channel; a report; an accepted, a
    * pending and a rejected request, and [STRANDED_REQUESTS] pending to teams already gone; its
-   * managers index, its participants and its join code.
+   * managers index, its participants and its join code; and a team the current rules refuse, led by
+   * one of its members, with a shared position.
    */
   private suspend fun storeEvent(): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
@@ -194,6 +195,7 @@ class EventDeletionTest {
     val manager = "manager-${UUID.randomUUID()}"
     val event = "events/$eventId"
     val team = "$event/teams/$TEAM_ID"
+    val legacyTeam = "$event/teams/team-legacy"
     val teamMission = "$event/$MISSIONS/team-mission"
     val generalMission = "$event/$MISSIONS/$GENERAL_MISSION_ID"
     val now = Instant.now()
@@ -241,6 +243,21 @@ class EventDeletionTest {
             "$event/membershipRequests/applicant" to request(TEAM_ID, "PENDING"),
             "$event/membershipRequests/rejected" to request(TEAM_ID, "REJECTED"),
             "$event/managers/$manager" to mapOf("teamIds" to listOf(TEAM_ID)),
+            // Written before the current rules, which refuse a key outside TeamSchema and a
+            // manager among the members: its deletion must not keep the event closed.
+            legacyTeam to
+                mapOf(
+                    "name" to "Legacy",
+                    "legacyField" to true,
+                    "managerId" to volunteer.uid,
+                    "memberIds" to listOf(volunteer.uid),
+                ),
+            "$legacyTeam/liveLocations/${volunteer.uid}" to
+                mapOf(
+                    "position" to mapOf("latitude" to 46.2, "longitude" to 6.1),
+                    "measuredAt" to now,
+                ),
+            "$event/managers/${volunteer.uid}" to mapOf("teamIds" to listOf("team-legacy")),
             "eventParticipants/$eventId" to
                 mapOf("participantIds" to listOf(volunteer.uid, manager)),
             "joinCodes/$joinCode" to mapOf(JoinCodeSchema.EVENT_ID to eventId),

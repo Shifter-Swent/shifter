@@ -51,7 +51,11 @@ class FirestoreEventRepository(
   private val joinCodes
     get() = firestore.collection(JoinCodeSchema.COLLECTION)
 
-  /** Lets one deletion run at a time, so a double tap does not race the deletion it repeats. */
+  /**
+   * Lets one deletion run at a time, so a double tap does not race the deletion it repeats. It is
+   * shared by every event: a deletion waiting for the connection makes the next one wait too, which
+   * is fine for an action this rare.
+   */
   private val deletions = Mutex()
 
   /**

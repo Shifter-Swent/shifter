@@ -271,9 +271,9 @@ Deleting an event that no longer exists does nothing. The deletions of the app r
 so a second tap waits for the first, then finds the event gone. One running at the same time on
 another device of the organizer may still fail on a document the other deleted first, while the
 event ends up deleted all the same; one refused once the event is gone ends without an error.
-Anyone but the organizer is refused at the mark, before anything is deleted. Offline, the deletion fails at its first read; if the
-connection drops halfway, it fails at its next read, or waits for the connection while a write is
-queued, like any write.
+Anyone but the organizer is refused at the mark, before anything is deleted. Offline, the deletion
+fails at its first read; if the connection drops halfway, it fails at its next read, or waits for
+the connection while a write is queued, like any write.
 
 Once marked, nothing new arrives under the event, so the deletion leaves nothing behind under it,
 except what an earlier deletion of one of its teams left (see "Deleting a team" below), which
