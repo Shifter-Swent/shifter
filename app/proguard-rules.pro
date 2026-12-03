@@ -12,17 +12,11 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
-
 # Readable stack traces in the release build: Play deobfuscates them with the bundle's mapping, and
 # keeping the line numbers points each frame at its line (#687)
 -keepattributes SourceFile,LineNumberTable
+
+# With the line numbers kept, hides the original source file name.
 -renamesourcefileattribute SourceFile
 
 # Credential Manager (Google sign-in) finds its Play services provider by reflection, as its
