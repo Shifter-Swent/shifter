@@ -792,8 +792,8 @@ private fun ShifterNavGraph(
                             repositories.userRepository,
                         )
                 )
-            // Shows the requests and participants that changed while another tab was on top.
-            RefreshOnReturn(requests::loadRequests)
+            // Shows the participants that changed while another tab was on top; the requests are
+            // followed live.
             RefreshOnReturn(participants::load)
             // PeopleScreen draws its own bottom bar, so it is not wrapped in a TabPage.
             PeopleScreen(

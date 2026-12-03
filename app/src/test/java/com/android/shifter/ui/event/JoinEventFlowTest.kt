@@ -35,6 +35,7 @@ import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -107,6 +108,10 @@ class JoinEventFlowTest {
 
         override suspend fun getMembershipRequestsByEId(eventId: String): List<MembershipRequest> =
             error("unused")
+
+        override fun observeMembershipRequestsByEId(
+            eventId: String
+        ): Flow<List<MembershipRequest>> = error("unused")
 
         override suspend fun getMembershipRequestsByUId(
             userId: String
