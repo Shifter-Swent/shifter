@@ -168,7 +168,8 @@ class FirestoreMissionRepository(
         try {
           leaveMission(document.reference, userId)
         } catch (e: FirebaseFirestoreException) {
-          if (refused == null) refused = e else refused?.addSuppressed(e)
+          val first = refused
+          if (first == null) refused = e else first.addSuppressed(e)
         }
       }
       refused?.let { throw it }
