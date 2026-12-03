@@ -34,23 +34,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
-import com.swent.shifter.model.event.EventLocation
-import com.swent.shifter.model.event.EventType
-import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.ui.components.shifts.ShiftGrid
 import com.swent.shifter.ui.components.shifts.ShiftGridMode
 import com.swent.shifter.ui.event.PickedSummary
 import com.swent.shifter.ui.event.ShiftPicking
 import com.swent.shifter.ui.event.pickingDays
-import com.swent.shifter.ui.theme.ShifterTheme
-import java.time.Instant
 import java.time.ZoneId
-import java.time.ZoneOffset
 
 object ChangeShiftsTestTags {
   const val SHEET = "changeShiftsSheet"
@@ -131,7 +124,7 @@ fun ChangeShiftsContent(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     onRetry: () -> Unit = {},
-    zone: ZoneId = ZoneId.systemDefault(),
+    zone: ZoneId,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -293,45 +286,3 @@ private val ChangeShiftsError.messageRes: Int
         ChangeShiftsError.OFFLINE -> R.string.change_shifts_offline
         ChangeShiftsError.SHIFT_CLOSED -> R.string.change_shifts_shift_closed
       }
-
-@Preview
-@Composable
-private fun ChangeShiftsContentPreview() {
-  val friday = Instant.parse("2025-06-20T15:00:00Z")
-  val shifts =
-      listOf(18L, 20L, 40L, 42L, 44L).map { hours ->
-        val start = Instant.parse("2025-06-20T00:00:00Z").plusSeconds(hours * 3_600)
-        Shift(
-            eventId = "summer",
-            startAt = start,
-            endAt = start.plusSeconds(7_200),
-            createdAt = friday,
-        )
-      }
-  ShifterTheme {
-    ChangeShiftsContent(
-        state =
-            ChangeShiftsUiState(
-                eventId = "summer",
-                event =
-                    Event(
-                        id = "summer",
-                        organizerId = "organizer",
-                        title = "Summer Festival",
-                        description = "",
-                        type = EventType.MUSIC,
-                        startAt = friday,
-                        endAt = Instant.parse("2025-06-22T11:00:00Z"),
-                        location = EventLocation("Lakeside Park"),
-                        createdAt = friday,
-                    ),
-                shiftPicking =
-                    ShiftPicking(shifts, setOf(shifts[0].id, shifts[2].id, shifts[3].id)),
-            ),
-        onShiftPicked = {},
-        onSave = {},
-        onCancel = {},
-        zone = ZoneOffset.UTC,
-    )
-  }
-}
