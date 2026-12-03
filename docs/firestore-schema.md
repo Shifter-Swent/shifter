@@ -739,13 +739,13 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
     | `MembershipRequestRepository.withdraw` | the volunteer | one transaction, with the request and `memberIds` |
     | `MembershipRequestRepository.reject` of an accepted volunteer | the organizer | the same transaction as the status and `memberIds` |
     | `TeamRepository.removeMember` | the organizer | one transaction, with the `memberIds` update |
-    | `TeamRepository.setManager`, appointing a member | the organizer | the same transaction that rewrites `memberIds` |
 
     A manager's own position (#888) follows the same paths: a manager who withdraws or is rejected
     leaves the management in the transaction that deletes it, `deleteTeam` deletes it with the team,
-    and turning sharing off deletes it with the positions of the teams they staff. A manager
-    replaced by `setManager` goes back to the members, so the position they shared stays theirs, and
-    only the new manager and the organizer read it any more.
+    and turning sharing off deletes it with the positions of the teams they staff. `setManager`
+    deletes no position: the member it appoints keeps the one they shared, now read as the
+    manager's, and the manager it replaces goes back to the members with theirs, which their team
+    still reads but the event's other managers no longer do.
 
     `delete` is therefore allowed to the volunteer **and** to the event's organizer: a removal the
     organizer makes cannot wait for the volunteer's device, which may be offline, killed or

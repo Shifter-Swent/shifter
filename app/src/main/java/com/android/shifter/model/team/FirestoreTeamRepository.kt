@@ -119,12 +119,9 @@ class FirestoreTeamRepository(
                 ),
             )
             transaction.indexManagerChange(document, team.managerId, managerId)
-            // Appointing a member takes them out of the members, and their position with it, in the
-            // same commit (#305). Since #888 a manager shares one too, under the same uid, so this
-            // only resets it: their app shares it again at its next update. Nothing to clean up
-            // for the previous manager: they go back to the members, where the position they
-            // shared as the manager stays theirs to update or remove.
-            if (managerId != null) transaction.delete(liveLocationOf(document, managerId))
+            // No position to delete (#888): a manager shares theirs under the same uid as a member,
+            // so the member appointed keeps the one they shared, now read as the manager's, and the
+            // previous manager goes back to the members with theirs.
             null
           }
           .await()
