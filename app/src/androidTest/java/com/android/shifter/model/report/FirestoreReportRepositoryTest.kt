@@ -155,6 +155,22 @@ class FirestoreReportRepositoryTest {
   }
 
   @Test
+  fun openReports_afterTheOrganizerOnTheSamePhone_showsSomeoneElseNoCachedReport() = emulatorTest {
+    store(scene.teamMessage, scene.member, at = T0)
+    signIn(scene.organizer)
+    assertEquals(1, repository.openReports(scene.eventId).first().size)
+    FirestoreEmulator.auth.signOut()
+    signIn(scene.member)
+    val seen = mutableListOf<List<Report>>()
+    val reports = repository.openReports(scene.eventId)
+
+    val thrown = runCatching { reports.collect { seen += it } }.exceptionOrNull()
+
+    assertTrue("Got $thrown", thrown is ReportRepositoryException.NotAllowed)
+    assertEquals(emptyList<List<Report>>(), seen)
+  }
+
+  @Test
   fun handle_takesTheReportsOutOfTheOpenOnes_andDeletesThem() = emulatorTest {
     val first = store(scene.teamMessage, scene.member, at = T0)
     val second = store(scene.teamMessage, scene.otherTeamMember, at = T0.plusSeconds(60))

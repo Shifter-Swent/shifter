@@ -4,6 +4,7 @@ package com.swent.shifter.model.report
 import android.util.Log
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -35,6 +36,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -51,18 +53,19 @@ class FirestoreReportRepositoryUnitTest {
   private val db = mockk<FirebaseFirestore>()
   private val auth = mockk<FirebaseAuth>()
   private val reports = mockk<CollectionReference>()
+  private val event = mockk<DocumentReference>()
   private val repository = FirestoreReportRepository(db, auth)
 
   @Before
   fun setUp() {
     val events = mockk<CollectionReference>()
-    val event = mockk<DocumentReference>()
     every { db.collection(EventSchema.COLLECTION) } returns events
     every { events.document(EVENT_ID) } returns event
     // What Firestore throws for an id no document can have.
     every { events.document("") } throws IllegalArgumentException("Invalid document")
     every { event.collection(ReportSchema.COLLECTION) } returns reports
     every { auth.currentUser?.uid } returns REPORTER
+    storeEvent(organizerId = ORGANIZER)
     mockkStatic(Log::class)
     every { Log.w(any(), any<String>(), any()) } returns 0
   }
@@ -147,6 +150,7 @@ class FirestoreReportRepositoryUnitTest {
 
   @Test
   fun openReports_readsEveryReport_mostRecentFirst_skippingWhatItCannotRead() = runTest {
+    every { auth.currentUser?.uid } returns ORGANIZER
     val listener = captureListener()
     val seen = mutableListOf<List<Report>>()
     val job = backgroundScope.launch { repository.openReports(EVENT_ID).collect { seen += it } }
@@ -199,6 +203,7 @@ class FirestoreReportRepositoryUnitTest {
 
   @Test
   fun openReports_whenTheListenerFails_endsWithTheTranslatedError() = runTest {
+    every { auth.currentUser?.uid } returns ORGANIZER
     val expected =
         mapOf(
             Code.PERMISSION_DENIED to ReportRepositoryException.NotAllowed::class,
@@ -217,6 +222,41 @@ class FirestoreReportRepositoryUnitTest {
 
       assertTrue("$code gave $thrown", type.isInstance(thrown))
     }
+  }
+
+  @Test
+  fun openReports_byAnyoneButTheOrganizer_failsNotAllowed_withoutListening() = runTest {
+    val listener = captureListener()
+    val cases =
+        listOf<Pair<String, () -> Unit>>(
+            "another user" to { every { auth.currentUser?.uid } returns REPORTER },
+            "nobody signed in" to { every { auth.currentUser } returns null },
+            "an event that does not exist" to
+                {
+                  every { auth.currentUser?.uid } returns ORGANIZER
+                  storeEvent(organizerId = null)
+                },
+        )
+    for ((case, arrange) in cases) {
+      arrange()
+
+      val thrown = failureOf(repository.openReports(EVENT_ID)) {}
+
+      assertTrue("$case got $thrown", thrown is ReportRepositoryException.NotAllowed)
+    }
+    // The cached reports are never listened to, so none reaches them.
+    assertFalse(listener.isCaptured)
+  }
+
+  @Test
+  fun openReports_whenTheEventCannotBeRead_endsWithTheTranslatedError() = runTest {
+    every { auth.currentUser?.uid } returns ORGANIZER
+    every { event.get() } returns
+        Tasks.forException(FirebaseFirestoreException("offline", Code.UNAVAILABLE))
+
+    val thrown = failureOf(repository.openReports(EVENT_ID)) {}
+
+    assertTrue("Got $thrown", thrown is ReportRepositoryException.Unavailable)
   }
 
   @Test
@@ -303,6 +343,13 @@ class FirestoreReportRepositoryUnitTest {
     return write
   }
 
+  /** Stores the event as Firestore reads it, with [organizerId], or none when it is null. */
+  private fun storeEvent(organizerId: String?) {
+    val snapshot = mockk<DocumentSnapshot>()
+    every { snapshot.getString(EventSchema.ORGANIZER_ID) } returns organizerId
+    every { event.get() } returns Tasks.forResult(snapshot)
+  }
+
   private fun captureListener() =
       slot<EventListener<QuerySnapshot>>().also {
         every { reports.addSnapshotListener(capture(it)) } returns
@@ -366,6 +413,7 @@ class FirestoreReportRepositoryUnitTest {
     const val MESSAGE_ID = "message-1"
     const val SENDER = "sender-1"
     const val REPORTER = "reporter-1"
+    const val ORGANIZER = "organizer-1"
     val SENT_AT: Instant = Instant.parse("2026-11-29T09:00:00Z")
 
     /** The most writes a Firestore batch holds. */

@@ -11,11 +11,13 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
-import kotlinx.coroutines.channels.awaitClose
+import com.swent.shifter.model.firestore.listen
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.tasks.await
 
 /**
  * [ReportRepository] backed by Cloud Firestore, storing each report under its event,
@@ -81,26 +83,49 @@ class FirestoreReportRepository(
   }
 
   /**
-   * Listens to the open reports. A listener error ends the flow with a [ReportRepositoryException];
-   * a report this app cannot read is skipped and logged. Every stored report is open, as handling
-   * one deletes it, so the whole collection is read. The reports are sorted here rather than by the
-   * query, as a report still pending has no server time to sort on. Each snapshot is the whole
-   * list, so only the latest one is kept for a slow collector, and the same list is not emitted
-   * twice.
+   * Listens to the open reports, once the signed-in user is shown to be the organizer of [eventId].
+   * The rules refuse anyone else too, but only once the server answers: until then, offline or not,
+   * Firestore emits what this device cached of the reports, which an organizer signed in before may
+   * have left, as may a report still pending. The organizer is read from the event, from the server
+   * or, offline, from what this device cached of it.
+   *
+   * A listener error ends the flow with a [ReportRepositoryException]; a report this app cannot
+   * read is skipped and logged. Every stored report is open, as handling one deletes it, so the
+   * whole collection is read. The reports are sorted here rather than by the query, as a report
+   * still pending has no server time to sort on. Each snapshot is the whole list, so only the
+   * latest one is kept for a slow collector, and the same list is not emitted twice.
+   *
+   * The flow is built when collected, so an id no event can have, or someone else collecting, fails
+   * the flow rather than the call.
    */
-  override fun openReports(eventId: String): Flow<List<Report>> = callbackFlow {
-    val registration =
-        reportsOf(eventId).addSnapshotListener { snapshot, error ->
-          when {
-            error != null -> close(toRepositoryException(error))
-            snapshot != null -> trySend(readable(snapshot.documents).sortedWith(MOST_RECENT_FIRST))
-          }
-        }
-    // Keeps the flow open while collected, then removes the listener so Firestore stops it.
-    awaitClose { registration.remove() }
+  override fun openReports(eventId: String): Flow<List<Report>> = flow {
+    val reports = reportsOf(eventId)
+    if (!isOrganizerOf(eventId)) throw ReportRepositoryException.NotAllowed()
+    emitAll(
+        reports
+            .listen(::toRepositoryException, ReportRepositoryException::Unknown) { snapshot ->
+              readable(snapshot.documents).sortedWith(MOST_RECENT_FIRST)
+            }
+            // Inside, so it shares the listener's channel rather than adding a buffer.
+            .conflate()
+    )
   }
-      .conflate()
       .distinctUntilChanged()
+
+  /**
+   * Whether the signed-in user is the organizer of [eventId], an id [reportsOf] accepted. An event
+   * that does not exist has no organizer.
+   */
+  private suspend fun isOrganizerOf(eventId: String): Boolean {
+    val userId = auth.currentUser?.uid ?: return false
+    val event =
+        try {
+          firestore.collection(EventSchema.COLLECTION).document(eventId).get().await()
+        } catch (e: FirebaseFirestoreException) {
+          throw toRepositoryException(e)
+        }
+    return event.getString(EventSchema.ORGANIZER_ID) == userId
+  }
 
   /**
    * Deletes the reports in batches of at most [MAX_BATCH_WRITES], without waiting for the server,
