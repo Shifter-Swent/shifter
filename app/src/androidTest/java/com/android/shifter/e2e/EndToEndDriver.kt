@@ -39,6 +39,7 @@ import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
+import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.navigation.ShifterNavHost
@@ -124,8 +125,9 @@ class EndToEndDriver(
 
   /**
    * Signs in, the picker answering with [account], and waits for the events of the mode it
-   * [enters]. A new account must be asked its mode first, and [chooses] it; an account signed in
-   * before must not be asked again. Returns the user's id and registers their profile for cleanup.
+   * [enters]. A new account must accept the terms and be asked its mode first, and [chooses] it; an
+   * account signed in before must not be asked again. Returns the user's id and registers their
+   * profile for cleanup.
    */
   fun signInAs(
       account: GoogleAccount,
@@ -138,6 +140,7 @@ class EndToEndDriver(
         if (enters == UserMode.ORGANIZER) MyEventsTestTags.ORGANIZER_SCREEN
         else MyEventsTestTags.STAFF_SCREEN
     if (knownAccounts.add(account)) {
+      click(TermsScreenTestTags.ACCEPT)
       click(
           if (chooses == UserMode.ORGANIZER) ChooseModeTestTags.ORGANIZER
           else ChooseModeTestTags.VOLUNTEER
@@ -145,6 +148,7 @@ class EndToEndDriver(
       waitForNode(events)
     } else {
       waitForNode(events)
+      composeTestRule.onNodeWithTag(TermsScreenTestTags.SCREEN).assertDoesNotExist()
       composeTestRule.onNodeWithTag(ChooseModeTestTags.SCREEN).assertDoesNotExist()
     }
     val uid = checkNotNull(repositories.authRepository.currentUser()).uid
