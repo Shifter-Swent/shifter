@@ -15,6 +15,49 @@ plugins {
   id("jacoco")
 }
 
+// The Maps key lives in local.properties (never committed). Without it the map stays grey, but
+// the app still builds and runs, e.g. on CI. A blank key counts as missing, like the upload key's
+// values, so the release check below catches it.
+val localProperties =
+    Properties().apply {
+      rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+val defaultMapsApiKey = "DEFAULT_API_KEY"
+val mapsApiKey: String =
+    localProperties.getProperty("MAPS_API_KEY")?.takeIf { it.isNotBlank() } ?: defaultMapsApiKey
+
+/**
+ * A value of the upload key, given by the release workflow from its secrets (#687), never stored in
+ * the repository. A secret that is not set arrives empty, so a blank value counts as missing.
+ */
+fun releaseEnv(name: String): String? =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+
+val uploadKeystore = releaseEnv("SHIFTER_UPLOAD_KEYSTORE")
+val uploadKeystorePassword = releaseEnv("SHIFTER_UPLOAD_KEYSTORE_PASSWORD")
+val uploadKeyAlias = releaseEnv("SHIFTER_UPLOAD_KEY_ALIAS")
+
+/** Play refuses a bundle whose version code is not higher than every one uploaded before. */
+val releaseVersionCode = providers.gradleProperty("shifter.versionCode").orNull?.toIntOrNull()
+val maxVersionCode = 2_100_000_000
+
+// `-Pshifter.release=true`, passed by the release workflow only, fails the build when a value is
+// missing, instead of producing an unsigned bundle or one whose map stays grey.
+if (providers.gradleProperty("shifter.release").orNull == "true") {
+  val missing = buildList {
+    if (uploadKeystore == null || !file(uploadKeystore).isFile) add("SHIFTER_UPLOAD_KEYSTORE")
+    if (uploadKeystorePassword == null) add("SHIFTER_UPLOAD_KEYSTORE_PASSWORD")
+    if (uploadKeyAlias == null) add("SHIFTER_UPLOAD_KEY_ALIAS")
+    if (releaseVersionCode == null || releaseVersionCode !in 1..maxVersionCode) {
+      add("shifter.versionCode (an integer from 1 to $maxVersionCode)")
+    }
+    if (mapsApiKey == defaultMapsApiKey) add("MAPS_API_KEY in local.properties")
+  }
+  if (missing.isNotEmpty()) {
+    throw GradleException("The release build is missing: ${missing.joinToString()}.")
+  }
+}
+
 android {
   namespace = "com.swent.shifter"
   compileSdk = 37
@@ -24,26 +67,31 @@ android {
     minSdk = 28
     // What Google Play requires of new apps and updates since 31 August 2026 (#683).
     targetSdk = 36
-    versionCode = 1
+    versionCode = releaseVersionCode ?: 1
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables { useSupportLibrary = true }
 
-    // The Maps key lives in local.properties (never committed). Without it the map stays grey,
-    // but the app still builds and runs, e.g. on CI.
-    val localProperties = Properties()
-    rootProject
-        .file("local.properties")
-        .takeIf { it.exists() }
-        ?.inputStream()
-        ?.use { localProperties.load(it) }
-    manifestPlaceholders["MAPS_API_KEY"] =
-        localProperties.getProperty("MAPS_API_KEY") ?: "DEFAULT_API_KEY"
+    manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+  }
+
+  signingConfigs {
+    // Only when the upload key is given, so `check` and local builds need no key.
+    if (uploadKeystore != null && uploadKeystorePassword != null && uploadKeyAlias != null) {
+      create("release") {
+        storeFile = file(uploadKeystore)
+        storePassword = uploadKeystorePassword
+        keyAlias = uploadKeyAlias
+        // A PKCS12 keystore, keytool's default, has one password for the store and its key.
+        keyPassword = uploadKeystorePassword
+      }
+    }
   }
 
   buildTypes {
     release {
+      signingConfig = signingConfigs.findByName("release")
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(
