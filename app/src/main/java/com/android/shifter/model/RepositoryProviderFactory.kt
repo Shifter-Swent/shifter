@@ -42,13 +42,13 @@ object RepositoryProviderFactory {
    * Only `MainActivity`, `DeviceNotifications` and the notification worker read it:
    * `ShifterNavHost` takes its [RepositoryProvider] as a required parameter with no default, so
    * instrumented tests pass `create(FirestoreEmulator.firestore, AuthEmulator.auth,
-   * DataStoreReadMarkerRepository.of(targetContext))` and cannot reach production by forgetting it.
-   * Tests that launch `MainActivity` itself must initialize the emulator instances before the
-   * activity starts. Otherwise this one initializes the shared Firestore instance against the
-   * production backend, and every later `useEmulator` call in the same process throws. The
-   * notification worker reads it too, every 15 minutes once `MainActivity` has scheduled it: on an
-   * AVD kept between two local runs, a run due at the start of the process can read it before the
-   * tests point it at the emulators.
+   * TestReadMarkers.freshRepository())` and cannot reach production by forgetting it, nor the read
+   * markers of the app. Tests that launch `MainActivity` itself must initialize the emulator
+   * instances before the activity starts. Otherwise this one initializes the shared Firestore
+   * instance against the production backend, and every later `useEmulator` call in the same process
+   * throws. The notification worker reads it too, every 15 minutes once `MainActivity` has
+   * scheduled it: on an AVD kept between two local runs, a run due at the start of the process can
+   * read it before the tests point it at the emulators.
    */
   fun production(context: Context): RepositoryProvider =
       process
