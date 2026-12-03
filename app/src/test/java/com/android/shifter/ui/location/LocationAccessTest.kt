@@ -45,9 +45,46 @@ class LocationAccessTest {
         LocationAccess.APPROXIMATE_ONLY,
         access(LocationStatus.DENIED, requested = false, rationale = true, approximate = true),
     )
+  }
+
+  @Test
+  fun locationAccess_withPreciseNeverAsked_isApproximateOnly() {
+    // Without a rationale after "Approximate", Android still shows the dialog for the precise one.
     assertEquals(
-        LocationAccess.PERMANENTLY_DENIED,
+        LocationAccess.APPROXIMATE_ONLY,
         access(LocationStatus.DENIED, requested = false, rationale = false, approximate = true),
+    )
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY,
+        access(LocationStatus.DENIED, requested = true, rationale = false, approximate = true),
+    )
+  }
+
+  @Test
+  fun locationAccess_withPreciseAskedAndNoDialog_isApproximateOnlyForGood() {
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY_FOR_GOOD,
+        access(
+            LocationStatus.DENIED,
+            requested = true,
+            rationale = false,
+            approximate = true,
+            precise = true,
+        ),
+    )
+  }
+
+  @Test
+  fun locationAccess_withPreciseAskedAndADialog_isApproximateOnly() {
+    assertEquals(
+        LocationAccess.APPROXIMATE_ONLY,
+        access(
+            LocationStatus.DENIED,
+            requested = true,
+            rationale = true,
+            approximate = true,
+            precise = true,
+        ),
     )
   }
 
@@ -57,10 +94,6 @@ class LocationAccessTest {
         LocationAccess.PERMANENTLY_DENIED,
         access(LocationStatus.DENIED, requested = true, rationale = false),
     )
-    assertEquals(
-        LocationAccess.PERMANENTLY_DENIED,
-        access(LocationStatus.DENIED, requested = true, rationale = false, approximate = true),
-    )
   }
 
   private fun access(
@@ -68,5 +101,6 @@ class LocationAccessTest {
       requested: Boolean,
       rationale: Boolean = false,
       approximate: Boolean = false,
-  ) = locationAccess(status, requested, rationale, approximate)
+      precise: Boolean = false,
+  ) = locationAccess(status, requested, rationale, approximate, precise)
 }

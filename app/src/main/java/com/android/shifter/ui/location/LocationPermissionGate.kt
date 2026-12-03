@@ -2,7 +2,9 @@
 package com.swent.shifter.ui.location
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
@@ -11,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,13 +47,30 @@ fun LocationPermissionGate(
   val activity = LocalActivity.current
   val currentOnRefreshStatus by rememberUpdatedState(onRefreshStatus)
   var requested by rememberSaveable { mutableStateOf(false) }
+  // Read again after the dialog and on each resume: granting the approximate location in the
+  // settings leaves the status denied, and refusing for good only turns the rationale off, so
+  // nothing else would show the change (#750).
+  var approximateGranted by remember { mutableStateOf(context.hasApproximateLocation()) }
+  var rationale by remember(activity) { mutableStateOf(activity.preciseRationale()) }
+  fun readPermissions() {
+    approximateGranted = context.hasApproximateLocation()
+    rationale = activity.preciseRationale()
+    currentOnRefreshStatus()
+  }
+  // Whether the dialog was shown with only the approximate location granted: the card tries it
+  // once before sending the user to the settings, as Android does not say whether it still shows.
+  // Saved, so a recomposition or a rotation while the dialog is open keeps what it was asked for.
+  var askingForPrecise by rememberSaveable { mutableStateOf(false) }
+  var preciseRequested by rememberSaveable { mutableStateOf(false) }
   val launcher =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         requested = true
-        currentOnRefreshStatus()
+        // Set once answered, so the card does not offer the settings while the dialog is open.
+        preciseRequested = preciseRequested || askingForPrecise
+        readPermissions()
       }
   LifecycleResumeEffect(Unit) {
-    currentOnRefreshStatus()
+    readPermissions()
     onPauseOrDispose {}
   }
 
@@ -58,18 +78,15 @@ fun LocationPermissionGate(
       locationAccess(
           status = status,
           requested = requested,
-          shouldShowRationale =
-              activity != null &&
-                  ActivityCompat.shouldShowRequestPermissionRationale(
-                      activity,
-                      Manifest.permission.ACCESS_FINE_LOCATION,
-                  ),
-          approximateGranted = context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION),
+          shouldShowRationale = rationale,
+          approximateGranted = approximateGranted,
+          preciseRequested = preciseRequested,
       )
   LocationPermissionCard(
       access = access,
       // Android 12+ ignores a request for the precise location without the approximate one.
       onRequest = {
+        askingForPrecise = approximateGranted
         launcher.launch(
             arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -91,3 +108,14 @@ fun LocationPermissionGate(
       compact = compact,
   )
 }
+
+private fun Context.hasApproximateLocation() =
+    hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+/** Whether Android would still show the dialog for the precise location; false without activity. */
+private fun Activity?.preciseRationale() =
+    this != null &&
+        ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        )

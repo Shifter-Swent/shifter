@@ -125,12 +125,18 @@ class LocationPermissionGateTest {
   }
 
   @Test
-  fun approximateGranted_beforeAnyRequest_opensTheAppSettings() {
+  fun approximateGranted_preciseRefused_opensTheAppSettings() {
     grantedPermissions += Manifest.permission.ACCESS_COARSE_LOCATION
     setContent()
 
+    // The dialog for the precise location is tried once before the settings.
+    compose
+        .onNodeWithText("Only your approximate location is allowed", substring = true)
+        .assertIsDisplayed()
+    compose.onNodeWithText("Allow precise location").performClick()
     compose.onNodeWithText("Open settings").performClick()
 
+    assertEquals(1, requested.size)
     assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.single().action)
   }
 
@@ -167,6 +173,7 @@ class LocationPermissionGateTest {
     val refreshesBefore = refreshes
 
     // Without a rationale after a request, the dialog no longer shows: only the settings can help.
+    // The registry answers without a real dialog, so the emulator's rationale stays false.
     compose.onNodeWithText("Allow location").performClick()
     compose.onNodeWithText("Open settings").performClick()
 
