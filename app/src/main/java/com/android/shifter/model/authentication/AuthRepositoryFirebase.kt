@@ -27,7 +27,11 @@ class AuthRepositoryFirebase(
     private val helper: GoogleSignInHelper = DefaultGoogleSignInHelper(),
 ) : AuthRepository {
 
-  /** Validates the Google credential and signs the user in with Firebase Authentication. */
+  /**
+   * Validates the Google credential and signs the user in with Firebase Authentication. Returns
+   * once Firestore runs as the new user (see [signInForFirestore]), so the caller can read their
+   * profile at once, even right after another account signed out on this device (#872).
+   */
   override suspend fun signInWithGoogle(credential: Credential): Result<AuthUser> {
     if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
       return Result.failure(IllegalArgumentException("Unsupported Google credential"))
@@ -36,8 +40,11 @@ class AuthRepositoryFirebase(
     return try {
       val idToken = helper.extractIdTokenCredential(credential.data).idToken
       val firebaseUser =
-          auth.signInWithCredential(helper.toFirebaseCredential(idToken)).await().user
-              ?: error("Firebase returned no authenticated user")
+          auth
+              .signInForFirestore {
+                auth.signInWithCredential(helper.toFirebaseCredential(idToken)).await()
+              }
+              .user ?: error("Firebase returned no authenticated user")
       Result.success(firebaseUser.toAuthUser())
     } catch (e: CancellationException) {
       throw e
