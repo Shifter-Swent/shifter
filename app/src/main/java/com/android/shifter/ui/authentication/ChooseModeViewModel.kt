@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 /**
  * The state of the mode choice.
  *
+ * @property confirming the mode tapped, waiting for the user to confirm it; nothing is saved
+ *   meanwhile.
  * @property saving whether the profile is being created with the mode chosen; it stays true once
  *   created, until the screen has left, so the choices are not offered again.
  * @property entered one-shot event: the mode to enter once the profile exists, reset once the
@@ -31,14 +33,15 @@ import kotlinx.coroutines.launch
  *   out once it is shown.
  */
 data class ChooseModeUiState(
+    val confirming: UserMode? = null,
     val saving: Boolean = false,
     val entered: UserMode? = null,
     @StringRes val error: Int? = null,
 )
 
 /**
- * Asks a signed-in user without a profile whether they are a Volunteer or an Organizer, once, then
- * creates their profile with it. The mode is changed later in Settings.
+ * Asks a signed-in user without a profile whether they are a Volunteer or an Organizer, once, asks
+ * them to confirm it, then creates their profile with it. The mode is changed later in Settings.
  *
  * The user reaches it only after accepting the terms, which could not be saved without a profile:
  * the acceptance of the [CURRENT_TERMS_VERSION] is saved with the profile, in the same transaction.
@@ -51,13 +54,27 @@ class ChooseModeViewModel(
   private val _uiState = MutableStateFlow(ChooseModeUiState())
   val uiState: StateFlow<ChooseModeUiState> = _uiState.asStateFlow()
 
-  /**
-   * Creates the signed-in user's profile with [mode], then enters it. A profile created meanwhile,
-   * from another device, keeps its own mode, which is the one entered.
-   */
-  fun choose(mode: UserMode) {
+  /** Asks to confirm [mode] before anything is saved. Ignored once a mode is being saved. */
+  fun select(mode: UserMode) {
     val state = _uiState.value
     if (state.saving || state.entered != null) return
+    _uiState.update { it.copy(confirming = mode) }
+  }
+
+  /** Goes back to the choice, nothing saved. */
+  fun cancel() {
+    _uiState.update { it.copy(confirming = null) }
+  }
+
+  /**
+   * Creates the signed-in user's profile with the mode being confirmed, then enters it. A profile
+   * created meanwhile, from another device, keeps its own mode, which is the one entered.
+   */
+  fun confirm() {
+    // Only a mode being confirmed is saved: select() is ignored once saving.
+    val mode = _uiState.value.confirming ?: return
+    // Closed even without a session, so Continue never leaves a dialog that does nothing.
+    _uiState.update { it.copy(confirming = null) }
     val user = authRepository.currentUser() ?: return
     _uiState.update { it.copy(saving = true, error = null) }
     viewModelScope.launch {

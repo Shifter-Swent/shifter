@@ -150,6 +150,7 @@ class EndToEndDriver(
           if (chooses == UserMode.ORGANIZER) ChooseModeTestTags.ORGANIZER
           else ChooseModeTestTags.VOLUNTEER
       )
+      click(ChooseModeTestTags.CONFIRM)
       waitForNode(events)
     } else {
       waitForNode(events)

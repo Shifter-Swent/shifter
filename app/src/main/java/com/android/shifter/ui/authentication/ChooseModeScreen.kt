@@ -40,11 +40,14 @@ object ChooseModeTestTags {
   const val VOLUNTEER = "chooseModeVolunteer"
   const val ORGANIZER = "chooseModeOrganizer"
   const val SAVING = "chooseModeSaving"
+  const val CONFIRM_DIALOG = "chooseModeConfirmDialog"
+  const val CONFIRM = "chooseModeConfirm"
+  const val CANCEL = "chooseModeCancel"
 }
 
 /**
- * Asks a new user whether they are a Volunteer or an Organizer, then [onModeChosen] enters the mode
- * saved on the profile [viewModel] creates.
+ * Asks a new user whether they are a Volunteer or an Organizer and to confirm it, then
+ * [onModeChosen] enters the mode saved on the profile [viewModel] creates.
  */
 @Composable
 fun ChooseModeScreen(viewModel: ChooseModeViewModel, onModeChosen: (UserMode) -> Unit) {
@@ -101,7 +104,7 @@ fun ChooseModeScreen(viewModel: ChooseModeViewModel, onModeChosen: (UserMode) ->
       )
     } else {
       Button(
-          onClick = { viewModel.choose(UserMode.VOLUNTEER) },
+          onClick = { viewModel.select(UserMode.VOLUNTEER) },
           modifier = Modifier.fillMaxWidth().height(58.dp).testTag(ChooseModeTestTags.VOLUNTEER),
           shape = RoundedCornerShape(18.dp),
       ) {
@@ -109,12 +112,16 @@ fun ChooseModeScreen(viewModel: ChooseModeViewModel, onModeChosen: (UserMode) ->
       }
       Spacer(modifier = Modifier.height(16.dp))
       OutlinedButton(
-          onClick = { viewModel.choose(UserMode.ORGANIZER) },
+          onClick = { viewModel.select(UserMode.ORGANIZER) },
           modifier = Modifier.fillMaxWidth().height(58.dp).testTag(ChooseModeTestTags.ORGANIZER),
           shape = RoundedCornerShape(18.dp),
       ) {
         Text(stringResource(R.string.choose_mode_organizer), fontSize = 16.sp)
       }
     }
+  }
+
+  uiState.confirming?.let { mode ->
+    ModeConfirmationDialog(mode, onConfirm = viewModel::confirm, onDismiss = viewModel::cancel)
   }
 }

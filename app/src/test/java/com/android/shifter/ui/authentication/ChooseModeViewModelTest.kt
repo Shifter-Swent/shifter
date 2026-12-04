@@ -28,9 +28,78 @@ class ChooseModeViewModelTest {
   private val users = FakeUserRepository()
   private val viewModel = ChooseModeViewModel(auth, users)
 
+  /** Taps [mode] and confirms it, as the screen does. */
   private fun choose(mode: UserMode, chooser: ChooseModeViewModel = viewModel) {
-    chooser.choose(mode)
-    shadowOf(Looper.getMainLooper()).idle()
+    chooser.select(mode)
+    chooser.confirm()
+    idle()
+  }
+
+  private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+  @Test
+  fun select_asksForAConfirmationWithoutSavingAnything() {
+    viewModel.select(UserMode.ORGANIZER)
+    idle()
+
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.confirming)
+    assertFalse(viewModel.uiState.value.saving)
+    assertNull(viewModel.uiState.value.entered)
+    assertTrue(users.users.isEmpty())
+  }
+
+  @Test
+  fun cancel_goesBackToTheChoiceWithoutSavingAnything() {
+    viewModel.select(UserMode.ORGANIZER)
+
+    viewModel.cancel()
+    idle()
+
+    assertEquals(ChooseModeUiState(), viewModel.uiState.value)
+    assertTrue(users.users.isEmpty())
+  }
+
+  @Test
+  fun cancel_thenChoosingTheOtherMode_createsTheProfileWithTheOther() {
+    viewModel.select(UserMode.ORGANIZER)
+    viewModel.cancel()
+
+    choose(UserMode.VOLUNTEER)
+
+    assertEquals(UserMode.VOLUNTEER, users.users.getValue(UID).mode)
+    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.entered)
+  }
+
+  @Test
+  fun confirm_withoutAModeSelected_doesNothing() {
+    viewModel.confirm()
+    idle()
+
+    assertEquals(ChooseModeUiState(), viewModel.uiState.value)
+    assertTrue(users.users.isEmpty())
+  }
+
+  @Test
+  fun confirm_closesTheConfirmationWhileSaving() {
+    viewModel.select(UserMode.VOLUNTEER)
+
+    viewModel.confirm()
+
+    assertNull(viewModel.uiState.value.confirming)
+    assertTrue(viewModel.uiState.value.saving)
+  }
+
+  @Test
+  fun select_whileSaving_isIgnored() {
+    viewModel.select(UserMode.VOLUNTEER)
+    viewModel.confirm()
+
+    // A tap reaching the screen before the spinner replaces the choices.
+    viewModel.select(UserMode.ORGANIZER)
+
+    assertNull(viewModel.uiState.value.confirming)
+    idle()
+    assertEquals(UserMode.VOLUNTEER, users.users.getValue(UID).mode)
   }
 
   @Test
@@ -120,6 +189,7 @@ class ChooseModeViewModelTest {
     choose(UserMode.ORGANIZER, signedOut)
 
     assertTrue(users.users.isEmpty())
+    // Back to the choice: the confirmation does not stay open on a Continue that does nothing.
     assertEquals(ChooseModeUiState(), signedOut.uiState.value)
   }
 

@@ -193,6 +193,7 @@ class ShifterNavHostTest {
     waitForNode(ChooseModeTestTags.SCREEN)
     assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
     composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).performClick()
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
@@ -230,6 +231,7 @@ class ShifterNavHostTest {
     waitForNode(ChooseModeTestTags.VOLUNTEER)
     assertFalse(navController.currentBackStackEntry!!.isInEventsApp())
     composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).performClick()
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
     waitForNode(MyEventsTestTags.STAFF_SCREEN)
     assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
@@ -1826,6 +1828,7 @@ class ShifterNavHostTest {
     assertEquals(0, targetsOpened)
 
     composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).performClick()
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
     // The mode chosen is Volunteer: only the target leads to the organizer's events.
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
