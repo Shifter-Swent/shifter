@@ -1,84 +1,195 @@
 <!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
 # Shifter
 
-## Pitch
+Shifter is an Android app that runs the volunteers of an event, from recruitment to the event day.
+Organizers create the event, open its shifts and teams, and accept who applies; Shifter proposes
+a schedule they accept in one tap. On the day, volunteers see where to be, are checked in by GPS
+when they get there, and their managers follow their team on a live map.
 
-Organizations struggle to find volunteers, and on event day they struggle to keep every post covered when people cancel, arrive late or get lost on site.
+One account, two modes: **Volunteer** or **Organizer**, chosen at the first sign-in and switched in
+Settings. An organizer appoints a **manager** for each team, a volunteer who then runs that team.
 
-Shifter matches volunteers to needs by location, like Uber matches drivers to riders. Organizers post open positions, and nearby available volunteers accept them in one tap. On event day, Shifter guides each volunteer to their exact post, checks them in automatically on arrival, and warns managers early when someone will be late. When a post is left empty, Shifter sends the request to the closest available volunteer.
+- **Latest APK**: [Releases](https://github.com/Shifter-Swent/shifter/releases) (each milestone),
+  or the *Build APK* workflow of the Actions tab for the current `main`.
+- **Design**: [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design)
+  (Mockup, Wireframe and Testing boards).
+- **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki).
+- **Backlog**: the [Scrum Board](https://github.com/orgs/Shifter-Swent/projects/2) (team members).
 
-Existing tools rely on static listings and fixed schedules. Shifter reacts to where people are right now, so positions fill faster and stay filled.
+## What the app does
 
-Why people install it: coordinators install it so they no longer lose control of their event on the day. Volunteers install it to first find events to volunteer in, and because it tells them exactly where to go and what to do, without a single phone call.
+Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 
-## Features 
-Core (GPS)
-- Nearby missions, with last-minute positions sent to the closest available volunteers for one-tap acceptance
-- Automatic GPS check-in at the volunteer's post (QR fallback) and early lateness alerts
-- Live team map, with empty posts filled by the nearest available volunteer
+**Sign-in and modes**
+- Google Sign-In, then the privacy policy and the terms of use to accept, then the choice of a mode.
+- Settings: the mode (applied at once, also offline), sharing one's location, a switch per kind of
+  notification, the people one blocked, and the privacy policy and terms of use.
+- Light and dark themes, following the phone's.
 
-Recruitment & planning
-- Missions with requirements, application forms and document uploads (Applied → Accepted / Rejected → Completed)
-- Volunteer profile, availability calendar and personal calendar sync
-- Automatic scheduling, teams, roles, positions and shifts
-- Organizer dashboard
+**Organizing an event**
+- Create an event, with its place picked on a map.
+- Invite volunteers with a join code, shown as text and as a QR code in the event's Sharing tab,
+  and shared to another app.
+- Teams: create, edit and delete them, each with its icon. In People, appoint or remove each
+  team's manager, and move a volunteer to another team.
+- Shifts: open 2-hour slots on a week grid.
+- Missions: create and edit them, with their place, time, team and number of spots. A manager does
+  the same for their own team's missions, and marks them completed.
 
-Event support
-- Briefings, documents, checklists and emergency contacts
-- Direct messages, team chats and announcements
-- Ratings after each mission
+**Joining an event**
+- Join with the code, typed or scanned with the camera, and pick a team and the shifts one can
+  work.
+- My Events: the events one organizes or volunteers in, with the state of each application; change
+  one's shifts while the application is pending, or withdraw from the event.
+- The organizer accepts or rejects each application, in a list that updates live.
 
-## Split-app model
+**Scheduling**
+- *Generate schedule* proposes who works each mission, from the shifts the volunteers chose; the
+  organizer accepts it in one tap, or assigns people by hand.
+- The organizer's Overview shows the missions one day at a time, with who is on each and how many
+  spots are open.
 
-Events, posts and their zones, shifts, assignments, applications, check-ins, live on-shift locations and announcements are stored in Firebase, which synchronizes positions and coverage status in real time between volunteers, managers and organizers.
+**Event day** (GPS)
+- Volunteers: their Planning, one day at a time, with a card for what they do now and next.
+- GPS check-in: from 15 minutes before a mission, a volunteer is checked in when the app has them
+  within 50 m of its place, with an accuracy of 30 m or better. Offline, the check-in is kept on the
+  phone, as long as its missions were loaded before, and sent once the connection is back; the
+  volunteer is told once it is confirmed.
+- Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
+  the attendance of each mission.
+- Live map: the missions and the venue, and one's own position. While the event runs and the app
+  is open, a volunteer who turned sharing on in Settings shares their position with their team's
+  manager, who sees it on the map. An icon in the top bar says whether one's position is being
+  shared.
 
-The device keeps a local copy of the user's own data: their schedule, post locations and zones, the event map, the briefing and emergency contacts. GPS processing happens on the device, which detects arrival in a post's zone, so check-in does not depend on the server. Check-ins and location updates are stored locally and synchronized with Firebase whenever a connection is available.
+**Communication**
+- A chat per team, a general channel for the whole event and an admin channel for organizers and
+  managers. Organizers post announcements in the general and admin channels, managers in their
+  team's.
+- Block a person from their message: their messages are hidden.
+- Android notifications: one's application decided, a mission assigned or changed, an
+  announcement; to a manager, a volunteer joining or leaving their team and a missed check-in; to
+  the organizer, a mission starting within 24 h with open spots. Most are written by the app of
+  whoever acts, in the recipient's inbox in Firestore; the missed check-in and the open spots are
+  computed on the recipient's phone. Tapping one opens its screen.
 
-## Multi-user support
+## Planned
 
-Organizer
+Being built in Sprint 9, until 11 December 2026 (see the
+[Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page):
 
-Creates the event, places posts on the map and defines their check-in zones, publishes missions, accepts volunteers, assigns them to posts and shifts, appoints managers, and has a live overview of coverage across the whole event.
+- Offline writes that never hang, with their synchronization state shown (#181).
+- Deleting one's account from Settings (#690), and reporting a chat message (#693, #694).
+- A confirmation of the mode chosen, and an introduction on the first screens (#749, #748).
+- Clearer team creation, with more icons (#929); a default cover for each event, from its type
+  (#918, #919).
+- Unread counts in Discussions (#705, #706, #707, #715, #716).
+- Deleting an event from its Overview (#801), and its members told (#802); the QR code exported as
+  an image (#506).
+- Organizers notified of new applications (#595: its switch is already in Settings, but nothing
+  sends it yet).
 
-Manager
+## Architecture
 
-A per-event role an organizer gives to an experienced volunteer. A manager is responsible for one sector of the event. They see their team's locations and post coverage on a live map, receive lateness and gap alerts, and confirm reassignments suggested by the app.
+Kotlin, Jetpack Compose and Firebase (Auth, Firestore), in **MVVM**. The code is in
+`app/src/main/java/com/android/shifter/`, under the package `com.swent.shifter`. The full
+picture, with one diagram per epic and a table of the repositories each screen uses, is on the
+wiki's [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page.
 
-Volunteer
+```
+ui/<feature>/      Compose screens (stateless) and their ViewModels
+       │  depend on repository interfaces only
+model/<feature>/   data classes, repository interfaces, their Firebase implementations,
+                   pure rules (shifts, schedule proposal, check-in eligibility)
+       │
+Firebase Auth · Firestore · device GPS · camera · clock
+```
 
-Applies to missions, sees their assigned post and shift, is guided to the post, is checked in automatically, and receives reassignments and announcements.
+- **Firebase only lives in `model/`.** A ViewModel never imports it: it takes repository
+  interfaces, so its tests run on fakes. The GPS (`LocationProvider`), the camera (`QrScanner`) and
+  the time (`MinuteClock`) are behind interfaces too.
+- **One app, two modes.** Sign-in, the repositories and most components are shared. The mode only
+  picks which screens `ShifterNavHost` shows: the volunteer's or the organizer's tabs of an event.
+- **Rules are the security.** `firestore.rules` checks who may read and write each document (by
+  role: organizer, manager, member), and is tested against the emulator. Its schema is in
+  [`docs/firestore-schema.md`](docs/firestore-schema.md).
+- **Offline**: Firestore keeps a cache on the phone. Screens read it while offline, and a
+  repository says when what it gives comes from the cache (`Synced.fromCache`).
 
-All users sign in with the same account. They choose Volunteer or Organizer mode on their first sign-in, enter that mode on every later launch, can change it in Settings, and can be appointed manager for a given event.°
+Key components:
 
-Authentication:
-- Users create and access their account using Google Sign-In.
+| Component | Where | Role |
+|---|---|---|
+| `MainActivity`, `ShifterNavHost` | root package, `ui/navigation/` | Start, sign-in, the two modes' graphs, and opening the screen of a tapped notification |
+| `RepositoryProvider`, `RepositoryProviderFactory` | `model/` | One holder of the repository interfaces, filled with the Firestore ones in the app (or on the emulators in instrumented tests) and with fakes in unit tests |
+| Repositories (`EventRepository`, `TeamRepository`, `MissionRepository`, `MembershipRequestRepository`, `ShiftRepository`, `CheckInRepository`, `ChatRepository`, `UserRepository`…) | `model/<feature>/` | Interface plus its implementation, mostly Firestore, one per collection |
+| `proposeSchedule` | `model/schedule/` | The schedule proposal, a pure function |
+| `AutoCheckInViewModel`, `CheckInEligibility` | `ui/checkin/`, `model/checkin/` | The GPS check-in and its rules |
+| `LiveLocationCoordinator`, `LiveLocationPublisher` | `model/location/` | Sharing the volunteer's position while the event runs and the app is open |
+| `NotificationEngine` | `model/notification/` | Reads the inbox, runs the timed checks, posts the Android notifications |
 
-## Sensor use
+## Getting started
 
-GPS is the core of Shifter. It drives four behaviours that the app cannot offer without it:
+**Requirements**: Android Studio (recent), JDK 21 (the code targets Java 17, but the Firebase
+emulators need 21, as on the CI), Node.js 20 or newer (for the Firebase emulators), an Android
+emulator with Google APIs or a phone (Android 9, API 28, or newer; the CI tests on API 36).
 
-Arrival detection. Each post has a geographic zone. When a volunteer's position enters their post's zone within the check-in window, they are checked in automatically. No action is needed from them or from a manager.
-Lateness prediction. Before a shift starts, Shifter compares each volunteer's current position and estimated travel time with the shift's start time. A volunteer who is too far away is flagged as at risk, and their manager is alerted before the post goes uncovered.
-Live coverage. Managers see on-shift volunteers and each post's status (covered, at risk, empty) on a map. A volunteer who leaves their zone during a shift turns the post to "at risk".
-Nearest-volunteer reassignment. When a gap appears, Shifter ranks available volunteers by distance to the empty post. The manager reassigns one with a single tap, and that volunteer is guided there.
+1. Clone the repository. `app/google-services.json` is committed: the app talks to the team's
+   Firebase project.
+2. Add the Maps key to `local.properties` (never committed; ask the team):
+   ```properties
+   MAPS_API_KEY=...
+   ```
+   Without it the app builds and runs, but the map stays grey.
+3. Run the app: `./gradlew installDebug`, or Run in Android Studio.
+   Google Sign-In only works with a debug key whose SHA-1 is registered in the Firebase project:
+   ask the team for the shared debug keystore (`~/.android/debug.keystore`), or for your SHA-1 to
+   be added.
 
-Privacy and battery. Location is shared only during a volunteer's active shift, plus a short window before it starts. It is visible only to that volunteer's own team (their teammates and their manager) and to the event's organizers. Volunteers can always see when sharing is on. Outside shifts, the app does not track location.
+### Tests
 
-Camera. A QR code scanned by the manager serves as a fallback check-in where GPS is unreliable, such as indoors or in very dense crowds.
+```bash
+./gradlew check ktfmtCheck                     # unit tests (Robolectric), lint, formatting
+./gradlew ktfmtFormat                          # fix the formatting
 
-## Offline mode
+# Instrumented tests: Compose screens, navigation, repositories and the end-to-end tests
+npx firebase-tools@15 emulators:start --only auth,firestore   # in another terminal, as the CI
+./gradlew connectedDebugAndroidTest            # with an Android emulator running
+```
 
-Mobile networks are often saturated at large events, so the volunteer side of the core flow keeps working without a connection.
+- Start the Firebase emulators **without** `--project`: they take `shifter-6f86b` from
+  `.firebaserc`, as the CI does. Restart them after changing `firestore.rules`.
+- Tests never reach the real backend: instrumented tests build their repositories on the emulators.
+- The end-to-end tests are in `app/src/androidTest/.../e2e/`.
 
-Offline, volunteers keep access to:
+### CI
 
-Their schedule and assigned post
-The event map with their post's location
-The briefing and emergency contacts
-Automatic check-in: GPS works without Internet, and arrival in the zone is detected on the device and stored locally
-Their QR code, as a fallback
+Every pull request runs, in `.github/workflows/ci.yml`: the build and unit tests, the instrumented
+tests on four Android emulators with the Firebase emulators (skipped on documentation-only PRs),
+then the coverage and the SonarCloud analysis. GitHub only merges with the CI green; the team's
+rule (`AGENTS.md`) also requires the Sonar quality gate passed (no new issue, 95 % of the new lines
+covered).
 
-Check-ins and location updates are queued on the device and synchronized with Firebase automatically when the connection returns. Managers keep their last known view of the team map. Posts whose data is out of date are marked as such, so a manager can tell a confirmed gap from missing information. Lateness alerts and reassignments resume as soon as the manager or the volunteer is back online.
+## Contributing
 
-## Figma
-Shifter Figma's model : https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design?node-id=0-1&p=f&t=4mvO2RjgYud93Dya-0
+The full rules, for people and for AI agents, are in [`AGENTS.md`](AGENTS.md): read it first. In
+short:
+
+- **Issues**: one task, titled in the imperative, from the templates of `.github/ISSUE_TEMPLATE/`,
+  with its fields on the Scrum Board.
+- **Branches**: `<type>/<issue>-<slug>` from `main` (`feature`, `fix`, `refactor`, `test`, `style`,
+  `docs`, `chore`; e.g. `fix/325-app-name`), updated with
+  `git rebase origin/main`, never by merging `main`.
+- **Commits**: `<type>: <Subject>` (`feat`, `fix`, `refactor`, `test`, `style`, `docs`, `chore`),
+  imperative, 50 characters at most; a body in two paragraphs, `What:` and `Why:`, when the subject
+  is not enough.
+- **Pull requests**: one bounded change, titled like its main commit, filled from
+  `.github/pull_request_template.md`: what it does, its design choices, what it leaves out,
+  screenshots for any UI change (or a short video when it helps), the Definition of Done checked,
+  and the AI used, if any. Every new piece of code comes with its tests; a changed screen updates
+  its Figma frames.
+- **Review**: at least one approval on the version that is merged. Merged with a merge commit; the
+  branch is then deleted.
+- **AI agents** follow `AGENTS.md`: the MVVM boundaries, the strings in `strings_<feature>.xml`,
+  colors from the theme, tests through the public API, and a `Co-authored-by` credit in each file
+  and commit they write.
