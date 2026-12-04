@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.events.components.EventCard
 import com.swent.shifter.ui.events.components.EventCardAction
 import com.swent.shifter.ui.events.components.EventCardActionType
@@ -26,6 +27,7 @@ import com.swent.shifter.ui.events.components.MyEventsTopBar
 import com.swent.shifter.ui.events.components.StatusPill
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +37,7 @@ class MyEventsComponentsTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
-  private fun card(id: String, badge: EventBadge) =
+  private fun card(id: String, badge: EventBadge, type: EventType = EventType.OTHER) =
       EventCardUi(
           id = id,
           title = "Event $id",
@@ -44,6 +46,7 @@ class MyEventsComponentsTest {
           timeLabel = "08:00 – 14:00",
           badge = badge,
           footer = EventCardFooter.VOLUNTEER,
+          type = type,
       )
 
   @Test
@@ -80,6 +83,40 @@ class MyEventsComponentsTest {
     composeTestRule.setContent { ShifterTheme { EventCard(card("e1", EventBadge.ENDED), null) } }
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction("e1")).assertDoesNotExist()
+  }
+
+  @Test
+  fun eventCard_showsTheCoverOfItsTypeAboveTheTitle() {
+    composeTestRule.setContent {
+      ShifterTheme { EventCard(card("e1", EventBadge.CONFIRMED, EventType.MARKET), null) }
+    }
+
+    val cover =
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.eventCover("e1"))
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverType("e1")).assertTextEquals("Market")
+    val title = composeTestRule.onNodeWithText("Event e1").fetchSemanticsNode().boundsInRoot
+    assertTrue(cover.bottom <= title.top)
+  }
+
+  @Test
+  fun eventCard_namesEveryTypeOnItsCover() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        Column {
+          EventType.entries.forEach { EventCard(card(it.name, EventBadge.ENDED, it), null) }
+        }
+      }
+    }
+
+    EventType.entries.forEach {
+      composeTestRule
+          .onNodeWithTag(MyEventsTestTags.coverType(it.name))
+          .assertTextEquals(TYPE_LABELS.getValue(it))
+    }
   }
 
   @Test
@@ -262,6 +299,17 @@ class MyEventsComponentsTest {
   }
 
   private companion object {
+    val TYPE_LABELS =
+        mapOf(
+            EventType.MUSIC to "Music",
+            EventType.MARKET to "Market",
+            EventType.NATURE to "Nature",
+            EventType.FOOD to "Food",
+            EventType.SPORT to "Sport",
+            EventType.PARTY to "Party",
+            EventType.OTHER to "Other",
+        )
+
     val BADGE_LABELS =
         mapOf(
             EventBadge.CONFIRMED to "Confirmed",
