@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
@@ -593,22 +594,18 @@ class TeamChatViewModel(
     fun factory(
         channel: ChatChannelId,
         asOrganizer: Boolean,
-        chatRepository: ChatRepository,
-        userRepository: UserRepository,
-        teamRepository: TeamRepository,
-        blockRepository: BlockRepository,
-        reportRepository: ReportRepository,
+        repositories: RepositoryProvider,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         TeamChatViewModel(
             channel,
             asOrganizer,
-            chatRepository,
-            userRepository,
-            teamRepository,
-            blockRepository,
-            reportRepository,
+            repositories.chatRepository,
+            repositories.userRepository,
+            repositories.teamRepository,
+            repositories.blockRepository,
+            repositories.reportRepository,
             currentUserId,
         )
       }

@@ -1035,11 +1035,7 @@ private inline fun <
                   TeamChatViewModel.factory(
                       route.channelId(event.eventId),
                       asOrganizer,
-                      repositories.chatRepository,
-                      repositories.userRepository,
-                      repositories.teamRepository,
-                      repositories.blockRepository,
-                      repositories.reportRepository,
+                      repositories,
                       currentUserId,
                   )
           )
