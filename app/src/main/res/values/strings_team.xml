@@ -33,6 +33,7 @@
     <string name="team_setup_edit">Edit</string>
     <string name="team_setup_actions">More options for %1$s</string>
     <string name="team_setup_finish_editing">Done editing</string>
+    <string name="team_setup_created">%1$s created</string>
     <!-- Deleting a team from its card (#399). -->
     <string name="team_setup_delete">Delete</string>
     <string name="team_setup_delete_title">Delete %1$s?</string>

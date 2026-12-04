@@ -810,6 +810,11 @@ class TeamSetupScreenTest {
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
     assertEquals(listOf("Logistics"), teams.teams.map { it.name })
+    // Told it worked, and shown the team read-only rather than still in a form.
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_created, "Logistics"))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(CreateTeamFormTestTags.FORM).assertDoesNotExist()
   }
 
   @Test
