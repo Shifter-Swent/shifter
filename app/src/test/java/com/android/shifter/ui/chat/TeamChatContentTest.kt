@@ -567,7 +567,7 @@ class TeamChatContentTest {
   fun actions_report_asksWhy() {
     showWith(MessageAction.Menu(FROM_ALICE))
 
-    composeTestRule.onNodeWithText("The organizer reviews it. Alice isn't told who.").assertExists()
+    composeTestRule.onNodeWithText("Only the organizer sees it.").assertExists()
     tag(MessageActionsTestTags.REPORT).performClick()
 
     assertEquals(1, askedToReport)
