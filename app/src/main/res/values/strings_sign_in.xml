@@ -9,6 +9,14 @@
     <!-- Confirmation of the mode chosen (#749) -->
     <string name="choose_mode_confirm_volunteer_title">Join as a volunteer?</string>
     <string name="choose_mode_confirm_organizer_title">Organize events?</string>
+    <string name="choose_mode_confirm_volunteer_intro">As a volunteer, you:</string>
+    <string name="choose_mode_confirm_volunteer_join">Join events with their code</string>
+    <string name="choose_mode_confirm_volunteer_apply">Apply to the shifts you can work</string>
+    <string name="choose_mode_confirm_volunteer_missions">Get your missions and your planning</string>
+    <string name="choose_mode_confirm_organizer_intro">As an organizer, you:</string>
+    <string name="choose_mode_confirm_organizer_create">Create events and their teams</string>
+    <string name="choose_mode_confirm_organizer_review">Review who applies</string>
+    <string name="choose_mode_confirm_organizer_plan">Plan the missions and the schedule</string>
     <string name="choose_mode_confirm_can_change">You can switch mode any time in Settings.</string>
     <string name="choose_mode_confirm">Continue</string>
     <string name="choose_mode_cancel">Cancel</string>

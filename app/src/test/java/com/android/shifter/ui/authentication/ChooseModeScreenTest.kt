@@ -46,7 +46,7 @@ class ChooseModeScreenTest {
   }
 
   @Test
-  fun tappingAMode_asksForAConfirmationWithoutEnteringIt() {
+  fun tappingVolunteer_saysWhatItGivesWithoutEnteringIt() {
     val users = FakeUserRepository()
     showChoice(users)
 
@@ -54,18 +54,26 @@ class ChooseModeScreenTest {
 
     composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM_DIALOG).assertIsDisplayed()
     composeTestRule.onNodeWithText("Join as a volunteer?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("As a volunteer, you:").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Join events with their code").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Apply to the shifts you can work").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Get your missions and your planning").assertIsDisplayed()
     composeTestRule.onNodeWithText("You can switch mode any time in Settings.").assertIsDisplayed()
     assertNull(entered)
     assertTrue(users.users.isEmpty())
   }
 
   @Test
-  fun tappingOrganizer_asksToConfirmOrganizing() {
+  fun tappingOrganizer_saysWhatOrganizingGives() {
     showChoice()
 
     composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).performClick()
 
     composeTestRule.onNodeWithText("Organize events?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("As an organizer, you:").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Create events and their teams").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Review who applies").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Plan the missions and the schedule").assertIsDisplayed()
   }
 
   @Test
