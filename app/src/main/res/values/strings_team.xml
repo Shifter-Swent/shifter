@@ -29,8 +29,12 @@
     <string name="team_setup_load_error">Could not load the teams of the event.</string>
     <string name="team_setup_retry">Retry</string>
     <string name="team_setup_save_failed">Couldn\'t save the team.</string>
+    <!-- A saved team is read-only until the organizer asks to edit it (#929). -->
+    <string name="team_setup_edit">Edit</string>
+    <string name="team_setup_actions">More options for %1$s</string>
+    <string name="team_setup_finish_editing">Done editing</string>
     <!-- Deleting a team from its card (#399). -->
-    <string name="team_setup_delete">Delete %1$s</string>
+    <string name="team_setup_delete">Delete</string>
     <string name="team_setup_delete_title">Delete %1$s?</string>
     <string name="team_setup_delete_message">Its missions and messages will be deleted too. Its volunteers stay in your event, and you can move them to another team from People.</string>
     <string name="team_setup_delete_confirm">Delete</string>

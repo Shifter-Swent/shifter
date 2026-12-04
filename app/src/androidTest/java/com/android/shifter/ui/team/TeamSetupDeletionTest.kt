@@ -6,15 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.filterToOne
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,8 +17,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -82,9 +75,10 @@ class TeamSetupDeletionTest {
 
   private fun text(text: String) = composeTestRule.onNodeWithText(text)
 
-  /** Taps the bin of the team [teamId], then confirms its deletion. */
+  /** Picks Delete in the menu of the team [teamId], then confirms its deletion. */
   private fun deleteAndConfirm(teamId: String) {
-    node(TeamSetupScreenTestTags.deleteButton(teamId)).performScrollTo().performClick()
+    node(TeamCardTestTags.menuButton(teamId)).performScrollTo().performClick()
+    node(TeamCardTestTags.deleteButton(teamId)).performClick()
     node(DeleteTeamDialogTestTags.CONFIRM_BUTTON).performClick()
   }
 
@@ -94,45 +88,20 @@ class TeamSetupDeletionTest {
       }
 
   @Test
-  fun bin_saysWhichTeamItDeletes() {
+  fun menu_saysWhichTeamItIsFor() {
     open()
 
-    node(TeamSetupScreenTestTags.deleteButton("team-1"))
+    node(TeamCardTestTags.menuButton("team-1"))
         .performScrollTo()
-        .assertContentDescriptionEquals(context.getString(R.string.team_setup_delete, "Logistics"))
+        .assertContentDescriptionEquals(context.getString(R.string.team_setup_actions, "Logistics"))
   }
 
   @Test
-  fun bin_answersATapPastItsIcon() {
+  fun delete_asksForConfirmationAndCancelKeepsTheTeam() {
     open()
 
-    // 18dp right of the bin's center and 14dp up: past its 24dp icon, within its 48 x 32dp target.
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).performScrollTo().performTouchInput {
-      click(center + Offset(18.dp.toPx(), -14.dp.toPx()))
-    }
-
-    node(DeleteTeamDialogTestTags.DIALOG).assertIsDisplayed()
-  }
-
-  @Test
-  fun nameField_tappedAtItsTopRightCorner_doesNotOpenTheDialog() {
-    open()
-
-    // The corner right under the bin, which a taller touch target would cover.
-    composeTestRule
-        .onAllNodesWithTag(CreateTeamFormTestTags.NAME_FIELD)
-        .filterToOne(hasAnyAncestor(hasTestTag(TeamSetupScreenTestTags.savedTeam("team-1"))))
-        .performScrollTo()
-        .performTouchInput { click(Offset(width - 2.dp.toPx(), 2.dp.toPx())) }
-
-    node(DeleteTeamDialogTestTags.DIALOG).assertDoesNotExist()
-  }
-
-  @Test
-  fun bin_asksForConfirmationAndCancelKeepsTheTeam() {
-    open()
-
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.menuButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.deleteButton("team-1")).performClick()
 
     text(context.getString(R.string.team_setup_delete_title, "Logistics")).assertIsDisplayed()
     text(context.getString(R.string.team_setup_delete_message)).assertIsDisplayed()
@@ -155,10 +124,14 @@ class TeamSetupDeletionTest {
             onRetry = {},
             onAddAnotherTeam = {},
             form = null,
+            editingTeamId = null,
+            onEditTeam = {},
+            editCard = { _, _ -> },
         )
       }
     }
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.menuButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.deleteButton("team-1")).performClick()
     node(DeleteTeamDialogTestTags.DIALOG).assertIsDisplayed()
 
     val listed = state.teams
@@ -184,6 +157,17 @@ class TeamSetupDeletionTest {
   }
 
   @Test
+  fun teamBeingEdited_offersNoWayToDeleteIt() {
+    open()
+    node(TeamCardTestTags.menuButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.editButton("team-1")).performClick()
+
+    // Its card is the form now: deleting goes through the menu of a card only.
+    node(TeamCardTestTags.menuButton("team-1")).assertDoesNotExist()
+    node(TeamCardTestTags.deleteButton("team-1")).assertDoesNotExist()
+  }
+
+  @Test
   fun deletionRunning_showsTheSpinnerAndLocksTheCard() {
     val answer = CompletableDeferred<Unit>()
     teams.deletionAnswer = answer
@@ -191,12 +175,8 @@ class TeamSetupDeletionTest {
 
     deleteAndConfirm("team-1")
 
-    node(TeamSetupScreenTestTags.deletingIndicator("team-1")).assertIsDisplayed()
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).assertDoesNotExist()
-    composeTestRule
-        .onAllNodesWithTag(CreateTeamFormTestTags.NAME_FIELD)
-        .filterToOne(hasAnyAncestor(hasTestTag(TeamSetupScreenTestTags.savedTeam("team-1"))))
-        .assertIsNotEnabled()
+    node(TeamCardTestTags.deletingIndicator("team-1")).assertIsDisplayed()
+    node(TeamCardTestTags.menuButton("team-1")).assertDoesNotExist()
 
     answer.complete(Unit)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
@@ -216,7 +196,7 @@ class TeamSetupDeletionTest {
 
     deleteAndConfirm("team-1")
 
-    node(TeamSetupScreenTestTags.deletingIndicator("team-1")).assertIsDisplayed()
+    node(TeamCardTestTags.deletingIndicator("team-1")).assertIsDisplayed()
     node(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
   }
 
@@ -228,7 +208,7 @@ class TeamSetupDeletionTest {
     deleteAndConfirm("team-1")
     waitForText(context.getString(R.string.team_setup_delete_failed))
 
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).assertExists()
+    node(TeamCardTestTags.menuButton("team-1")).assertIsEnabled()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
 
     teams.deletionFailure = null
@@ -247,7 +227,7 @@ class TeamSetupDeletionTest {
     deleteAndConfirm("team-1")
     waitForText(context.getString(R.string.team_setup_delete_needs_connection))
 
-    node(TeamSetupScreenTestTags.deleteButton("team-1")).assertExists()
+    node(TeamCardTestTags.menuButton("team-1")).assertIsEnabled()
     text(context.getString(R.string.team_setup_delete_failed)).assertDoesNotExist()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
   }
