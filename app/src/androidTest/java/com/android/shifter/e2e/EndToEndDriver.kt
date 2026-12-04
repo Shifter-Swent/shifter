@@ -378,9 +378,8 @@ class EndToEndDriver(
     waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
   }
 
-  /** The text of an event card's status pill, as the screen formats [label]. */
-  fun badge(label: Int) =
-      context.getString(R.string.my_events_status_pill, context.getString(label))
+  /** The text of an event card's status, the word [label] next to its dot. */
+  fun badge(label: Int) = context.getString(label)
 
   /** Presses the device Back until the screen tagged [tag] shows, as a user would. */
   fun backTo(tag: String) {

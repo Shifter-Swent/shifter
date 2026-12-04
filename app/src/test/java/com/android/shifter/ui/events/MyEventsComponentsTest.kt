@@ -8,11 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +26,7 @@ import com.swent.shifter.ui.events.components.EventCardActionType
 import com.swent.shifter.ui.events.components.EventTabs
 import com.swent.shifter.ui.events.components.MyEventsLayout
 import com.swent.shifter.ui.events.components.MyEventsTopBar
-import com.swent.shifter.ui.events.components.StatusPill
+import com.swent.shifter.ui.events.components.StatusAndRole
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,15 +63,10 @@ class MyEventsComponentsTest {
       }
     }
 
-    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill("e1")).assertTextEquals("● Confirmed")
-    listOf(
-            "Event e1",
-            "Sat 14 Jun 2025",
-            "Lyon, Place Bellecour",
-            "08:00 – 14:00",
-            "Role: Volunteer",
-        )
-        .forEach { composeTestRule.onNodeWithText(it).assertIsDisplayed() }
+    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill("e1")).assertTextEquals("Confirmed")
+    listOf("Event e1", "Sat 14 Jun 2025, 08:00 – 14:00", "Volunteer").forEach {
+      composeTestRule.onNodeWithText(it).assertIsDisplayed()
+    }
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.eventAction("e1"))
         .assertTextEquals("Withdraw")
@@ -120,20 +117,25 @@ class MyEventsComponentsTest {
   }
 
   @Test
-  fun statusPill_showsTheLabelOfEveryBadge() {
+  fun statusAndRole_namesEveryBadgeAndRole() {
     composeTestRule.setContent {
       ShifterTheme {
         Column {
-          EventBadge.entries.forEach { StatusPill(it, Modifier.testTag("pill_${it.name}")) }
+          EventBadge.entries.forEach {
+            StatusAndRole(
+                it,
+                EventCardFooter.MANAGER,
+                statusModifier = Modifier.testTag("status_${it.name}"),
+            )
+          }
         }
       }
     }
 
     EventBadge.entries.forEach {
-      composeTestRule
-          .onNodeWithTag("pill_${it.name}")
-          .assertTextEquals("● ${BADGE_LABELS.getValue(it)}")
+      composeTestRule.onNodeWithTag("status_${it.name}").assertTextEquals(BADGE_LABELS.getValue(it))
     }
+    composeTestRule.onAllNodesWithText("Manager").assertCountEquals(EventBadge.entries.size)
   }
 
   @Test
@@ -291,11 +293,14 @@ class MyEventsComponentsTest {
       }
     }
 
-    composeTestRule.onNodeWithText("Role: Organizer").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Organizer").assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.eventAction("organizer"))
         .assertTextEquals("Withdraw")
-    composeTestRule.onNodeWithText("Awaiting organizer approval").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.statusPill("pending"))
+        .assertTextEquals("Pending")
+    composeTestRule.onNodeWithText("Volunteer").assertIsDisplayed()
   }
 
   private companion object {
@@ -313,7 +318,7 @@ class MyEventsComponentsTest {
     val BADGE_LABELS =
         mapOf(
             EventBadge.CONFIRMED to "Confirmed",
-            EventBadge.PENDING_APPROVAL to "Pending approval",
+            EventBadge.PENDING_APPROVAL to "Pending",
             EventBadge.REJECTED to "Rejected",
             EventBadge.IN_PREPARATION to "In preparation",
             EventBadge.ONGOING to "Ongoing",

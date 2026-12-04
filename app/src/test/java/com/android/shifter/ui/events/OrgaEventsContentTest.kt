@@ -64,10 +64,10 @@ class OrgaEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.SUBTITLE).assertTextEquals("Organizer View")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("arts-festival"))
-        .assertTextEquals("● In preparation")
+        .assertTextEquals("In preparation")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("food-drive"))
-        .assertTextEquals("● Ongoing")
+        .assertTextEquals("Ongoing")
   }
 
   @Test
