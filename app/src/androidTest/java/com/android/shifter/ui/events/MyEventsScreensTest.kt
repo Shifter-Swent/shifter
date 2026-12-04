@@ -107,7 +107,7 @@ class MyEventsScreensTest : TestCase() {
         composeTestRule
             .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
             .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("summer-festival")))
-        pill("summer-festival").assertTextEquals("● Rejected")
+        pill("summer-festival").assertTextEquals("Rejected")
         action("summer-festival").assertDoesNotExist()
       }
       step("Past only shows ended events") {
