@@ -3,9 +3,11 @@ package com.swent.shifter.ui.events
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -62,10 +64,10 @@ class OrgaEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.SUBTITLE).assertTextEquals("Organizer View")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("arts-festival"))
-        .assertTextEquals("● In preparation")
+        .assertTextEquals("In preparation")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("food-drive"))
-        .assertTextEquals("● Ongoing")
+        .assertTextEquals("Ongoing")
   }
 
   @Test
@@ -79,12 +81,20 @@ class OrgaEventsContentTest {
     assertEquals(past.filter { it.id == "volunteer-fair" }, opened)
   }
 
+  /** Scrolls the list to the card [id], which the taller cards with a cover may push off screen. */
+  private fun scrollToCard(id: String) {
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+        .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard(id)))
+  }
+
   @Test
   fun organizerCards_haveNoActionLink() {
     val upcoming = SampleMyEvents.organizer.filter { it.badge != EventBadge.ENDED }
     setContent(MyEventsUiState(upcoming = upcoming))
 
     upcoming.forEach {
+      scrollToCard(it.id)
       composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(it.id)).assertIsDisplayed()
       composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(it.id)).assertDoesNotExist()
     }

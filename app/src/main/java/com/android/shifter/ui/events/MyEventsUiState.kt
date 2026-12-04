@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.event.EventType
+
 /** The two tabs of a My Events screen. */
 enum class EventTab {
   UPCOMING,
@@ -38,8 +40,9 @@ enum class EventCardFooter {
  *
  * This model belongs to the UI layer and never references the domain `Event`, so the screens can be
  * built and tested independently of the repositories. Texts that come from a fixed set ([badge],
- * [footer]) are enums, so the components can read them from the string resources.
+ * [footer], [type]) are enums, so the components can read them from the string resources.
  *
+ * @property type the kind of event, which gives the card its default cover.
  * @property canChangeShifts whether the user can still change the shifts they applied for: only on
  *   a pending application to an event with shifts (#601).
  */
@@ -51,6 +54,7 @@ data class EventCardUi(
     val timeLabel: String,
     val badge: EventBadge,
     val footer: EventCardFooter,
+    val type: EventType = EventType.OTHER,
     val canChangeShifts: Boolean = false,
 )
 

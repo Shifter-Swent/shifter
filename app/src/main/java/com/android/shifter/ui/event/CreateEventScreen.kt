@@ -26,16 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
-import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Park
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -63,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,7 +75,9 @@ import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.icon
 import com.swent.shifter.ui.components.isWindowShortForACalendar
+import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
@@ -815,31 +809,6 @@ private val EventFormError.message: Int
         EventFormError.END_INVALID -> R.string.create_event_error_date_invalid
         EventFormError.START_IN_PAST -> R.string.create_event_error_start_in_past
         EventFormError.END_NOT_AFTER_START -> R.string.create_event_error_end_not_after_start
-      }
-
-@get:StringRes
-internal val EventType.label: Int
-  get() =
-      when (this) {
-        EventType.MUSIC -> R.string.event_type_music
-        EventType.MARKET -> R.string.event_type_market
-        EventType.NATURE -> R.string.event_type_nature
-        EventType.FOOD -> R.string.event_type_food
-        EventType.SPORT -> R.string.event_type_sport
-        EventType.PARTY -> R.string.event_type_party
-        EventType.OTHER -> R.string.event_type_other
-      }
-
-private val EventType.icon: ImageVector
-  get() =
-      when (this) {
-        EventType.MUSIC -> Icons.Outlined.MusicNote
-        EventType.MARKET -> Icons.Outlined.Storefront
-        EventType.NATURE -> Icons.Outlined.Park
-        EventType.FOOD -> Icons.Outlined.Restaurant
-        EventType.SPORT -> Icons.Outlined.EmojiEvents
-        EventType.PARTY -> Icons.Outlined.Celebration
-        EventType.OTHER -> Icons.Outlined.Category
       }
 
 @Preview(showBackground = true)

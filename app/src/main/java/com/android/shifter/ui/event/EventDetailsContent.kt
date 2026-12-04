@@ -45,6 +45,7 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate

@@ -3,6 +3,7 @@ package com.swent.shifter.ui.events
 
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventStatus
+import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.membership.MembershipRequestStatus.ACCEPTED
 import com.swent.shifter.model.membership.MembershipRequestStatus.PENDING
 import com.swent.shifter.model.membership.MembershipRequestStatus.REJECTED
@@ -31,6 +32,7 @@ class EventCardMapperTest {
             timeLabel = "08:00 – 14:00",
             badge = EventBadge.IN_PREPARATION,
             footer = EventCardFooter.ORGANIZER,
+            type = EventType.SPORT,
         ),
         card,
     )
@@ -110,6 +112,16 @@ class EventCardMapperTest {
         testEvent(status = EventStatus.COMPLETED).toStaffCard(ACCEPTED, manages = true, now, zone)
     assertEquals(EventBadge.ENDED, ended.badge)
     assertEquals(EventCardFooter.MANAGER, ended.footer)
+  }
+
+  @Test
+  fun cards_carryTheTypeOfTheEvent() {
+    val market = testEvent(type = EventType.MARKET)
+
+    assertEquals(EventType.MARKET, market.toOrganizerCard(now, zone).type)
+    listOf(ACCEPTED, PENDING, REJECTED).forEach {
+      assertEquals(EventType.MARKET, market.toStaffCard(it, manages = false, now, zone).type)
+    }
   }
 
   @Test
