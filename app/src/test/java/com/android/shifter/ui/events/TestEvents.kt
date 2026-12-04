@@ -13,13 +13,14 @@ internal fun testEvent(
     startAt: String = "2025-06-14T06:00:00Z",
     endAt: String = "2025-06-14T12:00:00Z",
     status: EventStatus = EventStatus.PREPARATION,
+    type: EventType = EventType.SPORT,
 ) =
     Event(
         id = id,
         organizerId = "organizer",
         title = "City Marathon",
         description = "",
-        type = EventType.SPORT,
+        type = type,
         startAt = Instant.parse(startAt),
         endAt = Instant.parse(endAt),
         location = EventLocation("Lyon, Place Bellecour"),

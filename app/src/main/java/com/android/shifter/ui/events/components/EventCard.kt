@@ -44,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.model.event.EventType
+import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import com.swent.shifter.ui.components.refreshAction
@@ -63,7 +65,8 @@ enum class EventCardActionType {
 data class EventCardAction(val type: EventCardActionType, val onClick: () -> Unit)
 
 /**
- * One event of a My Events list. The [action] link is hidden when it is null.
+ * One event of a My Events list: the default [EventCover] of its type on top, then its labels. The
+ * [action] link is hidden when it is null.
  *
  * @param onOpen what tapping the card does, or null for a card that cannot be opened. The [action]
  *   link keeps its own click, so withdrawing from an event does not open it. The tap is a gesture
@@ -87,7 +90,6 @@ fun EventCard(
   val latestOnOpen by rememberUpdatedState(onOpen)
   val presses = remember { MutableInteractionSource() }
   Column(
-      verticalArrangement = Arrangement.spacedBy(10.dp),
       modifier =
           modifier
               .fillMaxWidth()
@@ -99,8 +101,29 @@ fun EventCard(
                   if (onOpen == null) Modifier
                   else Modifier.openedBy(presses) { latestOnOpen?.invoke() }.refreshAction()
               )
-              .padding(16.dp)
               .testTag(MyEventsTestTags.eventCard(card.id)),
+  ) {
+    EventCover(
+        type = card.type,
+        pillModifier = Modifier.testTag(MyEventsTestTags.coverType(card.id)),
+        modifier =
+            Modifier.fillMaxWidth().height(120.dp).testTag(MyEventsTestTags.eventCover(card.id)),
+    )
+    EventCardBody(card, action, onChangeShifts)
+  }
+}
+
+/** The labels of the card under its cover, and its action link and button. */
+@Composable
+private fun EventCardBody(
+    card: EventCardUi,
+    action: EventCardAction?,
+    onChangeShifts: (() -> Unit)?,
+) {
+  val colors = MaterialTheme.colorScheme
+  Column(
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.padding(16.dp),
   ) {
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,6 +334,7 @@ private fun EventCardPreview() {
                 timeLabel = "08:00 – 14:00",
                 badge = EventBadge.CONFIRMED,
                 footer = EventCardFooter.VOLUNTEER,
+                type = EventType.SPORT,
             ),
         action = EventCardAction(EventCardActionType.WITHDRAW) {},
     )
