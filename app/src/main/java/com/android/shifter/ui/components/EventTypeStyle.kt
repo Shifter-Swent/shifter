@@ -65,7 +65,7 @@ private fun darkColors(type: EventType): EventTypeColors =
       EventType.FOOD -> EventTypeColors(Color(0xFF3A201F), Color(0xFFF07A6A), darkInk)
       EventType.SPORT -> EventTypeColors(Color(0xFF10303A), Color(0xFF38C2D9), darkInk)
       EventType.PARTY -> EventTypeColors(Color(0xFF2E1F3D), Color(0xFFB78AF0), darkInk)
-      EventType.OTHER -> EventTypeColors(Color(0xFF1C2A3A), Color(0xFF95A4BB), darkInk)
+      EventType.OTHER -> EventTypeColors(Color(0xFF283A52), Color(0xFF95A4BB), darkInk)
     }
 
 private fun lightColors(type: EventType): EventTypeColors =
@@ -76,7 +76,7 @@ private fun lightColors(type: EventType): EventTypeColors =
       EventType.FOOD -> EventTypeColors(Color(0xFFFCE4E1), Color(0xFFB5402F), white)
       EventType.SPORT -> EventTypeColors(Color(0xFFD9F3F7), Color(0xFF0F7570), white)
       EventType.PARTY -> EventTypeColors(Color(0xFFEEE4FB), Color(0xFF7246BF), white)
-      EventType.OTHER -> EventTypeColors(Color(0xFFE6ECF3), Color(0xFF4F5F75), white)
+      EventType.OTHER -> EventTypeColors(Color(0xFFD3DCE7), Color(0xFF4F5F75), white)
     }
 
 /** The cover colors of the type in the current theme. */
