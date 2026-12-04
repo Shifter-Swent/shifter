@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasContentDescription
@@ -27,8 +26,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.swent.shifter.model.report.ReportReason
-import com.swent.shifter.model.report.ReportRules
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -51,9 +48,6 @@ class TeamChatContentTest {
   private val opened = mutableListOf<String>()
   private var dismissals = 0
   private var askedToReport = 0
-  private val reasonsChosen = mutableListOf<ReportReason>()
-  private val detailsTyped = mutableListOf<String>()
-  private var reportsSent = 0
   private var askedToBlock = 0
   private var blocks = 0
   private val unblocked = mutableListOf<String>()
@@ -78,9 +72,6 @@ class TeamChatContentTest {
                     onOpen = { opened += it },
                     onDismiss = { dismissals++ },
                     onAskToReport = { askedToReport++ },
-                    onReportReasonChange = { reasonsChosen += it },
-                    onReportDetailsChange = { detailsTyped += it },
-                    onSendReport = { reportsSent++ },
                     onAskToBlock = { askedToBlock++ },
                     onBlock = { blocks++ },
                     onUnblock = { unblocked += it },
@@ -580,62 +571,6 @@ class TeamChatContentTest {
     tag(MessageActionsTestTags.REPORT).performClick()
 
     assertEquals(1, askedToReport)
-  }
-
-  @Test
-  fun reportDialog_withoutAReason_cannotBeSent_untilOneIsChosen() {
-    showWith(MessageAction.Report(FROM_ALICE))
-
-    composeTestRule.onNodeWithText("Report this message").assertIsDisplayed()
-    composeTestRule
-        .onNodeWithText(
-            "The organizer of Summer Festival reviews it. Alice isn't told who reported it."
-        )
-        .assertExists()
-    tag(ReportDialogTestTags.SEND).assertIsNotEnabled()
-    tag(ReportDialogTestTags.reason(ReportReason.SPAM)).performClick()
-
-    assertEquals(listOf(ReportReason.SPAM), reasonsChosen)
-  }
-
-  @Test
-  fun reportDialog_withAReason_sendsTheDetailsTyped() {
-    showWith(MessageAction.Report(FROM_ALICE, ReportReason.SPAM))
-
-    tag(ReportDialogTestTags.reason(ReportReason.SPAM)).assertIsSelected()
-    tag(ReportDialogTestTags.ERROR).assertDoesNotExist()
-    tag(ReportDialogTestTags.DETAILS).performTextInput("Ads")
-    tag(ReportDialogTestTags.SEND).assertIsEnabled().performClick()
-
-    assertEquals(listOf("Ads"), detailsTyped)
-    assertEquals(1, reportsSent)
-  }
-
-  @Test
-  fun reportDialog_withDetailsTooLong_countsThemAndCannotBeSent() {
-    // Words, not one long word, which Robolectric takes minutes to break into lines.
-    val tooLong = "a ".repeat(ReportRules.MAX_DETAILS_LENGTH / 2 + 1).trim()
-    showWith(MessageAction.Report(FROM_ALICE, ReportReason.OTHER, tooLong))
-
-    composeTestRule.onNodeWithText("501/500").assertExists()
-    tag(ReportDialogTestTags.SEND).assertIsNotEnabled()
-  }
-
-  @Test
-  fun reportDialog_afterAFailure_showsTheError() {
-    showWith(MessageAction.Report(FROM_ALICE, ReportReason.SPAM, failed = true))
-
-    tag(ReportDialogTestTags.ERROR).assertExists()
-  }
-
-  @Test
-  fun reportDialog_cancel_dismissesIt() {
-    showWith(MessageAction.Report(FROM_ALICE, ReportReason.SPAM))
-
-    tag(ReportDialogTestTags.CANCEL).performClick()
-
-    assertEquals(1, dismissals)
-    assertEquals(0, reportsSent)
   }
 
   @Test
