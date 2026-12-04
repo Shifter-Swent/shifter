@@ -92,10 +92,10 @@ class EventDayEndToEndTest {
     app.launchApp(location)
 
     // ── 1. The organizer creates an event starting soon and its team, and gets the join code ──
-    // Soon, as the check-in opens shortly before a mission starts; a minute is the form's
-    // precision.
-    val start =
-        LocalDateTime.now(ZoneId.systemDefault()).plusMinutes(10).truncatedTo(ChronoUnit.MINUTES)
+    // Soon, as the check-in opens shortly before a mission starts: in 10 to 14 minutes, on a
+    // fifth minute, as the time picker's dial only offers those.
+    val soon = LocalDateTime.now(ZoneId.systemDefault()).plusMinutes(10)
+    val start = soon.truncatedTo(ChronoUnit.MINUTES).plusMinutes((5 - soon.minute % 5) % 5L)
     val organizerId = app.signInAs(organizer, chooses = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.CREATE_EVENT_BUTTON)
     app.fillAndSubmitEventForm("Paléo Festival", start = start, end = start.plusDays(1))

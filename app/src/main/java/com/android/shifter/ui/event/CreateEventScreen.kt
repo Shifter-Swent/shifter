@@ -6,6 +6,7 @@ package com.swent.shifter.ui.event
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -42,7 +41,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -62,16 +60,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -123,8 +120,6 @@ object CreateEventScreenTestTags {
   fun typeChip(type: EventType) = "CreateEventTypeChip_${type.name}"
 
   fun error(field: EventFormField) = "CreateEventError_${field.name}"
-
-  fun pickerButton(field: EventFormField) = "CreateEventPicker_${field.name}"
 }
 
 /**
@@ -486,7 +481,10 @@ private fun ActivityPeriod(
   }
 }
 
-/** A start or end date typed as "DD/MM/YYYY HH:MM", shown as a highlighted card. */
+/**
+ * A start or end date, shown as a highlighted card that opens the pickers when tapped. It cannot be
+ * typed, like the fields of the mission form, so it only ever holds a date the pickers wrote.
+ */
 @Composable
 private fun DateCard(
     value: String,
@@ -497,16 +495,12 @@ private fun DateCard(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+  var open by rememberSaveable { mutableStateOf(false) }
   val fieldError = state.errorFor(field)
   val labelText = stringResource(label)
   val errorText = fieldError?.let { stringResource(it.message) }
   val colorScheme = MaterialTheme.colorScheme
   val shape = MaterialTheme.shapes.medium
-  val textStyle =
-      MaterialTheme.typography.bodyMedium.copy(
-          color = colorScheme.onSurface,
-          fontWeight = FontWeight.SemiBold,
-      )
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Column(
         modifier =
@@ -518,56 +512,57 @@ private fun DateCard(
                     if (fieldError != null) colorScheme.error else colorScheme.primary,
                     shape,
                 )
-                .padding(12.dp),
+                .clickable(
+                    enabled = !state.isSaving,
+                    onClickLabel = stringResource(R.string.create_event_pick_date_time, labelText),
+                    role = Role.Button,
+                ) {
+                  open = true
+                }
+                .padding(12.dp)
+                .testTag(testTag)
+                .semantics {
+                  contentDescription = labelText
+                  if (errorText != null) error(errorText)
+                },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      // The picker sits on the label row, so the value field keeps the card's full width and the
-      // whole "dd/MM/yyyy HH:mm" stays visible in the narrow two-column layout.
       Row(verticalAlignment = Alignment.CenterVertically) {
+        // The card already gives the label to TalkBack, so the card's text is only its value.
         Text(
             text = labelText,
             style = MaterialTheme.typography.labelSmall,
             color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).clearAndSetSemantics {},
         )
-        DateTimePickerButton(
-            value = value,
-            onValueChange = onValueChange,
-            label = labelText,
-            enabled = !state.isSaving,
-            testTag = CreateEventScreenTestTags.pickerButton(field),
+        Icon(
+            imageVector = Icons.Filled.DateRange,
+            contentDescription = null,
         )
       }
-      BasicTextField(
-          value = value,
-          onValueChange = onValueChange,
-          enabled = !state.isSaving,
-          singleLine = true,
-          textStyle = textStyle,
-          cursorBrush = SolidColor(colorScheme.primary),
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-          // Unlike OutlinedTextField, BasicTextField does not expose its label or error to
-          // TalkBack.
-          modifier =
-              Modifier.fillMaxWidth().testTag(testTag).semantics {
-                contentDescription = labelText
-                if (errorText != null) error(errorText)
-              },
-          decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.CenterStart) {
-              if (value.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.create_event_date_time_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.shifterColors.mutedText,
-                    maxLines = 1,
-                )
-              }
-              innerTextField()
-            }
-          },
-      )
+      if (value.isEmpty()) {
+        Text(
+            text = stringResource(R.string.create_event_date_time_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.shifterColors.mutedText,
+            maxLines = 1,
+        )
+      } else {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+      }
     }
+    DateTimePickerDialogs(
+        value = value,
+        onValueChange = onValueChange,
+        open = open,
+        onClose = { open = false },
+    )
     if (errorText != null) {
       Text(
           text = errorText,
@@ -580,47 +575,32 @@ private fun DateCard(
 }
 
 /**
- * A calendar button that picks a date with a Material3 [DatePicker], then a time with a
- * [TimePicker], and writes the result back through [onValueChange] in [EVENT_DATE_TIME_FORMATTER],
- * the format the form's text fields use. It is the picker counterpart of the manual [DateCard] text
- * field, so both ways of entering the value stay available.
+ * The dialogs of a [DateCard]: while [open], a Material3 [DatePicker], then a [TimePicker] once a
+ * day is confirmed. They write the result back through [onValueChange] in
+ * [EVENT_DATE_TIME_FORMATTER], the format the card shows.
  *
- * The existing [value] is preselected when it parses, read as strictly as the ViewModel reads it: a
- * typed `31/02/2027 10:00` preselects nothing rather than the 28th, so confirming twice can never
- * write a day the organizer did not choose. The date dialog's OK is disabled while no day is
- * selected, which also happens when the typed year is outside the picker's range, so the time
- * dialog only ever opens with a day to write. Cancelling or dismissing either dialog leaves [value]
- * untouched and forgets the day picked, so a later interaction starts over from the date. The date
- * is read and written in UTC midnight millis, the representation Material3 uses, so the chosen day
- * never shifts with the device's zone.
+ * The existing [value] is preselected when it parses, read as strictly as the ViewModel reads it,
+ * so confirming twice can never write a day the organizer did not choose. The date dialog's OK is
+ * disabled while no day is selected, which happens when the year is outside the picker's range, so
+ * the time dialog only ever opens with a day to write. Cancelling or dismissing either dialog
+ * leaves [value] untouched and forgets the day picked, so a later tap starts over from the date.
+ * The date is read and written in UTC midnight millis, the representation Material3 uses, so the
+ * chosen day never shifts with the device's zone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateTimePickerButton(
+private fun DateTimePickerDialogs(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
-    enabled: Boolean,
-    testTag: String,
+    open: Boolean,
+    onClose: () -> Unit,
 ) {
-  var showDate by rememberSaveable { mutableStateOf(false) }
   // The day confirmed in the date dialog, which is what opens the time dialog: that one is open
   // exactly while there is a day to write, and both survive a configuration change as an epoch day.
   var pickedEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
   val existing = remember(value) { parseEventDateTime(value) }
 
-  IconButton(
-      onClick = { showDate = true },
-      enabled = enabled,
-      modifier = Modifier.testTag(testTag),
-  ) {
-    Icon(
-        imageVector = Icons.Filled.DateRange,
-        contentDescription = stringResource(R.string.create_event_pick_date_time, label),
-    )
-  }
-
-  if (showDate) {
+  if (open) {
     val initialDay = existing?.toLocalDate() ?: LocalDate.now()
     // A day outside the picker's year range is not preselected: the dialog opens with no selection.
     val pickerState =
@@ -630,14 +610,14 @@ private fun DateTimePickerButton(
     val calendarScroll = rememberScrollState()
     val shortWindow = isWindowShortForACalendar()
     DatePickerDialog(
-        onDismissRequest = { showDate = false },
+        onDismissRequest = onClose,
         confirmButton = {
           TextButton(
               onClick = {
                 pickerState.selectedDateMillis?.let {
                   pickedEpochDay = it.toPickerDate().toEpochDay()
                 }
-                showDate = false
+                onClose()
               },
               // Nothing to confirm without a day: the time dialog would have nothing to write.
               enabled = pickerState.selectedDateMillis != null,
@@ -647,9 +627,7 @@ private fun DateTimePickerButton(
           }
         },
         dismissButton = {
-          TextButton(onClick = { showDate = false }) {
-            Text(stringResource(R.string.dialog_cancel))
-          }
+          TextButton(onClick = onClose) { Text(stringResource(R.string.dialog_cancel)) }
         },
     ) {
       DatePicker(

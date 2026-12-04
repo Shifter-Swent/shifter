@@ -58,8 +58,8 @@ enum class EventFormError(val field: EventFormField) {
 /**
  * State of the event creation screen.
  *
- * The dates are kept as the raw text the organizer typed, so a half-typed date is not lost; they
- * are only parsed when the form is validated.
+ * The dates are kept as the text the date cards show, written by the pickers in
+ * [EVENT_DATE_TIME_FORMATTER]; they are only parsed when the form is validated.
  *
  * @property errors the current validation errors. Empty until the organizer first tries to submit,
  *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
