@@ -6,12 +6,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
+import com.swent.shifter.model.report.ReportReason
+import com.swent.shifter.model.report.ReportRepository
+import com.swent.shifter.model.report.ReportRules
+import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
@@ -83,6 +88,28 @@ sealed interface MessageAction {
    */
   data class ConfirmBlock(override val message: ChatMessageItem, val failed: Boolean = false) :
       MessageAction
+
+  /**
+   * The report of [message] being written.
+   *
+   * @property reason why it is reported, or null until the user chooses.
+   * @property details what the user adds, as typed.
+   * @property failed whether the report could not be recorded; the dialog stays, with the error.
+   */
+  data class Report(
+      override val message: ChatMessageItem,
+      val reason: ReportReason? = null,
+      val details: String = "",
+      val failed: Boolean = false,
+  ) : MessageAction {
+    /** Whether the details are short enough to be sent, once trimmed. */
+    val detailsFit: Boolean
+      get() = details.trim().length <= ReportRules.MAX_DETAILS_LENGTH
+
+    /** Whether the report can be sent: a reason is chosen and the details fit. */
+    val canSend: Boolean
+      get() = reason != null && detailsFit
+  }
 }
 
 /** What the channel tells the user once, in a Snackbar, until it is shown. */
@@ -95,6 +122,12 @@ sealed interface ChatNotice {
 
   /** The block of someone could not be undone, so their messages stay hidden. */
   data class UnblockFailed(override val name: String?) : ChatNotice
+
+  /** The message [messageId] is reported, for the event's organizer to review. */
+  data class ReportSent(val messageId: String) : ChatNotice {
+    override val name: String?
+      get() = null
+  }
 }
 
 /**
@@ -155,7 +188,8 @@ data class TeamChatUiState(
  * announcement is never posted as a normal message without the user seeing it.
  *
  * The messages of the people the user blocked are hidden, announcements included. A long press on
- * someone else's message opens its actions, from which the user blocks its sender.
+ * someone else's message opens its actions, from which the user reports it or blocks its sender. A
+ * report is recorded on the phone at once, offline too, and reaches the organizer once online.
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
@@ -168,6 +202,7 @@ class TeamChatViewModel(
     private val userRepository: UserRepository,
     private val teamRepository: TeamRepository,
     private val blockRepository: BlockRepository,
+    private val reportRepository: ReportRepository,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
 
@@ -299,6 +334,47 @@ class TeamChatViewModel(
       _uiState.update {
         it.copy(action = null, notice = ChatNotice.Blocked(sender.senderId, sender.senderName))
       }
+    }
+  }
+
+  /** Asks the user why they report the message whose actions are open. */
+  fun askToReport() {
+    val menu = _uiState.value.action as? MessageAction.Menu ?: return
+    _uiState.update { it.copy(action = MessageAction.Report(menu.message)) }
+  }
+
+  /** Chooses why the message is reported. */
+  fun onReportReasonChange(reason: ReportReason) {
+    updateReport { it.copy(reason = reason) }
+  }
+
+  /** Changes the details the user adds to the report. */
+  fun onReportDetailsChange(details: String) {
+    updateReport { it.copy(details = details) }
+  }
+
+  /** Changes the report being written with [change], which clears its error. */
+  private fun updateReport(change: (MessageAction.Report) -> MessageAction.Report) {
+    _uiState.update { state ->
+      val report = state.action as? MessageAction.Report ?: return@update state
+      state.copy(action = change(report).copy(failed = false))
+    }
+  }
+
+  /**
+   * Sends the report being written, if it [can be sent][MessageAction.Report.canSend], with the
+   * message as the channel stores it, which the backend checks. It is recorded on the phone without
+   * waiting for the backend, so offline too the user is told at once, and the message stays. When
+   * it cannot be recorded, the dialog stays, with the error.
+   */
+  fun sendReport() {
+    val report = _uiState.value.action as? MessageAction.Report ?: return
+    val reason = report.reason ?: return
+    val message = received.firstOrNull { it.id == report.message.id }
+    if (!report.detailsFit || message == null) return
+    launchAsMe(onFailure = { it.copy(action = report.copy(failed = true)) }) {
+      reportRepository.report(ReportSubject.Message(channel, message), reason, report.details)
+      _uiState.update { it.copy(action = null, notice = ChatNotice.ReportSent(message.id)) }
     }
   }
 
@@ -518,20 +594,18 @@ class TeamChatViewModel(
     fun factory(
         channel: ChatChannelId,
         asOrganizer: Boolean,
-        chatRepository: ChatRepository,
-        userRepository: UserRepository,
-        teamRepository: TeamRepository,
-        blockRepository: BlockRepository,
+        repositories: RepositoryProvider,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         TeamChatViewModel(
             channel,
             asOrganizer,
-            chatRepository,
-            userRepository,
-            teamRepository,
-            blockRepository,
+            repositories.chatRepository,
+            repositories.userRepository,
+            repositories.teamRepository,
+            repositories.blockRepository,
+            repositories.reportRepository,
             currentUserId,
         )
       }

@@ -36,6 +36,23 @@
     <string name="chat_announcement_placeholder">Write an announcement</string>
     <string name="chat_announcement_refused">Your announcement could not be sent here. Your message was kept.</string>
     <string name="chat_message_actions">show the actions</string>
+    <string name="chat_report_message">Report message</string>
+    <string name="chat_report_message_explanation">Only the organizer sees it.</string>
+    <string name="chat_report_title">Report this message</string>
+    <string name="chat_report_question">Why are you reporting it?</string>
+    <string name="chat_report_reason_harassment">Harassment or bullying</string>
+    <string name="chat_report_reason_hate_speech">Hate speech</string>
+    <string name="chat_report_reason_spam">Spam or scam</string>
+    <string name="chat_report_reason_illegal">Illegal or dangerous content</string>
+    <string name="chat_report_reason_other">Something else</string>
+    <string name="chat_report_details">Add details (optional)</string>
+    <!-- Shown once the details are too long: %1$d characters typed, %2$d at most. -->
+    <string name="chat_report_details_count">%1$d/%2$d</string>
+    <string name="chat_report_footnote">Only the organizer of %1$s sees your report.</string>
+    <string name="chat_report_send">Send report</string>
+    <string name="chat_report_failed">The report could not be sent. Try again.</string>
+    <!-- Also shown offline: the report is kept on the phone and sent once back online. -->
+    <string name="chat_report_sent">Thanks for your report. The organizer will review it.</string>
     <string name="chat_block_sender">Block %1$s</string>
     <string name="chat_block_sender_explanation">Hide their messages in every channel. They aren\'t told.</string>
     <string name="chat_block_confirm_title">Block %1$s?</string>

@@ -47,6 +47,7 @@ class TeamChatContentTest {
   private val announcementChanges = mutableListOf<Boolean>()
   private val opened = mutableListOf<String>()
   private var dismissals = 0
+  private var askedToReport = 0
   private var askedToBlock = 0
   private var blocks = 0
   private val unblocked = mutableListOf<String>()
@@ -65,10 +66,12 @@ class TeamChatContentTest {
             onSend = { sends++ },
             onRetry = { retries++ },
             onAnnouncementChange = { announcementChanges += it },
+            eventName = "Summer Festival",
             actions =
                 MessageActionCallbacks(
                     onOpen = { opened += it },
                     onDismiss = { dismissals++ },
+                    onAskToReport = { askedToReport++ },
                     onAskToBlock = { askedToBlock++ },
                     onBlock = { blocks++ },
                     onUnblock = { unblocked += it },
@@ -558,6 +561,26 @@ class TeamChatContentTest {
         AT,
         isMine = false,
     )
+  }
+
+  @Test
+  fun actions_report_asksWhy() {
+    showWith(MessageAction.Menu(FROM_ALICE))
+
+    composeTestRule.onNodeWithText("Only the organizer sees it.").assertExists()
+    tag(MessageActionsTestTags.REPORT).performClick()
+
+    assertEquals(1, askedToReport)
+  }
+
+  @Test
+  fun reportSentNotice_thanksTheUser() {
+    showWith(notice = ChatNotice.ReportSent(FROM_ALICE.id))
+
+    composeTestRule
+        .onNodeWithText("Thanks for your report. The organizer will review it.")
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Undo").assertDoesNotExist()
   }
 
   private companion object {

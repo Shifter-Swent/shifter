@@ -9,6 +9,11 @@ import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
 import com.swent.shifter.model.chat.FakeChatRepository
+import com.swent.shifter.model.report.FakeReportRepository
+import com.swent.shifter.model.report.ReportReason
+import com.swent.shifter.model.report.ReportRepositoryException
+import com.swent.shifter.model.report.ReportRules
+import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -43,8 +48,26 @@ class TeamChatViewModelTest {
 
   private val blocks = FakeBlockRepository()
 
+  private val reports = FakeReportRepository(currentUserId = ME)
+
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
-      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks) { ME }
+      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks, reports) { ME }
+
+  /** Opens the actions on [messageId], then its report, with [reason] chosen and [details]. */
+  private fun TeamChatViewModel.writeReport(
+      messageId: String,
+      reason: ReportReason?,
+      details: String = "",
+  ) {
+    openActions(messageId)
+    askToReport()
+    reason?.let(::onReportReasonChange)
+    onReportDetailsChange(details)
+  }
+
+  /** The report being written, which the test expects open. */
+  private val TeamChatViewModel.report: MessageAction.Report
+    get() = uiState.value.action as MessageAction.Report
 
   /** Opens the actions on [messageId], then confirms blocking its sender. */
   private fun TeamChatViewModel.blockSenderOf(messageId: String) {
@@ -846,6 +869,91 @@ class TeamChatViewModelTest {
 
     viewModel.onNoticeShown(checkNotNull(viewModel.uiState.value.notice))
     assertNull(viewModel.uiState.value.notice)
+  }
+
+  @Test
+  fun sendReport_recordsTheMessageAsStored_andThanksTheUser() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.writeReport("1", ReportReason.HARASSMENT, "  Rude to the volunteers  ")
+    viewModel.sendReport()
+
+    val report = reports.openReports(EVENT).first().single()
+    assertEquals(ReportSubject.Message(CHANNEL, "1", OTHER, "Hello", SENT_AT), report.subject)
+    assertEquals(ME, report.reporterId)
+    assertEquals(ReportReason.HARASSMENT, report.reason)
+    assertEquals("Rude to the volunteers", report.details)
+    val state = viewModel.uiState.value
+    assertNull(state.action)
+    assertEquals(ChatNotice.ReportSent("1"), state.notice)
+    // A report hides nothing: the organizer decides.
+    assertEquals(listOf("Hello"), state.messages.map { it.text })
+  }
+
+  @Test
+  fun sendReport_ofAnAnnouncementWithoutDetails_recordsItInItsChannel() = runTest {
+    val general = ChatChannelId.General(EVENT)
+    receive("1", OTHER, "Gates open at 9:00", announcement = true, channel = general)
+    val viewModel = viewModel(general)
+
+    viewModel.writeReport("1", ReportReason.SPAM, details = "   ")
+    viewModel.sendReport()
+
+    val report = reports.openReports(EVENT).first().single()
+    assertEquals(general, (report.subject as ReportSubject.Message).channel)
+    assertNull(report.details)
+  }
+
+  @Test
+  fun sendReport_withoutAReason_sendsNothing() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.writeReport("1", reason = null, details = "Rude")
+    viewModel.sendReport()
+
+    assertFalse(viewModel.report.canSend)
+    assertTrue(reports.openReports(EVENT).first().isEmpty())
+  }
+
+  @Test
+  fun sendReport_withDetailsTooLong_sendsNothing_untilTheyFit() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    val longest = "a".repeat(ReportRules.MAX_DETAILS_LENGTH)
+
+    viewModel.writeReport("1", ReportReason.OTHER, longest + "a")
+    viewModel.sendReport()
+
+    assertFalse(viewModel.report.canSend)
+    assertTrue(reports.openReports(EVENT).first().isEmpty())
+
+    // Spaces around them are trimmed, so the longest details fit with them.
+    viewModel.onReportDetailsChange(" $longest ")
+    viewModel.sendReport()
+
+    assertEquals(longest, reports.openReports(EVENT).first().single().details)
+  }
+
+  @Test
+  fun sendReport_whenItFails_keepsTheDialogWithTheError_untilTheReportChanges() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.writeReport("1", ReportReason.SPAM, "Ads")
+    viewModel.sendReport()
+
+    assertEquals(
+        MessageAction.Report(viewModel.report.message, ReportReason.SPAM, "Ads", failed = true),
+        viewModel.uiState.value.action,
+    )
+    assertNull(viewModel.uiState.value.notice)
+
+    viewModel.onReportReasonChange(ReportReason.OTHER)
+
+    assertFalse(viewModel.report.failed)
   }
 
   private fun team(managerId: String?) =
