@@ -52,9 +52,9 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 **Event day** (GPS)
 - Volunteers: their Planning, one day at a time, with a card for what they do now and next.
 - GPS check-in: from 15 minutes before a mission, a volunteer is checked in when the app has them
-  within 50 m of its place, with an accuracy of 30 m or better. Offline, it waits for the connection
-  and checks the volunteer in once back; a check-in already sent is confirmed later, and the
-  volunteer is told.
+  within 50 m of its place, with an accuracy of 30 m or better. Offline, the check-in is kept on the
+  phone, as long as its missions were loaded before, and sent once the connection is back; the
+  volunteer is told once it is confirmed.
 - Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
   the attendance of each mission.
 - Live map: the missions and the venue, and one's own position. While the event runs and the app
@@ -130,9 +130,9 @@ Key components:
 
 ## Getting started
 
-**Requirements**: Android Studio (recent), JDK 17 or newer (the CI uses 21), Node.js 20 or newer
-(for the Firebase emulators), an Android emulator with Google APIs or a phone (Android 9, API 28,
-or newer; the CI tests on API 36).
+**Requirements**: Android Studio (recent), JDK 21 (the code targets Java 17, but the Firebase
+emulators need 21, as on the CI), Node.js 20 or newer (for the Firebase emulators), an Android
+emulator with Google APIs or a phone (Android 9, API 28, or newer; the CI tests on API 36).
 
 1. Clone the repository. `app/google-services.json` is committed: the app talks to the team's
    Firebase project.
@@ -153,7 +153,7 @@ or newer; the CI tests on API 36).
 ./gradlew ktfmtFormat                          # fix the formatting
 
 # Instrumented tests: Compose screens, navigation, repositories and the end-to-end tests
-npx firebase-tools emulators:start --only auth,firestore   # in another terminal
+npx firebase-tools@15 emulators:start --only auth,firestore   # in another terminal, as the CI
 ./gradlew connectedDebugAndroidTest            # with an Android emulator running
 ```
 
@@ -184,9 +184,10 @@ short:
   imperative, 50 characters at most; a body in two paragraphs, `What:` and `Why:`, when the subject
   is not enough.
 - **Pull requests**: one bounded change, titled like its main commit, filled from
-  `.github/pull_request_template.md`: what it does, its design choices, what it leaves out, a
-  video for any UI change, the Definition of Done checked, and the AI used, if any. Every new piece
-  of code comes with its tests; a changed screen updates its Figma frames.
+  `.github/pull_request_template.md`: what it does, its design choices, what it leaves out,
+  screenshots for any UI change (or a short video when it helps), the Definition of Done checked,
+  and the AI used, if any. Every new piece of code comes with its tests; a changed screen updates
+  its Figma frames.
 - **Review**: at least one approval on the version that is merged. Merged with a merge commit; the
   branch is then deleted.
 - **AI agents** follow `AGENTS.md`: the MVVM boundaries, the strings in `strings_<feature>.xml`,
