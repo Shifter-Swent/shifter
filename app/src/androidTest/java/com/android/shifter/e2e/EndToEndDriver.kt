@@ -39,6 +39,7 @@ import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
+import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
@@ -50,7 +51,6 @@ import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 
@@ -179,7 +179,8 @@ class EndToEndDriver(
 
   /**
    * Fills every field of the event creation form with valid values, the event lasting from [start]
-   * to [end], and submits it.
+   * to [end], and submits it. Both fall on a fifth minute, the only ones the time picker's dial
+   * offers (see [pickEventDateTime]).
    */
   fun fillAndSubmitEventForm(title: String, start: LocalDateTime, end: LocalDateTime) {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
@@ -187,8 +188,8 @@ class EndToEndDriver(
     field(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
     field(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performClick()
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
-    field(CreateEventScreenTestTags.START_FIELD).performTextInput(start.format(EVENT_TIME))
-    field(CreateEventScreenTestTags.END_FIELD).performTextInput(end.format(EVENT_TIME))
+    composeTestRule.pickEventDateTime(CreateEventScreenTestTags.START_FIELD, start)
+    composeTestRule.pickEventDateTime(CreateEventScreenTestTags.END_FIELD, end)
     field(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
   }
 
@@ -357,8 +358,5 @@ class EndToEndDriver(
   companion object {
     const val TIMEOUT_MILLIS = 20_000L
     private const val MAX_BACK_PRESSES = 4
-
-    /** How the event form reads its start and end. */
-    private val EVENT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
   }
 }
