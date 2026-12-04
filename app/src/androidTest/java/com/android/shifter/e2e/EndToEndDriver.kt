@@ -34,9 +34,11 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.mission.MissionLocation
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
+import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
@@ -44,12 +46,17 @@ import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.navigation.ShifterNavHost
+import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
+import com.swent.shifter.ui.schedule.AutoScheduleTestTags
 import com.swent.shifter.ui.settings.SettingsScreenTestTags
+import com.swent.shifter.ui.shifts.ShiftsScreenTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -212,10 +219,40 @@ class EndToEndDriver(
   }
 
   /**
-   * From the volunteer events, finds the event titled [eventTitle] by [joinCode] and applies to the
-   * team [teamId].
+   * From the organizer's Overview of [eventId], which has no slot open yet, opens the slots of
+   * [day] starting at [hours] on the Shifts screen, then comes back to the Overview. Each tap is
+   * saved at once, so the next one waits for Firestore to hold it. Returns the ids of the shifts
+   * opened, registered for cleanup before the event.
    */
-  fun applyWithCode(joinCode: String, eventTitle: String, teamId: String) {
+  fun openShifts(eventId: String, day: LocalDate, hours: List<Int>): List<String> {
+    click(OrganizerOverviewScreenTestTags.SHIFTS_BUTTON)
+    // Without a slot open, the screen offers its one action to open the first ones.
+    waitForNode(ShiftsScreenTestTags.EMPTY)
+    click(ShiftsScreenTestTags.EDIT)
+    val ids = hours.map { slotOf(day, it, ZoneId.systemDefault()).shiftId }
+    hours.forEachIndexed { index, hour ->
+      click(ShiftGridTestTags.slot(day, hour))
+      composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+        runBlocking { repositories.shiftRepository.getShifts(eventId) }.map { it.id }.toSet() ==
+            ids.take(index + 1).toSet()
+      }
+    }
+    ids.forEach { createdPaths.add(0, "events/$eventId/shifts/$it") }
+    click(ShiftsScreenTestTags.DONE)
+    backTo(OrganizerOverviewScreenTestTags.SCREEN)
+    return ids
+  }
+
+  /**
+   * From the volunteer events, finds the event titled [eventTitle] by [joinCode] and applies to the
+   * team [teamId], picking the open slots of [shifts], each a day and the hour its slot starts at.
+   */
+  fun applyWithCode(
+      joinCode: String,
+      eventTitle: String,
+      teamId: String,
+      shifts: List<Pair<LocalDate, Int>> = emptyList(),
+  ) {
     click(MyEventsTestTags.SCAN_QR_BUTTON)
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
@@ -229,6 +266,13 @@ class EndToEndDriver(
         .onNodeWithTag(JoinEventScreenTestTags.teamOption(teamId))
         .performScrollTo()
         .performClick()
+    shifts.forEach { (day, hour) ->
+      val slot = ShiftGridTestTags.slot(day, hour)
+      waitForNode(slot)
+      // The grid scrolls with the screen; its cells scroll sideways, within the grid.
+      composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).performScrollTo()
+      composeTestRule.onNodeWithTag(slot).performClick()
+    }
     // The button stays pinned under the event, out of the scrolling part.
     click(JoinEventScreenTestTags.APPLY_BUTTON)
     // Once sent, the app goes back to the events list, which confirms the request.
@@ -287,6 +331,27 @@ class EndToEndDriver(
         .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
         .performScrollTo()
         .performClick()
+  }
+
+  /**
+   * From the organizer's Overview, generates the schedule, checks that it proposes [proposedName]
+   * first for [missionId], accepts it, and waits for the Overview again.
+   */
+  fun generateAndAcceptSchedule(missionId: String, proposedName: String) {
+    waitForNode(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
+    composeTestRule
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
+        .performScrollTo()
+        .performClick()
+    val proposed = AutoScheduleTestTags.proposedChip(missionId, 0)
+    waitForNode(proposed)
+    // The chip merges the name into itself.
+    composeTestRule.onNodeWithTag(proposed).assertTextContains(proposedName, substring = true)
+    click(AutoScheduleTestTags.ACCEPT)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithTag(AutoScheduleTestTags.SCREEN).fetchSemanticsNodes().isEmpty()
+    }
+    waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
   }
 
   /** The text of an event card's status pill, as the screen formats [label]. */
