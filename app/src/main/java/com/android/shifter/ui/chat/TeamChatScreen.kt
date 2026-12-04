@@ -60,11 +60,13 @@ object TeamChatTestTags {
  *
  * @param channelName the name of the channel, as its bar shows it, quoted with a message whose
  *   actions are open.
+ * @param eventName the name of the event, whose organizer reviews the reports.
  */
 @Composable
 fun TeamChatScreen(
     viewModel: TeamChatViewModel,
     channelName: String,
+    eventName: String,
     modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsState()
@@ -74,11 +76,16 @@ fun TeamChatScreen(
       onSend = viewModel::send,
       onRetry = viewModel::load,
       onAnnouncementChange = viewModel::onAnnouncementChange,
+      eventName = eventName,
       modifier = modifier,
       actions =
           MessageActionCallbacks(
               onOpen = viewModel::openActions,
               onDismiss = viewModel::dismissAction,
+              onAskToReport = viewModel::askToReport,
+              onReportReasonChange = viewModel::onReportReasonChange,
+              onReportDetailsChange = viewModel::onReportDetailsChange,
+              onSendReport = viewModel::sendReport,
               onAskToBlock = viewModel::askToBlock,
               onBlock = viewModel::block,
               onUnblock = viewModel::unblock,
@@ -98,6 +105,7 @@ fun TeamChatScreen(
  *
  * @param onAnnouncementChange called when the user chooses whether to send the draft as an
  *   announcement, an option shown only to those who [may][TeamChatUiState.canAnnounce].
+ * @param eventName the name of the event, whose organizer reviews the reports.
  * @param actions what the user does with someone else's message, and with the Snackbar after.
  * @param channelName the name of the channel, quoted with a message whose actions are open.
  * @param zone the time zone the times are shown in, replaceable in tests.
@@ -110,6 +118,7 @@ fun TeamChatContent(
     onSend: () -> Unit,
     onRetry: () -> Unit,
     onAnnouncementChange: (Boolean) -> Unit,
+    eventName: String,
     modifier: Modifier = Modifier,
     actions: MessageActionCallbacks = MessageActionCallbacks(),
     channelName: String? = null,
@@ -150,7 +159,7 @@ fun TeamChatContent(
     }
     ChatComposer(state, onDraftChange, onSend, onAnnouncementChange)
   }
-  state.action?.let { MessageActionOverlay(it, channelName, zone, actions) }
+  state.action?.let { MessageActionOverlay(it, channelName, eventName, zone, actions) }
 }
 
 /**
@@ -169,6 +178,7 @@ private fun NoticeEffect(
       when (notice) {
         is ChatNotice.Blocked -> stringResource(R.string.chat_blocked, name)
         is ChatNotice.UnblockFailed -> stringResource(R.string.chat_unblock_failed, name)
+        is ChatNotice.ReportSent -> stringResource(R.string.chat_report_sent)
       }
   val undo = stringResource(R.string.chat_undo)
   LaunchedEffect(notice) {
