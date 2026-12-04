@@ -16,6 +16,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -270,7 +271,7 @@ class SignInViewModelTest {
     signInAda(viewModel)
 
     // The profile is created with the mode chosen, on the next screen.
-    assertTrue(viewModel.uiState.value.needsMode)
+    assertTrue(viewModel.uiState.value.noProfile)
     assertNull(viewModel.uiState.value.signedInAs)
     assertFalse("uid-1" in userRepository.users)
   }
@@ -283,7 +284,33 @@ class SignInViewModelTest {
 
     assertEquals(UserMode.ORGANIZER, userRepository.users.getValue("uid-1").mode)
     assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.signedInAs)
-    assertFalse(viewModel.uiState.value.needsMode)
+    assertFalse(viewModel.uiState.value.noProfile)
+  }
+
+  @Test
+  fun signIn_accountWithOlderTerms_asksForThemBeforeItsMode() {
+    userRepository.users["uid-1"] = ada(mode = UserMode.ORGANIZER, terms = "2026-01")
+
+    signInAda(viewModel)
+
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.termsChangedFor)
+    assertNull(viewModel.uiState.value.signedInAs)
+    assertTrue(viewModel.uiState.value.signedIn)
+
+    viewModel.onSignedInHandled()
+
+    assertNull(viewModel.uiState.value.termsChangedFor)
+    assertFalse(viewModel.uiState.value.signedIn)
+  }
+
+  @Test
+  fun signIn_accountWithoutTerms_asksForThemBeforeVolunteer() {
+    // A profile from before the terms were stored, and without a mode.
+    userRepository.users["uid-1"] = ada(mode = null, terms = null)
+
+    signInAda(viewModel)
+
+    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.termsChangedFor)
   }
 
   @Test
@@ -293,7 +320,7 @@ class SignInViewModelTest {
     signInAda(viewModel)
 
     assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.signedInAs)
-    assertFalse(viewModel.uiState.value.needsMode)
+    assertFalse(viewModel.uiState.value.noProfile)
   }
 
   @Test
@@ -377,13 +404,15 @@ class SignInViewModelTest {
     shadowOf(android.os.Looper.getMainLooper()).idle()
   }
 
-  private fun ada(mode: UserMode?) =
+  /** Ada's profile with [mode], which accepted [terms]. */
+  private fun ada(mode: UserMode?, terms: String? = CURRENT_TERMS_VERSION) =
       User(
           uid = "uid-1",
           displayName = "Ada",
           email = "ada@example.com",
           createdAt = Instant.EPOCH,
           mode = mode,
+          acceptedTermsVersion = terms,
       )
 
   // Helper method to stub the CredentialManager to return a specific credential

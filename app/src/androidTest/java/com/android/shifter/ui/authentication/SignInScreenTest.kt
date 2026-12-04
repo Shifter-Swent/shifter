@@ -67,6 +67,9 @@ class SignInScreenTest {
   /** The sign-ins of an account without a profile, sent to choose their mode. */
   private var newAccountCalls = 0
 
+  /** The modes waiting for the current terms, one per profile that accepted an older version. */
+  private val termsChangedModes = mutableListOf<UserMode>()
+
   @Before
   fun setUp() {
     AuthEmulator.auth.signOut()
@@ -89,7 +92,9 @@ class SignInScreenTest {
 
   @Test
   fun signInScreen_displaysSignInContent() {
-    composeTestRule.setContent { ShifterTheme { SignInScreen(authViewModel = viewModel) } }
+    composeTestRule.setContent {
+      ShifterTheme { SignInScreen(authViewModel = viewModel, onTermsChanged = {}) }
+    }
 
     composeTestRule.onNodeWithTag(SignInScreenTestTags.APP_NAME).assertTextEquals("Shifter")
     composeTestRule.onNodeWithTag(SignInScreenTestTags.LOGIN_TITLE).assertIsDisplayed()
@@ -98,7 +103,9 @@ class SignInScreenTest {
 
   @Test
   fun signInScreen_hasNoModeToChoose() {
-    composeTestRule.setContent { ShifterTheme { SignInScreen(authViewModel = viewModel) } }
+    composeTestRule.setContent {
+      ShifterTheme { SignInScreen(authViewModel = viewModel, onTermsChanged = {}) }
+    }
 
     composeTestRule.onNodeWithText("Organizer", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("Volunteer", substring = true).assertDoesNotExist()
@@ -127,6 +134,34 @@ class SignInScreenTest {
     composeTestRule.waitUntil(TIMEOUT_MILLIS) { signedInCalls > 0 }
 
     assertEquals(listOf(UserMode.ORGANIZER), enteredModes)
+    assertEquals(0, newAccountCalls)
+    assertEquals(emptyList<UserMode>(), termsChangedModes)
+  }
+
+  @Test
+  fun existingAccountWithOlderTerms_asksForThemBeforeItsMode() {
+    val email = "organizer-${UUID.randomUUID()}@example.com"
+    val credential =
+        GoogleIdTokenCredential.Builder()
+            .setId(email)
+            .setIdToken(
+                AuthEmulator.fakeGoogleIdToken("google-${UUID.randomUUID()}", email, "Olga")
+            )
+            .build()
+    // The profile accepted a version of the terms older than the current one.
+    runBlocking {
+      val uid = authRepository.signInWithGoogle(credential).getOrThrow().uid
+      userRepository.getOrCreateUser(uid, "Olga", email, OLDER_TERMS, UserMode.ORGANIZER)
+    }
+    composeTestRule.setContent {
+      SignInContent(FakeCredentialManager { GetCredentialResponse(credential) })
+    }
+
+    composeTestRule.onNodeWithTag(SignInScreenTestTags.LOGIN_BUTTON).performClick()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) { signedInCalls > 0 }
+
+    assertEquals(listOf(UserMode.ORGANIZER), termsChangedModes)
+    assertEquals(emptyList<UserMode>(), enteredModes)
     assertEquals(0, newAccountCalls)
   }
 
@@ -211,6 +246,10 @@ class SignInScreenTest {
             signedInCalls++
             newAccountCalls++
           },
+          onTermsChanged = {
+            signedInCalls++
+            termsChangedModes += it
+          },
       )
     }
   }
@@ -232,5 +271,8 @@ class SignInScreenTest {
   private companion object {
     const val TIMEOUT_MILLIS = 20_000L
     const val DISPLAY_NAME = "Test Volunteer"
+
+    /** A version older than every published one. */
+    const val OLDER_TERMS = "2026-01"
   }
 }

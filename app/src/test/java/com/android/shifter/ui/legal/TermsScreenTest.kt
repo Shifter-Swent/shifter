@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,8 +32,8 @@ class TermsScreenTest {
   private val opened = mutableListOf<String>()
   private var acceptedCalls = 0
 
-  private fun showTerms() {
-    val viewModel = TermsViewModel(auth)
+  private fun showTerms(hasProfile: Boolean) {
+    val viewModel = TermsViewModel(auth, FakeUserRepository(), hasProfile)
     val uriHandler =
         object : UriHandler {
           override fun openUri(uri: String) {
@@ -50,7 +51,7 @@ class TermsScreenTest {
 
   @Test
   fun display_showsTheTitleBothTextsAndTheActions() {
-    showTerms()
+    showTerms(hasProfile = false)
 
     composeTestRule.onNodeWithText("Before you start").assertIsDisplayed()
     composeTestRule.onNodeWithText("Privacy policy").assertIsDisplayed()
@@ -62,14 +63,22 @@ class TermsScreenTest {
 
   @Test
   fun title_isAHeading() {
-    showTerms()
+    showTerms(hasProfile = false)
 
     composeTestRule.onNodeWithText("Before you start").assert(isHeading())
   }
 
   @Test
+  fun withAProfile_saysTheTermsHaveChanged() {
+    showTerms(hasProfile = true)
+
+    composeTestRule.onNodeWithText("Our terms have changed").assert(isHeading())
+    composeTestRule.onNodeWithText("Before you start").assertDoesNotExist()
+  }
+
+  @Test
   fun eachRow_opensItsOwnText() {
-    showTerms()
+    showTerms(hasProfile = false)
 
     composeTestRule
         .onNodeWithTag(TermsScreenTestTags.PRIVACY_POLICY)
@@ -82,7 +91,7 @@ class TermsScreenTest {
 
   @Test
   fun accept_goesOnOnce() {
-    showTerms()
+    showTerms(hasProfile = false)
 
     composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).performClick()
     composeTestRule.waitForIdle()
@@ -95,7 +104,7 @@ class TermsScreenTest {
 
   @Test
   fun signOut_endsTheSessionWithoutGoingOn() {
-    showTerms()
+    showTerms(hasProfile = false)
 
     composeTestRule.onNodeWithTag(TermsScreenTestTags.SIGN_OUT).performClick()
     composeTestRule.waitForIdle()
