@@ -88,8 +88,12 @@ class MyEventsScreensTest : TestCase() {
         staffScreen { assertIsDisplayed() }
         upcomingTab { assertIsSelected() }
         card("city-marathon").assertIsDisplayed()
-        card("beach-cleanup").assertIsDisplayed()
         card("tech-summit").assertIsDisplayed()
+        // The covers make the cards taller: the third one may be below the fold.
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+            .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("beach-cleanup")))
+        card("beach-cleanup").assertIsDisplayed()
         scanQrButton { assertIsDisplayed() }
       }
       step("Withdraw goes through the ViewModel and removes the card") {
