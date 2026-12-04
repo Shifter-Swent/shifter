@@ -569,6 +569,8 @@ service cloud.firestore {
 
         // While the event is being deleted (#799), the organizer only marks the team as being
         // deleted too, which is how its deletion starts (#398), whether or not it already is.
+        // Nothing else changes, so the rest of the team is not checked (#800): a team written
+        // before the current rules, which they would refuse, must not keep its event closed.
         function isMarkedAsBeingDeleted() {
           return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting'])
             && request.resource.data.deleting == true;
@@ -579,8 +581,9 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
           && isValidTeam();
-        allow update: if isOrganizer(eventId) && managerIsNotAMember() && isValidTeam()
-          && (isEventOpen(eventId) || isMarkedAsBeingDeleted());
+        allow update: if isOrganizer(eventId)
+          && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam())
+              || (isEventBeingDeleted(eventId) && isMarkedAsBeingDeleted()));
         allow delete: if isOrganizer(eventId);
         allow update: if isWithdrawal() && isEventOpen(eventId);
 

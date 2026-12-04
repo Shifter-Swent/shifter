@@ -72,6 +72,8 @@ class JoinEventFlowTest {
         override suspend fun getEvent(eventId: String) = error("unused")
 
         override suspend fun getEventsByOrganizer(organizerId: String) = error("unused")
+
+        override suspend fun deleteEvent(eventId: String) = error("unused")
       }
 
   private val requests =

@@ -222,6 +222,33 @@ class EventDeletionRulesTest {
         all.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
       }
 
+  /**
+   * Ten pending requests to as many teams gone go in one batch, as the deletion of #800 deletes
+   * them. The production rules may read the team of each one, besides the event, and a batch may
+   * read at most 20 documents, hence 10 at a time. The emulator does not show it: it accepts 21 in
+   * one batch too, so no test here can pin that limit.
+   */
+  @Test
+  fun pendingRequests_toTeamsGone_goTenPerBatch() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val stranded =
+            (1..10).map { i ->
+              eventRef().collection(REQUESTS).document("stranded-$i").also { paths += it.path }
+            }
+        FirestoreEmulatorAdmin.createDocuments(
+            stranded
+                .mapIndexed { i, request ->
+                  request.path to mapOf(TEAM_ID to "team-gone-$i", STATUS to "PENDING")
+                }
+                .toMap()
+        )
+        markAsBeingDeleted()
+
+        db.batch().apply { stranded.forEach { delete(it) } }.commit().await()
+
+        stranded.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
+      }
+
   @Test
   fun team_whileTheEventIsBeingDeleted_isNeitherCreatedNorChanged() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
@@ -246,6 +273,35 @@ class EventDeletionRulesTest {
         teamRef().update(DELETING, true).await()
         // But never unmarked.
         assertDenied { teamRef().update(DELETING, false).await() }
+      }
+
+  /**
+   * A team written before the current rules, which they refuse, is still marked once the event is
+   * being deleted (#800): nothing else of it changes, and refusing it would keep the event closed.
+   */
+  @Test
+  fun team_refusedByTheCurrentRules_isStillMarkedWhileTheEventIsBeingDeleted() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val legacy = eventRef().collection(TEAMS).document("team-legacy")
+        paths += legacy.path
+        // A key outside TeamSchema, and its manager among its members.
+        FirestoreEmulatorAdmin.createDocument(
+            legacy.path,
+            mapOf(
+                "name" to "Legacy",
+                "legacyField" to true,
+                "managerId" to volunteer.uid,
+                MEMBER_IDS to listOf(volunteer.uid),
+            ),
+        )
+        signIn(organizer)
+        assertDenied { legacy.update(DELETING, true).await() }
+
+        markAsBeingDeleted()
+
+        legacy.update(DELETING, true).await()
+        // Nothing else, though.
+        assertDenied { legacy.update("name", "Renamed").await() }
       }
 
   @Test

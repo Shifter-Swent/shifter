@@ -216,6 +216,9 @@ class MyEventsScreensTest : TestCase() {
             override suspend fun getEventByJoinCode(joinCode: String): Event? = null
 
             override suspend fun getEventsByOrganizer(organizerId: String) = emptyList<Event>()
+
+            override suspend fun deleteEvent(eventId: String) =
+                throw UnsupportedOperationException()
           },
           requests,
           object : ShiftRepository {

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import com.swent.shifter.model.location.GeoPosition
@@ -20,6 +21,8 @@ import java.time.Instant
  * @property joinCode the code volunteers enter to join, empty until the backend assigns one.
  * @property status where the event stands in its lifecycle.
  * @property createdAt when the event was first persisted.
+ * @property deleting whether its organizer started deleting it (#800). It never goes back to false:
+ *   the event no longer changes, and it disappears once everything under it is gone.
  */
 data class Event(
     val id: String = "",
@@ -35,6 +38,7 @@ data class Event(
     val joinCode: String = "",
     val status: EventStatus = EventStatus.PREPARATION,
     val createdAt: Instant,
+    val deleting: Boolean = false,
 )
 
 /**

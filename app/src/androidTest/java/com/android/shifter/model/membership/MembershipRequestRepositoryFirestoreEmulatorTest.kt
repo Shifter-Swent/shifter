@@ -574,7 +574,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   @Test
   fun apply_storesPendingRequestForEventFoundByJoinCode() = emulatorTest {
     signIn(organizer)
-    val events = FirestoreEventRepository(db)
+    val events = FirestoreEventRepository(db, FirestoreTeamRepository(db, auth))
     val event =
         events.createEvent(
             Event(

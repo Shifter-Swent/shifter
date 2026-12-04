@@ -1,7 +1,8 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.firestore
 
-import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
@@ -9,10 +10,12 @@ import kotlinx.coroutines.tasks.await
 internal const val MAX_BATCH_WRITES = 500
 
 /**
- * Empties this collection on the server, for an account deletion: every write this device has not
- * had confirmed is settled first, not only this collection's, then the collection is read from the
- * server and deleted in batches of at most [MAX_BATCH_WRITES], awaiting each, so a refusal fails
- * the call rather than being logged.
+ * Deletes on the server every document this collection or query holds, for an account or an event
+ * deletion: every write this device has not had confirmed is settled first, not only this
+ * collection's, then the documents are read from the server and deleted in batches of at most
+ * [batchSize], awaiting each, so a refusal fails the call rather than being logged. A smaller
+ * [batchSize] keeps a batch under the 20 documents its rules may read, when each delete reads a
+ * different one.
  *
  * Settling first is not about seeing a queued write: [Source.SERVER] still compensates latency and
  * merges this device's unconfirmed writes into the server's answer, so one of those is already
@@ -28,9 +31,9 @@ internal const val MAX_BATCH_WRITES = 500
  * the writes do not, and Firestore sends them on reconnect. It also fails, rather than reporting an
  * empty collection, when the signed-in user changes while it waits.
  */
-internal suspend fun CollectionReference.deleteAllOnServer() {
+internal suspend fun Query.deleteAllOnServer(batchSize: Int = MAX_BATCH_WRITES) {
   firestore.waitForPendingWrites().await()
-  for (chunk in get(Source.SERVER).await().documents.chunked(MAX_BATCH_WRITES)) {
+  for (chunk in get(Source.SERVER).await().documents.chunked(batchSize)) {
     val batch = firestore.batch()
     chunk.forEach { batch.delete(it.reference) }
     batch.commit().await()

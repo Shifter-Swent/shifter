@@ -1,8 +1,10 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import com.google.firebase.firestore.DocumentSnapshot
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.optionalBoolean
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireInstant
 import com.swent.shifter.model.firestore.requireString
@@ -35,6 +37,12 @@ internal object EventSchema {
   const val JOIN_CODE = "joinCode"
   const val STATUS = "status"
   const val CREATED_AT = "createdAt"
+
+  /**
+   * Set by [FirestoreEventRepository.deleteEvent]. Never written by [toFirestoreMap], so an event
+   * is never created marked, which the rules refuse.
+   */
+  const val DELETING = "deleting"
 
   /** Fields of the map stored under [LOCATION]. */
   object LocationFields {
@@ -110,6 +118,8 @@ internal fun DocumentSnapshot.toEvent(): Event =
         joinCode = requireString(ENTITY, EventSchema.JOIN_CODE),
         status = requireEventStatus(),
         createdAt = requireInstant(ENTITY, EventSchema.CREATED_AT),
+        // Absent until its organizer starts deleting it.
+        deleting = optionalBoolean(ENTITY, EventSchema.DELETING) ?: false,
     )
 
 private fun EventLocation.toFirestoreMap(): Map<String, Any?> =

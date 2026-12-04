@@ -27,4 +27,12 @@ interface EventRepository {
 
   /** Returns every event owned by [organizerId], or an empty list when there is none. */
   suspend fun getEventsByOrganizer(organizerId: String): List<Event>
+
+  /**
+   * Deletes the event [eventId] with everything under it, as its organizer. It starts by marking
+   * the event as being deleted ([Event.deleting]), and an interrupted deletion is completed by
+   * calling it again. An event that no longer exists is already deleted, so nothing happens. Anyone
+   * but its organizer gets [EventRepositoryException.PermissionDenied].
+   */
+  suspend fun deleteEvent(eventId: String)
 }

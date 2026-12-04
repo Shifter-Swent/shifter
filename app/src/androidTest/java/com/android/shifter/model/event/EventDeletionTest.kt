@@ -1,0 +1,334 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.model.event
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.FirestoreEmulator
+import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.step
+import com.swent.shifter.model.team.FirestoreTeamRepository
+import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.toFirestoreMap
+import java.time.Instant
+import java.util.UUID
+import kotlinx.coroutines.tasks.await
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * [FirestoreEventRepository.deleteEvent] against the emulators and the real `firestore.rules`
+ * (#800): nothing of the event is left, an interrupted deletion is completed by trying again, the
+ * other events are untouched, and only the organizer may delete an event.
+ *
+ * Each event is stored with [FirestoreEmulatorAdmin] in one commit, holding a document of every
+ * kind the deletion removes, so a test only depends on what the rules let the deletion do. The
+ * volunteers other than [volunteer] are only uids: the rules of a deletion never read their
+ * accounts.
+ */
+@RunWith(AndroidJUnit4::class)
+class EventDeletionTest {
+  private val auth = FirestoreEmulator.auth
+  private val db = FirestoreEmulator.firestore
+  private val teams = FirestoreTeamRepository(db, auth)
+  private val events = FirestoreEventRepository(db, teams)
+
+  /** Paths deleted in [cleanUp] through the emulator's admin API, whatever the rules allow. */
+  private val paths = mutableSetOf<String>()
+  private val accounts = mutableListOf<Account>()
+  private lateinit var organizer: Account
+  private lateinit var volunteer: Account
+
+  @Before
+  fun setUp() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        organizer = account()
+        volunteer = account()
+      }
+
+  @After
+  fun cleanUp() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        try {
+          step("cleanup") { FirestoreEmulatorAdmin.deleteDocuments(paths.toList()) }
+        } finally {
+          try {
+            accounts.forEach { account ->
+              signIn(account)
+              checkNotNull(auth.currentUser).delete().await()
+            }
+          } finally {
+            auth.signOut()
+          }
+        }
+      }
+
+  @Test
+  fun deleteEvent_leavesNothingOfTheEventBehind() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent()
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
+        assertNoCheckInLeftOf(event)
+      }
+
+  /**
+   * Interrupted halfway, as a killed app would leave it: the event and its team marked, the team
+   * not deleted yet, the shift emptied but not deleted, and the general mission gone. Trying again
+   * deletes the rest, and once more, as a retry whose attempt had in fact gone through, does
+   * nothing.
+   */
+  @Test
+  fun deleteEvent_interruptedHalfway_isCompletedByTryingAgain() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent()
+        signIn(organizer)
+        val document = db.collection(EventSchema.COLLECTION).document(event.id)
+        document.update(EventSchema.DELETING, true).await()
+        document.collection("teams").document(TEAM_ID).update("deleting", true).await()
+        document
+            .collection("shifts")
+            .document(SHIFT_ID)
+            .update("volunteerIds", emptyList<String>())
+            .await()
+        val general = document.collection(MISSIONS).document(GENERAL_MISSION_ID)
+        db.batch()
+            .delete(general.collection(CHECK_INS).document(volunteer.uid))
+            .delete(general)
+            .commit()
+            .await()
+
+        events.deleteEvent(event.id)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
+        assertNoCheckInLeftOf(event)
+      }
+
+  @Test
+  fun deleteEvent_leavesTheOtherEventsAlone() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val deleted = storeEvent()
+        val other = storeEvent()
+
+        signIn(organizer)
+        events.deleteEvent(deleted.id)
+
+        other.documents.forEach {
+          assertTrue("$it must stay", FirestoreEmulatorAdmin.documentExists(it))
+        }
+        val stored =
+            db.collection(EventSchema.COLLECTION).document(other.id).get(Source.SERVER).await()
+        assertFalse(stored.getBoolean(EventSchema.DELETING) ?: false)
+      }
+
+  @Test
+  fun deleteEvent_byAnyoneButTheOrganizer_deletesNothing() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent()
+
+        signIn(volunteer)
+        val failure = runCatching { events.deleteEvent(event.id) }.exceptionOrNull()
+
+        assertTrue(
+            "Expected PermissionDenied, got $failure",
+            failure is EventRepositoryException.PermissionDenied,
+        )
+        event.documents.forEach {
+          assertTrue("$it must stay", FirestoreEmulatorAdmin.documentExists(it))
+        }
+      }
+
+  @Test
+  fun deleteEvent_ofAnEventThatDoesNotExist_doesNothing() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+        val eventId = "event-${UUID.randomUUID()}"
+
+        events.deleteEvent(eventId)
+
+        assertFalse(FirestoreEmulatorAdmin.documentExists("events/$eventId"))
+      }
+
+  /** No check-in of [volunteer] in [event] is found by the query of their history. */
+  private suspend fun assertNoCheckInLeftOf(event: StoredEvent) {
+    signIn(volunteer)
+    val checkIns =
+        db.collectionGroup(CHECK_INS)
+            .whereEqualTo("userId", volunteer.uid)
+            .get(Source.SERVER)
+            .await()
+    assertEquals(
+        emptyList<String>(),
+        checkIns.documents
+            .map { it.reference.path }
+            .filter { it.startsWith("events/${event.id}/") },
+    )
+  }
+
+  private suspend fun assertGone(path: String) {
+    assertFalse("$path must be deleted", FirestoreEmulatorAdmin.documentExists(path))
+  }
+
+  /**
+   * Stores an event of [organizer] with a document of every kind under it: a team with a manager, a
+   * member, a message, a shared position, a mission and a check-in; a mission of no team with a
+   * check-in; a shift a volunteer is in; a message in each event channel; a report; an accepted, a
+   * pending and a rejected request, and [STRANDED_REQUESTS] pending to teams already gone; its
+   * managers index, its participants and its join code; and a team the current rules refuse, led by
+   * one of its members, with a shared position.
+   */
+  private suspend fun storeEvent(): StoredEvent {
+    val eventId = "event-${UUID.randomUUID()}"
+    val joinCode = "CODE-${UUID.randomUUID()}"
+    val manager = "manager-${UUID.randomUUID()}"
+    val event = "events/$eventId"
+    val team = "$event/teams/$TEAM_ID"
+    val legacyTeam = "$event/teams/team-legacy"
+    val teamMission = "$event/$MISSIONS/team-mission"
+    val generalMission = "$event/$MISSIONS/$GENERAL_MISSION_ID"
+    val now = Instant.now()
+    val owned =
+        mapOf(
+            event to
+                mapOf(
+                    EventSchema.ORGANIZER_ID to organizer.uid,
+                    EventSchema.START_AT to now.minusSeconds(3600),
+                    EventSchema.END_AT to now.plusSeconds(3600),
+                    EventSchema.JOIN_CODE to joinCode,
+                ),
+            team to
+                Team(
+                        eventId = eventId,
+                        name = "Bar",
+                        description = "Serves the drinks",
+                        icon = "wine",
+                        managerId = manager,
+                        memberIds = listOf(volunteer.uid),
+                        createdAt = Instant.EPOCH,
+                    )
+                    .toFirestoreMap(),
+            "$team/messages/team-message" to message(volunteer.uid),
+            "$team/liveLocations/${volunteer.uid}" to
+                mapOf(
+                    "position" to mapOf("latitude" to 46.2, "longitude" to 6.1),
+                    "measuredAt" to now,
+                ),
+            teamMission to mission(TEAM_ID),
+            "$teamMission/$CHECK_INS/${volunteer.uid}" to checkIn(),
+            generalMission to mission(null),
+            "$generalMission/$CHECK_INS/${volunteer.uid}" to checkIn(),
+            "$event/shifts/$SHIFT_ID" to
+                mapOf(
+                    "volunteerIds" to listOf(volunteer.uid),
+                    "startAt" to Instant.ofEpochMilli(4102480800000),
+                    "endAt" to Instant.ofEpochMilli(4102488000000),
+                    "createdAt" to Instant.EPOCH,
+                ),
+            "$event/channels/general/messages/general-message" to message(volunteer.uid),
+            "$event/channels/admin/messages/admin-message" to message(organizer.uid),
+            "$event/reports/report" to mapOf("reporterId" to volunteer.uid),
+            "$event/membershipRequests/${volunteer.uid}" to request(TEAM_ID, "ACCEPTED"),
+            "$event/membershipRequests/applicant" to request(TEAM_ID, "PENDING"),
+            "$event/membershipRequests/rejected" to request(TEAM_ID, "REJECTED"),
+            "$event/managers/$manager" to mapOf("teamIds" to listOf(TEAM_ID)),
+            // Written before the current rules, which refuse a key outside TeamSchema and a
+            // manager among the members: its deletion must not keep the event closed.
+            legacyTeam to
+                mapOf(
+                    "name" to "Legacy",
+                    "legacyField" to true,
+                    "managerId" to volunteer.uid,
+                    "memberIds" to listOf(volunteer.uid),
+                ),
+            "$legacyTeam/liveLocations/${volunteer.uid}" to
+                mapOf(
+                    "position" to mapOf("latitude" to 46.2, "longitude" to 6.1),
+                    "measuredAt" to now,
+                ),
+            "$event/managers/${volunteer.uid}" to mapOf("teamIds" to listOf("team-legacy")),
+            "eventParticipants/$eventId" to
+                mapOf("participantIds" to listOf(volunteer.uid, manager)),
+            "joinCodes/$joinCode" to mapOf(JoinCodeSchema.EVENT_ID to eventId),
+        )
+    // More pending requests to teams gone than one batch of the production rules may read the teams
+    // of, so the deletion must split them, and delete every one of them.
+    val stranded =
+        (1..STRANDED_REQUESTS).associate {
+          "$event/membershipRequests/stranded-$it" to request("team-gone-$it", "PENDING")
+        }
+    val documents = owned + stranded
+    paths += documents.keys
+    step("store event") { FirestoreEmulatorAdmin.createDocuments(documents) }
+    return StoredEvent(eventId, documents.keys.toList())
+  }
+
+  private fun mission(teamId: String?): Map<String, Any?> =
+      mapOf("teamId" to teamId, "assigneeIds" to listOf(volunteer.uid), "completed" to false)
+
+  private fun checkIn(): Map<String, Any?> =
+      mapOf(
+          "userId" to volunteer.uid,
+          "method" to "MANAGER",
+          "checkedInAt" to Instant.now(),
+          "checkedInBy" to organizer.uid,
+      )
+
+  private fun message(senderId: String): Map<String, Any?> =
+      mapOf("senderId" to senderId, "text" to "Hello", "sentAt" to Instant.now())
+
+  private fun request(teamId: String, status: String): Map<String, Any?> =
+      mapOf("teamId" to teamId, "status" to status, "createdAt" to Instant.EPOCH)
+
+  /** A new account, signed in. */
+  private suspend fun account(): Account {
+    val email = "event-delete-${UUID.randomUUID()}@example.test"
+    val password = "test-password-123"
+    val user =
+        checkNotNull(
+            auth
+                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
+                .user
+        )
+    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
+      accounts += it
+    }
+  }
+
+  private suspend fun signIn(user: Account) {
+    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
+  }
+
+  /**
+   * An event [id] stored by [storeEvent], and the paths of everything it holds, itself included.
+   */
+  private data class StoredEvent(val id: String, val documents: List<String>)
+
+  private data class Account(val uid: String, val credential: AuthCredential)
+
+  private companion object {
+    /** Room for a deletion of a dozen commits, between sign-ins. */
+    const val TEST_TIMEOUT_MILLIS = 60_000L
+    const val TEAM_ID = "team-bar"
+    const val GENERAL_MISSION_ID = "general-mission"
+
+    /** 10:00 UTC on 1 January 2100. */
+    const val SHIFT_ID = "4102480800000"
+    const val MISSIONS = "missions"
+    const val CHECK_INS = "checkIns"
+
+    /** Over 20, the most documents the production rules of one batch may read. */
+    const val STRANDED_REQUESTS = 25
+  }
+}
