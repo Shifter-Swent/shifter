@@ -34,11 +34,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.shifterColors
+import kotlinx.coroutines.launch
 
 /** Tags of the team setup step: its states, the teams it lists and the two actions under them. */
 object TeamSetupScreenTestTags {
@@ -152,6 +155,8 @@ fun TeamSetupScreen(
   BackHandler { leave(onBack) }
   val deleteFailed = stringResource(R.string.team_setup_delete_failed)
   val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
+  val resources = LocalResources.current
+  val scope = rememberCoroutineScope()
   val retry = stringResource(R.string.team_setup_retry)
   LaunchedEffect(viewModel) {
     viewModel.deleteFailures.collect { failure ->
@@ -195,6 +200,12 @@ fun TeamSetupScreen(
                     viewModel.onTeamCreated(team)
                     formKey++
                     formShown = false
+                    // The form goes away, so the organizer is told what became of it.
+                    scope.launch {
+                      snackbarHostState.showSnackbar(
+                          resources.getString(R.string.team_setup_created, team.name)
+                      )
+                    }
                   },
                   onCancel = { formShown = false },
               )
