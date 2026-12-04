@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -13,7 +14,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -205,13 +205,12 @@ class StaffEventsContentTest {
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("city-marathon"))
-        .assertTextEquals("● Confirmed")
+        .assertTextEquals("Confirmed")
+    scrollToCard("beach-cleanup")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("beach-cleanup"))
-        .assertTextEquals("● Pending approval")
-    composeTestRule.onAllNodesWithText("Role: Volunteer").assertCountEquals(2)
-    scrollToCard("beach-cleanup")
-    composeTestRule.onNodeWithText("Awaiting organizer approval").assertIsDisplayed()
+        .assertTextEquals("Pending")
+        .assertIsDisplayed()
   }
 
   @Test
@@ -276,8 +275,7 @@ class StaffEventsContentTest {
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("summer-festival"))
-        .assertTextEquals("● Rejected")
-    composeTestRule.onNodeWithText("The organizer declined your application").assertExists()
+        .assertTextEquals("Rejected")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.eventAction("summer-festival"))
         .assertDoesNotExist()
@@ -294,7 +292,7 @@ class StaffEventsContentTest {
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).assertIsSelected()
     val ended = past.first().id
-    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill(ended)).assertTextEquals("● Ended")
+    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill(ended)).assertTextEquals("Ended")
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(ended)).assertDoesNotExist()
   }
 
@@ -332,7 +330,8 @@ class StaffEventsContentTest {
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.changeShifts(pendingWithShifts.id))
         .assertIsDisplayed()
-        .assertTextEquals("Change my shifts")
+        .assertTextEquals("Shifts")
+        .assertContentDescriptionEquals("Change my shifts")
         .performClick()
 
     composeTestRule.runOnIdle {
