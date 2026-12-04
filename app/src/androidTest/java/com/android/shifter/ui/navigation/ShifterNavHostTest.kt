@@ -1588,6 +1588,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithText("Welcome the volunteers").performScrollTo().assertIsDisplayed()
 
     composeTestRule.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    // The entry may not be in the tree the moment the menu opens: the Overview's other filter
+    // tests wait for it as well.
+    waitForNode(OrganizerOverviewScreenTestTags.teamChip(bar.id))
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.teamChip(bar.id)).performClick()
     composeTestRule.onNodeWithText("Serve drinks").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Welcome the volunteers").assertDoesNotExist()
