@@ -25,6 +25,7 @@ private fun PreviewHost(state: TeamChatUiState) {
           onSend = {},
           onRetry = {},
           onAnnouncementChange = {},
+          eventName = "Summer Festival",
           zone = ZoneOffset.UTC,
       )
     }

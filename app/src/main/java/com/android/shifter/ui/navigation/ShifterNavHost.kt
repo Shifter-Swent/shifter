@@ -1027,18 +1027,19 @@ private inline fun <
       },
   ) {
     composable<C> { entry ->
-      val eventId = eventRoute<E>(navController, entry).eventId
+      val event = eventRoute<E>(navController, entry)
       val route = remember(entry) { entry.toRoute<C>() }
       val chat: TeamChatViewModel =
           viewModel(
               factory =
                   TeamChatViewModel.factory(
-                      route.channelId(eventId),
+                      route.channelId(event.eventId),
                       asOrganizer,
                       repositories.chatRepository,
                       repositories.userRepository,
                       repositories.teamRepository,
                       repositories.blockRepository,
+                      repositories.reportRepository,
                       currentUserId,
                   )
           )
@@ -1049,6 +1050,7 @@ private inline fun <
         TeamChatScreen(
             viewModel = chat,
             channelName = title,
+            eventName = event.eventTitle,
             // The bar's height is already taken, so the field only rises by the keyboard's.
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         )
