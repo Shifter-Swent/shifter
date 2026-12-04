@@ -158,7 +158,7 @@ private fun MessageActionsSheet(
       ActionRow(
           icon = Icons.Outlined.Flag,
           title = stringResource(R.string.chat_report_message),
-          explanation = stringResource(R.string.chat_report_message_explanation, name),
+          explanation = stringResource(R.string.chat_report_message_explanation),
           onClick = callbacks.onAskToReport,
           modifier = Modifier.testTag(MessageActionsTestTags.REPORT),
       )
@@ -299,7 +299,7 @@ private fun ReportDialog(
               modifier = Modifier.fillMaxWidth().testTag(ReportDialogTestTags.DETAILS),
           )
           Text(
-              stringResource(R.string.chat_report_footnote, eventName, name),
+              stringResource(R.string.chat_report_footnote, eventName),
               color = MaterialTheme.shifterColors.mutedText,
               style = MaterialTheme.typography.bodySmall,
           )

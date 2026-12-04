@@ -72,9 +72,7 @@ class ReportDialogTest {
 
     composeTestRule.onNodeWithText("Report this message").assertIsDisplayed()
     composeTestRule
-        .onNodeWithText(
-            "The organizer of Summer Festival reviews it. Alice isn't told who reported it."
-        )
+        .onNodeWithText("Only the organizer of Summer Festival sees your report.")
         .assertExists()
     tag(ReportDialogTestTags.SEND).assertIsNotEnabled()
     tag(ReportDialogTestTags.reason(ReportReason.SPAM)).performClick()
