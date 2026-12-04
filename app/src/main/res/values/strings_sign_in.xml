@@ -6,6 +6,12 @@
     <string name="choose_mode_explanation">You can change it later in Settings.</string>
     <string name="choose_mode_volunteer">I am a Volunteer</string>
     <string name="choose_mode_organizer">I am an Organizer</string>
+    <!-- Confirmation of the mode chosen (#749) -->
+    <string name="choose_mode_confirm_volunteer_title">Join as a volunteer?</string>
+    <string name="choose_mode_confirm_organizer_title">Organize events?</string>
+    <string name="choose_mode_confirm_can_change">You can switch mode any time in Settings.</string>
+    <string name="choose_mode_confirm">Continue</string>
+    <string name="choose_mode_cancel">Cancel</string>
     <!-- Sign-in screen (#646) -->
     <string name="sign_in_intro">Create your account or sign in\nwith your Google account.</string>
     <string name="sign_in_google_button">Continue with Google</string>
