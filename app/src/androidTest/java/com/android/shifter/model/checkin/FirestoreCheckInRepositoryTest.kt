@@ -349,6 +349,8 @@ class FirestoreCheckInRepositoryTest {
       db.enableNetwork().await()
     }
 
+    // Read by the team's manager: a volunteer may not list a mission's check-ins.
+    signIn(manager)
     val stored = repository.getCheckIns(eventId, MISSION_ID).single()
     assertEquals(occurredAt, stored.occurredAt)
     assertNear(Instant.now(), stored.checkedInAt)
