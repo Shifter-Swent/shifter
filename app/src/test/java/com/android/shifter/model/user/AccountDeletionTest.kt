@@ -41,17 +41,17 @@ class AccountDeletionTest {
     deletion.delete(UID)
 
     coVerifyOrder {
-      // The owned events are read before anything happens and once more right after the tombstone;
-      // the missions are found before anything is left, and participation goes before the missions
-      // it would otherwise keep writable.
+      // The tombstone is read before the first ownership read, which is what makes alreadyStarted
+      // a fact; the owned events are read before anything happens and once more right after the
+      // tombstone; the missions are found before anything is left; participation goes before the
+      // missions it would otherwise keep writable; and the two sweeps go last.
+      users.hasDeletionTombstone(UID)
       events.getEventsByOrganizerFromServer(UID)
       missions.assignedMissionEvents(UID)
       users.deleteAccountData(UID)
       events.getEventsByOrganizerFromServer(UID)
       memberships.leaveEveryEvent(UID, setOf("e1"))
       missions.leaveAssignedMissions(UID)
-    }
-    coVerify {
       inbox.deleteAll(UID)
       blocked.deleteAll(UID)
     }
