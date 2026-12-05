@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
@@ -284,6 +285,16 @@ class AuthRepositoryFirebaseTest {
     every { auth.removeIdTokenListener(any<FirebaseAuth.IdTokenListener>()) } just runs
   }
 
+  /**
+   * Makes the helper turn the test credential into [authCredential], as the production one does.
+   */
+  private fun convertsCredentialTo(authCredential: AuthCredential) {
+    val googleIdToken = mockk<GoogleIdTokenCredential>()
+    every { helper.extractIdTokenCredential(any()) } returns googleIdToken
+    every { googleIdToken.idToken } returns "id-token"
+    every { helper.toFirebaseCredential("id-token") } returns authCredential
+  }
+
   /** A Firebase user mapping to [AUTH_USER]. */
   private fun signedInUser(): FirebaseUser {
     val user = mockk<FirebaseUser>()
@@ -298,12 +309,9 @@ class AuthRepositoryFirebaseTest {
    * then notifies the id token listener, unless [notifies] is false for the test to do it.
    */
   private fun signInWith(user: FirebaseUser, notifies: Boolean = true) {
-    val googleIdToken = mockk<GoogleIdTokenCredential>()
     val authCredential = mockk<AuthCredential>()
     val authResult = mockk<AuthResult>()
-    every { helper.extractIdTokenCredential(any()) } returns googleIdToken
-    every { googleIdToken.idToken } returns "id-token"
-    every { helper.toFirebaseCredential("id-token") } returns authCredential
+    convertsCredentialTo(authCredential)
     every { authResult.user } returns user
     every { auth.signInWithCredential(authCredential) } answers
         {
