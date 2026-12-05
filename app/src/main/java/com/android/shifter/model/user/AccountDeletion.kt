@@ -8,10 +8,10 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.notification.NotificationInbox
 
 /**
- * Deletes everything of an account the client is able to delete, in the order the policy of #688
- * requires, reusing each repository's own deletion. #690 calls it, then deletes the Firebase Auth
- * account; what no client may reach is left to #817, which finds this account again through the
- * `deletionRequests` entry the tombstone commit writes.
+ * Deletes everything of an account the client is able to delete, in the order the deletion policy
+ * requires, reusing each repository's own deletion. Its caller then deletes the Firebase Auth
+ * account; what no client may reach is left to the administrative cleanup, which finds this account
+ * again through the `deletionRequests` entry the tombstone commit writes.
  *
  * The order is not free:
  * 1. The events the account owns are read **from the server** and stop the deletion: an event whose
