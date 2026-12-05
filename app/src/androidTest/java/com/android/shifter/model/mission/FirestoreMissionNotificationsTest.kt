@@ -236,19 +236,21 @@ class FirestoreMissionNotificationsTest {
   private suspend fun create(assigneeIds: List<String> = emptyList()): Mission {
     signIn(organizer)
     val created =
-        repository.createMission(
-            Mission(
-                eventId = eventId,
-                title = "Serve at the bar",
-                description = "",
-                volunteersNeeded = 3,
-                startAt = start,
-                endAt = start + Duration.ofHours(2),
-                location = bar,
-                assigneeIds = assigneeIds,
-                createdAt = start - Duration.ofDays(7),
+        repository
+            .createMission(
+                Mission(
+                    eventId = eventId,
+                    title = "Serve at the bar",
+                    description = "",
+                    volunteersNeeded = 3,
+                    startAt = start,
+                    endAt = start + Duration.ofHours(2),
+                    location = bar,
+                    assigneeIds = assigneeIds,
+                    createdAt = start - Duration.ofDays(7),
+                )
             )
-        )
+            .value
     paths += "${EventSchema.COLLECTION}/$eventId/${MissionSchema.COLLECTION}/${created.id}"
     return created
   }

@@ -13,9 +13,12 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.notification.InboxDocs
@@ -52,23 +55,29 @@ class FirestoreMissionRepository(
           .collection(MissionSchema.COLLECTION)
 
   /**
-   * Writes [mission] under a freshly generated document id in the subcollection of its event.
+   * Writes [mission] in the subcollection of its event, under [Mission.id] when it is set, so a
+   * retry overwrites the same document instead of creating a duplicate, or else under a freshly
+   * generated id.
    *
    * [Mission.createdAt] is persisted as the caller supplied it: the repository does not invent
    * time, which keeps writes deterministic and testable.
    *
    * The overlap check reads the team's missions, then writes: it is not atomic, because the client
    * SDK cannot run a query inside a transaction. Two organizers creating conflicting missions at
-   * the same moment could both succeed.
+   * the same moment could both succeed. Offline, it reads the missions in the cache.
+   *
+   * The backend's confirmation is awaited for at most [WRITE_CONFIRMATION_TIMEOUT]: offline, the
+   * mission is then [Saved.pending], kept on the phone until the connection is back (#181).
    */
-  override suspend fun createMission(mission: Mission): Mission = translatingErrors {
+  override suspend fun createMission(mission: Mission): Saved<Mission> = translatingErrors {
     // Before the overlap check, so an invalid mission is refused without any read.
     requireValidCreation(mission)
     findConflict(mission)?.let { throw MissionOverlapException(it) }
-    val document = missionsOf(mission.eventId).document()
+    val missions = missionsOf(mission.eventId)
+    val document = if (mission.id.isBlank()) missions.document() else missions.document(mission.id)
     val persisted = mission.copy(id = document.id)
-    document.set(persisted.toFirestoreMap()).await()
-    persisted
+    val confirmed = document.set(persisted.toFirestoreMap()).confirmedWithin()
+    Saved(persisted, pending = !confirmed)
   }
 
   override suspend fun getMission(eventId: String, missionId: String): Mission? =

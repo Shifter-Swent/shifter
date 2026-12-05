@@ -66,6 +66,50 @@ class FirestoreMissionRepositoryTest {
   }
 
   @Test
+  fun createMission_withAnId_storesTheMissionUnderIt() = emulatorTest {
+    val id = "mission-" + UUID.randomUUID()
+
+    val created = create(richMission(newEvent()).copy(id = id))
+
+    assertEquals(id, created.id)
+    assertTrue(missionDocument(created.eventId, id).get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun createMission_twiceWithTheSameId_storesOneMission() = emulatorTest {
+    val eventId = newEvent()
+    val mission =
+        geoTimed(eventId, startHour = 9, endHour = 10).copy(id = "retry-" + UUID.randomUUID())
+
+    create(mission)
+    // A retry of a write the backend may have had: it must not overlap itself nor add a copy.
+    val retried = step("retry") { repository.createMission(mission) }
+
+    assertEquals(listOf(retried.value), repository.getMissionsByEvent(eventId))
+  }
+
+  @Test
+  fun createMission_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    val eventId = newEvent()
+    val mission = richMission(eventId).copy(id = "offline-" + UUID.randomUUID())
+    createdDocuments += missionDocument(eventId, mission.id)
+    firestore.disableNetwork().await()
+    val saved =
+        try {
+          // Waits for the bounded confirmation, then answers instead of hanging (#181).
+          step("create offline") { repository.createMission(mission) }
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the mission is kept on the phone", saved.pending)
+    assertEquals(mission, saved.value)
+    step("sync") { firestore.waitForPendingWrites().await() }
+    assertEquals(mission, repository.getMission(eventId, mission.id))
+    assertTrue(missionDocument(eventId, mission.id).get(Source.SERVER).await().exists())
+  }
+
+  @Test
   fun getMission_returnsTheStoredMissionWithEveryDomainField() = emulatorTest {
     val eventId = newEvent()
     val created = create(richMission(eventId))
@@ -632,10 +676,13 @@ class FirestoreMissionRepositoryTest {
     assertEquals(accepted.toSet(), repository.getMissionsByEvent(eventId).toSet())
   }
 
-  /** Creates [mission] through the repository and remembers it for cleanup. */
-  private suspend fun create(mission: Mission): Mission =
-      step("create") { repository.createMission(mission) }
-          .also { createdDocuments += missionDocument(it.eventId, it.id) }
+  /** Creates [mission] through the repository, online, and remembers it for cleanup. */
+  private suspend fun create(mission: Mission): Mission {
+    val saved = step("create") { repository.createMission(mission) }
+    createdDocuments += missionDocument(saved.value.eventId, saved.value.id)
+    assertFalse("online, the backend confirms the mission", saved.pending)
+    return saved.value
+  }
 
   /**
    * Writes a mission document straight to Firestore, bypassing the repository, and returns its

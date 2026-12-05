@@ -25,6 +25,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +129,11 @@ enum class MissionFormError(val field: MissionFormField) {
  * @property savedMission the persisted mission once it was saved, created or edited, null before.
  * @property savedMissionHandled whether the screen already reacted to [savedMission], e.g. by going
  *   back, so it does not react again after a recomposition or configuration change.
+ * @property savedOffline whether the added [savedMission] is kept on this phone because the backend
+ *   has not confirmed it yet, e.g. offline: it goes out once the connection is back (#181).
+ * @property needsConnection whether the last save of the changes failed because the backend could
+ *   not be reached: editing a mission checks the stored one on the server, so it needs a
+ *   connection.
  * @property isEditing whether the form edits an existing mission rather than adding one. Its team
  *   and its assignees are then kept as they are.
  * @property assigneeCount how many people are assigned to the mission being edited.
@@ -167,6 +173,8 @@ data class AddMissionUiState(
     val conflict: MissionConflict? = null,
     val savedMission: Mission? = null,
     val savedMissionHandled: Boolean = false,
+    val savedOffline: Boolean = false,
+    val needsConnection: Boolean = false,
     val isEditing: Boolean = false,
     val assigneeCount: Int = 0,
     val missionLoaded: Boolean = false,
@@ -255,6 +263,12 @@ class AddMissionViewModel(
 
   private val _uiState = MutableStateFlow(AddMissionUiState(isEditing = missionId != null))
   val uiState: StateFlow<AddMissionUiState> = _uiState.asStateFlow()
+
+  /**
+   * Id of the mission this form adds, kept across retries: a save the backend did not answer may
+   * still reach it later, so a retry must write that mission again rather than a second one (#181).
+   */
+  private val newMissionId = UUID.randomUUID().toString()
 
   /** The mission being edited as stored, whose team, assignees and creation time are kept. */
   private var edited: Mission? = null
@@ -507,6 +521,7 @@ class AddMissionViewModel(
         )
     val mission =
         Mission(
+            id = newMissionId,
             eventId = eventId,
             title = form.title.trim(),
             description = form.description.trim(),
@@ -524,7 +539,9 @@ class AddMissionViewModel(
     viewModelScope.launch {
       try {
         val created = missionRepository.createMission(mission)
-        _uiState.update { it.copy(isSaving = false, savedMission = created) }
+        _uiState.update {
+          it.copy(isSaving = false, savedMission = created.value, savedOffline = created.pending)
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: MissionOverlapException) {
@@ -571,6 +588,7 @@ class AddMissionViewModel(
           saveFailed = false,
           conflict = null,
           belowAssignees = null,
+          needsConnection = false,
       )
     }
     viewModelScope.launch {
@@ -596,6 +614,8 @@ class AddMissionViewModel(
       } catch (_: MissionCompletedException) {
         // Completed while the form was open: said as when it opens on a completed mission.
         _uiState.update { it.copy(isSaving = false, missionCompleted = true) }
+      } catch (_: MissionRepositoryException.Unavailable) {
+        _uiState.update { it.copy(isSaving = false, needsConnection = true) }
       } catch (_: Exception) {
         _uiState.update { it.copy(isSaving = false, saveFailed = true) }
       }
@@ -637,7 +657,14 @@ class AddMissionViewModel(
 
   private fun edit(change: (AddMissionUiState) -> AddMissionUiState) {
     _uiState.update { state ->
-      val changed = change(state).copy(saveFailed = false, conflict = null, belowAssignees = null)
+      val changed =
+          change(state)
+              .copy(
+                  saveFailed = false,
+                  needsConnection = false,
+                  conflict = null,
+                  belowAssignees = null,
+              )
       if (submitAttempted) changed.copy(errors = validate(changed)) else changed
     }
   }
