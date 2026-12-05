@@ -151,15 +151,16 @@ internal fun ChatMessageList(
   }
 }
 
+/** A [day] before [today]: "Yesterday", or the date, with its year when not this one. */
+@Composable
+internal fun pastDay(day: LocalDate, today: LocalDate): String =
+    if (day == today.minusDays(1)) stringResource(R.string.chat_yesterday)
+    else day.formatDay(withYear = day.year != today.year)
+
 /** The centred chip of [day] above its first message: "Today", "Yesterday", or the date. */
 @Composable
 private fun DayChip(day: LocalDate, today: LocalDate) {
-  val label =
-      when (day) {
-        today -> stringResource(R.string.chat_today)
-        today.minusDays(1) -> stringResource(R.string.chat_yesterday)
-        else -> day.formatDay(withYear = day.year != today.year)
-      }
+  val label = if (day == today) stringResource(R.string.chat_today) else pastDay(day, today)
   Box(
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
       contentAlignment = Alignment.Center,
