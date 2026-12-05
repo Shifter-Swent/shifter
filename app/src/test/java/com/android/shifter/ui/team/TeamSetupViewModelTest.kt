@@ -4,6 +4,7 @@ package com.swent.shifter.ui.team
 
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -13,6 +14,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -79,14 +83,18 @@ class TeamSetupViewModelTest {
     return failures
   }
 
-  /** A [FakeTeamRepository] whose loads read its teams at once but answer only after [answer]. */
+  /**
+   * A [FakeTeamRepository] whose followings read its teams at once but answer only after [answer],
+   * then follow them.
+   */
   private class SlowReads(private val teams: FakeTeamRepository) : TeamRepository by teams {
     var answer: CompletableDeferred<Unit>? = null
 
-    override suspend fun getTeamsByEvent(eventId: String): List<Team> {
+    override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> = flow {
       val read = teams.getTeamsByEvent(eventId)
       answer?.await()
-      return read
+      emit(Synced(read))
+      emitAll(teams.observeTeamsByEvent(eventId))
     }
   }
 
@@ -124,6 +132,48 @@ class TeamSetupViewModelTest {
     assertEquals(listOf("Logistics", "Bar"), state.teams.map { it.name })
     assertTrue(state.canProceed)
     assertFalse(state.isEmpty)
+  }
+
+  @Test
+  fun init_saysWhichTeamsWaitToBeSynced() = runTest {
+    teams.teams += team("logistics", "Logistics").copy(pending = true)
+    teams.teams += team("bar", "Bar")
+
+    open()
+
+    assertEquals(
+        listOf("Logistics" to true, "Bar" to false),
+        state.teams.map { it.name to it.pending },
+    )
+  }
+
+  @Test
+  fun pendingTeam_onceConfirmed_isListedConfirmed() = runTest {
+    teams.teams += team("logistics", "Logistics").copy(pending = true)
+    open()
+
+    teams.teams[0] = teams.teams[0].copy(pending = false)
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertFalse(state.teams.single().pending)
+  }
+
+  @Test
+  fun refresh_stopsFollowingTheTeamsItFollowedBefore() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    val reads = SlowReads(teams)
+    open(reads)
+
+    // The new following waits, so only the previous one could list the team added meanwhile.
+    reads.answer = CompletableDeferred()
+    viewModel.refresh()
+    runCurrent()
+    teams.teams += team("bar", "Bar")
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertEquals(listOf("Logistics"), state.teams.map { it.name })
   }
 
   @Test

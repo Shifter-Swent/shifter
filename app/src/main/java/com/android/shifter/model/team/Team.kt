@@ -20,6 +20,10 @@ import java.time.Instant
  * @property volunteersNeeded how many volunteers the team needs in total, or null while that has
  *   not been set: an organizer creates a team before sizing its staffing need, which is configured
  *   on its own afterwards.
+ * @property pending whether this phone holds changes to the team that the backend has not confirmed
+ *   yet, e.g. one created offline: they are sent once the connection is back. Only
+ *   [TeamRepository.observeTeamsByEvent] says it, as it follows the confirmation; it is never
+ *   written.
  */
 data class Team(
     val id: String = "",
@@ -31,6 +35,7 @@ data class Team(
     val memberIds: List<String> = emptyList(),
     val volunteersNeeded: Int? = null,
     val createdAt: Instant,
+    val pending: Boolean = false,
 )
 
 /**

@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
+import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.shifterColors
 
@@ -75,6 +76,9 @@ object TeamSetupScreenTestTags {
   fun deleteButton(teamId: String) = "TeamSetupDeleteTeam_$teamId"
 
   fun deletingIndicator(teamId: String) = "TeamSetupDeletingTeam_$teamId"
+
+  /** "Not synced yet", under a team the backend has not confirmed. */
+  fun pendingSync(teamId: String) = "TeamSetupPendingSync_$teamId"
 }
 
 /**
@@ -330,7 +334,7 @@ private fun SectionHeading() {
  */
 @Composable
 private fun SavedTeamCard(team: Team, deleteAction: @Composable () -> Unit) {
-  Box(modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id))) {
+  SavedTeamFrame(team) {
     CreateTeamContent(
         state =
             CreateTeamUiState(
@@ -366,7 +370,7 @@ private fun EditableTeamCard(
   val state by form.uiState.collectAsState()
   val failure = stringResource(R.string.team_setup_save_failed)
   LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
-  Box(modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id))) {
+  SavedTeamFrame(team) {
     CreateTeamContent(
         state = state,
         actions =
@@ -382,6 +386,26 @@ private fun EditableTeamCard(
         enabled = enabled,
         headerAction = deleteAction,
     )
+  }
+}
+
+/**
+ * A team the event already has, drawn by [card], then whether it waits to be synced: saved on this
+ * phone, not confirmed by the backend yet.
+ */
+@Composable
+private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
+  Column(
+      modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id)),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    card()
+    if (team.pending) {
+      PendingSyncLabel(
+          modifier =
+              Modifier.padding(start = 4.dp).testTag(TeamSetupScreenTestTags.pendingSync(team.id))
+      )
+    }
   }
 }
 

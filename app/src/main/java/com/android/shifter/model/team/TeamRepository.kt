@@ -38,7 +38,8 @@ interface TeamRepository {
   /**
    * Follows the teams of the event [eventId], as [getTeamsByEvent] reads them, emitting them again
    * on every change. Offline, they come from the cache, marked [Synced.fromCache], and come again
-   * once the backend confirms them, changed or not. A failure ends the flow with a
+   * once the backend confirms them, changed or not. A team written on this phone is [Team.pending]
+   * until the backend confirms it, then comes again. A failure ends the flow with a
    * [TeamRepositoryException].
    */
   fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>>
