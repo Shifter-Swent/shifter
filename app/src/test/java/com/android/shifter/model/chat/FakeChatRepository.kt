@@ -3,6 +3,7 @@ package com.swent.shifter.model.chat
 
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,9 +51,19 @@ class FakeChatRepository(
    * offline, and [send] only returns once it completes. Completing it with a
    * [ChatRepositoryException] stands for the backend's answer, which [send] throws:
    * [ChatRepositoryException.NotAllowed] takes the message out again, as Firestore rolls a refused
-   * write back, while any other one leaves it pending, as a write that is still queued.
+   * write back, while any other one leaves it pending.
+   *
+   * [ChatRepositoryException.Unavailable] instead stands for [send] giving up waiting: it returns
+   * [lateAnswer] as the backend's answer, and the message stays pending until that completes.
    */
   var confirmation: CompletableDeferred<Unit>? = null
+
+  /**
+   * The answer to the messages [send] gave up waiting for, as the backend gives it once the
+   * connection is back: completed, they are confirmed; completed with an exception, they are taken
+   * out again, as Firestore rolls a refused write back (#860). [confirmPending] completes it too.
+   */
+  val lateAnswer = CompletableDeferred<Unit>()
 
   /**
    * The channels where [currentUserId] may send announcements, which the backend only allows the
@@ -78,6 +89,7 @@ class FakeChatRepository(
    */
   fun confirmPending() {
     state.update { state -> state.copy(stored = state.stored.map { it.confirmed() }) }
+    lateAnswer.complete(Unit)
   }
 
   override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
@@ -95,7 +107,11 @@ class FakeChatRepository(
           // listener that only sees its own query.
           .distinctUntilChanged()
 
-  override suspend fun send(channel: ChatChannelId, text: String, announcement: Boolean) {
+  override suspend fun send(
+      channel: ChatChannelId,
+      text: String,
+      announcement: Boolean,
+  ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     failure?.let { throw it }
     if (announcement && channel !in announcingChannels) throw ChatRepositoryException.NotAllowed()
@@ -111,16 +127,25 @@ class FakeChatRepository(
         )
     val stored = Stored(channel, message)
     state.update { it.copy(stored = it.stored + stored) }
-    if (confirmation == null) return
+    if (confirmation == null) return CompletableDeferred(Unit)
     try {
       confirmation.await()
+    } catch (_: ChatRepositoryException.Unavailable) {
+      lateAnswer.invokeOnCompletion { refusal ->
+        if (refusal == null) confirm(stored)
+        else state.update { it.copy(stored = it.stored - stored) }
+      }
+      return lateAnswer
     } catch (e: ChatRepositoryException.NotAllowed) {
       state.update { it.copy(stored = it.stored - stored) }
       throw e
     }
-    state.update { state ->
-      state.copy(stored = state.stored.map { if (it == stored) it.confirmed() else it })
-    }
+    confirm(stored)
+    return CompletableDeferred(Unit)
+  }
+
+  private fun confirm(stored: Stored) = state.update { state ->
+    state.copy(stored = state.stored.map { if (it == stored) it.confirmed() else it })
   }
 
   private data class State(val stored: List<Stored>, val failure: ChatRepositoryException?)

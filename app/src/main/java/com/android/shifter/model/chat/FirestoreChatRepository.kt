@@ -24,6 +24,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -90,16 +92,21 @@ class FirestoreChatRepository(
 
   /**
    * Writes the message, then waits for the backend to accept it, for at most [SEND_TIMEOUT_MILLIS].
-   * Offline, Firestore answers a write only once the server has it (#181), so giving up is reported
-   * as [ChatRepositoryException.Unavailable]: the write stays queued and goes out once the
-   * connection is back, which is why it must not be sent again. Nothing listens to the write after
-   * that: if the rules refuse it on reconnection, Firestore only rolls it back from [messages].
+   * Offline, Firestore answers a write only once the server has it (#181): past the deadline, the
+   * write stays queued and goes out once the connection is back, and the answer returned is still
+   * open. It is the commit's own answer, listened to from the start, so if the rules refuse the
+   * write on reconnection (#860), the sender learns it, while Firestore rolls it back from
+   * [messages].
    *
    * An [announcement] goes in one batch with its notifications (#618), so neither is stored without
    * the other: see [notificationsOf]. Reading its members takes from the same
    * [SEND_TIMEOUT_MILLIS].
    */
-  override suspend fun send(channel: ChatChannelId, text: String, announcement: Boolean) {
+  override suspend fun send(
+      channel: ChatChannelId,
+      text: String,
+      announcement: Boolean,
+  ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     val senderId = auth.currentUser?.uid ?: throw ChatRepositoryException.NotAllowed()
     val deadline = TimeSource.Monotonic.markNow() + SEND_TIMEOUT_MILLIS.milliseconds
@@ -110,19 +117,21 @@ class FirestoreChatRepository(
         batch.set(document, fields)
       }
     }
-    // Before waiting, so the write is queued even with no time left, as Unavailable then says.
-    val committed = batch.commit()
-    val confirmed =
-        try {
-          // `Task<Void>.await()` answers null when it succeeds, hence the explicit marker.
-          withTimeoutOrNull(deadline.remaining()) {
-            committed.await()
-            true
-          }
-        } catch (e: FirebaseFirestoreException) {
-          throw toRepositoryException(e)
-        }
-    if (confirmed == null) throw ChatRepositoryException.Unavailable()
+    // Before waiting, so the write is queued even with no time left.
+    val answer = CompletableDeferred<Unit>()
+    // Run where the commit ends: completing the answer needs no particular thread.
+    batch.commit().addOnCompleteListener(Runnable::run) { commit ->
+      val failure = commit.exception
+      when {
+        failure == null -> answer.complete(Unit)
+        failure is FirebaseFirestoreException ->
+            answer.completeExceptionally(toRepositoryException(failure))
+        else -> answer.completeExceptionally(ChatRepositoryException.Unknown(failure))
+      }
+    }
+    // A refusal in time is thrown here; past the deadline, the answer is returned still open.
+    withTimeoutOrNull(deadline.remaining()) { answer.await() }
+    return answer
   }
 
   /**
@@ -238,9 +247,9 @@ class FirestoreChatRepository(
 
   companion object {
     /**
-     * How long [send] waits for the backend before reporting the message unconfirmed, the reads of
-     * an announcement included: the ten seconds of the automatic check-in and of the live location,
-     * which bound the same offline write.
+     * How long [send] waits for the backend before returning with the message still queued, the
+     * reads of an announcement included: the ten seconds of the automatic check-in and of the live
+     * location, which bound the same offline write.
      */
     const val SEND_TIMEOUT_MILLIS = 10_000L
 

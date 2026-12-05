@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.chat
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -44,6 +45,14 @@ interface ChatRepository {
    * and waits for the backend to confirm it, for a bounded time. [messages] already emits the
    * message while this call waits.
    *
+   * Returns the backend's answer: already completed when it confirmed the message in time. When
+   * this call gives up waiting, typically offline, the message stays queued and goes out once the
+   * connection is back: the answer is then still open, and completes once the backend confirms the
+   * message, or fails with the [ChatRepositoryException] it was refused with, for instance because
+   * the sender was removed from the team in the meantime. A refused message is taken out of
+   * [messages] again. Until the answer comes, the message must not be sent again, which would post
+   * it twice.
+   *
    * An [announcement] also notifies the channel's members, whom an implementation may read from the
    * backend first: when it cannot read them, nothing is sent, and the failure is not
    * [ChatRepositoryException.Unavailable].
@@ -53,14 +62,13 @@ interface ChatRepository {
    * @throws ChatRepositoryException.NotAllowed if the rules above deny it, including an
    *   announcement by someone not heading the channel; the message is taken out of [messages]
    *   again.
-   * @throws ChatRepositoryException.Unavailable when the backend cannot be reached, or when an
-   *   implementation gives up waiting for its confirmation. **It does not mean the message was not
-   *   sent:** an implementation that queues writes while offline still sends it once the connection
-   *   is back, and [messages] keeps showing it. A caller must read it as "not confirmed" rather
-   *   than "not sent", and must not send it again, which would post it twice. If the backend still
-   *   refuses it once it gets it, for instance because the sender was removed from the team in the
-   *   meantime, it is taken out of [messages] with no error reported anywhere.
+   * @throws ChatRepositoryException.Unavailable when the message cannot even be queued for the
+   *   backend; nothing is sent. Giving up waiting is not a failure: see the answer above.
    * @throws ChatRepositoryException.Unknown on any other failure.
    */
-  suspend fun send(channel: ChatChannelId, text: String, announcement: Boolean = false)
+  suspend fun send(
+      channel: ChatChannelId,
+      text: String,
+      announcement: Boolean = false,
+  ): Deferred<Unit>
 }
