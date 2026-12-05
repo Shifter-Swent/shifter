@@ -49,6 +49,7 @@
     <string name="schedule_load_failed">Could not prepare the proposal.</string>
     <string name="schedule_retry">Retry</string>
     <string name="schedule_save_failed">Could not save the schedule. Try again.</string>
+    <string name="schedule_save_needs_connection">Saving the schedule needs a connection.</string>
     <string name="schedule_save_outdated">The missions changed meanwhile. Reload the proposal to see what is left.</string>
     <string name="schedule_save_too_large">This event has too many missions to save at once.</string>
     <string name="schedule_reload">Reload</string>

@@ -38,8 +38,11 @@ data class ProposedMission(
 
 /** Why saving the proposal failed, which decides what the organizer can do next. */
 enum class ScheduleSaveError {
-  /** The save did not get through, e.g. without a connection: accepting again may work. */
+  /** The save did not get through: accepting again may work. */
   RETRY,
+
+  /** The backend could not be reached: the save reads from the server, so it needs a connection. */
+  NEEDS_CONNECTION,
 
   /**
    * The missions changed while the screen was open, e.g. someone was assigned or a mission
@@ -119,7 +122,9 @@ data class AutoScheduleUiState(
             !isSaving &&
             !saved &&
             newAssignments > 0 &&
-            (saveError == null || saveError == ScheduleSaveError.RETRY)
+            (saveError == null ||
+                saveError == ScheduleSaveError.RETRY ||
+                saveError == ScheduleSaveError.NEEDS_CONNECTION)
 }
 
 /**

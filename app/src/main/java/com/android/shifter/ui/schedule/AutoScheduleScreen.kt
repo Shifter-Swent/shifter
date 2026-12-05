@@ -613,6 +613,7 @@ private fun SaveError(error: ScheduleSaveError, onReload: () -> Unit) {
             stringResource(
                 when (error) {
                   ScheduleSaveError.RETRY -> R.string.schedule_save_failed
+                  ScheduleSaveError.NEEDS_CONNECTION -> R.string.schedule_save_needs_connection
                   ScheduleSaveError.OUTDATED -> R.string.schedule_save_outdated
                   ScheduleSaveError.TOO_LARGE -> R.string.schedule_save_too_large
                 }

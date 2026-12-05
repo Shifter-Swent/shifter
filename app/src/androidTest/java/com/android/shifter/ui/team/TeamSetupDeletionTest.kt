@@ -28,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -236,6 +237,19 @@ class TeamSetupDeletionTest {
 
     node(TeamSetupScreenTestTags.savedTeam("team-1")).assertDoesNotExist()
     assertEquals(listOf("Bar"), teams.teams.map { it.name })
+  }
+
+  @Test
+  fun deletion_offline_saysItNeedsAConnectionAndKeepsTheTeam() {
+    teams.deletionFailure = TeamRepositoryException.Unavailable()
+    open()
+
+    deleteAndConfirm("team-1")
+    waitForText(context.getString(R.string.team_setup_delete_needs_connection))
+
+    node(TeamSetupScreenTestTags.deleteButton("team-1")).assertExists()
+    text(context.getString(R.string.team_setup_delete_failed)).assertDoesNotExist()
+    assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
   }
 
   private companion object {

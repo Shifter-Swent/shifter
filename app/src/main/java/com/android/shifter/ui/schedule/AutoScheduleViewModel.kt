@@ -99,7 +99,8 @@ class AutoScheduleViewModel(
    * reads the missions again and runs [proposeSchedule] for the same volunteers: if the missions
    * changed the proposal meanwhile, e.g. a mission started or one of its people was assigned to
    * another at the same time, it fails as [ScheduleSaveError.OUTDATED] without saving anything, so
-   * nobody is booked twice.
+   * nobody is booked twice. Offline, it fails as [ScheduleSaveError.NEEDS_CONNECTION]: the save
+   * reads the missions from the server.
    */
   fun accept() {
     if (!_uiState.value.canAccept) return
@@ -231,7 +232,8 @@ class AutoScheduleViewModel(
    *
    * A mission that filled up, completed or was deleted meanwhile refuses the addition: the dialog
    * closes and the proposal is prepared again, showing what changed. Any other failure keeps it
-   * open with the same people picked, to try again.
+   * open with the same people picked, to try again; offline, it says that saving needs a
+   * connection.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
@@ -255,7 +257,7 @@ class AutoScheduleViewModel(
         if (saveErrorOf(e) == ScheduleSaveError.OUTDATED) {
           closeAssignAndReload(assigning.missionId)
         } else {
-          editAssigning(assigning.missionId) { it.copy(isSaving = false, saveFailed = true) }
+          editAssigning(assigning.missionId) { it.failedSaving(e) }
         }
       }
     }
@@ -365,14 +367,15 @@ class AutoScheduleViewModel(
 /**
  * Why saving the proposal failed, as `MissionRepository.addAssignees` reports it. A refused input,
  * such as a mission filled meanwhile, or a mission completed or deleted makes it outdated, so a new
- * proposal is made; anything else may work on a second try, including a refused write, which the
- * contract has no better value for.
+ * proposal is made; the backend out of reach says it needs a connection; anything else may work on
+ * a second try, including a refused write, which the contract has no better value for.
  */
 private fun saveErrorOf(e: Exception): ScheduleSaveError =
     when (e) {
       is IllegalArgumentException,
       is MissionCompletedException,
       is MissionRepositoryException.NotFound -> ScheduleSaveError.OUTDATED
+      is MissionRepositoryException.Unavailable -> ScheduleSaveError.NEEDS_CONNECTION
       else -> ScheduleSaveError.RETRY
     }
 
