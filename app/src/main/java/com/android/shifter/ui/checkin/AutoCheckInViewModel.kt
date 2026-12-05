@@ -421,7 +421,7 @@ class AutoCheckInViewModel(
     try {
       // An offline write may never answer (#181): the volunteer must not wait for it forever.
       withTimeout(CHECK_IN_TIMEOUT_MILLIS) {
-        checkInRepository.checkIn(mission.eventId, mission.id, userId, CheckInMethod.SELF)
+        checkInRepository.checkIn(mission.eventId, mission.id, userId, CheckInMethod.SELF, now())
       }
       report(mission, null)
     } catch (_: CheckInRepositoryException.AlreadyCheckedIn) {

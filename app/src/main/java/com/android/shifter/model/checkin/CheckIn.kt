@@ -13,13 +13,19 @@ import java.time.Instant
  * @property eventId id of the event the mission belongs to.
  * @property missionId id of the mission the volunteer checked in to.
  * @property userId id of the volunteer who is present.
- * @property checkedInAt when the check-in was recorded, set by the backend rather than the caller.
+ * @property checkedInAt when the backend recorded the check-in, set by the backend rather than the
+ *   caller. Offline, the write only reaches the backend once the device is back online, so this is
+ *   the time of the sync, kept for auditing; [occurredAt] is the time to show.
  * @property method whether the volunteer checked in themself or was checked in by a manager.
  * @property checkedInBy id of the user who recorded the check-in: [userId] for
  *   [CheckInMethod.SELF], the manager or organizer for [CheckInMethod.MANAGER].
  * @property pending whether the check-in was written on this device but not confirmed by the
  *   backend yet, typically offline. [checkedInAt] is then an estimate, and the backend may still
  *   refuse it, e.g. when someone else checked the volunteer in first.
+ * @property occurredAt when the check-in happened on the device that recorded it: the volunteer's
+ *   arrival, or the manager's tap. Declared by that device, within the bounds `firestore.rules`
+ *   set, so it stays right when the check-in syncs later. A check-in written before this field
+ *   existed has none and is read with [checkedInAt].
  */
 data class CheckIn(
     val eventId: String,
@@ -29,6 +35,7 @@ data class CheckIn(
     val method: CheckInMethod,
     val checkedInBy: String,
     val pending: Boolean = false,
+    val occurredAt: Instant = checkedInAt,
 )
 
 /** How a [CheckIn] was recorded. */

@@ -17,6 +17,7 @@ import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -43,6 +44,11 @@ class CheckInRulesTest {
   private lateinit var otherVolunteer: Account
   private lateinit var outsider: Account
   private lateinit var eventId: String
+
+  /**
+   * When [MISSION_ID] starts: an hour ago, so it is going on. [GENERAL_MISSION_ID] has no start.
+   */
+  private val missionStart = Instant.now().minus(Duration.ofHours(1))
 
   @Before
   fun setUp() = emulatorTest {
@@ -195,6 +201,45 @@ class CheckInRulesTest {
         )) {
       assertDenied { checkInRef(volunteer).set(invalid).await() }
     }
+  }
+
+  @Test
+  fun create_withOccurredAtInTheWindow_storesIt() = emulatorTest {
+    signIn(volunteer)
+    // Just after the window opened, long before the check-in reaches the server.
+    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(14)))
+
+    checkInRef(volunteer)
+        .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
+        .await()
+
+    assertEquals(occurredAt, checkInRef(volunteer).get(Source.SERVER).await().get("occurredAt"))
+  }
+
+  @Test
+  fun create_withOccurredAtInTheFutureOrBeforeTheWindow_isDenied() = emulatorTest {
+    signIn(volunteer)
+    val valid = checkIn(volunteer, SELF, by = volunteer)
+    for (occurredAt in
+        listOf(
+            Timestamp(Instant.now().plus(Duration.ofMinutes(10))),
+            Timestamp(missionStart.minus(Duration.ofMinutes(16))),
+            "18:00",
+        )) {
+      assertDenied { checkInRef(volunteer).set(valid + ("occurredAt" to occurredAt)).await() }
+    }
+  }
+
+  @Test
+  fun create_withOccurredAtForAMissionWithoutStart_isAllowed() = emulatorTest {
+    signIn(volunteer)
+    val occurredAt = Timestamp(Instant.now().minus(Duration.ofDays(1)))
+
+    checkInRef(volunteer, GENERAL_MISSION_ID)
+        .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
+        .await()
+
+    assertTrue(checkInRef(volunteer, GENERAL_MISSION_ID).get(Source.SERVER).await().exists())
   }
 
   @Test
@@ -394,7 +439,7 @@ class CheckInRulesTest {
     paths +=
         FirestoreEmulatorAdmin.createParticipants(ref.id, listOf(volunteer.uid, otherVolunteer.uid))
     createTeam(TEAM_ID, manager, ref.id)
-    createMission(ref.id, MISSION_ID, TEAM_ID)
+    createMission(ref.id, MISSION_ID, TEAM_ID, startAt = missionStart)
     createMission(ref.id, GENERAL_MISSION_ID, teamId = null)
     return ref.id
   }
@@ -406,7 +451,13 @@ class CheckInRulesTest {
     ref.set(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>())).await()
   }
 
-  private suspend fun createMission(eventId: String, missionId: String, teamId: String?) {
+  /** A mission of [teamId] starting at [startAt], or with no start when it is null. */
+  private suspend fun createMission(
+      eventId: String,
+      missionId: String,
+      teamId: String?,
+      startAt: Instant? = null,
+  ) {
     val ref = db.collection("events").document(eventId).collection("missions").document(missionId)
     paths += ref.path
     ref.set(
@@ -414,7 +465,7 @@ class CheckInRulesTest {
                 "teamId" to teamId,
                 "assigneeIds" to listOf(volunteer.uid, otherVolunteer.uid),
                 "completed" to false,
-            )
+            ) + listOfNotNull(startAt?.let { "startAt" to Timestamp(it) })
         )
         .await()
   }
