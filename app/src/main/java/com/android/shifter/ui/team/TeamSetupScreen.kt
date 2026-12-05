@@ -133,6 +133,11 @@ fun TeamSetupScreen(
   // Null until the first load answers, which decides whether the step opens on a form: an event
   // without teams does, one the organizer comes back to lists what it has instead.
   var formShown by rememberSaveable { mutableStateOf<Boolean?>(null) }
+  // Decided once: the teams are followed, so the team the form saves is listed before the form
+  // reports it, and deciding on every load would close the form under it.
+  LaunchedEffect(state.isLoading, state.loadFailed) {
+    if (formShown == null && !state.isLoading && !state.loadFailed) formShown = state.isEmpty
+  }
   val snackbarHostState = remember { SnackbarHostState() }
   val focusManager = LocalFocusManager.current
   // Submit the focused field while its ViewModel is still alive, before removing the entry.
