@@ -617,20 +617,22 @@ class AutoScheduleViewModelTest {
       assigneeIds: List<String> = emptyList(),
       completed: Boolean = false,
   ) =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              teamId = teamId,
-              volunteersNeeded = volunteersNeeded,
-              startAt = start.plus(Duration.ofHours(hour)),
-              endAt = start.plus(Duration.ofHours(hour + 1)),
-              assigneeIds = assigneeIds,
-              createdAt = start,
-              completed = completed,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  teamId = teamId,
+                  volunteersNeeded = volunteersNeeded,
+                  startAt = start.plus(Duration.ofHours(hour)),
+                  endAt = start.plus(Duration.ofHours(hour + 1)),
+                  assigneeIds = assigneeIds,
+                  createdAt = start,
+                  completed = completed,
+              )
           )
-      )
+          .value
 
   /** An accepted request from [userId], free from 08:00 for [until] hours. */
   private fun accepted(userId: String, until: Long = 12) {

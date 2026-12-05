@@ -117,20 +117,22 @@ class AttendanceViewModelTest {
       eventId: String = "event-1",
       location: MissionLocation? = null,
   ) =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              teamId = teamId,
-              volunteersNeeded = 3,
-              startAt = start.plus(Duration.ofHours(hour)),
-              endAt = start.plus(Duration.ofHours(hour + 1)),
-              assigneeIds = assigneeIds,
-              location = location,
-              createdAt = start,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  teamId = teamId,
+                  volunteersNeeded = 3,
+                  startAt = start.plus(Duration.ofHours(hour)),
+                  endAt = start.plus(Duration.ofHours(hour + 1)),
+                  assigneeIds = assigneeIds,
+                  location = location,
+                  createdAt = start,
+              )
           )
-      )
+          .value
 
   /** Records [userId] as having arrived at [missionId], [minute] minutes after [start]. */
   private fun arrive(

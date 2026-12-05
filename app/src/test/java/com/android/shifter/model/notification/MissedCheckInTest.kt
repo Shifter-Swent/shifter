@@ -145,20 +145,22 @@ class MissedCheckInTest {
       teamId: String? = team.id,
       title: String = "Serve at the bar",
   ) =
-      missionRepository.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              teamId = teamId,
-              volunteersNeeded = 3,
-              startAt = startAt,
-              endAt = startAt + Duration.ofHours(2),
-              assigneeIds = assigneeIds,
-              createdAt = now - Duration.ofDays(7),
-              completed = completed,
+      missionRepository
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  teamId = teamId,
+                  volunteersNeeded = 3,
+                  startAt = startAt,
+                  endAt = startAt + Duration.ofHours(2),
+                  assigneeIds = assigneeIds,
+                  createdAt = now - Duration.ofDays(7),
+                  completed = completed,
+              )
           )
-      )
+          .value
 
   private fun checkIn(mission: Mission, userId: String, pending: Boolean = false) =
       checkInRepository.add(

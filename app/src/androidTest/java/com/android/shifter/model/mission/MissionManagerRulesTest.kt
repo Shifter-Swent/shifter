@@ -272,18 +272,20 @@ class MissionManagerRulesTest {
     signIn(manager)
 
     val created =
-        missions.createMission(
-            Mission(
-                eventId = eventId,
-                title = "Trier les dons alimentaires",
-                description = "Trier les produits collectés.",
-                teamId = TEAM_ID,
-                volunteersNeeded = 1,
-                startAt = Instant.parse("2026-06-20T12:00:00Z"),
-                endAt = Instant.parse("2026-06-20T13:30:00Z"),
-                createdAt = Instant.parse("2026-05-02T08:15:00Z"),
+        missions
+            .createMission(
+                Mission(
+                    eventId = eventId,
+                    title = "Trier les dons alimentaires",
+                    description = "Trier les produits collectés.",
+                    teamId = TEAM_ID,
+                    volunteersNeeded = 1,
+                    startAt = Instant.parse("2026-06-20T12:00:00Z"),
+                    endAt = Instant.parse("2026-06-20T13:30:00Z"),
+                    createdAt = Instant.parse("2026-05-02T08:15:00Z"),
+                )
             )
-        )
+            .value
     paths += "${EventSchema.COLLECTION}/$eventId/missions/${created.id}"
     missions.updateAssignees(eventId, created.id, listOf(member.uid))
 
@@ -528,6 +530,7 @@ class MissionManagerRulesTest {
                 createdAt = Instant.parse("2030-05-02T08:15:00Z"),
             )
         )
+        .value
         .also { paths += "${EventSchema.COLLECTION}/$eventId/missions/${it.id}" }
   }
 

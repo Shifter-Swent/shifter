@@ -50,19 +50,21 @@ class VolunteerOverviewLifecycleTest {
   fun background_releasesTheClockAndTheGps() {
     // A mission whose check-in is open, so the automatic check-in reads positions.
     runBlocking {
-      missions.createMission(
-          Mission(
-              eventId = EVENT,
-              title = "Bar",
-              description = "",
-              volunteersNeeded = 1,
-              startAt = now,
-              endAt = now.plus(Duration.ofHours(1)),
-              location = MissionLocation("Bar", GeoPosition(46.52, 6.57)),
-              assigneeIds = listOf(USER),
-              createdAt = now,
+      missions
+          .createMission(
+              Mission(
+                  eventId = EVENT,
+                  title = "Bar",
+                  description = "",
+                  volunteersNeeded = 1,
+                  startAt = now,
+                  endAt = now.plus(Duration.ofHours(1)),
+                  location = MissionLocation("Bar", GeoPosition(46.52, 6.57)),
+                  assigneeIds = listOf(USER),
+                  createdAt = now,
+              )
           )
-      )
+          .value
     }
     val planning =
         PlanningViewModel(EVENT, missions, checkIns, FakeEventRepository(), clock) { USER }
