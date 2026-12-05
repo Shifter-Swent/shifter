@@ -261,12 +261,8 @@ class TeamChatViewModel(
    */
   private val markerRead: Job = viewModelScope.launch {
     val upTo =
-        try {
-          currentUserId()?.let { readMarkerRepository.lastRead(it, channel).first() }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          null
+        currentUserId()?.let { me ->
+          readMarkerRepository.lastRead(me, channel).catch { emit(null) }.first()
         }
     _uiState.update { it.copy(readUpTo = upTo) }
   }
