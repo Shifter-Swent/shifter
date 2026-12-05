@@ -16,6 +16,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.model.mission.MissionRepositoryException
 
 /** Test tags of [AssignDialog], the same on every screen that shows it. */
 object AssignDialogTestTags {
@@ -33,6 +34,9 @@ object AssignDialogTestTags {
  * @property limit the most people that can be picked; the caller decides what it counts.
  * @property isSaving whether the picked people are being saved.
  * @property saveFailed whether saving them failed; the selection is kept to try again.
+ * @property saveNeedsConnection whether that failure came from the backend being out of reach:
+ *   saving them reads the mission from the server, so it needs a connection. Read only with
+ *   [saveFailed].
  */
 data class AssignState(
     val missionId: String,
@@ -41,6 +45,7 @@ data class AssignState(
     val selection: AssigneeSelection,
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
+    val saveNeedsConnection: Boolean = false,
 ) {
   /**
    * Whether more people are picked than [limit], e.g. after the limit was lowered while they were
@@ -49,6 +54,17 @@ data class AssignState(
    */
   val overLimit: Boolean
     get() = selection.selectedIds.size > limit
+
+  /**
+   * This state once saving failed with [cause]: the selection is kept to try again, and the dialog
+   * says when it was for want of a connection.
+   */
+  fun failedSaving(cause: Exception): AssignState =
+      copy(
+          isSaving = false,
+          saveFailed = true,
+          saveNeedsConnection = cause is MissionRepositoryException.Unavailable,
+      )
 }
 
 /**
@@ -101,7 +117,11 @@ internal fun AssignDialog(
           }
           if (assigning.saveFailed) {
             Text(
-                text = stringResource(R.string.assign_dialog_failed),
+                text =
+                    stringResource(
+                        if (assigning.saveNeedsConnection) R.string.assign_dialog_needs_connection
+                        else R.string.assign_dialog_failed
+                    ),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(AssignDialogTestTags.ERROR),

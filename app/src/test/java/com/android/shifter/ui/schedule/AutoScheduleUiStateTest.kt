@@ -86,6 +86,7 @@ class AutoScheduleUiStateTest {
   @Test
   fun canAccept_afterASaveError_onlyWhenTryingAgainCanWork() {
     assertTrue(proposal.copy(saveError = ScheduleSaveError.RETRY).canAccept)
+    assertTrue(proposal.copy(saveError = ScheduleSaveError.NEEDS_CONNECTION).canAccept)
     assertFalse(proposal.copy(saveError = ScheduleSaveError.OUTDATED).canAccept)
     assertFalse(proposal.copy(saveError = ScheduleSaveError.TOO_LARGE).canAccept)
   }
