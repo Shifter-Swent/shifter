@@ -101,6 +101,23 @@ class ShiftAvailabilityTest {
     assertEquals("Fri 19, Sat 20", stretches.formatStartDays(ZURICH))
   }
 
+  @Test
+  fun formatDaySpan_spansFromTheFirstToTheLastStartDay() {
+    val stretches = listOf(stretch(SATURDAY, 10, SATURDAY, 14), stretch(FRIDAY, 22, SATURDAY, 2))
+    assertEquals("Fri 19 - Sat 20", stretches.formatDaySpan(ZURICH))
+  }
+
+  @Test
+  fun formatDaySpan_onOneDay_namesIt() {
+    val stretches = listOf(stretch(FRIDAY, 18, FRIDAY, 20), stretch(FRIDAY, 22, SATURDAY, 2))
+    assertEquals("Fri 19", stretches.formatDaySpan(ZURICH))
+  }
+
+  @Test
+  fun formatDaySpan_withoutStretches_isEmpty() {
+    assertEquals("", emptyList<AvailabilitySlot>().formatDaySpan(ZURICH))
+  }
+
   private fun shift(day: LocalDate, hour: Int): Shift {
     val slot = slotOf(day, hour, ZURICH)
     return Shift(
