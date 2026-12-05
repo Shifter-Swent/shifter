@@ -2,8 +2,9 @@
 package com.swent.shifter.model.user
 
 /**
- * Errors thrown by [UserRepository]. Implementations translate their backend errors into these, so
- * ViewModels can handle failures without depending on Firebase.
+ * Errors thrown by [UserRepository], and by the account deletion built on it ([OwnsEvents]).
+ * Implementations translate their backend errors into these, so ViewModels can handle failures
+ * without depending on Firebase.
  */
 sealed class UserRepositoryException(message: String, cause: Throwable? = null) :
     Exception(message, cause) {
@@ -28,6 +29,17 @@ sealed class UserRepositoryException(message: String, cause: Throwable? = null) 
    */
   class DeletionInProgress(cause: Throwable? = null) :
       UserRepositoryException("This account is being deleted", cause)
+
+  /**
+   * The account still owns the events [eventIds], so [AccountDeletion] refuses to delete it: an
+   * event whose organizer is gone can no longer be run or deleted by anyone. The way out is the
+   * same in both cases — delete those events, which their organizer still may, then run the
+   * deletion again — but what to tell the user is not: [alreadyStarted] says the tombstone is
+   * already committed, so the account can no longer be kept, while without it nothing has been
+   * written yet.
+   */
+  class OwnsEvents(val eventIds: List<String>, val alreadyStarted: Boolean) :
+      UserRepositoryException("This account still owns ${eventIds.size} event(s)")
 
   /** Any other failure. */
   class Unknown(cause: Throwable? = null) :
