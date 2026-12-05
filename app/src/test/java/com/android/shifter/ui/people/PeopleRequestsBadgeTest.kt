@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.ui.membership.MembershipRequestItemUIState
@@ -28,7 +29,8 @@ class PeopleRequestsBadgeTest {
               id = "$index",
               userId = "$index",
               teamId = "bar",
-              availability = emptyList(),
+              availability =
+                  listOf(AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(3600))),
               status = status,
               createdAt = Instant.EPOCH,
           ),
