@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.authentication
 
@@ -215,6 +216,49 @@ class AuthRepositoryFirebaseEmulatorTest {
     // treat as a deleted account. A reload gets the same answer from both, so it stands in here.
     assertTrue(runCatching { auth.currentUser!!.reload().await() }.isFailure)
     assertNull(repository.authState.first())
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_withTheSignedInAccount_provesItAndKeepsTheSession() = emulatorTest {
+    val subject = uniqueSubject()
+    val email = uniqueEmail()
+    val user = repository.signInWithGoogle(googleCredential(subject, email)).getOrThrow()
+
+    val result = repository.reauthenticateWithGoogle(googleCredential(subject, email))
+
+    assertEquals("the account proved is the signed-in one", user.uid, result.getOrNull()?.uid)
+    assertEquals("the session must be the same account", user.uid, auth.currentUser?.uid)
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_withAnotherGoogleAccount_failsAndKeepsTheSession() = emulatorTest {
+    // An account that has used the app before, as the one the picker offers next to the signed-in
+    // one: it resolves to a user of its own, which is what the reauthentication must refuse.
+    val other = googleCredential(uniqueSubject(), uniqueEmail())
+    repository.signInWithGoogle(other).getOrThrow()
+    repository.signOut().getOrThrow()
+    val user =
+        repository.signInWithGoogle(googleCredential(uniqueSubject(), uniqueEmail())).getOrThrow()
+
+    val result = repository.reauthenticateWithGoogle(other)
+
+    assertTrue(result.isFailure)
+    assertEquals("the session must be untouched", user.uid, auth.currentUser?.uid)
+  }
+
+  @Test
+  fun deleteAccount_endsTheSessionAndLeavesNoAccountToSignInAs() = emulatorTest {
+    val subject = uniqueSubject()
+    val email = uniqueEmail()
+    val user = repository.signInWithGoogle(googleCredential(subject, email)).getOrThrow()
+
+    val result = repository.deleteAccount(user.uid)
+
+    assertTrue("Got ${result.exceptionOrNull()}", result.isSuccess)
+    assertNull("deleting the account must end its session", auth.currentUser)
+    // The same Google account signs in again as a new user, with nothing of the deleted one.
+    val again = repository.signInWithGoogle(googleCredential(subject, email)).getOrThrow()
+    assertNotEquals(user.uid, again.uid)
   }
 
   /** The credential Credential Manager returns after the user picked the given Google account. */

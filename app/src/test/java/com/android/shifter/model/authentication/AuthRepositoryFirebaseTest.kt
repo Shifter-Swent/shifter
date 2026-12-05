@@ -270,6 +270,150 @@ class AuthRepositoryFirebaseTest {
     assertEquals(failure, result.exceptionOrNull())
   }
 
+  @Test
+  fun reauthenticateWithGoogle_rejectsUnsupportedCredential() = runBlocking {
+    val result = repository.reauthenticateWithGoogle(mockk<Credential>())
+
+    assertTrue(result.isFailure)
+    assertEquals("Unsupported Google credential", result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_authenticatesTheSignedInUserWithoutSigningIn() = runBlocking {
+    val user = signedInUser()
+    val authCredential = mockk<AuthCredential>()
+    every { auth.currentUser } returns user
+    convertsCredentialTo(authCredential)
+    every { user.reauthenticate(authCredential) } returns Tasks.forResult(null)
+
+    val result = repository.reauthenticateWithGoogle(googleCredential())
+
+    // The account it proved, which is the one a deletion then has to name.
+    assertEquals(AUTH_USER, result.getOrNull())
+    verify(exactly = 1) { user.reauthenticate(authCredential) }
+    // Signing in would hand the session to whichever account the credential names.
+    verify(exactly = 0) { auth.signInWithCredential(any()) }
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_withoutASession_fails() = runBlocking {
+    every { auth.currentUser } returns null
+
+    val result = repository.reauthenticateWithGoogle(googleCredential())
+
+    assertEquals("No signed-in user to reauthenticate", result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_whenFirebaseRefusesTheCredential_returnsItsFailure() = runBlocking {
+    // What Firebase answers for a credential that is not the signed-in account's.
+    val user = signedInUser()
+    val authCredential = mockk<AuthCredential>()
+    val failure = IllegalStateException("The credential is another user's")
+    every { auth.currentUser } returns user
+    convertsCredentialTo(authCredential)
+    every { user.reauthenticate(authCredential) } returns Tasks.forException(failure)
+
+    val result = repository.reauthenticateWithGoogle(googleCredential())
+
+    assertEquals(failure, result.exceptionOrNull())
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_whenTheSessionChangedMeanwhile_fails() = runBlocking {
+    val user = signedInUser()
+    val authCredential = mockk<AuthCredential>()
+    every { auth.currentUser } returns user
+    convertsCredentialTo(authCredential)
+    // The session ends while Firebase answers, as it does when the account is disabled.
+    every { user.reauthenticate(authCredential) } answers
+        {
+          every { auth.currentUser } returns null
+          Tasks.forResult(null)
+        }
+
+    val result = repository.reauthenticateWithGoogle(googleCredential())
+
+    assertEquals("The session changed while reauthenticating", result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun reauthenticateWithGoogle_rethrowsCancellation() {
+    val cancellation = CancellationException("Reauthentication cancelled")
+    every { auth.currentUser } returns signedInUser()
+    every { helper.extractIdTokenCredential(any()) } throws cancellation
+
+    val thrown =
+        assertThrows(CancellationException::class.java) {
+          runBlocking { repository.reauthenticateWithGoogle(googleCredential()) }
+        }
+    assertEquals(cancellation, thrown)
+  }
+
+  @Test
+  fun deleteAccount_deletesTheSignedInAccount() = runBlocking {
+    val user = signedInUser()
+    every { auth.currentUser } returns user
+    every { user.delete() } returns Tasks.forResult(null)
+
+    val result = repository.deleteAccount(AUTH_USER.uid)
+
+    assertTrue(result.isSuccess)
+    verify(exactly = 1) { user.delete() }
+  }
+
+  @Test
+  fun deleteAccount_withAnotherUid_deletesNothing() = runBlocking {
+    val user = signedInUser()
+    every { auth.currentUser } returns user
+
+    // The data of the account named is already gone, so deleting another one destroys an account
+    // whose data is untouched.
+    val result = repository.deleteAccount("another-uid")
+
+    assertEquals(
+        "The account to delete is not the signed-in one",
+        result.exceptionOrNull()?.message,
+    )
+    verify(exactly = 0) { user.delete() }
+  }
+
+  @Test
+  fun deleteAccount_withoutASession_deletesNothing() = runBlocking {
+    every { auth.currentUser } returns null
+
+    val result = repository.deleteAccount(AUTH_USER.uid)
+
+    assertEquals("No signed-in account to delete", result.exceptionOrNull()?.message)
+  }
+
+  @Test
+  fun deleteAccount_returnsFirebaseFailure() = runBlocking {
+    val user = signedInUser()
+    // What Firebase answers once the reauthentication is too old to authorize a deletion.
+    val failure = IllegalStateException("This operation requires a recent login")
+    every { auth.currentUser } returns user
+    every { user.delete() } returns Tasks.forException(failure)
+
+    val result = repository.deleteAccount(AUTH_USER.uid)
+
+    assertEquals(failure, result.exceptionOrNull())
+  }
+
+  @Test
+  fun deleteAccount_rethrowsCancellation() {
+    val cancellation = CancellationException("Deletion cancelled")
+    val user = signedInUser()
+    every { auth.currentUser } returns user
+    every { user.delete() } throws cancellation
+
+    val thrown =
+        assertThrows(CancellationException::class.java) {
+          runBlocking { repository.deleteAccount(AUTH_USER.uid) }
+        }
+    assertEquals(cancellation, thrown)
+  }
+
   /** The id token listener the repository registered, once [registerIdTokenListeners] is set. */
   private val idTokenListener = slot<FirebaseAuth.IdTokenListener>()
 
