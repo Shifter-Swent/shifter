@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -285,9 +286,9 @@ class EndToEndDriver(
 
   /**
    * Fills the mission form for [teamId], on the event's first day from [startHour] to an hour
-   * later, and saves it. Both hours are picked on the dial of their picker, so the mission may
-   * start later than the event. [location] is typed in when given, and [assigneeId] picked among
-   * the team's members.
+   * later, and saves it. The start picker opens on the event's start, at [eventStartHour]: a later
+   * [startHour] is picked on its dial. The end one is moved to the next hour on its dial.
+   * [location] is typed in when given, and [assigneeId] picked among the team's members.
    */
   fun addMissionForTeam(
       teamId: String,
@@ -295,6 +296,7 @@ class EndToEndDriver(
       startHour: Int,
       location: MissionLocation? = null,
       assigneeId: String? = null,
+      eventStartHour: Int = startHour,
   ) {
     composeTestRule.onNodeWithTag(AddMissionScreenTestTags.TITLE_FIELD).performTextInput(title)
     composeTestRule
@@ -308,11 +310,11 @@ class EndToEndDriver(
         .onNodeWithTag(AddMissionScreenTestTags.START_FIELD)
         .performScrollTo()
         .performClick()
-    // The 24-hour picker names each hour of its dial "<hour> hours", in English.
-    composeTestRule.onNodeWithContentDescription("$startHour hours").performClick()
+    // The picker opens on the event's start: its hour is only tapped when the mission starts later.
+    if (startHour != eventStartHour) tapDialHour(startHour)
     click(AddMissionScreenTestTags.PICKER_CONFIRM)
     composeTestRule.onNodeWithTag(AddMissionScreenTestTags.END_FIELD).performClick()
-    composeTestRule.onNodeWithContentDescription("${(startHour + 1) % 24} hours").performClick()
+    tapDialHour((startHour + 1) % 24)
     click(AddMissionScreenTestTags.PICKER_CONFIRM)
     location?.let {
       fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
@@ -332,6 +334,18 @@ class EndToEndDriver(
         .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
         .performScrollTo()
         .performClick()
+  }
+
+  /**
+   * Taps [hour] on the dial of the open time picker, once it shows. The 24-hour picker names each
+   * hour of its dial "<hour> hours", in English.
+   */
+  private fun tapDialHour(hour: Int) {
+    val name = "$hour hours"
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription(name).performClick()
   }
 
   /**

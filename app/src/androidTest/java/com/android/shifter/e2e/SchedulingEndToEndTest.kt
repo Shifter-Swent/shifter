@@ -134,7 +134,12 @@ class SchedulingEndToEndTest {
     app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
     // In the shift the volunteer did not choose: the schedule must leave it to fill by hand.
     app.click(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON)
-    app.addMissionForTeam(team.id, UNSTAFFED_MISSION, EVENT_START_HOUR + 2)
+    app.addMissionForTeam(
+        team.id,
+        UNSTAFFED_MISSION,
+        startHour = EVENT_START_HOUR + 2,
+        eventStartHour = EVENT_START_HOUR,
+    )
     app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
 
     var missions = emptyList<Mission>()
