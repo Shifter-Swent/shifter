@@ -45,6 +45,7 @@ object TeamChatTestTags {
   const val ANNOUNCEMENT_TOGGLE = "teamChatAnnouncementToggle"
   const val ANNOUNCEMENT_REFUSED = "teamChatAnnouncementRefused"
   const val NOTICE = "teamChatNotice"
+  const val STICKY_ANNOUNCEMENT = "teamChatStickyAnnouncement"
 
   fun message(id: String) = "teamChatMessage_$id"
 
