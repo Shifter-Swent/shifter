@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.verticalScrollbar
 import com.swent.shifter.ui.theme.ShifterTheme
 
 /** Every edit the team creation form reports, grouped so the form takes a single parameter. */
@@ -375,9 +377,18 @@ private fun IconSelector(
           modifier = Modifier.size(12.dp),
       )
     }
+    val menuScroll = rememberScrollState()
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = { expanded = false },
+        // The icons outgrow a landscape screen: the bar says the menu goes on below.
+        modifier =
+            Modifier.verticalScrollbar(
+                menuScroll,
+                colorScheme.onSurfaceVariant,
+                verticalInset = MENU_VERTICAL_PADDING,
+            ),
+        scrollState = menuScroll,
         shape = MaterialTheme.shapes.medium,
         containerColor = colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, colorScheme.outlineVariant),
@@ -426,6 +437,9 @@ private val SELECTOR_WIDTH = 72.dp
 
 /** Size of a team glyph, in the selector and in the menu it opens. */
 private val GLYPH_SIZE = 20.dp
+
+/** Material's padding above and below the entries of a [DropdownMenu], which it does not expose. */
+private val MENU_VERTICAL_PADDING = 8.dp
 
 /** One line of description between the 8dp the designs pad it with, vertically. */
 private val DESCRIPTION_MIN_HEIGHT = 33.dp
