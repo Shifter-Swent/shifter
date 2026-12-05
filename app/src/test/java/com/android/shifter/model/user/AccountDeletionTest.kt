@@ -86,7 +86,7 @@ class AccountDeletionTest {
 
   /** Leaves [UID] where a deletion stopped right after its tombstone commit. */
   private suspend fun tombstoned() {
-    storedUsers.getOrCreateUser(UID, "Ada", "ada@shifter.test")
+    storedUsers.getOrCreateUser(UID, "Ada", "ada@shifter.test", TERMS)
     storedUsers.deleteAccountData(UID)
   }
 
@@ -142,5 +142,6 @@ class AccountDeletionTest {
 
   private companion object {
     const val UID = "u1"
+    const val TERMS = "2026-11"
   }
 }
