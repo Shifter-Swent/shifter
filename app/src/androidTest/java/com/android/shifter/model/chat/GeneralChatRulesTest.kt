@@ -228,6 +228,20 @@ class GeneralChatRulesTest {
     }
   }
 
+  @Test
+  fun remove_byTheOrganizerOnly_isAllowed() = emulatorTest {
+    val sent = sentByParticipant()
+
+    for (user in listOf(participant, manager)) {
+      signIn(user)
+      assertDenied { sent.update(REMOVAL).await() }
+    }
+    signIn(organizer)
+    sent.update(REMOVAL).await()
+
+    assertEquals(true, sent.get(Source.SERVER).await().getBoolean("removed"))
+  }
+
   /** Sends a message as [participant], which also shows their access works. */
   private suspend fun sentByParticipant(): DocumentReference {
     signIn(participant)
@@ -325,5 +339,8 @@ class GeneralChatRulesTest {
   private companion object {
     const val MESSAGES = "messages"
     const val TEAM_ID = "team-bar"
+
+    /** How the organizer removes a message, as `TeamChatRulesTest` checks in detail. */
+    val REMOVAL: Map<String, Any> = mapOf("removed" to true, "text" to FieldValue.delete())
   }
 }

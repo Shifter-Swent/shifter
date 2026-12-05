@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +24,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -86,16 +91,22 @@ internal fun MessageRow(
         AnnouncementCard(message, zone, Modifier.padding(top = top).then(pressable))
     message.isMine ->
         Box(modifier = Modifier.padding(top = top).fillMaxWidth()) {
-          ChatMessageBubble(
-              message,
-              zone,
-              showsTime = row.endsGroup,
-              background = MaterialTheme.colorScheme.primary,
-              textColor = MaterialTheme.colorScheme.onPrimary,
-              statusColor = MaterialTheme.shifterColors.onPrimaryMuted,
-              shape = bubbleShape(tail = row.endsGroup, mine = true),
-              modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged),
-          )
+          val shape = bubbleShape(tail = row.endsGroup, mine = true)
+          val placed = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged)
+          if (message.isRemoved) {
+            RemovedBubble(message, shape, placed)
+          } else {
+            ChatMessageBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                background = MaterialTheme.colorScheme.primary,
+                textColor = MaterialTheme.colorScheme.onPrimary,
+                statusColor = MaterialTheme.shifterColors.onPrimaryMuted,
+                shape = shape,
+                modifier = placed,
+            )
+          }
         }
     else -> {
       // Keyed on the id, not the name: two members with the same name keep their own tint, and a
@@ -117,15 +128,20 @@ internal fun MessageRow(
                 modifier = Modifier.padding(bottom = 3.dp),
             )
           }
-          ChatMessageBubble(
-              message,
-              zone,
-              showsTime = row.endsGroup,
-              background = MaterialTheme.colorScheme.surfaceVariant,
-              textColor = MaterialTheme.colorScheme.onSurface,
-              statusColor = MaterialTheme.shifterColors.mutedText,
-              shape = bubbleShape(tail = row.endsGroup, mine = false),
-          )
+          val shape = bubbleShape(tail = row.endsGroup, mine = false)
+          if (message.isRemoved) {
+            RemovedBubble(message, shape)
+          } else {
+            ChatMessageBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                background = MaterialTheme.colorScheme.surfaceVariant,
+                textColor = MaterialTheme.colorScheme.onSurface,
+                statusColor = MaterialTheme.shifterColors.mutedText,
+                shape = shape,
+            )
+          }
         }
       }
     }
@@ -155,6 +171,46 @@ private fun Modifier.longPressable(
               }
           )
         }
+
+/**
+ * What stands at the place of a message the organizer removed: a flag and a muted line in a dashed
+ * outline, without its time, so it reads as a trace rather than as something said.
+ */
+@Composable
+private fun RemovedBubble(message: ChatMessageItem, shape: Shape, modifier: Modifier = Modifier) {
+  val color = MaterialTheme.shifterColors.mutedText
+  Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier =
+          modifier
+              .dashedBorder(MaterialTheme.colorScheme.outline, shape)
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+  ) {
+    Icon(
+        Icons.Outlined.Flag,
+        contentDescription = null,
+        tint = color,
+        modifier = Modifier.size(14.dp),
+    )
+    Text(
+        stringResource(R.string.chat_message_removed),
+        color = color,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag(TeamChatTestTags.removedMessage(message.id)),
+    )
+  }
+}
+
+/** A dashed outline of [shape] in [color], drawn behind the content. */
+private fun Modifier.dashedBorder(color: Color, shape: Shape): Modifier = drawBehind {
+  val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+  drawOutline(
+      shape.createOutline(size, layoutDirection, this),
+      color,
+      style = Stroke(width = 1.dp.toPx(), pathEffect = dashes),
+  )
+}
 
 /** A bubble, with its small corner toward the sender when it has the [tail] of its run. */
 private fun bubbleShape(tail: Boolean, mine: Boolean): Shape {
