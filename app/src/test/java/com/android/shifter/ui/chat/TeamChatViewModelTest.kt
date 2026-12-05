@@ -9,6 +9,8 @@ import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
 import com.swent.shifter.model.chat.FakeChatRepository
+import com.swent.shifter.model.chat.FakeReadMarkerRepository
+import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.report.FakeReportRepository
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepositoryException
@@ -23,9 +25,13 @@ import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
+import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,8 +56,17 @@ class TeamChatViewModelTest {
 
   private val reports = FakeReportRepository(currentUserId = ME)
 
+  private val storedMarkers = FakeReadMarkerRepository()
+
+  private val readMarkers = FailingReadMarkerRepository(storedMarkers)
+
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
-      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks, reports) { ME }
+      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks, reports, readMarkers) {
+        ME
+      }
+
+  /** The marker of [ME] in [CHANNEL] stored on the phone, read past any failure or gate. */
+  private suspend fun storedMarker(): Instant? = storedMarkers.lastRead(ME, CHANNEL).first()
 
   /** Opens the actions on [messageId], then its report, with [reason] chosen and [details]. */
   private fun TeamChatViewModel.writeReport(
@@ -973,6 +988,115 @@ class TeamChatViewModelTest {
     assertFalse(viewModel.report.failed)
   }
 
+  @Test
+  fun readUpTo_isTheMarkerReadBeforeTheChannelIsMarkedRead() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    readMarkers.readGate = CompletableDeferred()
+    receive("1", OTHER, "Hello")
+
+    val viewModel = viewModel()
+
+    // The messages are shown, but nothing is marked until the marker is read.
+    assertEquals(listOf("Hello"), viewModel.uiState.value.messages.map { it.text })
+    assertEquals(EARLIER, storedMarker())
+
+    readMarkers.readGate?.complete(Unit)
+
+    assertEquals(EARLIER, viewModel.uiState.value.readUpTo)
+    assertEquals(SENT_AT, storedMarker())
+  }
+
+  @Test
+  fun readUpTo_staysTheSame_afterANewMessage() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    receive("2", OTHER, "Anyone at gate B?", sentAt = LATER)
+
+    assertEquals(EARLIER, viewModel.uiState.value.readUpTo)
+    assertEquals(LATER, storedMarker())
+  }
+
+  @Test
+  fun readUpTo_withAChannelNeverRead_isNull() = runTest {
+    receive("1", OTHER, "Hello")
+
+    val viewModel = viewModel()
+
+    assertNull(viewModel.uiState.value.readUpTo)
+    assertEquals(SENT_AT, storedMarker())
+  }
+
+  @Test
+  fun readUpTo_whenTheMarkerCannotBeRead_isNullWithNoError() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    readMarkers.readFails = true
+    receive("1", OTHER, "Hello")
+
+    val viewModel = viewModel()
+
+    assertNull(viewModel.uiState.value.readUpTo)
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(listOf("Hello"), viewModel.uiState.value.messages.map { it.text })
+  }
+
+  @Test
+  fun newMessage_whileTheBottomIsHidden_isMarkedReadOnceItIsVisibleAgain() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.onBottomVisibleChange(false)
+    receive("2", OTHER, "Anyone at gate B?", sentAt = LATER)
+
+    assertEquals(SENT_AT, storedMarker())
+
+    viewModel.onBottomVisibleChange(true)
+
+    assertEquals(LATER, storedMarker())
+  }
+
+  @Test
+  fun emptyChannel_marksNothing() = runTest {
+    viewModel()
+
+    assertNull(storedMarker())
+  }
+
+  @Test
+  fun pendingMessage_isNeverUsedAsTheMarker() = runTest {
+    chat.confirmation = CompletableDeferred()
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+
+    assertTrue(viewModel.uiState.value.messages.last().isPending)
+    assertEquals(SENT_AT, storedMarker())
+
+    chat.confirmPending()
+
+    // The fake's clock dates the message a minute after the first one.
+    assertEquals(SENT_AT.plusSeconds(60), storedMarker())
+  }
+
+  @Test
+  fun markRead_whenItFails_showsNoError_andTheNextCallMovesTheMarker() = runTest {
+    readMarkers.markFails = true
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(listOf("Hello"), viewModel.uiState.value.messages.map { it.text })
+    assertNull(storedMarker())
+
+    readMarkers.markFails = false
+    viewModel.onBottomVisibleChange(true)
+
+    assertEquals(SENT_AT, storedMarker())
+  }
+
   private fun team(managerId: String?) =
       Team(
           id = TEAM,
@@ -1000,6 +1124,28 @@ class TeamChatViewModelTest {
     }
   }
 
+  /**
+   * A [ReadMarkerRepository] whose reads or writes fail while [readFails] or [markFails] is set,
+   * and whose reads wait for [readGate] to complete, when set, like a slow read of the phone.
+   */
+  private class FailingReadMarkerRepository(private val markers: FakeReadMarkerRepository) :
+      ReadMarkerRepository {
+    var readFails = false
+    var markFails = false
+    var readGate: CompletableDeferred<Unit>? = null
+
+    override fun lastRead(userId: String, channel: ChatChannelId): Flow<Instant?> = flow {
+      readGate?.await()
+      if (readFails) throw IOException("Unreadable")
+      emitAll(markers.lastRead(userId, channel))
+    }
+
+    override suspend fun markRead(userId: String, channel: ChatChannelId, upTo: Instant) {
+      if (markFails) throw IOException("Not written")
+      markers.markRead(userId, channel, upTo)
+    }
+  }
+
   private companion object {
     const val EVENT = "event-1"
     const val TEAM = "team-1"
@@ -1008,5 +1154,7 @@ class TeamChatViewModelTest {
     const val NAMELESS = "nameless"
     val CHANNEL = ChatChannelId.Team(EVENT, TEAM)
     val SENT_AT: Instant = Instant.parse("2027-06-20T09:30:00Z")
+    val EARLIER: Instant = SENT_AT.minusSeconds(3600)
+    val LATER: Instant = SENT_AT.plusSeconds(300)
   }
 }
