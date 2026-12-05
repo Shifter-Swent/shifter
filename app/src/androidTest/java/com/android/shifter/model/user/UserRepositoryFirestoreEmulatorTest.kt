@@ -220,6 +220,7 @@ class UserRepositoryFirestoreEmulatorTest {
   fun deleteAccountData_leavesOnlyTheTombstoneAndTheRequest() = emulatorTest {
     step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
+    assertFalse(step("read the tombstone") { repository.hasDeletionTombstone(uid) })
 
     step("delete the account") { repository.deleteAccountData(uid) }
 
@@ -231,6 +232,8 @@ class UserRepositoryFirestoreEmulatorTest {
         step("read public profile") { repository.getPublicProfile(uid) },
     )
     assertTrue(FirestoreEmulatorAdmin.documentExists("$DELETION_REQUESTS_COLLECTION/$uid"))
+    // The same commit as the server reports it, which is what a resumed deletion reads.
+    assertTrue(step("read the tombstone") { repository.hasDeletionTombstone(uid) })
   }
 
   @Test
