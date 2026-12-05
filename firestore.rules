@@ -327,7 +327,8 @@ service cloud.firestore {
     }
 
     // The organizer removes a message reported to them (#694), the same in every channel: its text
-    // is deleted, so nobody reads it any more, and nothing else changes, so the channel still shows
+    // is deleted, so nobody reads it in the channel any more (the copy of an announcement in the
+    // members' notifications stays until it expires), and nothing else changes, so the channel shows
     // that a message was removed at its place. Removing it again changes nothing, so a removal
     // repeated offline is harmless. A removed message has no text to copy, so it cannot be
     // reported any more.

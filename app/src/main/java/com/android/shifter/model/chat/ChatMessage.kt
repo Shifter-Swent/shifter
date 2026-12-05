@@ -24,7 +24,8 @@ import java.time.Instant
  *   channel can do: the team's manager in a team channel (see [ChatChannelId]). Messages sent
  *   before announcements existed are normal messages.
  * @property removed whether the event's organizer removed it, after it was reported (#694). Its
- *   text is then gone for everyone, and the channel shows that a message was removed in its place.
+ *   text is then gone from the channel, which shows that a message was removed in its place. The
+ *   copy of an announcement in the members' notifications stays until it expires.
  */
 data class ChatMessage(
     val id: String,
