@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.event.EventType
+
 /** The events of the Figma mock-ups, for previews and tests until real data is wired in. */
 object SampleMyEvents {
 
@@ -14,6 +16,7 @@ object SampleMyEvents {
               timeLabel = "08:00 – 14:00",
               badge = EventBadge.CONFIRMED,
               footer = EventCardFooter.VOLUNTEER,
+              type = EventType.SPORT,
           ),
           EventCardUi(
               id = "tech-summit",
@@ -23,6 +26,7 @@ object SampleMyEvents {
               timeLabel = "10:00 – 18:00",
               badge = EventBadge.CONFIRMED,
               footer = EventCardFooter.VOLUNTEER,
+              type = EventType.OTHER,
           ),
           EventCardUi(
               id = "beach-cleanup",
@@ -32,6 +36,7 @@ object SampleMyEvents {
               timeLabel = "09:00 – 13:00",
               badge = EventBadge.PENDING_APPROVAL,
               footer = EventCardFooter.AWAITING_APPROVAL,
+              type = EventType.NATURE,
           ),
           EventCardUi(
               id = "summer-festival",
@@ -41,6 +46,7 @@ object SampleMyEvents {
               timeLabel = "Fri 17:00 – Sun 13:00",
               badge = EventBadge.REJECTED,
               footer = EventCardFooter.DECLINED,
+              type = EventType.MUSIC,
           ),
           EventCardUi(
               id = "winter-food-bank",
@@ -50,6 +56,7 @@ object SampleMyEvents {
               timeLabel = "09:00 – 12:00",
               badge = EventBadge.ENDED,
               footer = EventCardFooter.VOLUNTEER,
+              type = EventType.FOOD,
           ),
       )
 
@@ -62,6 +69,7 @@ object SampleMyEvents {
               "Nantes, Île de Nantes",
               "08:00 – 14:00",
               EventBadge.IN_PREPARATION,
+              EventType.PARTY,
           ),
           organized(
               "food-drive",
@@ -70,6 +78,7 @@ object SampleMyEvents {
               "Lille, Grand Place",
               "10:00 – 18:00",
               EventBadge.ONGOING,
+              EventType.FOOD,
           ),
           organized(
               "urban-garden",
@@ -78,6 +87,7 @@ object SampleMyEvents {
               "Rennes, Parc du Thabor",
               "09:00 – 13:00",
               EventBadge.IN_PREPARATION,
+              EventType.NATURE,
           ),
           organized(
               "volunteer-fair",
@@ -86,6 +96,7 @@ object SampleMyEvents {
               "Bordeaux, Quays",
               "11:00 – 17:00",
               EventBadge.ENDED,
+              EventType.MARKET,
           ),
           organized(
               "river-cleanup",
@@ -94,6 +105,7 @@ object SampleMyEvents {
               "Toulouse, Garonne",
               "09:30 – 13:30",
               EventBadge.ENDED,
+              EventType.SPORT,
           ),
       )
 
@@ -111,5 +123,16 @@ object SampleMyEvents {
       location: String,
       time: String,
       badge: EventBadge,
-  ) = EventCardUi(id, title, date, location, time, badge, footer = EventCardFooter.ORGANIZER)
+      type: EventType,
+  ) =
+      EventCardUi(
+          id,
+          title,
+          date,
+          location,
+          time,
+          badge,
+          footer = EventCardFooter.ORGANIZER,
+          type = type,
+      )
 }
