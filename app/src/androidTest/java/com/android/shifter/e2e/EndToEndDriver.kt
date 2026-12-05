@@ -284,10 +284,10 @@ class EndToEndDriver(
   }
 
   /**
-   * Fills the mission form for [teamId], from the event's start to an hour later, and saves it. The
-   * start picker opens on the event's start, which starts at [startHour]; the end one is moved an
-   * hour later on its dial. [location] is typed in when given, and [assigneeId] picked among the
-   * team's members.
+   * Fills the mission form for [teamId], on the event's first day from [startHour] to an hour
+   * later, and saves it. Both hours are picked on the dial of their picker, so the mission may
+   * start later than the event. [location] is typed in when given, and [assigneeId] picked among
+   * the team's members.
    */
   fun addMissionForTeam(
       teamId: String,
@@ -308,9 +308,10 @@ class EndToEndDriver(
         .onNodeWithTag(AddMissionScreenTestTags.START_FIELD)
         .performScrollTo()
         .performClick()
+    // The 24-hour picker names each hour of its dial "<hour> hours", in English.
+    composeTestRule.onNodeWithContentDescription("$startHour hours").performClick()
     click(AddMissionScreenTestTags.PICKER_CONFIRM)
     composeTestRule.onNodeWithTag(AddMissionScreenTestTags.END_FIELD).performClick()
-    // The 24-hour picker names each hour of its dial "<hour> hours", in English.
     composeTestRule.onNodeWithContentDescription("${(startHour + 1) % 24} hours").performClick()
     click(AddMissionScreenTestTags.PICKER_CONFIRM)
     location?.let {
@@ -335,9 +336,14 @@ class EndToEndDriver(
 
   /**
    * From the organizer's Overview, generates the schedule, checks that it proposes [proposedName]
-   * first for [missionId], accepts it, and waits for the Overview again.
+   * first for [missionId] and nobody for [unstaffedMissionId], left to fill by hand, accepts it,
+   * and waits for the Overview again.
    */
-  fun generateAndAcceptSchedule(missionId: String, proposedName: String) {
+  fun generateAndAcceptSchedule(
+      missionId: String,
+      proposedName: String,
+      unstaffedMissionId: String? = null,
+  ) {
     waitForNode(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
     composeTestRule
         .onNodeWithTag(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
@@ -347,6 +353,10 @@ class EndToEndDriver(
     waitForNode(proposed)
     // The chip merges the name into itself.
     composeTestRule.onNodeWithTag(proposed).assertTextContains(proposedName, substring = true)
+    unstaffedMissionId?.let {
+      waitForNode(AutoScheduleTestTags.toFill(it))
+      composeTestRule.onNodeWithTag(AutoScheduleTestTags.proposedChip(it, 0)).assertDoesNotExist()
+    }
     click(AutoScheduleTestTags.ACCEPT)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule.onAllNodesWithTag(AutoScheduleTestTags.SCREEN).fetchSemanticsNodes().isEmpty()

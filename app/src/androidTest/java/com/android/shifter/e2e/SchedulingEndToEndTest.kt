@@ -12,6 +12,7 @@ import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
@@ -34,9 +35,9 @@ import org.junit.runner.RunWith
  *
  * An organizer creates an event and its team, and opens two of its shifts. A volunteer applies to
  * the team, choosing only the first shift: that is when they can work. The organizer accepts them
- * and adds a mission, unassigned, during that shift. Generating the schedule proposes the volunteer
- * for it, and accepting the proposal assigns them. The volunteer then finds the mission in their
- * Planning.
+ * and adds two missions, unassigned, one in each shift. Generating the schedule proposes the
+ * volunteer for the one in their shift only, and accepting the proposal assigns them to it and
+ * leaves the other one empty. The volunteer then finds the mission in their Planning.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]; Firestore is read along the way to check what was stored.
@@ -116,7 +117,7 @@ class SchedulingEndToEndTest {
     app.backTo(MyEventsTestTags.STAFF_SCREEN)
     app.signOut()
 
-    // ── 4. The organizer accepts the volunteer, then adds a mission during their shift ──
+    // ── 4. The organizer accepts the volunteer, then adds a mission in each shift ──
     app.signInAs(organizer, enters = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.eventCard(event.id))
     app.click(OrganizerTabs.People.testTag)
@@ -129,24 +130,42 @@ class SchedulingEndToEndTest {
 
     app.click(OrganizerTabs.Overview.testTag)
     app.click(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON)
-    app.addMissionForTeam(team.id, "Set up the stage", EVENT_START_HOUR)
-
+    app.addMissionForTeam(team.id, MISSION, EVENT_START_HOUR)
     app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
-    val mission = runBlocking {
-      repositories.missionRepository.getMissionsByEvent(event.id).single()
-    }
-    // Deleted before its event, as Firestore does not cascade the deletion.
-    app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
-    // Nobody is on it yet: only the schedule can put the volunteer there.
-    assertEquals(emptyList<String>(), mission.assigneeIds)
-    app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
+    // In the shift the volunteer did not choose: the schedule must leave it to fill by hand.
+    app.click(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON)
+    app.addMissionForTeam(team.id, UNSTAFFED_MISSION, EVENT_START_HOUR + 2)
+    app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
 
-    // ── 5. The organizer generates the schedule, which proposes the volunteer, and accepts it ──
-    app.generateAndAcceptSchedule(mission.id, volunteer.name)
+    var missions = emptyList<Mission>()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      missions = runBlocking { repositories.missionRepository.getMissionsByEvent(event.id) }
+      missions.size == 2
+    }
+    val mission = missions.single { it.title == MISSION }
+    val unstaffed = missions.single { it.title == UNSTAFFED_MISSION }
+    // Deleted before their event, as Firestore does not cascade the deletion.
+    app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
+    app.createdPaths.add(0, "events/${event.id}/missions/${unstaffed.id}")
+    // Nobody is on them yet: only the schedule can put the volunteer there.
+    assertEquals(emptyList<String>(), mission.assigneeIds)
+    assertEquals(emptyList<String>(), unstaffed.assigneeIds)
+    app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
+    app.waitForNode(OrganizerOverviewScreenTestTags.mission(unstaffed.id))
+
+    // ── 5. The organizer generates the schedule, which proposes the volunteer only in their
+    // shift, and accepts it ──
+    app.generateAndAcceptSchedule(mission.id, volunteer.name, unstaffedMissionId = unstaffed.id)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       runBlocking { repositories.missionRepository.getMission(event.id, mission.id) }
           ?.assigneeIds == listOf(volunteerId)
     }
+    // Accepting the schedule left it as it was: still nobody on it.
+    assertEquals(
+        emptyList<String>(),
+        runBlocking { repositories.missionRepository.getMission(event.id, unstaffed.id) }
+            ?.assigneeIds,
+    )
     app.backTo(MyEventsTestTags.ORGANIZER_SCREEN)
     app.signOut()
 
@@ -184,5 +203,11 @@ class SchedulingEndToEndTest {
      * row of the Shifts grid, on screen on any phone, which only lets a cell on screen be tapped.
      */
     const val EVENT_START_HOUR = 4
+
+    /** The mission in the shift the volunteer chose, at the event's start. */
+    const val MISSION = "Set up the stage"
+
+    /** The mission in the shift the volunteer did not choose, two hours later. */
+    const val UNSTAFFED_MISSION = "Clear the backstage"
   }
 }
