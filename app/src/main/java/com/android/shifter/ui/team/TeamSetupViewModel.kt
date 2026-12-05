@@ -128,10 +128,11 @@ class TeamSetupViewModel(
    * running for it is not started again.
    *
    * Once started, it runs to its end even if the screen is left, as stopping it between two of its
-   * writes would leave the team half deleted. If the connection drops halfway, it waits for it to
-   * come back. When the backend refuses it, or it is offline from the start, the team stays listed
-   * and is reported through [deleteFailures], saying whether it needs a connection; calling this
-   * again completes a deletion stopped halfway.
+   * writes would leave the team half deleted. If the connection drops halfway, a write under way
+   * waits for it to come back, while the next read from the server fails as needing a connection.
+   * When the backend refuses it, or the connection is missing, the team stays listed and is
+   * reported through [deleteFailures], saying whether it needs a connection; calling this again
+   * completes a deletion stopped halfway.
    */
   fun deleteTeam(team: Team) {
     if (team.id in _uiState.value.deletingTeamIds) return

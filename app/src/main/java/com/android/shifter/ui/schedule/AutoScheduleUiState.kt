@@ -41,7 +41,10 @@ enum class ScheduleSaveError {
   /** The save did not get through: accepting again may work. */
   RETRY,
 
-  /** The backend could not be reached: the save reads from the server, so it needs a connection. */
+  /**
+   * The backend could not be reached: the save is a transaction, which reads the missions from the
+   * server, so it needs a connection. Firestore may retry it for a moment before it fails.
+   */
   NEEDS_CONNECTION,
 
   /**

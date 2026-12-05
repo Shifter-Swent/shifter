@@ -99,8 +99,10 @@ class AutoScheduleViewModel(
    * reads the missions again and runs [proposeSchedule] for the same volunteers: if the missions
    * changed the proposal meanwhile, e.g. a mission started or one of its people was assigned to
    * another at the same time, it fails as [ScheduleSaveError.OUTDATED] without saving anything, so
-   * nobody is booked twice. Offline, it fails as [ScheduleSaveError.NEEDS_CONNECTION]: the save
-   * reads the missions from the server.
+   * nobody is booked twice. Offline, the missions are read again from the phone's cache, so a
+   * proposal they no longer match still fails as [ScheduleSaveError.OUTDATED]. Otherwise the save
+   * itself, a transaction that reads the missions from the server, fails as
+   * [ScheduleSaveError.NEEDS_CONNECTION] once Firestore stops retrying it.
    */
   fun accept() {
     if (!_uiState.value.canAccept) return
