@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
@@ -24,14 +26,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.swent.shifter.R
+import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** The colours of a channel's tile: its [background] and its [icon]. */
 internal data class ChannelTint(val background: Color, val icon: Color)
@@ -61,15 +70,57 @@ private fun ChannelTile(icon: Painter, tint: ChannelTint) {
   }
 }
 
-/** A channel named [name], with its tile showing [icon] in [tint], which [onClick] opens. */
+/** The time of a channel's latest message: "HH:mm" [today], "Yesterday", or the date. */
+@Composable
+private fun channelTime(sentAt: Instant, zone: ZoneId, today: LocalDate): String {
+  val day = sentAt.atZone(zone).toLocalDate()
+  return if (day == today) sentAt.formatTime(zone) else pastDay(day, today)
+}
+
+/** The round badge of [count] unread messages, "99+" past 99, read by TalkBack as a sentence. */
+@Composable
+private fun UnreadBadge(count: Int, tag: String) {
+  val description = pluralStringResource(R.plurals.chat_channels_unread, count, count)
+  val colors = MaterialTheme.colorScheme
+  Box(
+      modifier =
+          Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+              .background(colors.primary, CircleShape)
+              .padding(horizontal = 6.dp),
+      contentAlignment = Alignment.Center,
+  ) {
+    Text(
+        if (count > MAX_UNREAD) stringResource(R.string.chat_channels_unread_max, MAX_UNREAD)
+        else "$count",
+        color = colors.onPrimary,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { contentDescription = description }.testTag(tag),
+    )
+  }
+}
+
+/**
+ * A channel named [name], with its tile showing [icon] in [tint], which [onClick] opens. With a
+ * last message in its [activity], the row shows it under the name, as "Sender: text", with its time
+ * on the right and the count of unread messages; otherwise only the name.
+ *
+ * @param zone the time zone the time is shown in.
+ * @param today the day whose messages show their time rather than their day.
+ */
 @Composable
 internal fun ChannelRow(
     name: String,
     icon: Painter,
     tint: ChannelTint,
     tag: String,
+    activity: ChannelActivity,
+    zone: ZoneId,
+    today: LocalDate,
     onClick: () -> Unit,
 ) {
+  val colors = MaterialTheme.colorScheme
+  val unread = activity.unread > 0
   Row(
       modifier =
           Modifier.fillMaxWidth()
@@ -80,16 +131,58 @@ internal fun ChannelRow(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     ChannelTile(icon, tint)
-    Text(
-        name,
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+            name,
+            color = colors.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        activity.lastSentAt
+            ?.takeIf { activity.lastMessage != null }
+            ?.let { sentAt ->
+              Text(
+                  channelTime(sentAt, zone, today),
+                  color = if (unread) colors.primary else MaterialTheme.shifterColors.mutedText,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                  modifier = Modifier.testTag(ChatChannelsTestTags.time(tag)),
+              )
+            }
+      }
+      activity.lastMessage?.let { message ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+              activity.lastSender
+                  ?.takeIf { it.isNotBlank() }
+                  ?.let { stringResource(R.string.chat_channels_preview, it, message) } ?: message,
+              color =
+                  if (unread) colors.onSurface.copy(alpha = 0.85f)
+                  else MaterialTheme.shifterColors.mutedText,
+              style = MaterialTheme.typography.bodyMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f).testTag(ChatChannelsTestTags.preview(tag)),
+          )
+          if (unread) UnreadBadge(activity.unread, ChatChannelsTestTags.unread(tag))
+        }
+      }
+    }
   }
 }
+
+/** The most unread messages a badge counts, past which it reads "99+". */
+private const val MAX_UNREAD = 99
 
 /**
  * The card in place of the team channels when there is none: its [title], and its [text] saying
