@@ -51,6 +51,12 @@ private object PreviewAuthRepository : AuthRepository {
 
   override val authState: Flow<AuthUser?> = flowOf(null)
 
+  override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> =
+      Result.failure(UnsupportedOperationException("Preview"))
+
+  override suspend fun deleteAccount(uid: String): Result<Unit> =
+      Result.failure(UnsupportedOperationException("Preview"))
+
   override fun signOut(): Result<Unit> = Result.success(Unit)
 }
 

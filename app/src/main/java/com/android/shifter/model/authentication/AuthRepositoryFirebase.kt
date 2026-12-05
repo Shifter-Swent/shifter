@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 // Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 // Based on Bootcamp authentication material.
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
@@ -77,6 +78,53 @@ class AuthRepositoryFirebase(
     awaitClose { auth.removeAuthStateListener(listener) }
   }
       .distinctUntilChanged()
+
+  /**
+   * Reauthenticates the signed-in Firebase user, rather than signing in with [credential]: a
+   * credential that resolves to another account is refused, and a reauthentication never opens a
+   * session, so picking another Google account can neither take over the session nor stand in for
+   * the signed-in account. The session is read again afterwards and has to be the same one, since
+   * what this authorizes cannot be taken back.
+   */
+  override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> {
+    if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+      return Result.failure(IllegalArgumentException("Unsupported Google credential"))
+    }
+
+    return try {
+      val user = auth.currentUser ?: error("No signed-in user to reauthenticate")
+      val uid = user.uid
+      val idToken = helper.extractIdTokenCredential(credential.data).idToken
+      user.reauthenticate(helper.toFirebaseCredential(idToken)).await()
+      check(auth.currentUser?.uid == uid) { "The session changed while reauthenticating" }
+      Result.success(user.toAuthUser())
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * Deletes the signed-in Firebase user, which the SDK follows by ending the session.
+   *
+   * The session is checked to still be [uid] first: by the time this runs the account's data is
+   * already gone, so deleting whoever is signed in now would destroy an account whose data is
+   * untouched. Firebase refuses an account it did not authenticate recently, which
+   * [reauthenticateWithGoogle] answers.
+   */
+  override suspend fun deleteAccount(uid: String): Result<Unit> {
+    return try {
+      val user = auth.currentUser ?: error("No signed-in account to delete")
+      check(user.uid == uid) { "The account to delete is not the signed-in one" }
+      user.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
 
   /** Clears the current Firebase Authentication session. */
   override fun signOut(): Result<Unit> {
