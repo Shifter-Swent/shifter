@@ -216,16 +216,16 @@ class FakeChatRepositoryTest {
           completeExceptionally(ChatRepositoryException.Unavailable())
         }
 
-    assertThrowsSuspending<ChatRepositoryException.Unavailable> {
-      repository.send(CHANNEL, "Hello team")
-    }
+    val answer = repository.send(CHANNEL, "Hello team")
     // Not confirmed is not "not sent": the queued message is still shown, and goes out later.
+    assertTrue(answer.isActive)
     val queued = repository.messages(CHANNEL).first().single()
     assertEquals("Hello team", queued.text)
     assertTrue(queued.pending)
 
     repository.confirmPending()
     assertFalse(repository.messages(CHANNEL).first().single().pending)
+    assertTrue(answer.isCompleted)
   }
 
   @Test

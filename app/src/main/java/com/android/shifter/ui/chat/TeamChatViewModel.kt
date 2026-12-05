@@ -146,13 +146,13 @@ data class TeamChatUiState(
  * the channel lists it, even for one queued before the channel was opened. Until the channel lists
  * it, a message sent is shown from what was sent.
  *
- * When [ChatRepository.send] gives up with [ChatRepositoryException.Unavailable], the message is
- * not confirmed but still queued, and the backend sends it once the connection is back: it stays
- * pending until the channel lists it confirmed, and its text is not given back, since sending it
- * again would post it twice. If the backend refuses it once online, such as from someone removed
- * from the team meanwhile, it is never listed and stays pending (#860). Any other failure means it
- * was not sent: its text goes back into the draft, as an announcement if it was one, so a refused
- * announcement is never posted as a normal message without the user seeing it.
+ * When [ChatRepository.send] gives up waiting, typically offline, the message is not confirmed but
+ * still queued, and the backend gets it once the connection is back: it stays pending until the
+ * backend answers, and its text is not given back meanwhile, since sending it again would post it
+ * twice. A message the backend refuses, at once or once back online (#860), such as from someone
+ * removed from the team meanwhile, was not sent: its text goes back into the draft, as an
+ * announcement if it was one, so a refused announcement is never posted as a normal message without
+ * the user seeing it. An answer that comes once the screen is closed is lost with it.
  *
  * The messages of the people the user blocked are hidden, announcements included. A long press on
  * someone else's message opens its actions, from which the user blocks its sender.
@@ -363,14 +363,14 @@ class TeamChatViewModel(
     show()
     viewModelScope.launch {
       try {
-        chatRepository.send(channel, text, announcement)
+        // Offline, send gives up waiting but its answer comes once back online: until then the
+        // message stays pending, and is not offered to be sent again.
+        chatRepository.send(channel, text, announcement).await()
       } catch (e: CancellationException) {
         throw e
-      } catch (e: ChatRepositoryException.Unavailable) {
-        // Not confirmed, but still queued: it stays pending until the channel lists it confirmed,
-        // and is not offered to be sent again.
-        return@launch
       } catch (e: Exception) {
+        // Not sent, at once or once back online (#860): Firestore took the message back either way.
+        // Given back even once the channel is no longer readable, since it is the user's text.
         giveBack(message, refused = announcement && e is ChatRepositoryException.NotAllowed)
       }
       sending = sending - message

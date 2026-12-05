@@ -241,7 +241,7 @@ class FirestoreAnnouncementNotificationsTest {
    * no notification for [told].
    */
   private suspend fun assertRefusedWithNothingSent(
-      failure: Result<Unit>,
+      failure: Result<*>,
       expected: KClass<out ChatRepositoryException> = ChatRepositoryException.Unknown::class,
       channel: String = GENERAL,
       told: Account = participant,

@@ -436,6 +436,60 @@ class TeamChatViewModelTest {
     assertTrue(messages.none { it.isPending })
   }
 
+  /** #860: the backend refuses, once back online, a message send gave up waiting for. */
+  @Test
+  fun send_refusedAfterGivingUp_givesTheTextBack() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
+
+    val state = viewModel.uiState.value
+    assertEquals("On my way", state.draft)
+    assertTrue(state.sendFailed)
+    assertTrue(state.messages.isEmpty())
+  }
+
+  @Test
+  fun send_refusedAfterAccessLost_givesTheTextBack() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    // Removed from the team: the channel says so before the backend refuses the message.
+    chat.failure = ChatRepositoryException.NotAllowed()
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
+
+    val state = viewModel.uiState.value
+    assertEquals(ChatError.NOT_ALLOWED, state.error)
+    assertEquals("On my way", state.draft)
+    assertTrue(state.sendFailed)
+  }
+
+  @Test
+  fun send_failingOtherwiseAfterGivingUp_givesTheTextBack() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.Unknown())
+
+    val state = viewModel.uiState.value
+    assertEquals("On my way", state.draft)
+    assertTrue(state.sendFailed)
+    assertTrue(state.messages.isEmpty())
+  }
+
   @Test
   fun load_withAMessageStillQueued_showsItPendingUntilDelivered() = runTest {
     // Sent offline before the channel was opened again, and still queued.
