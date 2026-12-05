@@ -88,6 +88,7 @@ class OrganizerOverviewScreenTest {
 
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.pendingSync("m2"), useUnmergedTree = true)
+        .performScrollTo()
         .assertIsDisplayed()
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.pendingSync("m3"), useUnmergedTree = true)
