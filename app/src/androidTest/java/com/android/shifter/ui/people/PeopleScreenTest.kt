@@ -109,7 +109,8 @@ class PeopleScreenTest {
       }
     }
 
-    compose.onNodeWithTag(MembershipRequestsTestTags.status("alice")).assertIsDisplayed()
+    compose.onNodeWithTag(MembershipRequestsTestTags.card("alice")).assertIsDisplayed()
+    compose.onNodeWithText("Reject").assertIsDisplayed()
     compose.onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice")).assertDoesNotExist()
   }
 

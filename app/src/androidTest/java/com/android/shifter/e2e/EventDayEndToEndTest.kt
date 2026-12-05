@@ -136,7 +136,7 @@ class EventDayEndToEndTest {
     for (id in listOf(managerId, volunteerId)) {
       app.click(MembershipRequestsTestTags.acceptButton(id))
       composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-        app.textOrNull(MembershipRequestsTestTags.status(id)) ==
+        app.textOrNull(MembershipRequestsTestTags.status(id), useUnmergedTree = true) ==
             context.getString(R.string.membership_requests_status_accepted)
       }
     }

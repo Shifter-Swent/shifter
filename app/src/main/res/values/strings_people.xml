@@ -4,6 +4,11 @@
     <!-- People screen -->
     <string name="people_tab_participants">Participants</string>
     <string name="people_tab_requests">Requests</string>
+    <!-- What TalkBack says of the badge on the Requests tab. -->
+    <plurals name="people_requests_to_review">
+        <item quantity="one">%d request to review</item>
+        <item quantity="other">%d requests to review</item>
+    </plurals>
 
     <!-- Participants -->
     <string name="participants_empty">No teams or participants yet.</string>

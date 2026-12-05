@@ -2,10 +2,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.people
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -13,6 +15,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,12 +24,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
@@ -42,6 +51,8 @@ import com.swent.shifter.ui.theme.ShifterTheme
 object PeopleScreenTestTags {
   const val PARTICIPANTS_TAB = "PeopleParticipantsTab"
   const val REQUESTS_TAB = "PeopleRequestsTab"
+  /** The number of requests to review, on the Requests tab. */
+  const val REQUESTS_BADGE = "PeopleRequestsBadge"
   const val UPDATE_PROGRESS = "PeopleUpdateProgress"
 }
 
@@ -65,6 +76,7 @@ enum class PeopleTab {
  * @param eventTitle the event's name, shown in the top bar.
  * @param onBack called to leave the event, from the back button of the top bar.
  * @param onManagerChangeFailureShown called once a failed change of manager has been reported.
+ * @param onSelectTeam called with the team whose requests to show, or null for all of them.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
  */
@@ -85,6 +97,7 @@ fun PeopleScreen(
     onManagerChangeFailureShown: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
+    onSelectTeam: (String?) -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -127,6 +140,7 @@ fun PeopleScreen(
     Column(Modifier.fillMaxSize().padding(padding)) {
       PeopleTabs(
           selected = selectedTab,
+          reviewCount = uiState.reviewCount,
           onSelect = {
             if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
                 onReloadParticipants()
@@ -151,7 +165,14 @@ fun PeopleScreen(
             modifier = Modifier.weight(1f),
         )
       } else {
-        MembershipRequestsScreen(uiState, onAccept, onReject, onRetry, Modifier.weight(1f))
+        MembershipRequestsScreen(
+            uiState,
+            onAccept,
+            onReject,
+            onRetry,
+            Modifier.weight(1f),
+            onSelectTeam = onSelectTeam,
+        )
       }
     }
   }
@@ -206,9 +227,12 @@ fun PeopleScreen(
   }
 }
 
-/** Underlined tabs followed by the full-width divider, like the My Events tabs. */
+/**
+ * Underlined tabs followed by the full-width divider, like the My Events tabs. The Requests tab
+ * shows how many requests are left to review, [reviewCount], unless there is none.
+ */
 @Composable
-private fun PeopleTabs(selected: PeopleTab, onSelect: (PeopleTab) -> Unit) {
+private fun PeopleTabs(selected: PeopleTab, reviewCount: Int, onSelect: (PeopleTab) -> Unit) {
   UnderlinedTabRow {
     PeopleTab.entries.forEach { tab ->
       val (label, tag) =
@@ -219,15 +243,41 @@ private fun PeopleTabs(selected: PeopleTab, onSelect: (PeopleTab) -> Unit) {
             PeopleTab.REQUESTS ->
                 stringResource(R.string.people_tab_requests) to PeopleScreenTestTags.REQUESTS_TAB
           }
+      val badged = tab == PeopleTab.REQUESTS && reviewCount > 0
+      // The count is said with the name of the tab, rather than read out as a bare number.
+      val toReview =
+          pluralStringResource(R.plurals.people_requests_to_review, reviewCount, reviewCount)
       UnderlinedTab(
           label = label,
           isSelected = tab == selected,
           onClick = { onSelect(tab) },
           width = 150.dp,
-          modifier = Modifier.testTag(tag),
+          modifier = Modifier.testTag(tag).semantics { if (badged) stateDescription = toReview },
+          badge =
+              if (badged) {
+                { CountBadge(reviewCount) }
+              } else null,
       )
     }
   }
+}
+
+/** The number of requests to review, white on the primary color; its tab says it to TalkBack. */
+@Composable
+private fun CountBadge(count: Int) {
+  Text(
+      text = count.toString(),
+      color = MaterialTheme.colorScheme.onPrimary,
+      fontSize = 11.sp,
+      fontWeight = FontWeight.Bold,
+      modifier =
+          Modifier.clip(RoundedCornerShape(10.dp))
+              .background(MaterialTheme.colorScheme.primary)
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+              // The tab says the count with its name, so the bare number is not read again.
+              .semantics { hideFromAccessibility() }
+              .testTag(PeopleScreenTestTags.REQUESTS_BADGE),
+  )
 }
 
 @Preview

@@ -1,0 +1,241 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.membership
+
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.MembershipRequest
+import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.ui.components.TeamFilterMenuTestTags
+import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+// Tall enough for a few cards, which the lazy list would not compose below the screen.
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w360dp-h1600dp")
+class MembershipRequestsScreenTest {
+  @get:Rule val compose = createComposeRule()
+
+  private val picked = mutableListOf<String?>()
+
+  private fun setContent(state: MembershipRequestUIState) {
+    compose.setContent {
+      ShifterTheme {
+        MembershipRequestsScreen(
+            uiState = state,
+            onAccept = {},
+            onReject = {},
+            onRetry = {},
+            onSelectTeam = { picked += it },
+            zone = ZoneOffset.UTC,
+            now = NOW,
+        )
+      }
+    }
+  }
+
+  private fun tag(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+
+  @Test
+  fun sections_showTheirCounts() {
+    setContent(
+        state(
+            item("alice"),
+            item("bob", status = MembershipRequestStatus.ACCEPTED),
+            item("carol", status = MembershipRequestStatus.REJECTED),
+        )
+    )
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW)
+        .assert(hasText("To review"))
+        .assert(hasText("1"))
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.DECIDED)
+        .assert(hasText("Decided"))
+        .assert(hasText("2"))
+  }
+
+  @Test
+  fun sections_withOnlyPendingRequests_hidesDecided() {
+    setContent(state(item("alice")))
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertIsDisplayed()
+    compose.onNodeWithTag(MembershipRequestsTestTags.DECIDED).assertDoesNotExist()
+  }
+
+  @Test
+  fun sections_withOnlyDecidedRequests_hidesToReview() {
+    setContent(state(item("bob", status = MembershipRequestStatus.ACCEPTED)))
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertDoesNotExist()
+    compose.onNodeWithTag(MembershipRequestsTestTags.DECIDED).assertIsDisplayed()
+  }
+
+  @Test
+  fun pendingCard_showsInitialsTeamAndWhenApplied_withoutAStatus() {
+    setContent(state(item("alice", name = "Alice Martin", appliedBefore = Duration.ofHours(2))))
+
+    tag(MembershipRequestsTestTags.avatar("alice")).assertIsDisplayed()
+    compose.onNodeWithText("Bar · applied 2 h ago").assertIsDisplayed()
+    tag(MembershipRequestsTestTags.status("alice")).assertDoesNotExist()
+  }
+
+  @Test
+  fun pendingCard_saysWhenTheVolunteerApplied() {
+    setContent(
+        state(
+            item("a", team = null, appliedBefore = Duration.ofSeconds(20)),
+            item("b", team = null, appliedBefore = Duration.ofMinutes(5)),
+            item("c", team = null, appliedBefore = Duration.ofHours(20)),
+            item("d", team = null, appliedBefore = Duration.ofDays(3)),
+        )
+    )
+
+    compose.onNodeWithText("applied just now").assertExists()
+    compose.onNodeWithText("applied 5 min ago").assertExists()
+    // 20 hours before Saturday 14:00 is Friday 18:00.
+    compose.onNodeWithText("applied yesterday").assertExists()
+    compose.onNodeWithText("applied 3 days ago").assertExists()
+  }
+
+  @Test
+  fun acceptButton_namesTheTeam() {
+    setContent(state(item("alice")))
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice"))
+        .assert(hasText("Accept into Bar"))
+  }
+
+  @Test
+  fun acceptButton_withAnUnknownTeam_saysAccept() {
+    setContent(state(item("alice", team = null)))
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice"))
+        .assert(hasText("Accept"))
+  }
+
+  @Test
+  fun decidedRow_showsTeamDaysAndStatus() {
+    setContent(state(item("bob", name = "Bob Rossi", status = MembershipRequestStatus.ACCEPTED)))
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.decided("bob"))
+        .assert(hasText("Bob Rossi"))
+        .assert(hasText("Bar · Fri 19 - Sat 20"))
+    tag(MembershipRequestsTestTags.status("bob")).assert(hasText("Accepted"))
+    tag(MembershipRequestsTestTags.avatar("bob")).assertExists()
+  }
+
+  @Test
+  fun decidedRow_withoutTeamNorShifts_showsOnlyTheName() {
+    setContent(
+        state(
+            item("bob", team = null, status = MembershipRequestStatus.REJECTED, withShifts = false)
+        )
+    )
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.decided("bob")).assert(hasText("bob Smith"))
+    compose.onNodeWithText("·", substring = true).assertDoesNotExist()
+    tag(MembershipRequestsTestTags.status("bob")).assert(hasText("Rejected"))
+  }
+
+  @Test
+  fun teamFilter_pickingATeam_selectsIt() {
+    setContent(state(item("alice")))
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose.onNodeWithTag(MembershipRequestsTestTags.teamFilter("desk")).performClick()
+
+    assertEquals(listOf<String?>("desk"), picked)
+  }
+
+  @Test
+  fun teamFilter_withoutTeams_isHidden() {
+    setContent(state(item("alice")).copy(teams = emptyList()))
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertIsDisplayed()
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assertDoesNotExist()
+  }
+
+  @Test
+  fun teamFilter_withOnlyDecidedRequests_sitsInTheirHeader() {
+    setContent(state(item("bob", status = MembershipRequestStatus.ACCEPTED)))
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assertIsDisplayed()
+  }
+
+  @Test
+  fun teamFilter_withATeamWithoutRequests_saysSoAndKeepsTheFilter() {
+    setContent(state(item("alice")).copy(selectedTeamId = "desk"))
+
+    compose.onNodeWithText("No requests for this team.").assertIsDisplayed()
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assert(hasText("Welcome desk"))
+    compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertDoesNotExist()
+  }
+
+  private fun state(vararg items: MembershipRequestItemUIState) =
+      MembershipRequestUIState(
+          requests = items.toList(),
+          isLoading = false,
+          hasLoaded = true,
+          teams = listOf(RequestTeam("bar", "Bar"), RequestTeam("desk", "Welcome desk")),
+      )
+
+  private fun item(
+      uid: String,
+      name: String = "$uid Smith",
+      team: String? = "Bar",
+      status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
+      appliedBefore: Duration = Duration.ofHours(1),
+      withShifts: Boolean = true,
+  ): MembershipRequestItemUIState {
+    val shifts = if (withShifts) listOf(FRIDAY_EVENING, SATURDAY_NOON) else emptyList()
+    return MembershipRequestItemUIState(
+        request =
+            MembershipRequest(
+                id = uid,
+                userId = uid,
+                teamId = "bar",
+                availability = shifts,
+                shiftIds = shifts.indices.map { "shift$it" },
+                status = status,
+                createdAt = NOW.minus(appliedBefore),
+            ),
+        displayName = name,
+        shifts = shifts,
+        shiftCount = shifts.size,
+        teamName = team,
+    )
+  }
+
+  private companion object {
+    /** Saturday 20 June 2026, 14:00 UTC. */
+    val NOW: Instant = Instant.parse("2026-06-20T14:00:00Z")
+    val FRIDAY_EVENING =
+        AvailabilitySlot(
+            Instant.parse("2026-06-19T18:00:00Z"),
+            Instant.parse("2026-06-19T20:00:00Z"),
+        )
+    val SATURDAY_NOON =
+        AvailabilitySlot(
+            Instant.parse("2026-06-20T12:00:00Z"),
+            Instant.parse("2026-06-20T16:00:00Z"),
+        )
+  }
+}

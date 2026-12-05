@@ -37,7 +37,10 @@ fun UnderlinedTabRow(modifier: Modifier = Modifier, tabs: @Composable RowScope.(
   }
 }
 
-/** A tab of an [UnderlinedTabRow]: its [label] above a bar, highlighted while [isSelected]. */
+/**
+ * A tab of an [UnderlinedTabRow]: its [label] above a bar, highlighted while [isSelected], with a
+ * [badge] after the label if any, such as a count.
+ */
 @Composable
 fun UnderlinedTab(
     label: String,
@@ -45,6 +48,7 @@ fun UnderlinedTab(
     onClick: () -> Unit,
     width: Dp,
     modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(
@@ -57,12 +61,18 @@ fun UnderlinedTab(
               .padding(start = 16.dp, end = 16.dp, top = 8.dp)
               .then(modifier),
   ) {
-    Text(
-        text = label,
-        color = if (isSelected) colors.onBackground else MaterialTheme.shifterColors.tabInactive,
-        fontSize = 14.sp,
-        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = label,
+          color = if (isSelected) colors.onBackground else MaterialTheme.shifterColors.tabInactive,
+          fontSize = 14.sp,
+          fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+      )
+      badge?.invoke()
+    }
     Box(
         Modifier.fillMaxWidth()
             .height(2.dp)
