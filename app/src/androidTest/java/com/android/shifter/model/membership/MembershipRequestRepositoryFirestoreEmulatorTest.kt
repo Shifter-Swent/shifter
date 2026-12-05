@@ -295,6 +295,68 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun observeMembershipRequestsByUId_emitsAgainWhenARequestIsDecided() = emulatorTest {
+    val eventId = event()
+    val pending = apply(eventId, volunteer)
+    val path = requestRef(eventId, volunteer).path
+    var decided = false
+
+    // Accepts the request once the volunteer's listener has seen it pending. As an admin, which
+    // cannot overwrite a document: signing the organizer in would get the listener denied.
+    val requests =
+        repository
+            .observeMembershipRequestsByUId(volunteer.uid)
+            .onEach { requests ->
+              if (!decided && requests[eventId]?.status == MembershipRequestStatus.PENDING) {
+                decided = true
+                FirestoreEmulatorAdmin.deleteDocument(path)
+                FirestoreEmulatorAdmin.createDocument(
+                    path,
+                    pending.copy(status = MembershipRequestStatus.ACCEPTED).toFirestoreMap(),
+                )
+              }
+            }
+            .first { it[eventId]?.status == MembershipRequestStatus.ACCEPTED }
+
+    assertEquals(pending.copy(status = MembershipRequestStatus.ACCEPTED), requests[eventId])
+  }
+
+  @Test
+  fun observeMembershipRequestsByUId_skipsUnreadableRequests() = emulatorTest {
+    val eventId = event()
+    val pending = apply(eventId, volunteer)
+    val malformed = event()
+    val malformedPath = requestRef(malformed, volunteer).path
+    // A collection group reaches a request at the top level too, which names no event.
+    val orphanPath = "membershipRequests/${volunteer.uid}"
+    paths += listOf(malformedPath, orphanPath)
+    FirestoreEmulatorAdmin.createDocument(malformedPath, mapOf("userId" to volunteer.uid))
+    FirestoreEmulatorAdmin.createDocument(orphanPath, pending.toFirestoreMap())
+    // Only the server knows this one, so a list holding it is the server's, not the local cache's.
+    val other = event()
+    val otherPath = requestRef(other, volunteer).path
+    paths += otherPath
+    FirestoreEmulatorAdmin.createDocument(otherPath, pending.toFirestoreMap())
+
+    val requests = repository.observeMembershipRequestsByUId(volunteer.uid).first { other in it }
+
+    assertEquals(mapOf(eventId to pending, other to pending), requests)
+  }
+
+  @Test
+  fun observeMembershipRequestsByUId_isDeniedForAnotherUser() = emulatorTest {
+    apply(event(), volunteer)
+    signIn(organizer)
+
+    // Collects until the flow ends, as the listener only ends once the server refused it.
+    val failure = runCatching {
+      repository.observeMembershipRequestsByUId(volunteer.uid).collect {}
+    }
+
+    assertDenied { failure.getOrThrow() }
+  }
+
+  @Test
   fun volunteer_cannotDecideOrChangeOwnApplication() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer)

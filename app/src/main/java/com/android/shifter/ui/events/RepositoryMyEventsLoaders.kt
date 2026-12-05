@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.events
 
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.TeamRepository
@@ -11,6 +12,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /** Loads the events the signed-in user organizes, for the organizer view. */
 class OrganizerEventsLoader(
@@ -39,6 +46,10 @@ class OrganizerEventsLoader(
  * rejected, so the volunteer sees the organizer's decision (#603). Pending and rejected requests
  * whose event is over are left out, since the user never took part in it. A pending request that
  * names shifts lets the user change them.
+ *
+ * [cards] follows the requests, so a decision taken while My Events is open shows at once (#739):
+ * each change builds the cards again. Changes that come during a build wait for it, and only the
+ * last of them is built.
  */
 class StaffEventsLoader(
     private val eventRepository: EventRepository,
@@ -49,12 +60,25 @@ class StaffEventsLoader(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : MyEventsLoader {
 
-  override suspend fun load(): List<EventCardUi> = coroutineScope {
+  override suspend fun load(): List<EventCardUi> = cards().first()
+
+  override fun cards(): Flow<List<EventCardUi>> = flow {
     val userId = signedInUser(currentUserId)
+    emitAll(
+        membershipRequestRepository.observeMembershipRequestsByUId(userId).conflate().map {
+          cardsOf(it, userId)
+        }
+    )
+  }
+
+  /** The cards of [requests], the requests of [userId] keyed by event. */
+  private suspend fun cardsOf(
+      requests: Map<String, MembershipRequest>,
+      userId: String,
+  ): List<EventCardUi> = coroutineScope {
     val now = now()
     val zone = zone()
-    membershipRequestRepository
-        .getMembershipRequestsByUId(userId)
+    requests
         .map { (eventId, request) ->
           async {
             val accepted = request.status == MembershipRequestStatus.ACCEPTED

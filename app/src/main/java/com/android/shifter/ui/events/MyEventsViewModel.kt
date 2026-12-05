@@ -9,15 +9,22 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Loads the cards of a My Events screen. ViewModels depend on this, never on a backend. */
 fun interface MyEventsLoader {
   suspend fun load(): List<EventCardUi>
+
+  /** The cards, then again each time they change. By default, those of a single [load]. */
+  fun cards(): Flow<List<EventCardUi>> = flow { emit(load()) }
 }
 
 /** Withdraws the user from an event they take part in. Throws when the backend refuses or fails. */
@@ -27,7 +34,8 @@ fun interface EventWithdrawer {
 
 /**
  * State holder of a My Events screen. The staff and the organizer views share it and only differ by
- * the [loader] they are given; [StaffEventsViewModel] adds what only volunteers can do.
+ * the [loader] they are given; [StaffEventsViewModel] adds what only volunteers can do. The cards
+ * are followed for as long as the loader's [MyEventsLoader.cards] gives new ones.
  *
  * Cards whose badge is [EventBadge.ENDED] go to the Past tab, every other card to Upcoming.
  */
@@ -39,8 +47,9 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
   private var loadJob: Job? = null
 
   /**
-   * The events [remove]d since the load running started: its answer may have been read before the
-   * backend applied the change, and must not bring them back.
+   * The events [remove]d and still in the cards followed: those may have been read before the
+   * backend applied the change, and must not bring them back. An event is forgotten once the cards
+   * come without it, so a later application to it shows again.
    */
   private val removedSinceLoad = mutableSetOf<String>()
 
@@ -53,21 +62,35 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
   }
 
   /**
-   * Reloads the cards, keeping the selected tab. A reload cancels the one still running, so an
-   * older answer can never overwrite a newer one.
+   * Follows the cards from a new read, keeping the selected tab: a change, such as the organizer's
+   * decision on an application (#739), shows without reloading. Following again stops the following
+   * running, so an older answer can never overwrite a newer one.
+   *
+   * A failure before any card is shown is reported. Once cards are shown, they stay, the failure is
+   * reported above them, and the cards are followed again after [RETRY_DELAY_MILLIS].
    */
   fun refresh() {
     loadJob?.cancel()
     removedSinceLoad.clear()
     mutableUiState.update { it.copy(isLoading = true, loadFailed = false) }
     loadJob = viewModelScope.launch {
+      var shown = false
       try {
-        val (past, upcoming) =
-            loader
-                .load()
-                .filterNot { it.id in removedSinceLoad }
-                .partition { it.badge == EventBadge.ENDED }
-        mutableUiState.update { it.copy(upcoming = upcoming, past = past, isLoading = false) }
+        loader
+            .cards()
+            .retryWhen { cause, _ ->
+              val retry = shown && cause is Exception
+              if (retry) {
+                Log.e(TAG, "Stopped following the events", cause)
+                mutableUiState.update { it.copy(loadFailed = true) }
+                delay(RETRY_DELAY_MILLIS)
+              }
+              retry
+            }
+            .collect { cards ->
+              shown = true
+              show(cards)
+            }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -78,7 +101,17 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
     }
   }
 
-  /** Takes the card of [eventId] off both tabs, and out of the answer of the load running. */
+  /** Shows [cards] in their tabs, leaving out the events removed that they still hold. */
+  private fun show(cards: List<EventCardUi>) {
+    removedSinceLoad.retainAll(cards.map { it.id }.toSet())
+    val (past, upcoming) =
+        cards.filterNot { it.id in removedSinceLoad }.partition { it.badge == EventBadge.ENDED }
+    mutableUiState.update {
+      it.copy(upcoming = upcoming, past = past, isLoading = false, loadFailed = false)
+    }
+  }
+
+  /** Takes the card of [eventId] off both tabs, and out of the cards followed. */
   protected fun remove(eventId: String) {
     removedSinceLoad += eventId
     mutableUiState.update { state ->
@@ -91,6 +124,9 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
 
   companion object {
     private const val TAG = "MyEventsViewModel"
+
+    /** How long the cards shown wait before being followed again after a failure. */
+    const val RETRY_DELAY_MILLIS = 10_000L
 
     fun factory(loader: MyEventsLoader): ViewModelProvider.Factory = viewModelFactory {
       initializer { MyEventsViewModel(loader) }

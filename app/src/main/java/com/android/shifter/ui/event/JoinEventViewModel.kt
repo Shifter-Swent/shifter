@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -27,6 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -139,6 +143,9 @@ class JoinEventViewModel(
   /** The last lookup of a code, so that [cancelLookup] can stop it. */
   private var lookup: Job? = null
 
+  /** The following of the status of the request for the event found, if any. */
+  private var statusFollowing: Job? = null
+
   /**
    * Keeps the code typed or pasted so far, upper-cased and cut to [JoinCode.LENGTH], since join
    * codes are upper-case and the screen shows one box per character.
@@ -150,11 +157,14 @@ class JoinEventViewModel(
   /**
    * Looks up the event volunteers join with the code typed, once it is valid, its teams and its
    * shifts, with the signed-in volunteer's request for it if they already applied, so they are not
-   * offered to apply twice and see the team and the shifts they applied to.
+   * offered to apply twice and see the team and the shifts they applied to. The status of that
+   * request is then followed, so the organizer's decision shows without looking the code up again
+   * (#739).
    */
   fun findEvent() {
     val joinCode = _uiState.value.joinCode
     if (!JoinCode.isValid(joinCode) || _uiState.value.isLoading) return
+    statusFollowing?.cancel()
     lookup = launchLoading {
       val event = eventRepository.getEventByJoinCode(joinCode)
       val userId = currentUserId()
@@ -174,6 +184,23 @@ class JoinEventViewModel(
             hasEnded = event != null && !now().isBefore(event.endAt),
         )
       }
+      if (event != null && request != null) followStatus(event.id, request.userId)
+    }
+  }
+
+  /**
+   * Shows each new status of the request from [userId] for [eventId] until [changeCode]. A request
+   * gone meanwhile keeps its last status, as does a failure of the following: only a decision is
+   * shown, the team and the shifts stay as they were found.
+   */
+  private fun followStatus(eventId: String, userId: String) {
+    statusFollowing = viewModelScope.launch {
+      membershipRequestRepository
+          .observeMembershipRequestsByUId(userId)
+          .mapNotNull { it[eventId]?.status }
+          .distinctUntilChanged()
+          .catch { e -> Log.w(TAG, "Stopped following the request for $eventId", e) }
+          .collect { status -> _uiState.update { it.copy(requestStatus = status) } }
     }
   }
 
@@ -199,6 +226,7 @@ class JoinEventViewModel(
    */
   fun changeCode() {
     if (_uiState.value.isLoading) return
+    statusFollowing?.cancel()
     _uiState.update {
       it.copy(
           event = null,
@@ -355,6 +383,8 @@ class JoinEventViewModel(
       }
 
   companion object {
+    private const val TAG = "JoinEventViewModel"
+
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.

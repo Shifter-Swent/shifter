@@ -5,6 +5,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.utils.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -154,6 +156,37 @@ class StaffEventsViewModelTest {
     viewModel.refresh()
     advanceUntilIdle()
 
+    assertTrue(viewModel.uiState.value.upcoming.any { it.id == "city-marathon" })
+  }
+
+  @Test
+  fun withdraw_thenAppliedAgainWhileFollowed_showsTheCardBack() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel =
+        StaffEventsViewModel(
+            object : MyEventsLoader {
+              override suspend fun load() = cards.first()
+
+              override fun cards() = cards
+            },
+            withdrawer,
+        )
+    val withoutIt = SampleMyEvents.staff.filterNot { it.id == "city-marathon" }
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    // Read before the backend applied the withdrawal: the card stays away.
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.upcoming.any { it.id == "city-marathon" })
+
+    // The withdrawal applied, then a new application: the card is back.
+    cards.emit(withoutIt)
+    advanceUntilIdle()
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
     assertTrue(viewModel.uiState.value.upcoming.any { it.id == "city-marathon" })
   }
 
