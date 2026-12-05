@@ -33,6 +33,13 @@ interface EventRepository {
    * still owns an event: the phone's cache may be stale or empty, and a missed event would be left
    * with an organizer nobody can reach.
    *
+   * How it ends offline depends on what this device still holds. With no write of its own waiting,
+   * it fails with [EventRepositoryException.Unavailable] as soon as the server cannot be reached.
+   * With one waiting — an event deletion made offline, say — it does not return until the backend
+   * has taken that write: until then the answer would hide an event this device only believes it
+   * deleted. Giving a deletion a timeout, or the user a way to cancel it, is therefore the caller's
+   * job.
+   *
    * An implementation with no backend of its own answers like [getEventsByOrganizer].
    */
   suspend fun getEventsByOrganizerFromServer(organizerId: String): List<Event> =
