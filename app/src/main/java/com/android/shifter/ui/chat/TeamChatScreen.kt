@@ -54,6 +54,8 @@ object TeamChatTestTags {
 
   fun announcementTag(id: String) = "teamChatAnnouncementTag_$id"
 
+  fun removedMessage(id: String) = "teamChatRemovedMessage_$id"
+
   fun day(day: LocalDate) = "teamChatDay_$day"
 }
 

@@ -486,6 +486,23 @@ class TeamChatContentTest {
   }
 
   @Test
+  fun removedMessages_showThePlaceholderInsteadOfTheirTextAndTime() {
+    val theirs = FROM_ALICE.copy(text = "", isRemoved = true)
+    val mine = MINE.copy(text = "", isRemoved = true)
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(theirs, mine)))
+
+    for (removed in listOf(theirs, mine)) {
+      composeTestRule
+          .onNodeWithTag(TeamChatTestTags.removedMessage(removed.id), useUnmergedTree = true)
+          .assertIsDisplayed()
+      tag(TeamChatTestTags.message(removed.id))
+          .assert(hasText("Message removed by the organizer", substring = true))
+          .assert(hasText("09:30", substring = true).not())
+    }
+    tag(TeamChatTestTags.message(theirs.id)).assert(hasText("Alice", substring = true))
+  }
+
+  @Test
   fun announcementOption_whenNotAllowed_isHidden() {
     setContent(TeamChatUiState(isLoading = false))
 

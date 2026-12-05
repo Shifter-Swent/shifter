@@ -73,6 +73,14 @@ class ChatMessageFirestoreMapperTest {
   }
 
   @Test
+  fun toChatMessage_readsARemovedMessageWithAnEmptyText() = emulatorTest {
+    // As the organizer leaves it: no text any more.
+    val mapped = storeAndRead(valid() - "text" + ("removed" to true)).toChatMessage()
+
+    assertEquals(ChatMessage(MESSAGE_ID, SENDER_ID, "", SENT_AT, removed = true), mapped)
+  }
+
+  @Test
   fun toChatMessage_rejectsAnAnnouncementThatIsNotABoolean() = emulatorTest {
     val stored = storeAndRead(valid() + ("announcement" to "yes"))
 

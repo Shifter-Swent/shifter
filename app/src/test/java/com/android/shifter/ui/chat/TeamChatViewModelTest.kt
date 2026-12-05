@@ -681,6 +681,23 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun messages_removedByTheOrganizer_showAsRemovedWithoutText() = runTest {
+    receive("1", OTHER, "Gates open at 9:00", announcement = true)
+    receive("2", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    chat.remove(CHANNEL, "1")
+
+    val (removed, kept) = viewModel.uiState.value.messages
+    assertTrue(removed.isRemoved)
+    assertEquals("", removed.text)
+    // Its announcement went with its text.
+    assertFalse(removed.isAnnouncement)
+    assertFalse(kept.isRemoved)
+    assertEquals("Hello", kept.text)
+  }
+
+  @Test
   fun canAnnounce_asTheTeamManager_isTrue() = runTest {
     assertTrue(managerViewModel().uiState.value.canAnnounce)
   }
@@ -921,6 +938,17 @@ class TeamChatViewModelTest {
   fun openActions_onTheUsersOwnMessage_opensNothing() = runTest {
     receive("1", ME, "Hi")
     val viewModel = viewModel()
+
+    viewModel.openActions("1")
+
+    assertNull(viewModel.uiState.value.action)
+  }
+
+  @Test
+  fun openActions_onARemovedMessage_opensNothing() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    chat.remove(CHANNEL, "1")
 
     viewModel.openActions("1")
 
