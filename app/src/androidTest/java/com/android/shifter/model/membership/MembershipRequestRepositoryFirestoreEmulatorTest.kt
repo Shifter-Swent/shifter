@@ -337,6 +337,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     val otherPath = requestRef(other, volunteer).path
     paths += otherPath
     FirestoreEmulatorAdmin.createDocument(otherPath, pending.toFirestoreMap())
+    // event() signed the organizer in: only the volunteer may follow their requests.
+    signIn(volunteer)
 
     val requests = repository.observeMembershipRequestsByUId(volunteer.uid).first { other in it }
 
