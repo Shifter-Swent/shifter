@@ -271,6 +271,22 @@ class AutoScheduleViewModelTest {
     viewModel.saveAssignees()
 
     assertTrue(checkNotNull(state.assigning).saveFailed)
+    assertFalse(checkNotNull(state.assigning).saveNeedsConnection)
+    assertFalse(checkNotNull(state.assigning).isSaving)
+    assertEquals(listOf("ana", "ben"), state.assigning?.selection?.selectedIds)
+  }
+
+  @Test
+  fun saveAssignees_offline_saysItNeedsAConnection() = runTest {
+    startedBar()
+    viewModel.openAssign("mission-1")
+    viewModel.toggleAssignee("ben")
+    missions.failure = MissionRepositoryException.Unavailable()
+
+    viewModel.saveAssignees()
+
+    assertTrue(checkNotNull(state.assigning).saveFailed)
+    assertTrue(checkNotNull(state.assigning).saveNeedsConnection)
     assertFalse(checkNotNull(state.assigning).isSaving)
     assertEquals(listOf("ana", "ben"), state.assigning?.selection?.selectedIds)
   }
@@ -452,10 +468,29 @@ class AutoScheduleViewModelTest {
     festival()
     open()
 
-    missions.failure = MissionRepositoryException.Unavailable()
+    missions.failure = IllegalStateException("denied")
     viewModel.accept()
 
     assertEquals(ScheduleSaveError.RETRY, state.saveError)
+    assertTrue(state.canAccept)
+
+    missions.failure = null
+    viewModel.accept()
+
+    assertTrue(state.saved)
+    assertEquals(listOf("ana", "ben"), missions.getMission(eventId, "mission-1")?.assigneeIds)
+  }
+
+  @Test
+  fun accept_offline_saysItNeedsAConnectionAndCanBeRetried() = runTest {
+    festival()
+    open()
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    viewModel.accept()
+
+    assertEquals(ScheduleSaveError.NEEDS_CONNECTION, state.saveError)
+    assertFalse(state.isSaving)
     assertTrue(state.canAccept)
 
     missions.failure = null

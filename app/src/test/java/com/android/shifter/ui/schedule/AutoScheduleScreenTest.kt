@@ -497,6 +497,17 @@ class AutoScheduleScreenTest {
   }
 
   @Test
+  fun saveOffline_saysItNeedsAConnectionAndCanBeAcceptedAgain() {
+    showSchedule(proposal.copy(saveError = ScheduleSaveError.NEEDS_CONNECTION))
+
+    compose
+        .onNodeWithTag(AutoScheduleTestTags.SAVE_ERROR)
+        .assertTextEquals("Saving the schedule needs a connection.")
+    compose.onNodeWithTag(AutoScheduleTestTags.SAVE_RELOAD).assertDoesNotExist()
+    compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assertIsEnabled()
+  }
+
+  @Test
   fun saveOutdated_offersToReloadRatherThanAcceptAgain() {
     showSchedule(proposal.copy(saveError = ScheduleSaveError.OUTDATED))
 

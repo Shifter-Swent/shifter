@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +50,14 @@ data class TeamSetupUiState(
 }
 
 /**
+ * A deletion that failed, which kept [team].
+ *
+ * @property needsConnection whether it failed because the backend could not be reached: a deletion
+ *   reads the team from the server, so it needs a connection.
+ */
+data class TeamDeleteFailure(val team: Team, val needsConnection: Boolean)
+
+/**
  * Lists the teams of the event [eventId] while the organizer sets them up.
  *
  * Creating or editing a team belongs to [CreateTeamViewModel]: this ViewModel holds no form, and
@@ -72,14 +81,14 @@ class TeamSetupViewModel(
    */
   private val deletedTeamIds = mutableSetOf<String>()
 
-  private val _deleteFailures = Channel<Team>(Channel.UNLIMITED)
+  private val _deleteFailures = Channel<TeamDeleteFailure>(Channel.UNLIMITED)
 
   /**
-   * One element per failed deletion, the team that was kept, for the screen to report once and
+   * One element per failed deletion, with the team that was kept, for the screen to report once and
    * offer to try again. An event rather than a flag of [uiState], like the failed saves of
    * [CreateTeamViewModel].
    */
-  val deleteFailures: Flow<Team> = _deleteFailures.receiveAsFlow()
+  val deleteFailures: Flow<TeamDeleteFailure> = _deleteFailures.receiveAsFlow()
 
   init {
     refresh()
@@ -119,10 +128,11 @@ class TeamSetupViewModel(
    * running for it is not started again.
    *
    * Once started, it runs to its end even if the screen is left, as stopping it between two of its
-   * writes would leave the team half deleted. If the connection drops halfway, it waits for it to
-   * come back. When the backend refuses it, or it is offline from the start, the team stays listed
-   * and is reported through [deleteFailures]; calling this again completes a deletion stopped
-   * halfway.
+   * writes would leave the team half deleted. If the connection drops halfway, a write under way
+   * waits for it to come back, while the next read from the server fails as needing a connection.
+   * When the backend refuses it, or the connection is missing, the team stays listed and is
+   * reported through [deleteFailures], saying whether it needs a connection; calling this again
+   * completes a deletion stopped halfway.
    */
   fun deleteTeam(team: Team) {
     if (team.id in _uiState.value.deletingTeamIds) return
@@ -130,15 +140,17 @@ class TeamSetupViewModel(
     // Started at once, before navigation can clear this ViewModel, like the saves of
     // CreateTeamViewModel.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      val deleted =
+      // Null once deleted, otherwise why it failed.
+      val failure =
           withContext(NonCancellable) {
             try {
               teamRepository.deleteTeam(eventId, team.id)
-              true
-            } catch (_: Exception) {
-              false
+              null
+            } catch (e: Exception) {
+              TeamDeleteFailure(team, needsConnection = e is TeamRepositoryException.Unavailable)
             }
           }
+      val deleted = failure == null
       if (deleted) deletedTeamIds += team.id
       _uiState.update { state ->
         state.copy(
@@ -146,7 +158,7 @@ class TeamSetupViewModel(
             deletingTeamIds = state.deletingTeamIds - team.id,
         )
       }
-      if (!deleted) _deleteFailures.trySend(team)
+      if (failure != null) _deleteFailures.trySend(failure)
     }
   }
 

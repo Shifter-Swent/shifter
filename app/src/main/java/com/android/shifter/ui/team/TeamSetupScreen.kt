@@ -138,16 +138,17 @@ fun TeamSetupScreen(
   }
   BackHandler { leave(onBack) }
   val deleteFailed = stringResource(R.string.team_setup_delete_failed)
+  val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
   val retry = stringResource(R.string.team_setup_retry)
   LaunchedEffect(viewModel) {
-    viewModel.deleteFailures.collect { team ->
+    viewModel.deleteFailures.collect { failure ->
       val result =
           snackbarHostState.showSnackbar(
-              deleteFailed,
+              if (failure.needsConnection) deleteNeedsConnection else deleteFailed,
               actionLabel = retry,
               duration = SnackbarDuration.Long,
           )
-      if (result == SnackbarResult.ActionPerformed) viewModel.deleteTeam(team)
+      if (result == SnackbarResult.ActionPerformed) viewModel.deleteTeam(failure.team)
     }
   }
 

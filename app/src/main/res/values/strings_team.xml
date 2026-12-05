@@ -36,6 +36,8 @@
     <string name="team_setup_delete_confirm">Delete</string>
     <string name="team_setup_delete_cancel">Cancel</string>
     <string name="team_setup_delete_failed">Couldn\'t delete the team.</string>
+    <!-- A deletion reads the team from the server, so it fails offline. -->
+    <string name="team_setup_delete_needs_connection">Deleting a team needs a connection.</string>
     <!-- Shared by the name and the description: both only carry their own limit. -->
     <plurals name="create_team_error_too_long">
         <item quantity="one">Use at most %1$d character</item>
