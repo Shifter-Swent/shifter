@@ -11,6 +11,15 @@
     <string name="create_team_icon_truck">Logistics</string>
     <string name="create_team_icon_wine">Bar</string>
     <string name="create_team_icon_chef_hat">Kitchen</string>
+    <string name="create_team_icon_shield">Security</string>
+    <string name="create_team_icon_heart_pulse">First aid</string>
+    <string name="create_team_icon_ticket">Tickets</string>
+    <string name="create_team_icon_info">Information</string>
+    <string name="create_team_icon_music">Stage</string>
+    <string name="create_team_icon_wrench">Technical</string>
+    <string name="create_team_icon_sparkles">Cleaning</string>
+    <string name="create_team_icon_car">Parking</string>
+    <string name="create_team_icon_megaphone">Communication</string>
     <string name="create_team_submit">Create the team</string>
     <string name="create_team_cancel">Cancel</string>
     <string name="create_team_error_name_empty">Enter a name</string>
