@@ -112,7 +112,21 @@ class AssignDialogTest {
   fun assignDialog_afterAFailedSave_showsTheError() {
     showDialog(assigning(saveFailed = true))
 
-    composeTestRule.onNodeWithTag(AssignDialogTestTags.ERROR).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(AssignDialogTestTags.ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals("Could not save who is assigned. Try again.")
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsEnabled()
+  }
+
+  @Test
+  fun assignDialog_afterASaveOffline_saysItNeedsAConnection() {
+    showDialog(assigning(saveFailed = true, saveNeedsConnection = true))
+
+    composeTestRule
+        .onNodeWithTag(AssignDialogTestTags.ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals("Assigning volunteers needs a connection.")
     composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsEnabled()
   }
 
@@ -144,6 +158,7 @@ class AssignDialogTest {
       loadFailed: Boolean = false,
       isSaving: Boolean = false,
       saveFailed: Boolean = false,
+      saveNeedsConnection: Boolean = false,
       lockedIds: Set<String> = emptySet(),
   ) =
       AssignState(
@@ -160,5 +175,6 @@ class AssignDialogTest {
               ),
           isSaving = isSaving,
           saveFailed = saveFailed,
+          saveNeedsConnection = saveNeedsConnection,
       )
 }

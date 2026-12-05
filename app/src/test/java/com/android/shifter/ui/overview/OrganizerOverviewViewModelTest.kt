@@ -861,9 +861,37 @@ class OrganizerOverviewViewModelTest {
 
     val state = assigning!!
     assertTrue(state.saveFailed)
+    assertFalse(state.saveNeedsConnection)
     assertFalse(state.isSaving)
     assertEquals(listOf("ana"), state.selection.selectedIds)
     assertEquals(emptyList<String>(), missions.created.single().assigneeIds)
+  }
+
+  @Test
+  fun saveAssignees_offline_saysItNeedsAConnection() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+    repository.saveFailure = MissionRepositoryException.Unavailable()
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    val state = assigning!!
+    assertTrue(state.saveFailed)
+    assertTrue(state.saveNeedsConnection)
+    assertFalse(state.isSaving)
+    assertEquals(listOf("ana"), state.selection.selectedIds)
+
+    // Another failure after it is no longer for want of a connection.
+    repository.saveFailure = IllegalStateException("denied")
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertTrue(assigning!!.saveFailed)
+    assertFalse(assigning!!.saveNeedsConnection)
   }
 
   @Test

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -70,8 +71,8 @@ class TeamSetupViewModelTest {
   }
 
   /** Collects every deletion the ViewModel reports as failed, for the rest of the test. */
-  private fun TestScope.deleteFailures(): List<Team> {
-    val failures = mutableListOf<Team>()
+  private fun TestScope.deleteFailures(): List<TeamDeleteFailure> {
+    val failures = mutableListOf<TeamDeleteFailure>()
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
       viewModel.deleteFailures.toList(failures)
     }
@@ -311,11 +312,27 @@ class TeamSetupViewModelTest {
     val failures = deleteFailures()
     val logistics = state.teams.single()
 
-    teams.failure = IllegalStateException("offline")
+    teams.failure = IllegalStateException("denied")
     viewModel.deleteTeam(logistics)
     advanceUntilIdle()
 
-    assertEquals(listOf(logistics), failures)
+    assertEquals(listOf(TeamDeleteFailure(logistics, needsConnection = false)), failures)
+    assertEquals(listOf("Logistics"), state.teams.map { it.name })
+    assertTrue(state.deletingTeamIds.isEmpty())
+  }
+
+  @Test
+  fun deleteTeam_offline_keepsTheTeamAndSaysItNeedsAConnection() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    open()
+    val failures = deleteFailures()
+    val logistics = state.teams.single()
+
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.deleteTeam(logistics)
+    advanceUntilIdle()
+
+    assertEquals(listOf(TeamDeleteFailure(logistics, needsConnection = true)), failures)
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
     assertTrue(state.deletingTeamIds.isEmpty())
   }

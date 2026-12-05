@@ -329,7 +329,7 @@ class OrganizerOverviewViewModel(
    * and the new limit, so the organizer unpicks some; nothing is stored while too many are picked.
    * When it was deleted, they are closed and the screen is told once
    * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
-   * the same people picked, to try again.
+   * the same people picked, to try again; offline, they say that saving needs a connection.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
@@ -363,8 +363,8 @@ class OrganizerOverviewViewModel(
       refuseTooMany(assigning.missionId, e.volunteersNeeded)
     } catch (_: IllegalArgumentException) {
       closeAssign(assigning.missionId)
-    } catch (_: Exception) {
-      editAssigning(assigning.missionId) { it.copy(isSaving = false, saveFailed = true) }
+    } catch (e: Exception) {
+      editAssigning(assigning.missionId) { it.failedSaving(e) }
     }
   }
 
