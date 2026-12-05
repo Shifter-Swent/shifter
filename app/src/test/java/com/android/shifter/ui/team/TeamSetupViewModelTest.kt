@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -174,6 +175,75 @@ class TeamSetupViewModelTest {
     advanceUntilIdle()
 
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
+  }
+
+  @Test
+  fun emptyCache_doesNotTellIfTheEventHasTeams_untilTheBackendAnswers() = runTest {
+    teams.fromCache = true
+    open()
+
+    assertTrue(state.fromCache)
+    assertTrue(state.mayHaveNoTeam)
+    assertFalse(state.knowsIfEventHasTeams)
+
+    teams.fromCache = false
+    advanceUntilIdle()
+
+    assertTrue(state.knowsIfEventHasTeams)
+    assertTrue(state.isEmpty)
+  }
+
+  @Test
+  fun cachedTeamTheBackendConfirmed_tellsTheEventHasTeams() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    teams.fromCache = true
+
+    open()
+
+    assertTrue(state.knowsIfEventHasTeams)
+    assertFalse(state.mayHaveNoTeam)
+  }
+
+  @Test
+  fun cachedTeamsWrittenOnThisPhoneOnly_doNotTellIfTheEventHasOthers() = runTest {
+    teams.teams += team("logistics", "Logistics").copy(pending = true)
+    teams.fromCache = true
+
+    open()
+
+    assertTrue(state.mayHaveNoTeam)
+    assertFalse(state.knowsIfEventHasTeams)
+  }
+
+  @Test
+  fun lostConnection_onceTheTeamsAreListed_keepsThemAndFollowsThemAgain() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    open()
+
+    teams.failure = TeamRepositoryException.Unavailable()
+    runCurrent()
+
+    assertFalse(state.loadFailed)
+    assertTrue(state.fromCache)
+    assertEquals(listOf("Logistics"), state.teams.map { it.name })
+
+    teams.failure = null
+    teams.teams += team("bar", "Bar")
+    advanceTimeBy(TeamSetupViewModel.TEAMS_RETRY_DELAY_MILLIS)
+    runCurrent()
+
+    assertFalse(state.fromCache)
+    assertEquals(listOf("Logistics", "Bar"), state.teams.map { it.name })
+  }
+
+  @Test
+  fun lostConnection_beforeTheTeamsAreListed_failsTheLoad() = runTest {
+    teams.failure = TeamRepositoryException.Unavailable()
+
+    open()
+
+    assertTrue(state.loadFailed)
+    assertFalse(state.isLoading)
   }
 
   @Test
