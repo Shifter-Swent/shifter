@@ -374,7 +374,7 @@ class TeamChatViewModel(
     val report = _uiState.value.action as? MessageAction.Report ?: return
     val reason = report.reason ?: return
     val message = received.firstOrNull { it.id == report.message.id }
-    if (!report.detailsFit || message == null) return
+    if (!report.detailsFit || message == null || message.removed) return
     launchAsMe(onFailure = { it.copy(action = report.copy(failed = true)) }) {
       reportRepository.report(ReportSubject.Message(channel, message), reason, report.details)
       _uiState.update { it.copy(action = null, notice = ChatNotice.ReportSent(message.id)) }
@@ -585,8 +585,10 @@ class TeamChatViewModel(
             }
     val shown = items + notListed
     _uiState.update { state ->
-      // The actions close with their message, once it is hidden or no longer in the channel.
-      val action = state.action?.takeIf { open -> shown.any { it.id == open.message.id } }
+      // The actions close with their message, once it is hidden, removed or no longer in the
+      // channel.
+      val action =
+          state.action?.takeIf { open -> shown.any { it.id == open.message.id && !it.isRemoved } }
       state.copy(messages = shown, isLoading = isLoading, action = action)
     }
   }

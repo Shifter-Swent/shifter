@@ -67,9 +67,9 @@ interface ChatRepository {
 
   /**
    * Removes the message [messageId] of [channel], as the event's organizer does with a message
-   * reported to them: [messages] then emits it [ChatMessage.removed], with no text, at its place, so
-   * the channel still shows that something was said there. Removing a message already removed does
-   * nothing.
+   * reported to them: [messages] then emits it [ChatMessage.removed], with no text, at its place,
+   * so the channel still shows that something was said there. Removing a message already removed
+   * does nothing.
    *
    * Returns once the change is recorded on the phone, without waiting for the backend, so it also
    * works offline. One the backend refuses afterwards, such as from someone who is not the

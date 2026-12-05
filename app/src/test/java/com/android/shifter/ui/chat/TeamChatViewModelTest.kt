@@ -805,6 +805,22 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun remove_whileItsReportIsOpen_closesItAndSendsNothing() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    viewModel.openActions("1")
+    viewModel.askToReport()
+    viewModel.onReportReasonChange(ReportReason.SPAM)
+
+    chat.remove(CHANNEL, "1")
+    viewModel.sendReport()
+
+    assertNull(viewModel.uiState.value.action)
+    assertNull(viewModel.uiState.value.notice)
+    assertTrue(reports.openReports(EVENT).first().isEmpty())
+  }
+
+  @Test
   fun dismissAction_closesTheActions() = runTest {
     receive("1", OTHER, "Hello")
     val viewModel = viewModel()
