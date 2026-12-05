@@ -139,6 +139,7 @@ class OrganizerOverviewViewModelTest {
       eventId: String = this.eventId,
       volunteersNeeded: Int = 1,
       assigneeIds: List<String> = emptyList(),
+      pending: Boolean = false,
   ) =
       missions.createMission(
           Mission(
@@ -151,6 +152,7 @@ class OrganizerOverviewViewModelTest {
               endAt = start.plus(Duration.ofHours(hour + 1)),
               assigneeIds = assigneeIds,
               createdAt = start,
+              pending = pending,
           )
       )
 
@@ -203,6 +205,19 @@ class OrganizerOverviewViewModelTest {
     assertEquals(
         listOf("Logistics", null, "Bar"),
         state.missions.map { state.teamName(it.teamId) },
+    )
+  }
+
+  @Test
+  fun init_saysWhichMissionsWaitToBeSynced() = runTest {
+    addMission("Set up", "logistics", hour = 1, pending = true)
+    addMission("Serve drinks", "bar", hour = 2)
+
+    open()
+
+    assertEquals(
+        listOf("Set up" to true, "Serve drinks" to false),
+        viewModel.uiState.value.missions.map { it.title to it.pending },
     )
   }
 

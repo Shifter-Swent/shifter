@@ -85,7 +85,8 @@ class FirestoreTeamRepository(
 
   /**
    * Listens with the metadata changes, so the backend confirming teams first read from the cache is
-   * delivered even when they did not change: otherwise [Synced.fromCache] would stay true.
+   * delivered even when they did not change: otherwise [Synced.fromCache] would stay true. The same
+   * goes for a write this phone has not had confirmed yet, which [Team.pending] says.
    */
   override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
       teamsOf(eventId)
@@ -94,9 +95,14 @@ class FirestoreTeamRepository(
               TeamRepositoryException::Unknown,
               includeMetadataChanges = true,
           ) {
-            Synced(it.documents.map { team -> team.toTeam() }, it.metadata.isFromCache)
+            Synced(
+                it.documents.map { team ->
+                  team.toTeam().copy(pending = team.metadata.hasPendingWrites())
+                },
+                it.metadata.isFromCache,
+            )
           }
-          // The other metadata changes, such as a pending write confirmed, give the same teams.
+          // The other metadata changes give the same teams.
           .distinctUntilChanged()
 
   override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> =

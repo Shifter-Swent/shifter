@@ -236,6 +236,35 @@ class TeamSetupScreenTest {
   }
 
   @Test
+  fun teamNotSyncedYet_saysSoUnderItsCardOnly() {
+    open(FakeTeams(listOf(team("team-1", "Logistics").copy(pending = true), team("team-2", "Bar"))))
+
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.pending_sync))
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-2"))
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun savedTeamNotSyncedYet_withoutAWayToEdit_saysSo() {
+    show(
+        TeamSetupUiState(
+            isLoading = false,
+            teams = listOf(team("team-1", "Logistics").copy(pending = true)),
+        )
+    )
+
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .performScrollTo()
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun savedTeams_withoutAWayToEdit_areReadOnly() {
     show(TeamSetupUiState(isLoading = false, teams = listOf(team("team-1", "Logistics"))))
 
