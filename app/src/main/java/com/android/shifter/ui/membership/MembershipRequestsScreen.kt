@@ -352,10 +352,8 @@ fun MembershipRequestCard(
             // TalkBack focuses the name: it offers the list's Refresh there.
             modifier = Modifier.refreshAction(),
         )
-        Subtitle(
-            subtitle(item.teamName, appliedAgo(item.request.createdAt, now, zone)),
-            fontSize = 13.sp,
-        )
+        val applied = appliedAgo(item.request.createdAt, now, zone)
+        Subtitle(subtitle(item.teamName, applied) ?: applied, fontSize = 13.sp)
       }
     }
     if (item.shifts.isNotEmpty()) ChosenShifts(item, zone)
