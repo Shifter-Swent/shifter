@@ -2,6 +2,8 @@
 package com.swent.shifter.ui.chat
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -394,6 +396,64 @@ class TeamChatContentTest {
     composeTestRule
         .onNodeWithTag(TeamChatTestTags.pending(mine.id), useUnmergedTree = true)
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun stickyAnnouncement_onceScrolledOutOfView_showsItOnOneLine() {
+    setContent(
+        TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
+    )
+
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT)
+        .assertIsDisplayed()
+        .assert(hasText("Alice · 09:30"))
+        .assert(hasText("Gates open at 9:00"))
+        .assert(
+            SemanticsMatcher("goes to the announcement") {
+              it.config[SemanticsActions.OnClick].label == "Go to the announcement"
+            }
+        )
+  }
+
+  @Test
+  fun stickyAnnouncement_tap_scrollsBackToItAndHides() {
+    setContent(
+        TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
+    )
+
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).performClick()
+
+    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
+  }
+
+  @Test
+  fun stickyAnnouncement_pinsTheLatestOne() {
+    val older = ANNOUNCEMENT.copy(id = "older", text = "Bring a hat")
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = listOf(older) + numbered(10 until 30) + ANNOUNCEMENT + numbered(30 until 80),
+        )
+    )
+
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Gates open at 9:00"))
+  }
+
+  @Test
+  fun stickyAnnouncement_whenTheAnnouncementIsInView_isHidden() {
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, FROM_ALICE)))
+
+    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
+  }
+
+  @Test
+  fun stickyAnnouncement_withoutAnnouncement_isNotShown() {
+    setContent(TeamChatUiState(isLoading = false, messages = numbered(10 until 50)))
+
+    tag(TeamChatTestTags.MESSAGES).assertIsDisplayed()
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
   }
 
   @Test
