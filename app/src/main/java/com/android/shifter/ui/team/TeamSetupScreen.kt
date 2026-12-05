@@ -361,8 +361,9 @@ private fun SavedTeamCard(team: Team, deleteAction: @Composable () -> Unit) {
  * field is saved when it loses the focus, which leaving the screen also does, and the icon as soon
  * as it is picked; a failed save is reported in a Snackbar.
  *
- * The card keeps the values of [team] it first opened on: a reload that brings newer ones, saved
- * meanwhile by another organizer, does not change it, and its next save writes all three fields.
+ * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
+ * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
+ * its text: its next save then writes all three fields without taking a newer one back.
  */
 @Composable
 private fun EditableTeamCard(
@@ -377,6 +378,7 @@ private fun EditableTeamCard(
   val state by form.uiState.collectAsState()
   val failure = stringResource(R.string.team_setup_save_failed)
   LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
+  LaunchedEffect(form, team) { form.onTeamChanged(team) }
   SavedTeamFrame(team) {
     CreateTeamContent(
         state = state,

@@ -194,6 +194,26 @@ class CreateTeamViewModel(
   }
 
   /**
+   * Takes in [team], the team edited as the backend now holds it, e.g. once it answers after the
+   * cache the form opened on, or after another organizer's save. A field still showing the value
+   * last confirmed follows it; one the organizer changed keeps their text, which the next save
+   * writes. Ignored for a new team, or another one.
+   */
+  fun onTeamChanged(team: Team) {
+    val previous = confirmed ?: return
+    if (team.id != previous.id) return
+    edit { form ->
+      form.copy(
+          name = if (form.name == previous.name) team.name else form.name,
+          icon = if (form.icon == previous.icon) team.icon else form.icon,
+          description =
+              if (form.description == previous.description) team.description else form.description,
+      )
+    }
+    confirmed = team
+  }
+
+  /**
    * [previous] with the trimmed values of [form], except for the [invalidFields], which keep their
    * confirmed value.
    */
