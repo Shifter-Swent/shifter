@@ -1,6 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.block.BlockRepositoryException
 import com.swent.shifter.model.block.BlockedUser
 import com.swent.shifter.model.block.FakeBlockRepository
@@ -1065,6 +1069,20 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun close_whileTheChannelIsMarkedRead_writesNothing() = runTest {
+    readMarkers.markGate = CompletableDeferred()
+    receive("1", OTHER, "Hello")
+    val store = ViewModelStore()
+    ViewModelProvider(store, viewModelFactory { initializer { viewModel() } })[
+        TeamChatViewModel::class.java]
+
+    store.clear()
+    readMarkers.markGate?.complete(Unit)
+
+    assertNull(storedMarker())
+  }
+
+  @Test
   fun markRead_whenItFails_showsNoError_andTheNextCallMovesTheMarker() = runTest {
     readMarkers.markFails = true
     receive("1", OTHER, "Hello")
@@ -1109,13 +1127,15 @@ class TeamChatViewModelTest {
 
   /**
    * A [ReadMarkerRepository] whose reads or writes fail while [readFails] or [markFails] is set,
-   * and whose reads wait for [readGate] to complete, when set, like a slow read of the phone.
+   * and whose reads and writes wait for [readGate] and [markGate] to complete, when set, like a
+   * slow phone.
    */
   private class FailingReadMarkerRepository(private val markers: FakeReadMarkerRepository) :
       ReadMarkerRepository {
     var readFails = false
     var markFails = false
     var readGate: CompletableDeferred<Unit>? = null
+    var markGate: CompletableDeferred<Unit>? = null
 
     override fun lastRead(userId: String, channel: ChatChannelId): Flow<Instant?> = flow {
       readGate?.await()
@@ -1124,6 +1144,7 @@ class TeamChatViewModelTest {
     }
 
     override suspend fun markRead(userId: String, channel: ChatChannelId, upTo: Instant) {
+      markGate?.await()
       if (markFails) throw IOException("Not written")
       markers.markRead(userId, channel, upTo)
     }
