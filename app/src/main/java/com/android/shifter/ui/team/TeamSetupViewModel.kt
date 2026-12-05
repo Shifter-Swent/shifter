@@ -11,6 +11,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +58,9 @@ data class TeamSetupUiState(
  *
  * The event itself is never loaded: the teams hang under its id, so that id is all this ViewModel
  * needs and it stays free of [com.swent.shifter.model.event.EventRepository].
+ *
+ * The teams are followed rather than read once, so a team saved on this phone but not confirmed by
+ * the backend yet ([Team.pending]) is listed at once, and shown confirmed as soon as it is.
  */
 class TeamSetupViewModel(
     private val eventId: String,
@@ -85,13 +89,22 @@ class TeamSetupViewModel(
     refresh()
   }
 
-  /** Loads the teams of the event again, e.g. after a team was created or a load failed. */
+  /** The following of the teams running, which [refresh] stops before it starts another. */
+  private var loadJob: Job? = null
+
+  /**
+   * Follows the teams of the event again, e.g. after a team was created or they could not be
+   * followed. The previous following stops first, so they are never followed twice.
+   */
   fun refresh() {
+    loadJob?.cancel()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
-    viewModelScope.launch {
+    loadJob = viewModelScope.launch {
       try {
-        val teams = teamRepository.getTeamsByEvent(eventId).filterNot { it.id in deletedTeamIds }
-        _uiState.update { it.copy(isLoading = false, teams = teams) }
+        teamRepository.observeTeamsByEvent(eventId).collect { synced ->
+          val teams = synced.value.filterNot { it.id in deletedTeamIds }
+          _uiState.update { it.copy(isLoading = false, loadFailed = false, teams = teams) }
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {

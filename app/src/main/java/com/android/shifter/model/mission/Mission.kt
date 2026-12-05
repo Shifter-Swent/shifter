@@ -24,6 +24,10 @@ import java.time.Instant
  * @property assigneeIds ids of the people assigned to the mission, possibly empty.
  * @property createdAt when the mission was first persisted.
  * @property completed whether the mission was closed by hand before its end; see [isCompleted].
+ * @property pending whether this phone holds changes to the mission that the backend has not
+ *   confirmed yet, e.g. one created offline: they are sent once the connection is back. Only
+ *   [MissionRepository.observeMissionsByEvent] says it, as it follows the confirmation; it is never
+ *   written.
  */
 data class Mission(
     val id: String = "",
@@ -38,6 +42,7 @@ data class Mission(
     val assigneeIds: List<String> = emptyList(),
     val createdAt: Instant,
     val completed: Boolean = false,
+    val pending: Boolean = false,
 ) {
 
   /** Whether the mission has a location, which is what puts it on the map. */

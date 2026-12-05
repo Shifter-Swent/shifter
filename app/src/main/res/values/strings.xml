@@ -22,4 +22,6 @@
     </plurals>
     <!-- While a screen shows what the phone saved, the backend being out of reach -->
     <string name="offline_saved_data">Offline: showing saved data, it may be incomplete.</string>
+    <!-- On a mission or team saved on the phone that the backend has not confirmed yet -->
+    <string name="pending_sync">Not synced yet</string>
 </resources>

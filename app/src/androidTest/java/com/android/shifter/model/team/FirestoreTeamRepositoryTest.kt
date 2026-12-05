@@ -131,12 +131,13 @@ class FirestoreTeamRepositoryTest {
     create(richTeam(newEvent()))
     var bar: Team? = null
 
-    // Adds a team once the listener has emitted the first one, then waits for it to see both.
+    // Adds a team once the listener has emitted the first one, then waits for it to see both,
+    // confirmed by the server.
     val emitted =
         repository
             .observeTeamsByEvent(eventId)
             .onEach { if (bar == null) bar = create(richTeam(eventId).copy(name = "Bar")) }
-            .first { it.value.size == 2 }
+            .first { it.value.size == 2 && it.value.none { team -> team.pending } }
 
     assertEquals(setOf(logistics, bar), emitted.value.toSet())
   }
@@ -166,6 +167,37 @@ class FirestoreTeamRepositoryTest {
       firestore.enableNetwork().await()
     }
   }
+
+  @Test
+  fun observeTeamsByEvent_withATeamWrittenOffline_saysItIsPendingUntilTheServerConfirms() =
+      emulatorTest {
+        val eventId = newEvent()
+        val document = teamDocument(eventId, "offline-" + UUID.randomUUID())
+        createdDocuments += document
+        // No manager, so the team is one document, with no index to write alongside.
+        val team = richTeam(eventId).copy(id = document.id, managerId = null)
+        firestore.disableNetwork().await()
+        try {
+          // Queued, as a write made offline: never acknowledged while the network is off.
+          document.set(team.toFirestoreMap())
+          val pending = mutableListOf<List<Team>>()
+          val confirmed =
+              repository
+                  .observeTeamsByEvent(eventId)
+                  .onEach {
+                    if (it.value.any { team -> team.pending }) {
+                      pending += it.value
+                      firestore.enableNetwork().await()
+                    }
+                  }
+                  .first { it.value.isNotEmpty() && it.value.none { team -> team.pending } }
+
+          assertEquals(listOf(listOf(team.copy(pending = true))), pending.distinct())
+          assertEquals(listOf(team), confirmed.value)
+        } finally {
+          firestore.enableNetwork().await()
+        }
+      }
 
   @Test
   fun observeTeamsByEvent_withAMalformedTeam_failsWithUnknown() = emulatorTest {

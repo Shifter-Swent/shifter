@@ -83,6 +83,18 @@ class OrganizerOverviewScreenTest {
   }
 
   @Test
+  fun missionNotSyncedYet_isLabelled() {
+    show(loaded.copy(missions = missions.map { it.copy(pending = it.id == "m2") }))
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.pendingSync("m2"), useUnmergedTree = true)
+        .assertIsDisplayed()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.pendingSync("m3"), useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun loaded_showsTheProgressOfTheWholeEvent() {
     show(loaded.copy(selectedTeamId = "bar"))
 

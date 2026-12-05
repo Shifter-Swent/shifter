@@ -444,14 +444,15 @@ class FirestoreMissionRepositoryTest {
     create(assignedMission(newEvent(), startHour = 9, uid))
     var second: Mission? = null
 
-    // Adds a mission once the listener has emitted the first one, then waits for it to see both.
+    // Adds a mission once the listener has emitted the first one, then waits for it to see both,
+    // confirmed by the server.
     val emitted =
         repository
             .observeMissionsByEvent(eventId)
             .onEach {
               if (second == null) second = create(assignedMission(eventId, startHour = 11, uid))
             }
-            .first { it.value.size == 2 }
+            .first { it.value.size == 2 && it.value.none { mission -> mission.pending } }
 
     assertEquals(setOf(first, second), emitted.value.toSet())
   }
@@ -477,6 +478,36 @@ class FirestoreMissionRepositoryTest {
                   .first { !it.fromCache }
 
           assertEquals(listOf(listOf(mission)), cached.distinct())
+          assertEquals(listOf(mission), confirmed.value)
+        } finally {
+          firestore.enableNetwork().await()
+        }
+      }
+
+  @Test
+  fun observeMissionsByEvent_withAMissionWrittenOffline_saysItIsPendingUntilTheServerConfirms() =
+      emulatorTest {
+        val eventId = newEvent()
+        val document = missionsOf(eventId).document()
+        createdDocuments += document
+        val mission = assignedMission(eventId, startHour = 9, signedInUid()).copy(id = document.id)
+        firestore.disableNetwork().await()
+        try {
+          // Queued, as a write made offline: never acknowledged while the network is off.
+          document.set(mission.toFirestoreMap())
+          val pending = mutableListOf<List<Mission>>()
+          val confirmed =
+              repository
+                  .observeMissionsByEvent(eventId)
+                  .onEach {
+                    if (it.value.any { mission -> mission.pending }) {
+                      pending += it.value
+                      firestore.enableNetwork().await()
+                    }
+                  }
+                  .first { it.value.isNotEmpty() && it.value.none { mission -> mission.pending } }
+
+          assertEquals(listOf(listOf(mission.copy(pending = true))), pending.distinct())
           assertEquals(listOf(mission), confirmed.value)
         } finally {
           firestore.enableNetwork().await()
