@@ -10,6 +10,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.mission.MissionSchema
 import io.mockk.every
 import io.mockk.mockk
+import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,7 +49,7 @@ class FirestoreCheckInRepositoryErrorTest {
 
     val thrown = runCatching {
       FirestoreCheckInRepository(firestore, auth)
-          .checkIn("event-1", "mission-1", "user-1", CheckInMethod.SELF)
+          .checkIn("event-1", "mission-1", "user-1", CheckInMethod.SELF, Instant.EPOCH)
     }
         .exceptionOrNull()
 

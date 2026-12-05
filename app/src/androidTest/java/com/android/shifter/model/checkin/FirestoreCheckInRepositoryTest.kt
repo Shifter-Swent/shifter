@@ -11,6 +11,7 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -250,7 +251,7 @@ class FirestoreCheckInRepositoryTest {
     signIn(volunteer)
     checkIn(volunteer, CheckInMethod.SELF)
     checkIn(volunteer, CheckInMethod.SELF, GENERAL_MISSION_ID)
-    repository.checkIn(otherEventId, MISSION_ID, volunteer.uid, CheckInMethod.SELF)
+    repository.checkIn(otherEventId, MISSION_ID, volunteer.uid, CheckInMethod.SELF, Instant.now())
     paths += checkInPath(volunteer, MISSION_ID, otherEventId)
     signIn(otherVolunteer)
     checkIn(otherVolunteer, CheckInMethod.SELF)
@@ -323,6 +324,36 @@ class FirestoreCheckInRepositoryTest {
     }
   }
 
+  /**
+   * #341: a check-in made offline and synced later keeps the time it happened at, while
+   * [CheckIn.checkedInAt] is the time the server got it.
+   */
+  @Test
+  fun checkIn_offlineThenOnline_keepsWhenItHappened() = emulatorTest {
+    signIn(volunteer)
+    // Well before now, so the server's time cannot be mistaken for it, whatever the clocks' drift.
+    val occurredAt = Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MILLIS)
+    try {
+      coroutineScope {
+        db.disableNetwork().await()
+        val pendingCheckIn =
+            async(start = CoroutineStart.UNDISPATCHED) {
+              checkIn(volunteer, CheckInMethod.SELF, occurredAt = occurredAt)
+            }
+        assertTrue("checkIn returned while offline", pendingCheckIn.isActive)
+
+        db.enableNetwork().await()
+        step("check-in sent once online") { pendingCheckIn.await() }
+      }
+    } finally {
+      db.enableNetwork().await()
+    }
+
+    val stored = repository.getCheckIns(eventId, MISSION_ID).single()
+    assertEquals(occurredAt, stored.occurredAt)
+    assertNear(Instant.now(), stored.checkedInAt)
+  }
+
   @Test
   fun observeCheckIns_marksAManualCheckInPendingUntilTheServerConfirmsIt() = emulatorTest {
     signIn(manager)
@@ -380,14 +411,18 @@ class FirestoreCheckInRepositoryTest {
     return ref.id
   }
 
-  /** Checks [user] in to [missionId] of [eventId], and remembers the document for the cleanup. */
+  /**
+   * Checks [user] in to [missionId] of [eventId] as having happened at [occurredAt], and remembers
+   * the document for the cleanup.
+   */
   private suspend fun checkIn(
       user: Account,
       method: CheckInMethod,
       missionId: String = MISSION_ID,
+      occurredAt: Instant = Instant.now(),
   ) {
     paths += checkInPath(user, missionId, eventId)
-    repository.checkIn(eventId, missionId, user.uid, method)
+    repository.checkIn(eventId, missionId, user.uid, method, occurredAt)
   }
 
   private fun checkInPath(user: Account, missionId: String, eventId: String) =

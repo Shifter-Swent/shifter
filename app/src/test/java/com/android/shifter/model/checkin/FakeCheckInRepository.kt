@@ -26,7 +26,8 @@ import kotlinx.coroutines.flow.update
  *   error. A collection already running goes on: [listenerFailure] ends it.
  * @param missions when set, only a volunteer in the mission's assignees can be checked in, like the
  *   backend does. Left null, tests that do not look at assignments need not create missions.
- * @param clock gives [CheckIn.checkedInAt], as the backend's clock would.
+ * @param clock gives [CheckIn.checkedInAt], as the backend's clock would; [CheckIn.occurredAt] is
+ *   the time the caller passes, as on the device.
  */
 class FakeCheckInRepository(
     var currentUserId: String = "user-1",
@@ -75,6 +76,7 @@ class FakeCheckInRepository(
       missionId: String,
       userId: String,
       method: CheckInMethod,
+      occurredAt: Instant,
   ) {
     failure?.let { throw it }
     if (method == CheckInMethod.SELF && userId != currentUserId) {
@@ -97,7 +99,16 @@ class FakeCheckInRepository(
     }
     val gate = confirmation
     val recorded =
-        CheckIn(eventId, missionId, userId, clock(), method, currentUserId, pending = gate != null)
+        CheckIn(
+            eventId,
+            missionId,
+            userId,
+            clock(),
+            method,
+            currentUserId,
+            pending = gate != null,
+            occurredAt = occurredAt,
+        )
     // Checks and inserts in one atomic update, so two concurrent calls cannot both get in.
     state.update { checkIns ->
       if (checkIns.any { it.matches(eventId, missionId) && it.userId == userId }) {

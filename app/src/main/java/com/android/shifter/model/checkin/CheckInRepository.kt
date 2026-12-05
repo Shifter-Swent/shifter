@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.checkin
 
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -29,15 +30,24 @@ import kotlinx.coroutines.flow.Flow
 interface CheckInRepository {
 
   /**
-   * Checks [userId] in to the mission [missionId] of [eventId] with [method]. The backend sets
-   * [CheckIn.checkedInAt] and [CheckIn.checkedInBy] to the current time and the signed-in user, so
-   * a caller cannot backdate a check-in or record it in someone else's name.
+   * Checks [userId] in to the mission [missionId] of [eventId] with [method], as having happened at
+   * [occurredAt] on this device: when the volunteer arrived, or when the manager tapped. The
+   * backend sets [CheckIn.checkedInAt] and [CheckIn.checkedInBy] to the time it receives the
+   * check-in and to the signed-in user, so a caller cannot record it in someone else's name.
+   * [occurredAt] is kept as [CheckIn.occurredAt], so a check-in made offline keeps its time once
+   * synced; it cannot be in the future nor before the mission's check-in window opens.
    *
    * @throws CheckInRepositoryException.AlreadyCheckedIn if [userId] is already checked in to the
    *   mission; the existing check-in is left unchanged.
    * @throws CheckInRepositoryException.NotAllowed if the rules above deny it.
    */
-  suspend fun checkIn(eventId: String, missionId: String, userId: String, method: CheckInMethod)
+  suspend fun checkIn(
+      eventId: String,
+      missionId: String,
+      userId: String,
+      method: CheckInMethod,
+      occurredAt: Instant,
+  )
 
   /**
    * Emits every check-in of the mission [missionId] of [eventId], then again each time one is
