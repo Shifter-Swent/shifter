@@ -124,7 +124,7 @@ class SchedulingEndToEndTest {
     app.click(PeopleScreenTestTags.REQUESTS_TAB)
     app.click(MembershipRequestsTestTags.acceptButton(volunteerId))
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      app.textOrNull(MembershipRequestsTestTags.status(volunteerId)) ==
+      app.textOrNull(MembershipRequestsTestTags.status(volunteerId), useUnmergedTree = true) ==
           context.getString(R.string.membership_requests_status_accepted)
     }
 

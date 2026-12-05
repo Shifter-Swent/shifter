@@ -13,11 +13,14 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,13 +39,19 @@ import kotlinx.coroutines.launch
  *   these shifts, so the card needs no read of the shifts and shows them offline too. A request
  *   without shifts has none.
  * @property shiftCount how many shifts the volunteer chose, before joining.
+ * @property teamName the name of the team the volunteer applied to, or null when it could not be
+ *   read: the card then leaves the team out, not the request.
  */
 data class MembershipRequestItemUIState(
     val request: MembershipRequest,
     val displayName: String,
     val shifts: List<AvailabilitySlot> = emptyList(),
     val shiftCount: Int = 0,
+    val teamName: String? = null,
 )
+
+/** A team the requests can be filtered by: its id and its name. */
+data class RequestTeam(val id: String, val name: String)
 
 /**
  * State of the organizer's requests list.
@@ -52,6 +61,9 @@ data class MembershipRequestItemUIState(
  * @property hasLoaded whether a load has succeeded: until then, a load shows the spinner instead of
  *   the list, or of the message that there is no request.
  * @property hasEnded whether the event has ended: a request can then only be rejected (#409).
+ * @property teams the teams of the event, to filter the requests by; empty when they could not be
+ *   read.
+ * @property selectedTeamId the team whose requests are shown, or null for all of them.
  */
 data class MembershipRequestUIState(
     val requests: List<MembershipRequestItemUIState> = emptyList(),
@@ -60,13 +72,31 @@ data class MembershipRequestUIState(
     val processingRequestIds: Set<String> = emptySet(),
     val errorMsg: String? = null,
     val hasEnded: Boolean = false,
-)
+    val teams: List<RequestTeam> = emptyList(),
+    val selectedTeamId: String? = null,
+) {
+  private val shown: List<MembershipRequestItemUIState>
+    get() = requests.filter { selectedTeamId == null || it.request.teamId == selectedTeamId }
+
+  /** The pending requests of the team picked, to review. */
+  val toReview: List<MembershipRequestItemUIState>
+    get() = shown.filter { it.request.status == MembershipRequestStatus.PENDING }
+
+  /** The accepted and rejected requests of the team picked. */
+  val decided: List<MembershipRequestItemUIState>
+    get() = shown.filter { it.request.status != MembershipRequestStatus.PENDING }
+
+  /** How many requests are left to review, of every team: the badge of the Requests tab. */
+  val reviewCount: Int
+    get() = requests.count { it.request.status == MembershipRequestStatus.PENDING }
+}
 
 class MembershipRequestVM(
     private val eventId: String,
     private val membershipRequestRepository: MembershipRequestRepository,
     private val userRepository: UserRepository,
     private val eventRepository: EventRepository,
+    private val teamRepository: TeamRepository,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(MembershipRequestUIState(isLoading = false))
@@ -100,7 +130,14 @@ class MembershipRequestVM(
     names.clear()
     _uiState.update { it.copy(isLoading = true, errorMsg = null) }
     followJob = viewModelScope.launch {
-      val hasEnded = hasEnded()
+      // Read side by side, so neither delays the other.
+      val (hasEnded, teams) =
+          coroutineScope {
+            val ended = async { hasEnded() }
+            val teams = async { readTeams() }
+            ended.await() to teams.await()
+          }
+      showTeams(teams)
       try {
         membershipRequestRepository
             .observeMembershipRequestsByEId(eventId)
@@ -127,6 +164,7 @@ class MembershipRequestVM(
 
   /** Shows [requests] with the names of their applicants, read for those not read yet. */
   private suspend fun show(requests: List<MembershipRequest>, hasEnded: Boolean) {
+    val teamNames = _uiState.value.teams.associate { it.id to it.name }
     names += userRepository.displayNames(requests.map { it.userId }.filter { it !in names })
     val items = requests.map { request ->
       val chosen = request.shiftIds.distinct()
@@ -136,6 +174,7 @@ class MembershipRequestVM(
           shifts =
               if (chosen.isEmpty()) emptyList() else request.availability.sortedBy { it.startAt },
           shiftCount = chosen.size,
+          teamName = teamNames[request.teamId],
       )
     }
     val profileError = if (requests.any { it.userId !in names }) PROFILE_ERROR else null
@@ -169,6 +208,38 @@ class MembershipRequestVM(
           null
         }
     return event != null && !now().isBefore(event.endAt)
+  }
+
+  /**
+   * The teams of the event, read once per load. Teams that cannot be read leave the requests
+   * without their team, and without a filter, rather than without the requests.
+   */
+  private suspend fun readTeams(): List<RequestTeam> =
+      try {
+        teamRepository.getTeamsByEvent(eventId).map { RequestTeam(it.id, it.name) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        emptyList()
+      }
+
+  /** Offers [teams] to the filter, which shows all of them again if its team is gone. */
+  private fun showTeams(teams: List<RequestTeam>) {
+    _uiState.update { state ->
+      state.copy(
+          teams = teams,
+          selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
+          requests =
+              state.requests.map { item ->
+                item.copy(teamName = teams.firstOrNull { it.id == item.request.teamId }?.name)
+              },
+      )
+    }
+  }
+
+  /** Shows only the requests of the team [teamId], or of every team when it is null. */
+  fun selectTeam(teamId: String?) {
+    _uiState.update { it.copy(selectedTeamId = teamId) }
   }
 
   /** Accepts the request of [userId]. Ignored once the event has ended, which only rejects. */
@@ -259,9 +330,16 @@ class MembershipRequestVM(
         membershipRequestRepository: MembershipRequestRepository,
         userRepository: UserRepository,
         eventRepository: EventRepository,
+        teamRepository: TeamRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
-        MembershipRequestVM(eventId, membershipRequestRepository, userRepository, eventRepository)
+        MembershipRequestVM(
+            eventId,
+            membershipRequestRepository,
+            userRepository,
+            eventRepository,
+            teamRepository,
+        )
       }
     }
   }

@@ -47,6 +47,18 @@ fun List<AvailabilitySlot>.formatStartDays(zone: ZoneId): String {
 }
 
 /**
+ * The days these stretches start on in [zone], from the first to the last: "Sat 20" for one day,
+ * "Fri 19 - Sun 21" for several, and an empty text without stretches.
+ */
+fun List<AvailabilitySlot>.formatDaySpan(zone: ZoneId): String {
+  val days = map { it.startAt.atZone(zone).toLocalDate() }
+  val first = days.minOrNull() ?: return ""
+  val last = days.max()
+  return if (first == last) first.formatShortDay()
+  else "${first.formatShortDay()} - ${last.formatShortDay()}"
+}
+
+/**
  * This stretch with its day and hours in [zone], as a request lists it: "Fri 19: 18h – 20h", "Fri
  * 19: 22h – 24h" up to midnight, and "Fri 19: 22h – Sat 20: 02h" when it runs into another day.
  */
