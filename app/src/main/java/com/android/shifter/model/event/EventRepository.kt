@@ -29,6 +29,23 @@ interface EventRepository {
   suspend fun getEventsByOrganizer(organizerId: String): List<Event>
 
   /**
+   * The same, read from the server, for the account deletion that refuses to run while the user
+   * still owns an event: the phone's cache may be stale or empty, and a missed event would be left
+   * with an organizer nobody can reach.
+   *
+   * How it ends offline depends on what this device still holds. With no write of its own waiting,
+   * it fails with [EventRepositoryException.Unavailable] as soon as the server cannot be reached.
+   * With one waiting — an event deletion made offline, say — it does not return until the backend
+   * has taken that write: until then the answer would hide an event this device only believes it
+   * deleted. Giving a deletion a timeout, or the user a way to cancel it, is therefore the caller's
+   * job.
+   *
+   * An implementation with no backend of its own answers like [getEventsByOrganizer].
+   */
+  suspend fun getEventsByOrganizerFromServer(organizerId: String): List<Event> =
+      getEventsByOrganizer(organizerId)
+
+  /**
    * Deletes the event [eventId] with everything under it, as its organizer. It starts by marking
    * the event as being deleted ([Event.deleting]), and an interrupted deletion is completed by
    * calling it again. An event that no longer exists is already deleted, so nothing happens. Anyone

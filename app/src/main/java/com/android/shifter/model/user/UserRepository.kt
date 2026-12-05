@@ -153,6 +153,26 @@ interface UserRepository {
   suspend fun getPublicProfile(uid: String): PublicProfile?
 
   /**
+   * Whether [uid]'s public profile is a deletion tombstone, read from the server: an account
+   * deletion resumed after an interruption asks this to tell a commit that landed from one that
+   * never did, which [getPublicProfile] cannot, since it may answer from the cache and show a
+   * commit the backend may never have seen.
+   *
+   * An implementation that can answer from a cache **must** override it.
+   *
+   * How it ends offline depends on what this device still holds. With no write of its own waiting,
+   * it fails with [UserRepositoryException.Unavailable] as soon as the server cannot be reached.
+   * With one waiting (a check-in or a profile edit made offline, a deletion's own commit included)
+   * it does not return until the backend has taken that write: until then a tombstone read here
+   * could be this device's own unconfirmed commit, the very ambiguity this exists to resolve.
+   * Giving a deletion a timeout, or the user a way to cancel it, is therefore the caller's job.
+   *
+   * @throws UserRepositoryException when the profile cannot be read, an unreachable server
+   *   included: with no answer from the server the deletion must not guess.
+   */
+  suspend fun hasDeletionTombstone(uid: String): Boolean = getPublicProfile(uid)?.deleted == true
+
+  /**
    * Starts the deletion of [uid]'s account, who must be the signed-in user: their private profile
    * goes, their public one becomes the tombstone every screen then shows, and the administrative
    * cleanup gets its request. The three are one commit, so none of them lands without the others,

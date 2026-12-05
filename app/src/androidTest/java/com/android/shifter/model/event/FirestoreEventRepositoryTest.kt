@@ -378,6 +378,37 @@ class FirestoreEventRepositoryTest {
     assertEquals(emptyList<Event>(), repository.getEventsByOrganizer(uniqueOrganizerId()))
   }
 
+  @Test
+  fun getEventsByOrganizerFromServer_findsAnEventThisDeviceNeverCached() = emulatorTest {
+    // Leaves that organizer signed in, and only the organizer lists their events.
+    val organizerId = uniqueOrganizerId()
+    val document = firestore.collection(EventSchema.COLLECTION).document()
+    createdEventIds += document.id
+    // Written past the SDK, so this device has never read or written the document and its cache
+    // cannot hold it: no repository call could arrange that.
+    step("write") {
+      FirestoreEmulatorAdmin.createDocument(
+          "${EventSchema.COLLECTION}/${document.id}",
+          richEvent(organizerId).toFirestoreMap(),
+      )
+    }
+    // The precondition, asked of the cache alone: getEventsByOrganizer reads the server too, so it
+    // would answer the same whether the cache held the event or not.
+    val cached =
+        step("read the cache") {
+          firestore
+              .collection(EventSchema.COLLECTION)
+              .whereEqualTo(EventSchema.ORGANIZER_ID, organizerId)
+              .get(Source.CACHE)
+              .await()
+        }
+    assertEquals(emptyList<String>(), cached.documents.map { it.id })
+
+    val found = repository.getEventsByOrganizerFromServer(organizerId)
+
+    assertEquals(listOf(document.id), found.map { it.id })
+  }
+
   /** Creates [event] through the repository and remembers it for cleanup. */
   private suspend fun create(event: Event): Event {
     auth.signInForFirestore {

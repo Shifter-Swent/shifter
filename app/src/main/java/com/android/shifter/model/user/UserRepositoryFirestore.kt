@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.invalidField
@@ -294,17 +295,16 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         ?.let { publicProfileFromFirestoreOrThrow(it) }
   }
 
+  override suspend fun hasDeletionTombstone(uid: String): Boolean = translatingErrors {
+    // Settled before the read: Source.SERVER still merges this device's unconfirmed writes, so a
+    // commit still queued would read as a tombstone the backend may never have seen.
+    db.waitForPendingWrites().await()
+    val profile = profileOf(PUBLIC_PROFILES_COLLECTION, uid).get(Source.SERVER).await()
+    profile.getBoolean(DELETED) == true
+  }
+
   override suspend fun deleteAccountData(uid: String): Unit = translatingErrors {
-    // An id no user can have is not a Firestore error, and translatingErrors would let it through
-    // raw, as the sweeps of the deletion do not. A '/' is refused here rather than by document(),
-    // which takes an even number of segments as another user's document.
-    val profile =
-        try {
-          require('/' !in uid) { "A user id holds no '/': '$uid'" }
-          db.collection(USERS_COLLECTION).document(uid)
-        } catch (e: IllegalArgumentException) {
-          throw UserRepositoryException.Unknown(e)
-        }
+    val profile = profileOf(USERS_COLLECTION, uid)
     db.batch()
         .delete(profile)
         .set(
@@ -318,6 +318,19 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         .commit()
         .await()
   }
+
+  /**
+   * The document of [uid] in [collection]. An id no user can have is not a Firestore error, and
+   * translatingErrors would let it through raw, as the deletion does not. A '/' is refused here
+   * rather than by document(), which takes an even number of segments as another user's document.
+   */
+  private fun profileOf(collection: String, uid: String): DocumentReference =
+      try {
+        require('/' !in uid) { "A user id holds no '/': '$uid'" }
+        db.collection(collection).document(uid)
+      } catch (e: IllegalArgumentException) {
+        throw UserRepositoryException.Unknown(e)
+      }
 
   companion object {
     const val DISPLAY_NAME = "displayName"
