@@ -1,8 +1,18 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,17 +30,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -141,8 +150,6 @@ internal fun ChatMessageList(
   // Whether it is open, not its height, so the animation of the keyboard does not restart this.
   val keyboardOpen = WindowInsets.isImeVisible
   LaunchedEffect(keyboardOpen) { if (keyboardOpen) listState.scrollToItem(rows.lastIndex) }
-  // The height of a day chip, so the pinned announcement sits under the one pinned at the top.
-  var chipHeight by remember { mutableIntStateOf(0) }
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
@@ -154,49 +161,91 @@ internal fun ChatMessageList(
           // Sticky, so the day of the messages on screen is always shown: the list opens at the
           // bottom, where an old message would otherwise show only its time and read as a current
           // one.
-          is ChatRow.Day ->
-              stickyHeader(key = row.key) {
-                DayChip(row.day, today, Modifier.onSizeChanged { chipHeight = it.height })
-              }
+          is ChatRow.Day -> stickyHeader(key = row.key) { DayChip(row.day, today) }
           is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone, onLongPress) }
         }
       }
     }
-    LatestAnnouncement(rows, listState, zone, chipHeight)
+    LatestAnnouncement(rows, listState, zone, today)
   }
 }
 
 /**
- * The latest announcement of [rows], pinned at the top while it is scrolled above the screen, under
- * the day chip pinned there, [chipHeight] pixels high. A tap scrolls back to it, and it hides again
- * once the announcement is on screen.
+ * The latest announcement of [rows], pinned across the top while it is scrolled above the screen,
+ * with the chip of the day on screen below it, since the bar covers the one pinned in the list. A
+ * tap scrolls back to the announcement, and the bar hides again once it is on screen.
  */
 @Composable
 private fun LatestAnnouncement(
     rows: List<ChatRow>,
     listState: LazyListState,
     zone: ZoneId,
-    chipHeight: Int,
+    today: LocalDate,
 ) {
   val index =
       remember(rows) { rows.indexOfLast { it is ChatRow.Message && it.message.isAnnouncement } }
   // Only once it has left the top of the screen: below, it would be newer than what is read.
   val scrolledAbove by
       remember(index) { derivedStateOf { index in 0 until listState.firstVisibleItemIndex } }
+  // The day of the chip pinned in the list: the last one at or above the first row on screen.
+  val pinnedDay by
+      remember(rows) {
+        derivedStateOf {
+          rows
+              .take(listState.firstVisibleItemIndex + 1)
+              .filterIsInstance<ChatRow.Day>()
+              .lastOrNull()
+        }
+      }
   val scope = rememberCoroutineScope()
-  if (!scrolledAbove) return
-  val announcement = (rows[index] as ChatRow.Message).message
-  val top = with(LocalDensity.current) { chipHeight.toDp() }
-  StickyAnnouncement(announcement, zone, Modifier.padding(top = top)) {
-    // To the row above it, a chip or a message (the first row is always a chip), so the
-    // announcement shows under the chip of its day, not behind it.
-    scope.launch { listState.animateScrollToItem(index - 1) }
+  AnimatedVisibility(
+      visible = scrolledAbove,
+      // Springs without a bounce, grown from its top edge so it seems to come out from under the
+      // bar; with animations turned off in the system settings, it shows at once.
+      enter =
+          fadeIn(settle()) +
+              scaleIn(settle(), initialScale = 0.92f, transformOrigin = FROM_TOP) +
+              slideInVertically(settle()) { -it / 3 },
+      exit =
+          fadeOut(settle()) +
+              scaleOut(settle(), targetScale = 0.92f, transformOrigin = FROM_TOP) +
+              slideOutVertically(settle()) { -it / 3 },
+  ) {
+    val announcement =
+        (rows.getOrNull(index) as? ChatRow.Message)?.message ?: return@AnimatedVisibility
+    Column {
+      StickyAnnouncement(announcement, zone) {
+        // To the row above it, a chip or a message (the first row is always a chip), so the
+        // announcement shows under the chip of its day, not behind it.
+        scope.launch { listState.animateScrollToItem(index - 1) }
+      }
+      // A copy for the eye only: TalkBack already reads the chip in the list.
+      pinnedDay?.let {
+        DayChip(it.day, today, Modifier.clearAndSetSemantics {}, labelModifier = Modifier)
+      }
+    }
   }
 }
 
-/** The centred chip of [day] above its first message: "Today", "Yesterday", or the date. */
+/** The middle of the top edge, where the pinned announcement grows from. */
+private val FROM_TOP = TransformOrigin(0.5f, 0f)
+
+/** A spring that settles without overshooting, at the pace of the system's transitions. */
+private fun <T> settle() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f)
+
+/**
+ * The centred chip of [day] above its first message: "Today", "Yesterday", or the date.
+ *
+ * @param labelModifier the semantics and tag of its label: by default a heading, so TalkBack can
+ *   jump from one day to the next.
+ */
 @Composable
-private fun DayChip(day: LocalDate, today: LocalDate, modifier: Modifier = Modifier) {
+private fun DayChip(
+    day: LocalDate,
+    today: LocalDate,
+    modifier: Modifier = Modifier,
+    labelModifier: Modifier = Modifier.semantics { heading() }.testTag(TeamChatTestTags.day(day)),
+) {
   val label =
       when (day) {
         today -> stringResource(R.string.chat_today)
@@ -214,9 +263,7 @@ private fun DayChip(day: LocalDate, today: LocalDate, modifier: Modifier = Modif
         modifier =
             Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                 .padding(horizontal = 10.dp, vertical = 3.dp)
-                // A heading, so TalkBack can jump from one day to the next.
-                .semantics { heading() }
-                .testTag(TeamChatTestTags.day(day)),
+                .then(labelModifier),
     )
   }
 }
