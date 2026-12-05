@@ -212,7 +212,8 @@ class MembershipRequestsScreenTest {
                 id = uid,
                 userId = uid,
                 teamId = "bar",
-                availability = shifts,
+                // A request always has an availability; the shifts shown are the item's.
+                availability = listOf(FRIDAY_EVENING),
                 shiftIds = shifts.indices.map { "shift$it" },
                 status = status,
                 createdAt = NOW.minus(appliedBefore),
