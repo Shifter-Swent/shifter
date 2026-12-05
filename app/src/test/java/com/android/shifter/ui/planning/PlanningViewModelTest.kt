@@ -106,19 +106,21 @@ class PlanningViewModelTest {
       endAt: Instant = startAt.plusSeconds(3600),
       description: String = "",
   ): Mission =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = description,
-              volunteersNeeded = 2,
-              startAt = startAt,
-              endAt = endAt,
-              location = location,
-              assigneeIds = assignees,
-              createdAt = START,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = description,
+                  volunteersNeeded = 2,
+                  startAt = startAt,
+                  endAt = endAt,
+                  location = location,
+                  assigneeIds = assignees,
+                  createdAt = START,
+              )
           )
-      )
+          .value
 
   private fun checkIn(mission: Mission, at: Instant) =
       checkIns.add(CheckIn(mission.eventId, mission.id, USER, at, CheckInMethod.SELF, USER))

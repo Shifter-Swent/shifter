@@ -268,7 +268,7 @@ class FirestoreMissionAddAssigneesTest {
             assigneeIds = assigneeIds.toList(),
             createdAt = Instant.parse("2030-05-02T08:15:00Z"),
         )
-    return step("create") { repository.createMission(mission) }
+    return step("create") { repository.createMission(mission).value }
         .also { paths += "${EventSchema.COLLECTION}/$eventId/${MissionSchema.COLLECTION}/${it.id}" }
   }
 

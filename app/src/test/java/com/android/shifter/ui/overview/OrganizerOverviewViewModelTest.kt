@@ -140,19 +140,21 @@ class OrganizerOverviewViewModelTest {
       volunteersNeeded: Int = 1,
       assigneeIds: List<String> = emptyList(),
   ) =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              teamId = teamId,
-              volunteersNeeded = volunteersNeeded,
-              startAt = start.plus(Duration.ofHours(hour)),
-              endAt = start.plus(Duration.ofHours(hour + 1)),
-              assigneeIds = assigneeIds,
-              createdAt = start,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  teamId = teamId,
+                  volunteersNeeded = volunteersNeeded,
+                  startAt = start.plus(Duration.ofHours(hour)),
+                  endAt = start.plus(Duration.ofHours(hour + 1)),
+                  assigneeIds = assigneeIds,
+                  createdAt = start,
+              )
           )
-      )
+          .value
 
   private val assigning: AssignState?
     get() = viewModel.uiState.value.assigning

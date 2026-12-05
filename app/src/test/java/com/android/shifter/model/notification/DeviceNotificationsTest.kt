@@ -182,7 +182,10 @@ class DeviceNotificationsTest {
   private suspend fun createShortMission(): String {
     val event = createEvent()
     val startAt = NOW + Duration.ofHours(1)
-    return missions.createMission(mission(event.id, "team", startAt, assigneeIds = emptyList())).id
+    return missions
+        .createMission(mission(event.id, "team", startAt, assigneeIds = emptyList()))
+        .value
+        .id
   }
 
   /**
@@ -213,7 +216,7 @@ class DeviceNotificationsTest {
             )
         )
     val startAt = NOW - Duration.ofMinutes(15)
-    return missions.createMission(mission(event.id, team.id, startAt, listOf("bob"))).id
+    return missions.createMission(mission(event.id, team.id, startAt, listOf("bob"))).value.id
   }
 
   private suspend fun createEvent() =

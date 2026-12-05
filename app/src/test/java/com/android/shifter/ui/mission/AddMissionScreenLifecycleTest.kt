@@ -30,10 +30,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.shadows.ShadowToast
 
 /**
  * When [AddMissionScreen] reports a saved mission: only once it is resumed, since going back is
@@ -59,10 +61,11 @@ class AddMissionScreenLifecycleTest {
           location = EventLocation(address = "Grand Place, Lille"),
           createdAt = Instant.parse("2027-06-01T10:00:00Z"),
       )
+  private val missions = FakeMissionRepository()
   private val viewModel =
       AddMissionViewModel(
           eventId = event.id,
-          missionRepository = FakeMissionRepository(),
+          missionRepository = missions,
           eventRepository = FakeEventRepository().apply { events += event },
           teamRepository = FakeTeamRepository(),
           assigneeCandidates = { _, _ -> emptyList() },
@@ -101,6 +104,30 @@ class AddMissionScreenLifecycleTest {
     assertEquals(1, saved.size)
     assertEquals("Sort the donations", saved.single().title)
     assertTrue(viewModel.uiState.value.savedMissionHandled)
+  }
+
+  @Test
+  fun save_offline_saysTheMissionIsKeptOnThePhoneAndLeaves() {
+    missions.offline = true
+    showScreen()
+
+    saveAMission()
+
+    assertEquals(1, saved.size)
+    assertEquals(
+        "Mission saved on this phone. It will be sent once you are back online.",
+        ShadowToast.getTextOfLatestToast(),
+    )
+  }
+
+  @Test
+  fun save_online_showsNoOfflineMessage() {
+    showScreen()
+
+    saveAMission()
+
+    assertEquals(1, saved.size)
+    assertNull(ShadowToast.getTextOfLatestToast())
   }
 
   @Test

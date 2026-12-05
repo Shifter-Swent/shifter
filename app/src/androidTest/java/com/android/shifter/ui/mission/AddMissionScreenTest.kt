@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
@@ -591,8 +592,12 @@ class AddMissionScreenTest {
 private class RecordingMissionRepository : MissionRepository {
   val created = mutableListOf<Mission>()
 
-  override suspend fun createMission(mission: Mission): Mission =
-      mission.copy(id = "mission-${created.size + 1}").also { created += it }
+  override suspend fun createMission(mission: Mission): Saved<Mission> =
+      Saved(
+          mission.copy(id = mission.id.ifBlank { "mission-${created.size + 1}" }).also {
+            created += it
+          }
+      )
 
   override suspend fun assignedMissionEvents(userId: String): Set<String> = emptySet()
 

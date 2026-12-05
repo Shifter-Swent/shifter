@@ -3,6 +3,7 @@
 package com.swent.shifter.ui.mission
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -11,6 +12,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
+import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -537,7 +539,7 @@ class AddMissionViewModelTest {
 
     val expected =
         Mission(
-            id = "mission-1",
+            id = missions.created.single().id,
             eventId = "event-1",
             title = "Sort the food donations",
             description = "Sort the products and check the expiry dates.",
@@ -551,6 +553,61 @@ class AddMissionViewModelTest {
     assertEquals(expected, state.savedMission)
     assertFalse(state.isSaving)
     assertFalse(state.saveFailed)
+    assertFalse(state.savedOffline)
+  }
+
+  @Test
+  fun save_offline_leavesWithTheMissionSavedOnThePhone() = runTest {
+    openForm()
+    fillValidForm()
+    missions.offline = true
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Kept on the phone until the connection is back: saved, not failed.
+    assertEquals(missions.created.single(), state.savedMission)
+    assertTrue(state.savedOffline)
+    assertFalse(state.saveFailed)
+    assertFalse(state.isSaving)
+    assertFalse(state.canSubmit)
+  }
+
+  @Test
+  fun save_retryAfterAFailure_keepsTheSameId() = runTest {
+    val sentIds = mutableListOf<String>()
+    val failingOnce =
+        object : MissionRepository by missions {
+          override suspend fun createMission(mission: Mission): Saved<Mission> {
+            sentIds += mission.id
+            if (sentIds.size == 1) throw MissionRepositoryException.Unknown()
+            return missions.createMission(mission)
+          }
+        }
+    viewModel =
+        AddMissionViewModel(
+            event.id,
+            failingOnce,
+            events,
+            teamRepository,
+            candidates,
+            { userId },
+            clock,
+        )
+    advanceUntilIdle()
+    fillValidForm()
+
+    viewModel.save()
+    advanceUntilIdle()
+    assertTrue(state.saveFailed)
+    viewModel.save()
+    advanceUntilIdle()
+
+    // The first write may still reach the backend: the retry overwrites it rather than adding one.
+    assertEquals(2, sentIds.size)
+    assertTrue(sentIds.first().isNotBlank())
+    assertEquals(sentIds.first(), sentIds.last())
+    assertEquals(sentIds.first(), missions.created.single().id)
   }
 
   @Test
@@ -1031,19 +1088,21 @@ class AddMissionViewModelTest {
   @Test
   fun save_overlappingAMissionOfTheSameTeam_reportsTheConflictAndClearsOnEdit() = runTest {
     val existing =
-        missions.createMission(
-            Mission(
-                eventId = "event-1",
-                title = "Unload the trucks",
-                description = "Unload the donations.",
-                teamId = "logistics",
-                volunteersNeeded = 2,
-                startAt = eventDay.atTime(15, 0).atZone(zone).toInstant(),
-                endAt = eventDay.atTime(16, 0).atZone(zone).toInstant(),
-                location = MissionLocation("Grand Place, Lille", GeoPosition(50.6366, 3.0635)),
-                createdAt = now,
+        missions
+            .createMission(
+                Mission(
+                    eventId = "event-1",
+                    title = "Unload the trucks",
+                    description = "Unload the donations.",
+                    teamId = "logistics",
+                    volunteersNeeded = 2,
+                    startAt = eventDay.atTime(15, 0).atZone(zone).toInstant(),
+                    endAt = eventDay.atTime(16, 0).atZone(zone).toInstant(),
+                    location = MissionLocation("Grand Place, Lille", GeoPosition(50.6366, 3.0635)),
+                    createdAt = now,
+                )
             )
-        )
+            .value
     openForm()
     fillValidForm()
     fillLocation("Grand Place, Lille", "50.6366", "3.0635")
@@ -1115,20 +1174,22 @@ class AddMissionViewModelTest {
       startHour: Int = 14,
       teamId: String? = "logistics",
   ): Mission =
-      missions.createMission(
-          Mission(
-              eventId = event.id,
-              title = "Sort the food donations",
-              description = "Sort the products.",
-              teamId = teamId,
-              volunteersNeeded = 3,
-              startAt = eventDay.atTime(startHour, 0).atZone(zone).toInstant(),
-              endAt = eventDay.atTime(startHour + 1, 30).atZone(zone).toInstant(),
-              location = MissionLocation("Hall B", LILLE),
-              assigneeIds = assigneeIds.toList(),
-              createdAt = Instant.parse("2027-05-01T08:00:00Z"),
+      missions
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = "Sort the food donations",
+                  description = "Sort the products.",
+                  teamId = teamId,
+                  volunteersNeeded = 3,
+                  startAt = eventDay.atTime(startHour, 0).atZone(zone).toInstant(),
+                  endAt = eventDay.atTime(startHour + 1, 30).atZone(zone).toInstant(),
+                  location = MissionLocation("Hall B", LILLE),
+                  assigneeIds = assigneeIds.toList(),
+                  createdAt = Instant.parse("2027-05-01T08:00:00Z"),
+              )
           )
-      )
+          .value
 
   /** Opens the form on the mission [missionId] and lets it load. */
   private fun TestScope.openEdit(missionId: String) {
@@ -1439,6 +1500,38 @@ class AddMissionViewModelTest {
 
     assertTrue(state.saveFailed)
     assertNull(state.savedMission)
+  }
+
+  @Test
+  fun edit_offline_saysItNeedsAConnectionAndClearsOnEdit() = runTest {
+    openEdit(storedMission().id)
+    missions.failure = MissionRepositoryException.Unavailable()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertTrue(state.needsConnection)
+    assertFalse(state.saveFailed)
+    assertNull(state.savedMission)
+    assertTrue(state.canSubmit)
+
+    viewModel.onTitleChange("Welcome the donors")
+    assertFalse(state.needsConnection)
+  }
+
+  @Test
+  fun edit_saveAfterNeedingAConnection_clearsIt() = runTest {
+    openEdit(storedMission().id)
+    missions.failure = MissionRepositoryException.Unavailable()
+    viewModel.save()
+    advanceUntilIdle()
+
+    missions.failure = null
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(state.needsConnection)
+    assertTrue(state.savedMission != null)
   }
 
   @Test

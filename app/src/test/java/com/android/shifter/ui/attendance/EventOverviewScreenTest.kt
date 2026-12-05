@@ -377,19 +377,21 @@ class EventOverviewScreenTest {
    * assigned and not checked in.
    */
   private fun runningMissionWithAnn() = runBlocking {
-    missions.createMission(
-        Mission(
-            eventId = "event-1",
-            title = "Set up",
-            description = "",
-            teamId = "logistics",
-            volunteersNeeded = 1,
-            startAt = Instant.now().minus(Duration.ofMinutes(10)),
-            endAt = Instant.now().plus(Duration.ofHours(1)),
-            assigneeIds = listOf("ann"),
-            createdAt = start,
+    missions
+        .createMission(
+            Mission(
+                eventId = "event-1",
+                title = "Set up",
+                description = "",
+                teamId = "logistics",
+                volunteersNeeded = 1,
+                startAt = Instant.now().minus(Duration.ofMinutes(10)),
+                endAt = Instant.now().plus(Duration.ofHours(1)),
+                assigneeIds = listOf("ann"),
+                createdAt = start,
+            )
         )
-    )
+        .value
   }
 
   /**
@@ -398,35 +400,39 @@ class EventOverviewScreenTest {
    */
   private fun upcomingMission() = runBlocking {
     val startAt = Instant.now().plus(Duration.ofDays(1))
-    missions.createMission(
-        Mission(
-            eventId = "event-1",
-            title = "Set up",
-            description = "",
-            teamId = "logistics",
-            volunteersNeeded = 1,
-            startAt = startAt,
-            endAt = startAt.plus(Duration.ofHours(1)),
-            createdAt = start,
+    missions
+        .createMission(
+            Mission(
+                eventId = "event-1",
+                title = "Set up",
+                description = "",
+                teamId = "logistics",
+                volunteersNeeded = 1,
+                startAt = startAt,
+                endAt = startAt.plus(Duration.ofHours(1)),
+                createdAt = start,
+            )
         )
-    )
+        .value
   }
 
   /** A mission of the manager's team starting [startsIn] after the fake clock's now, with Ann. */
   private fun missionWithAnnStartingIn(startsIn: Duration) = runBlocking {
     val startAt = clock.now().plus(startsIn)
-    missions.createMission(
-        Mission(
-            eventId = "event-1",
-            title = "Set up",
-            description = "",
-            teamId = "logistics",
-            volunteersNeeded = 1,
-            startAt = startAt,
-            endAt = startAt.plus(Duration.ofHours(1)),
-            assigneeIds = listOf("ann"),
-            createdAt = start,
+    missions
+        .createMission(
+            Mission(
+                eventId = "event-1",
+                title = "Set up",
+                description = "",
+                teamId = "logistics",
+                volunteersNeeded = 1,
+                startAt = startAt,
+                endAt = startAt.plus(Duration.ofHours(1)),
+                assigneeIds = listOf("ann"),
+                createdAt = start,
+            )
         )
-    )
+        .value
   }
 }

@@ -84,7 +84,8 @@ class MapViewModelTest {
 
   @Test
   fun factory_createsAViewModelForTheEvent() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
 
     val viewModel =
         MapViewModel.factory(
@@ -103,7 +104,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_selectsItsMarkerAndFocusesOnIt() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     missions.createMission(mission("Tent", startHour = 12, endHour = 13, at = TENT))
     val viewModel = viewModel()
 
@@ -115,7 +117,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_afterAFailedLoad_opensItOnTheReload() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     events.failure = EventRepositoryException.Unavailable()
     val viewModel = viewModel()
     events.failure = null
@@ -129,7 +132,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_afterAFailedReload_usesTheMarkersShown() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     val viewModel = viewModel()
     events.failure = EventRepositoryException.Unavailable()
     viewModel.load()
@@ -142,7 +146,8 @@ class MapViewModelTest {
   @Test
   fun openMission_placedAfterTheMarkersWereRead_readsThemAgain() = runTest {
     val viewModel = viewModel()
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
 
     viewModel.openMission(water.id)
 
@@ -151,7 +156,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_withoutAPlace_opensNothing() = runTest {
-    val desk = missions.createMission(mission("Desk", startHour = 10, endHour = 11, at = null))
+    val desk =
+        missions.createMission(mission("Desk", startHour = 10, endHour = 11, at = null)).value
     val viewModel = viewModel()
 
     viewModel.openMission(desk.id)
@@ -180,7 +186,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_duringTheFirstLoad_opensItOnceLoaded() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     val gate = CompletableDeferred<Unit>()
     val viewModel = gatedViewModel(gate)
 
@@ -194,7 +201,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_shownDuringAReload_staysOpenAfterIt() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     var loads = 0
     val reload = CompletableDeferred<Unit>()
     val viewModel =
@@ -226,7 +234,8 @@ class MapViewModelTest {
 
   @Test
   fun openMission_afterAFailedReload_showsTheCardOverTheError() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     val viewModel = viewModel()
     events.failure = EventRepositoryException.Unavailable()
     viewModel.load()
@@ -238,7 +247,8 @@ class MapViewModelTest {
 
   @Test
   fun focusShown_clearsTheFocusAndKeepsTheCard() = runTest {
-    val water = missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val water =
+        missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND)).value
     val viewModel = viewModel()
     viewModel.openMission(water.id)
 

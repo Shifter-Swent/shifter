@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.mission
 
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.notification.FakeNotificationInbox
 import com.swent.shifter.model.notification.NotificationData
@@ -13,10 +14,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 
 /**
- * In-memory [MissionRepository] for unit tests: ids are assigned in creation order, and setting
- * [failure] makes every call throw it, to exercise error handling. Like the real repository, it
- * refuses a mission that conflicts with one already created, and [clock] tells it, as the real one,
- * whether a mission is past its end.
+ * In-memory [MissionRepository] for unit tests: a mission is created under its own id when it has
+ * one, which a second creation overwrites like the real repository, or else under an id assigned in
+ * creation order, and setting [failure] makes every call throw it, to exercise error handling.
+ * Setting [offline] makes [createMission] keep the mission as pending, like Firestore offline. Like
+ * the real repository, it refuses a mission that conflicts with one already created, and [clock]
+ * tells it, as the real one, whether a mission is past its end.
  *
  * [addAssignees], [updateAssignees] and [updateMission] deliver their notifications to [inbox], as
  * sent by [senderId], the signed-in user of the real repository, with the title [eventTitle] gives,
@@ -49,6 +52,11 @@ class FakeMissionRepository(
       failures.value = value
     }
 
+  /**
+   * Whether [createMission] answers the mission as kept on the phone, unconfirmed by the backend.
+   */
+  var offline: Boolean = false
+
   private val cacheOnly = MutableStateFlow(false)
 
   /**
@@ -70,13 +78,15 @@ class FakeMissionRepository(
       eventCacheOnly.value = value
     }
 
-  override suspend fun createMission(mission: Mission): Mission {
+  override suspend fun createMission(mission: Mission): Saved<Mission> {
     failure?.let { throw it }
     requireValidCreation(mission)
-    missions.firstOrNull { mission.conflictsWith(it) }?.let { throw MissionOverlapException(it) }
-    val stored = mission.copy(id = "mission-${missions.size + 1}")
-    state.update { it + stored }
-    return stored
+    missions
+        .firstOrNull { it.id != mission.id && mission.conflictsWith(it) }
+        ?.let { throw MissionOverlapException(it) }
+    val stored = mission.copy(id = mission.id.ifBlank { "mission-${missions.size + 1}" })
+    state.update { all -> all.filterNot { it.id == stored.id } + stored }
+    return Saved(stored, pending = offline)
   }
 
   override suspend fun getMission(eventId: String, missionId: String): Mission? {

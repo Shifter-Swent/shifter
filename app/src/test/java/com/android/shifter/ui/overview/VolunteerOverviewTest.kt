@@ -135,20 +135,22 @@ class VolunteerOverviewTest {
       title: String = "Welcome desk",
   ) = runBlocking {
     val startAt = noon.plus(startsIn)
-    missions.createMission(
-        Mission(
-            eventId = EVENT,
-            title = title,
-            description = description,
-            teamId = "logistics",
-            volunteersNeeded = 1,
-            startAt = startAt,
-            endAt = startAt.plus(Duration.ofHours(1)),
-            location = at,
-            assigneeIds = listOf(ANN),
-            createdAt = noon,
+    missions
+        .createMission(
+            Mission(
+                eventId = EVENT,
+                title = title,
+                description = description,
+                teamId = "logistics",
+                volunteersNeeded = 1,
+                startAt = startAt,
+                endAt = startAt.plus(Duration.ofHours(1)),
+                location = at,
+                assigneeIds = listOf(ANN),
+                createdAt = noon,
+            )
         )
-    )
+        .value
   }
 
   private fun description(missionId: String) =

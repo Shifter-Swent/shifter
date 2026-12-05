@@ -84,7 +84,7 @@ class OpenSpotsTest {
   /** Whether a first run notifies [mission], created in an event of the organizer. */
   private suspend fun notifies(mission: Mission): Boolean {
     createEvent()
-    val created = missionRepository.createMission(mission)
+    val created = missionRepository.createMission(mission).value
     return openSpots.run("organizer", now, seen).any { it.key == created.id }
   }
 
@@ -122,7 +122,9 @@ class OpenSpotsTest {
   fun run_withAShortMission_notifiesItOnce() = runTest {
     val event = createEvent()
     val created =
-        missionRepository.createMission(mission(startAt = Instant.parse("2026-11-21T08:00:00Z")))
+        missionRepository
+            .createMission(mission(startAt = Instant.parse("2026-11-21T08:00:00Z")))
+            .value
 
     val shown = openSpots.run("organizer", now, seen)
 
@@ -164,7 +166,7 @@ class OpenSpotsTest {
   @Test
   fun run_afterFullThenShortAgain_showsItAgain() = runTest {
     val event = createEvent()
-    val created = missionRepository.createMission(mission(volunteersNeeded = 1))
+    val created = missionRepository.createMission(mission(volunteersNeeded = 1)).value
     openSpots.run("organizer", now, seen)
 
     missionRepository.updateAssignees(event.id, created.id, listOf("alice"))
@@ -208,7 +210,7 @@ class OpenSpotsTest {
   fun run_whenAMissionReadFails_marksNothing() = runTest {
     val first = createEvent()
     val second = createEvent()
-    val created = missionRepository.createMission(mission(eventId = first.id))
+    val created = missionRepository.createMission(mission(eventId = first.id)).value
     val failing =
         object : MissionRepository by missionRepository {
           override suspend fun getMissionsByEvent(eventId: String): List<Mission> =
@@ -227,7 +229,7 @@ class OpenSpotsTest {
   @Test
   fun run_whenALaterTextFails_marksNothing() = runTest {
     createEvent()
-    val first = missionRepository.createMission(mission(title = "Set up the stands"))
+    val first = missionRepository.createMission(mission(title = "Set up the stands")).value
     missionRepository.createMission(mission(title = "Sell the books"))
     // Writes the first text, then fails on the second, like a malformed translation.
     val failingTexts =
