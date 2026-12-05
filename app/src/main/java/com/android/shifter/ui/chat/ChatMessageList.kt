@@ -11,18 +11,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -33,6 +39,7 @@ import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /** A row of the list of messages. */
 internal sealed interface ChatRow {
@@ -134,26 +141,62 @@ internal fun ChatMessageList(
   // Whether it is open, not its height, so the animation of the keyboard does not restart this.
   val keyboardOpen = WindowInsets.isImeVisible
   LaunchedEffect(keyboardOpen) { if (keyboardOpen) listState.scrollToItem(rows.lastIndex) }
-  LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize().testTag(TeamChatTestTags.MESSAGES),
-      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-  ) {
-    rows.forEach { row ->
-      when (row) {
-        // Sticky, so the day of the messages on screen is always shown: the list opens at the
-        // bottom, where an old message would otherwise show only its time and read as a current
-        // one.
-        is ChatRow.Day -> stickyHeader(key = row.key) { DayChip(row.day, today) }
-        is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone, onLongPress) }
+  // The height of a day chip, so the pinned announcement sits under the one pinned at the top.
+  var chipHeight by remember { mutableIntStateOf(0) }
+  Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().testTag(TeamChatTestTags.MESSAGES),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+      rows.forEach { row ->
+        when (row) {
+          // Sticky, so the day of the messages on screen is always shown: the list opens at the
+          // bottom, where an old message would otherwise show only its time and read as a current
+          // one.
+          is ChatRow.Day ->
+              stickyHeader(key = row.key) {
+                DayChip(row.day, today, Modifier.onSizeChanged { chipHeight = it.height })
+              }
+          is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone, onLongPress) }
+        }
       }
     }
+    LatestAnnouncement(rows, listState, zone, chipHeight)
+  }
+}
+
+/**
+ * The latest announcement of [rows], pinned at the top while it is scrolled above the screen, under
+ * the day chip pinned there, [chipHeight] pixels high. A tap scrolls back to it, and it hides again
+ * once the announcement is on screen.
+ */
+@Composable
+private fun LatestAnnouncement(
+    rows: List<ChatRow>,
+    listState: LazyListState,
+    zone: ZoneId,
+    chipHeight: Int,
+) {
+  val index =
+      remember(rows) { rows.indexOfLast { it is ChatRow.Message && it.message.isAnnouncement } }
+  // Only once it has left the top of the screen: below, it would be newer than what is read.
+  val scrolledAbove by
+      remember(index) { derivedStateOf { index in 0 until listState.firstVisibleItemIndex } }
+  val scope = rememberCoroutineScope()
+  if (!scrolledAbove) return
+  val announcement = (rows[index] as ChatRow.Message).message
+  val top = with(LocalDensity.current) { chipHeight.toDp() }
+  StickyAnnouncement(announcement, zone, Modifier.padding(top = top)) {
+    // To the row above it, a chip or a message (the first row is always a chip), so the
+    // announcement shows under the chip of its day, not behind it.
+    scope.launch { listState.animateScrollToItem(index - 1) }
   }
 }
 
 /** The centred chip of [day] above its first message: "Today", "Yesterday", or the date. */
 @Composable
-private fun DayChip(day: LocalDate, today: LocalDate) {
+private fun DayChip(day: LocalDate, today: LocalDate, modifier: Modifier = Modifier) {
   val label =
       when (day) {
         today -> stringResource(R.string.chat_today)
@@ -161,7 +204,7 @@ private fun DayChip(day: LocalDate, today: LocalDate) {
         else -> day.formatDay(withYear = day.year != today.year)
       }
   Box(
-      modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+      modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
       contentAlignment = Alignment.Center,
   ) {
     Text(

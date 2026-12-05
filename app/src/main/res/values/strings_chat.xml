@@ -34,6 +34,8 @@
     <string name="chat_announcement_tag">Announcement</string>
     <string name="chat_send_as_announcement">Send as an announcement</string>
     <string name="chat_announcement_placeholder">Write an announcement</string>
+    <!-- What a tap on the latest announcement, pinned above the messages, does. -->
+    <string name="chat_go_to_announcement">Go to the announcement</string>
     <string name="chat_announcement_refused">Your announcement could not be sent here. Your message was kept.</string>
     <string name="chat_message_actions">show the actions</string>
     <string name="chat_report_message">Report message</string>
