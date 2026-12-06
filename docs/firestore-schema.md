@@ -131,9 +131,10 @@ without reading the mission, which may have changed again or be gone.
 ### `users/{uid}/blockedUsers/{blockedUid}`
 
 The people the user blocked (#692): the chat hides their messages from the user in every channel
-(#693), and they are never told. The document id is the uid blocked, so blocking someone twice
-writes the same document and unblocking them deletes it, and a rule can tell in one read whether
-someone is blocked, as the direct messages will (#400). `FirestoreBlockRepository` writes and
+(#693), the rules hide the user's live position from them unless the user manages their team
+(see `liveLocations` below), and they are never told. The document id is the uid blocked, so blocking someone twice writes the same
+document and unblocking them deletes it, and a rule can tell in one read whether someone is
+blocked, as the direct messages will (#400). `FirestoreBlockRepository` writes and
 deletes these documents without waiting for the server, so blocking and unblocking work offline and
 show at once; a write the rules refuse is logged, and Firestore undoes it on the phone. Emptying
 the list for an account deletion goes the other way: it reads from the server and waits for every
@@ -355,10 +356,12 @@ the same manager included.
 ### `events/{eventId}/teams/{teamId}/liveLocations/{uid}`
 
 The last position a volunteer shared with their team, while their `locationSharingEnabled` is on
-and the event is running. The team's members see their teammates' positions (#890), as its manager
-and the event's organizer do. The team's manager shares theirs there too (#888), under their own
-uid, which the event's other managers also read. The document id is the uid, so a user shares one
-position per team, and overwriting it is the only way to update it.
+and the event is running. The team's members see their teammates' positions one document at a
+time, except the position of a teammate who blocked them; its manager and the event's
+organizer read every position of the team, and are the only ones who may query the whole
+collection. The team's manager shares theirs there too (#888), under their own uid, which the
+event's other managers also read. The document id is the uid, so a user shares one position per
+team, and overwriting it is the only way to update it.
 
 At `endAt` the client stops starting new work: it collects no more GPS and starts no new write,
 without waiting for the coordinator's next eligibility refresh; see `LiveLocationSessions.of`. The
@@ -649,7 +652,7 @@ every access to it is denied.
 | `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
-| `teams/{teamId}/liveLocations/{uid}` | `get`: the user themself, the members (`memberIds`) and the manager of that team, and the event's organizer. The position of the team's manager (`uid` equal to its `managerId` as it is now) also by the event's managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`, as for the admin channel. `list`: the members, the manager and the organizer only, checked on the team as it is now, so a volunteer taken out of it stops reading at once, and on the path, so the whole collection can be queried. All only within the event's period (see below) | Create and update by the user themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` or are its `managerId`, and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the user themself, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
+| `teams/{teamId}/liveLocations/{uid}` | `get`: the user themself, the members (`memberIds`) and the manager of that team, and the event's organizer; a member is refused a teammate's position once that teammate blocked them, which is `users/{uid}/blockedUsers/{reader}` existing. A block never hides the manager's own position, which their team's members read either way (#888, #889). The position of the team's manager (`uid` equal to its `managerId` as it is now) also by the event's managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`, as for the admin channel, and no block narrows that either. `list`: the manager and the organizer only, checked on the team as it is now, so a manager who is replaced stops reading at once, and on the path, so the whole collection can be queried; a member is refused, because a query cannot leave one position out. All only within the event's period (see below) | Create and update by the user themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` or are its `managerId`, and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the user themself, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
 | `teams/{teamId}/messages/{messageId}` | The team's members (`memberIds`), its manager (`managerId`) and the event's organizer, checked on the team as it is now, so someone removed from the team or who withdraws loses access at once. Checked on the path, so the whole channel can be queried | Create only, by the same users, with only `senderId` equal to the signed-in user, `sentAt` equal to the request time and a trimmed `text` of 1 to 1000 characters, and an optional boolean `announcement`, `true` only from the team's manager, and none while the team is `deleting`. No update. Delete by the organizer while the team is `deleting` |
 | `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
 | `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create only, by the same users, with the same fields as a team's message, an announcement only from the organizer. No update. Delete by the organizer while the event is `deleting` |
@@ -772,7 +775,7 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   has to be deleted before the event, or in the same batch, or it stays reserved for good.
 - **A shared position outlives the consent, until an hour after the event ends.** Listing
   `liveLocations` is allowed by the path alone, because a condition on each document would make the
-  team's query of the collection fail as soon as one volunteer no longer satisfied it (rules are
+  manager's query of the collection fail as soon as one volunteer no longer satisfied it (rules are
   not query filters). Turning `locationSharingEnabled` off, or leaving the team, therefore stops
   the updates at once but does not hide the last position, and neither does the rest of the rules:
   `memberIds` and the consent are read with the document's `uid`, so requiring either of them for
@@ -848,5 +851,29 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   A collection-group query over `liveLocations` is not an option for finding a volunteer's
   positions to delete: there is no `match /{path=**}/liveLocations/{uid}` rule, so the query is
   denied however the documents are shaped, and adding a `userId` field would not change that.
+- **A block hides where a volunteer goes next, not where they have been.** The rules refuse a
+  blocked teammate every `get` of the volunteer's position, and only the manager and the organizer
+  query the collection, so there is nothing to query around it. Three things stay out of reach:
+
+  - **What the reader's phone already cached.** Rules run on the server, so a position read before
+    the block stays in that phone's Firestore cache, and an offline or `Source.CACHE` read still
+    answers from it for as long as the cache keeps it.
+  - **A block made while its owner is offline.** It is recorded on the phone and sent on
+    reconnect, while the rules read what the server holds, so until it lands the teammate keeps
+    reading. Once it lands every read of that position is refused, whichever position is stored:
+    unlike the consent above, a block refuses no write.
+  - **A read already open may keep delivering.** When Firestore re-evaluates a listener's rules is
+    not promised. It bills a rule evaluation "any time you update the dependent documents in your
+    rules", the block included, so the refusal is expected without the volunteer's next position;
+    that is unconfirmed against the emulator, so
+    `LiveLocationRulesTest.listen_whenTheOwnerBlocksTheReader_isRefusedAndDeliversNoPosition` asks
+    of the listener only that no position arrive, and asserts the denial on a fresh server read.
+
+  A refusal also tells a block apart from a position never shared, which answers with an absent
+  document instead. A block takes the position away from the person blocked, the opposite way round
+  from the chat, where it is the blocker who stops seeing them, so filtering the blocker's own map
+  is still client-side work; both are #882's, which has to draw a refused teammate as one whose
+  position is unknown rather than as an error. And a block hides nothing from the team's manager or
+  the event's organizer, nor a manager's own position from anyone (#888, #889).
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.
