@@ -626,12 +626,31 @@ service cloud.firestore {
               && data.position.longitude <= 180;
           }
 
-          // Who sees the team's positions: its members, who see their teammates (#890), its
-          // manager and the event's organizer. Checked on the team as it is now, so a volunteer
-          // taken out of it stops reading at once. A manager who is replaced goes back among the
-          // members, so they keep reading. The same people as canUseTeamChannel, kept apart so
-          // the map and the chat can change on their own.
-          function mayReadTheTeam() {
+          // Who reads this one position: the team's members, who see their teammates, its manager
+          // and the event's organizer; and the managers of the event's other teams, for the
+          // manager's own position only, while they take part in the event, as for the admin
+          // channel.
+          // Checked on the team as it is now, so a volunteer taken out of it stops reading at
+          // once, a replaced manager's position is no longer theirs to read, and a manager who is
+          // replaced goes back among the members. The same people as canUseTeamChannel, plus
+          // those other managers, kept apart so the map and the chat can change on their own.
+          //
+          // One team() serves every branch, where the two functions this one replaced read it
+          // twice, which leaves three of the ten document accesses a get() may make spare.
+          function mayReadThePosition() {
+            let current = team();
+            let reader = request.auth.uid;
+            let itsManager = current.get('managerId', null);
+            return itsManager == reader
+              || isOrganizer(eventId)
+              || reader in current.get('memberIds', [])
+              || (itsManager == uid && isParticipant(eventId) && managesATeam(eventId));
+          }
+
+          // Who queries the whole collection, which no condition on its documents can narrow: the
+          // same people, apart from the event's other managers, whose read is one position at a
+          // time.
+          function mayListTheTeam() {
             let current = team();
             return request.auth.uid in current.get('memberIds', [])
               || current.get('managerId', null) == request.auth.uid
@@ -642,18 +661,6 @@ service cloud.firestore {
           // one of its members.
           function isInTheTeam() {
             return uid in team().get('memberIds', []) || team().get('managerId', null) == uid;
-          }
-
-          // The manager's position is also read by the managers of the event's other teams (#883),
-          // as the team's members already read it with the rest of the team: a manager is someone
-          // the managers index lists, while they take part in the event, as for the admin channel.
-          // Only with get, one document at a time, so they read no volunteer of another team.
-          // Checked on the team as it is now, so a replaced manager's position is no longer theirs
-          // to read.
-          function readsTheManager() {
-            return team().get('managerId', null) == uid
-              && isParticipant(eventId)
-              && managesATeam(eventId);
           }
 
           // Positions are shared on the event day, so both publishing and reading are bounded by
@@ -689,17 +696,17 @@ service cloud.firestore {
               || request.resource.data.measuredAt >= resource.data.measuredAt;
           }
 
-          // Its owner reads it back, even once out of the team; the other positions of the team
-          // need mayReadTheTeam(), and readsTheManager() opens the manager's to the other managers.
+          // Its owner reads it back, even once out of the team; every other reader goes through
+          // mayReadThePosition(), one position at a time.
           allow get: if signedIn()
             && duringEvent()
-            && (request.auth.uid == uid || mayReadTheTeam() || readsTheManager());
+            && (request.auth.uid == uid || mayReadThePosition());
           // Listing the collection is allowed by the path alone: a condition on the documents
           // would make the query fail whenever one of them did not satisfy it. Within the event's
           // period a position therefore stays readable until it is deleted, even once its
           // volunteer turns sharing off or leaves the team; see docs/firestore-schema.md for what
           // has to delete it.
-          allow list: if signedIn() && duringEvent() && mayReadTheTeam();
+          allow list: if signedIn() && duringEvent() && mayListTheTeam();
           // Nor while the event is being deleted (#799), so a position sent after the deletion of
           // the team read its members does not outlive it.
           allow create, update: if signedIn()
