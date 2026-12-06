@@ -21,7 +21,7 @@ private fun SharingContentPreview() {
                 isLoading = false,
             ),
         onShare = { _, _ -> },
-        onExport = {},
+        onExport = { _, _ -> },
         onRetry = {},
     )
   }
