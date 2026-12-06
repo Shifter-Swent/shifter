@@ -450,11 +450,14 @@ class TeamSetupViewModelTest {
 
     teams.failure = TeamRepositoryException.Unavailable()
     viewModel.deleteTeam(logistics)
-    advanceUntilIdle()
+    // Not advanceUntilIdle: offline, the teams are followed again after a delay, which fails as
+    // long as the connection is lost, so time would never stop advancing.
+    runCurrent()
 
     assertEquals(listOf(TeamDeleteFailure(logistics, needsConnection = true)), failures)
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
     assertTrue(state.deletingTeamIds.isEmpty())
+    teams.failure = null
   }
 
   @Test
