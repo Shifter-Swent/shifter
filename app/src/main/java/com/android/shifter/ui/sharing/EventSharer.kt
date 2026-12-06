@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import com.swent.shifter.R
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,8 +30,15 @@ interface EventSharer {
   suspend fun shareImage(eventTitle: String, joinCode: String)
 }
 
-/** Opens the phone's share sheet with the event's code, as a message or as its QR code. */
-class AndroidEventSharer(private val context: Context) : EventSharer {
+/**
+ * Opens the phone's share sheet with the event's code, as a message or as its QR code.
+ *
+ * @param ioDispatcher writes the image off the main thread; tests may pass their own.
+ */
+class AndroidEventSharer(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : EventSharer {
   override fun share(eventTitle: String, joinCode: String) {
     val send =
         Intent(Intent.ACTION_SEND).apply {
@@ -49,7 +57,7 @@ class AndroidEventSharer(private val context: Context) : EventSharer {
    */
   override suspend fun shareImage(eventTitle: String, joinCode: String) {
     val png =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
           writeQrCodePng(File(context.cacheDir, SHARED_DIRECTORY), eventTitle, joinCode)
         }
     // The receiving app reads the file through this content URI, granted for this send only.
