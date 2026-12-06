@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -1183,7 +1185,14 @@ private fun TabPage(
 ) {
   BackHandler { nav.leaveEvent(current.set) }
   Scaffold(
-      topBar = { ShifterTopBar(eventTitle, onBack = { nav.leaveEvent(current.set) }) },
+      topBar = {
+        // Back from an event leads to the list of events, so the button shows a list.
+        ShifterTopBar(
+            eventTitle,
+            onBack = { nav.leaveEvent(current.set) },
+            backIcon = Icons.AutoMirrored.Outlined.List,
+        )
+      },
       bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },
   ) { padding ->
     content(padding)

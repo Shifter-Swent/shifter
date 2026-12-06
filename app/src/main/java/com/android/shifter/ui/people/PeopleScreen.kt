@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -148,7 +150,8 @@ fun PeopleScreen(
   Scaffold(
       modifier = modifier,
       containerColor = colors.background,
-      topBar = { ShifterTopBar(eventTitle, onBack) },
+      // Back leads to the list of events, as from the other tabs of the event.
+      topBar = { ShifterTopBar(eventTitle, onBack, backIcon = Icons.AutoMirrored.Outlined.List) },
       bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->

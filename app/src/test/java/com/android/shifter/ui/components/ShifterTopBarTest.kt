@@ -1,11 +1,14 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -75,10 +78,10 @@ class ShifterTopBarTest {
   }
 
   @Test
-  fun shifterTopBar_hasTheHeightOfTheBarAndItsDivider() {
+  fun shifterTopBar_hasTheHeightOfItsBubblesAndTheirMargins() {
     setBar()
 
-    composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(73.dp)
+    composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(BAR_HEIGHT)
   }
 
   @Test
@@ -99,7 +102,7 @@ class ShifterTopBarTest {
     val layout = title.textLayout()
     assertEquals(1, layout.lineCount)
     assertTrue(layout.isLineEllipsized(0))
-    composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(73.dp)
+    composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(BAR_HEIGHT)
   }
 
   @Test
@@ -110,8 +113,61 @@ class ShifterTopBarTest {
     backButton.performClick()
   }
 
+  @Test
+  fun shifterTopBar_withALongTitle_doesNotCoverTheIndicatorRoom() {
+    setBar(text = LONG_TITLE)
+
+    val bar = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot()
+    // The location indicator takes 48 dp at 16 dp from the right edge.
+    assertTrue(title.getUnclippedBoundsInRoot().right <= bar.right - 64.dp)
+  }
+
+  @Test
+  fun shifterTopBar_withABackIcon_showsItAndCallsOnBack() {
+    var backCalls = 0
+    composeTestRule.setContent {
+      ShifterTheme {
+        ShifterTopBar(title = "Lakeside", onBack = { backCalls++ }, backIcon = Icons.Filled.Menu)
+      }
+    }
+
+    // The icon replaces the chevron and its circle, and still reads as the way back.
+    composeTestRule
+        .onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true)
+        .assertDoesNotExist()
+    backButton.assertContentDescriptionEquals(BACK)
+    backButton.performClick()
+
+    assertEquals(1, backCalls)
+    title.assertTextEquals("Lakeside")
+  }
+
+  @Test
+  fun shifterTopBarSpace_takesTheHeightOfTheBar() {
+    composeTestRule.setContent {
+      ShifterTheme { ShifterTopBarSpace(modifier = Modifier.testTag(SPACE)) }
+    }
+
+    composeTestRule.onNodeWithTag(SPACE).assertHeightIsEqualTo(BAR_HEIGHT)
+  }
+
+  @Test
+  fun backBubble_callsOnBackFromTheChevron() {
+    var backCalls = 0
+    composeTestRule.setContent { ShifterTheme { BackBubble(onBack = { backCalls++ }) } }
+
+    composeTestRule.onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true).assertExists()
+    backButton.performClick()
+
+    assertEquals(1, backCalls)
+  }
+
   private companion object {
     const val BAR = "bar"
+    const val SPACE = "space"
+    const val BACK = "Back"
+    // 48 dp bubbles with 12 dp above and below; the test draws no status bar.
+    val BAR_HEIGHT = 72.dp
     val LONG_TITLE = "A very long event title ".repeat(10)
   }
 }
