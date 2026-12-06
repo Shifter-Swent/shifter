@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.event.EventRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,8 +68,10 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
    * decision on an application (#739), shows without reloading. Following again stops the following
    * running, so an older answer can never overwrite a newer one.
    *
-   * A failure before any card is shown is reported. Once cards are shown, they stay, the failure is
-   * reported above them, and the cards are followed again after [RETRY_DELAY_MILLIS].
+   * A failure before any card is shown is reported. Once cards are shown, they stay with the
+   * failure reported above them: a backend failure that may clear is followed again after
+   * [RETRY_DELAY_MILLIS], while a refusal of the rules or any other failure stops the following
+   * until the next refresh, rather than reading everything again every few seconds for nothing.
    */
   fun refresh() {
     loadJob?.cancel()
@@ -79,7 +83,7 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
         loader
             .cards()
             .retryWhen { cause, _ ->
-              val retry = shown && cause is Exception
+              val retry = shown && cause.mayClear()
               if (retry) {
                 Log.e(TAG, "Stopped following the events", cause)
                 mutableUiState.update { it.copy(loadFailed = true) }
@@ -127,6 +131,15 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
 
     /** How long the cards shown wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
+
+    /** Whether this failure may clear by itself: a backend error, not a refusal of the rules. */
+    private fun Throwable.mayClear(): Boolean =
+        when (this) {
+          is MembershipRequestRepositoryException ->
+              this !is MembershipRequestRepositoryException.PermissionDenied
+          is EventRepositoryException -> this !is EventRepositoryException.PermissionDenied
+          else -> false
+        }
 
     fun factory(loader: MyEventsLoader): ViewModelProvider.Factory = viewModelFactory {
       initializer { MyEventsViewModel(loader) }

@@ -2,6 +2,8 @@
 package com.swent.shifter.ui.events
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.event.EventRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -174,26 +176,60 @@ class MyEventsViewModelTest {
 
   @Test
   fun refresh_failingAfterCardsShown_keepsThemAndFollowsAgain() = runTest {
-    var follows = 0
-    val accepted = card(pending.id, EventBadge.CONFIRMED)
-    val cards = flow {
-      if (follows++ == 0) {
-        emit(listOf(pending))
-        throw IllegalStateException("listener failed")
+    // Backend failures that may clear, from the requests followed or from an event read.
+    for (failure in
+        listOf(
+            MembershipRequestRepositoryException.Unavailable(),
+            EventRepositoryException.Unavailable(),
+        )) {
+      var follows = 0
+      val accepted = card(pending.id, EventBadge.CONFIRMED)
+      val cards = flow {
+        if (follows++ == 0) {
+          emit(listOf(pending))
+          throw failure
+        }
+        emit(listOf(accepted))
+        awaitCancellation()
       }
-      emit(listOf(accepted))
-      awaitCancellation()
+      val viewModel = MyEventsViewModel(following(cards))
+      runCurrent()
+
+      assertTrue(viewModel.uiState.value.loadFailed)
+      assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+
+      advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
+
+      assertFalse(viewModel.uiState.value.loadFailed)
+      assertEquals(listOf(accepted), viewModel.uiState.value.upcoming)
+      assertEquals(2, follows)
     }
-    val viewModel = MyEventsViewModel(following(cards))
-    runCurrent()
+  }
 
-    assertTrue(viewModel.uiState.value.loadFailed)
-    assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+  @Test
+  fun refresh_refusedAfterCardsShown_keepsThemAndStopsFollowing() = runTest {
+    // Failures that will not clear by themselves: following again would only read for nothing.
+    for (failure in
+        listOf(
+            MembershipRequestRepositoryException.PermissionDenied(),
+            EventRepositoryException.PermissionDenied(),
+            IllegalStateException("My Events needs a signed-in user"),
+        )) {
+      var follows = 0
+      val cards = flow {
+        follows++
+        emit(listOf(pending))
+        throw failure
+      }
+      val viewModel = MyEventsViewModel(following(cards))
+      runCurrent()
 
-    advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
+      advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
 
-    assertFalse(viewModel.uiState.value.loadFailed)
-    assertEquals(listOf(accepted), viewModel.uiState.value.upcoming)
-    assertEquals(2, follows)
+      assertEquals(1, follows)
+      assertTrue(viewModel.uiState.value.loadFailed)
+      assertFalse(viewModel.uiState.value.isLoading)
+      assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+    }
   }
 }
