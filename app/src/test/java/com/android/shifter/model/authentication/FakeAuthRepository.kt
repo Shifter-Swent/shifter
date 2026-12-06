@@ -32,7 +32,7 @@ class FakeAuthRepository(signedInUser: AuthUser? = null) : AuthRepository {
   /** What [deleteAccount] returns. */
   var deleteAccountResult: Result<Unit> = Result.success(Unit)
 
-  /** The credential of the last [signInWithGoogle] call, `null` if it was never called. */
+  /** The credential of the last [signInWithGoogle] or [reauthenticateWithGoogle] call. */
   var receivedCredential: Credential? = null
     private set
 
@@ -45,12 +45,26 @@ class FakeAuthRepository(signedInUser: AuthUser? = null) : AuthRepository {
     return signInResult.onSuccess { session.value = it }
   }
 
-  override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> =
-      reauthenticateResult
+  /**
+   * Proves the session's own account and leaves the session alone, as the real repository does:
+   * without a session, or with [reauthenticateResult] naming another account, it fails instead.
+   */
+  override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> {
+    receivedCredential = credential
+    val signedIn =
+        session.value
+            ?: return Result.failure(IllegalStateException("No signed-in user to reauthenticate"))
+    val proved = reauthenticateResult.getOrNull()
+    if (proved != null && proved.uid != signedIn.uid) {
+      return Result.failure(IllegalStateException("The account proved is not the signed-in one"))
+    }
+    return reauthenticateResult
+  }
 
   /**
    * Deletes [uid] only while it is the session's account, as the real repository does, and ends the
-   * session when it succeeds, as deleting the Firebase account does.
+   * session when it succeeds, as deleting the Firebase account does. It does not model the recent
+   * authentication Firebase requires, so it deletes without one.
    */
   override suspend fun deleteAccount(uid: String): Result<Unit> {
     if (session.value?.uid != uid) {
