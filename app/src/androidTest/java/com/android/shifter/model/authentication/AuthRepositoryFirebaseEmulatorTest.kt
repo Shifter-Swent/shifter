@@ -247,6 +247,22 @@ class AuthRepositoryFirebaseEmulatorTest {
   }
 
   @Test
+  fun reauthenticateWithGoogle_withAGoogleAccountNewToTheApp_failsAndKeepsTheSession() =
+      emulatorTest {
+        val user =
+            repository
+                .signInWithGoogle(googleCredential(uniqueSubject(), uniqueEmail()))
+                .getOrThrow()
+
+        // The likeliest slip of the account picker: a Google account that never opened Shifter.
+        val result =
+            repository.reauthenticateWithGoogle(googleCredential(uniqueSubject(), uniqueEmail()))
+
+        assertTrue("an account new to the app must not prove the session", result.isFailure)
+        assertEquals("the session must be untouched", user.uid, auth.currentUser?.uid)
+      }
+
+  @Test
   fun deleteAccount_endsTheSessionAndLeavesNoAccountToSignInAs() = emulatorTest {
     val subject = uniqueSubject()
     val email = uniqueEmail()
