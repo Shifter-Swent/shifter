@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,12 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +91,13 @@ internal fun MessageRow(
           val shape = bubbleShape(tail = row.endsGroup, mine = true)
           val placed = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged)
           if (message.isRemoved) {
-            RemovedBubble(message, shape, placed)
+            RemovedBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                shape = shape,
+                modifier = placed,
+            )
           } else {
             ChatMessageBubble(
                 message,
@@ -130,7 +133,7 @@ internal fun MessageRow(
           }
           val shape = bubbleShape(tail = row.endsGroup, mine = false)
           if (message.isRemoved) {
-            RemovedBubble(message, shape)
+            RemovedBubble(message, zone, showsTime = row.endsGroup, shape = shape)
           } else {
             ChatMessageBubble(
                 message,
@@ -173,43 +176,36 @@ private fun Modifier.longPressable(
         }
 
 /**
- * What stands at the place of a message the organizer removed: a flag and a muted line in a dashed
- * outline, without its time, so it reads as a trace rather than as something said.
+ * What stands at the place of a message the organizer removed: "Message deleted" in muted italics,
+ * in an outline of the bubble's [shape], with its time when it [showsTime], as a message deleted
+ * shows in most chat apps. The time stays so the run it ends keeps its time.
  */
 @Composable
-private fun RemovedBubble(message: ChatMessageItem, shape: Shape, modifier: Modifier = Modifier) {
+private fun RemovedBubble(
+    message: ChatMessageItem,
+    zone: ZoneId,
+    showsTime: Boolean,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+) {
   val color = MaterialTheme.shifterColors.mutedText
-  Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+  Column(
+      horizontalAlignment = Alignment.End,
       modifier =
           modifier
-              .dashedBorder(MaterialTheme.colorScheme.outline, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
               .padding(horizontal = 12.dp, vertical = 8.dp),
   ) {
-    Icon(
-        Icons.Outlined.Flag,
-        contentDescription = null,
-        tint = color,
-        modifier = Modifier.size(14.dp),
-    )
     Text(
         stringResource(R.string.chat_message_removed),
         color = color,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.testTag(TeamChatTestTags.removedMessage(message.id)),
+        fontStyle = FontStyle.Italic,
+        modifier =
+            Modifier.align(Alignment.Start).testTag(TeamChatTestTags.removedMessage(message.id)),
     )
+    if (showsTime) MessageStatus(message, zone, color)
   }
-}
-
-/** A dashed outline of [shape] in [color], drawn behind the content. */
-private fun Modifier.dashedBorder(color: Color, shape: Shape): Modifier = drawBehind {
-  val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-  drawOutline(
-      shape.createOutline(size, layoutDirection, this),
-      color,
-      style = Stroke(width = 1.dp.toPx(), pathEffect = dashes),
-  )
 }
 
 /** A bubble, with its small corner toward the sender when it has the [tail] of its run. */
