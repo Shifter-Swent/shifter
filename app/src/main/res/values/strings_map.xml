@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_venue_caption">Event venue</string>
-    <string name="map_next_mission">NEXT MISSION · %1$s</string>
-    <string name="map_ongoing_mission">NOW · until %1$s</string>
     <string name="map_recenter">Center on the event</string>
     <string name="map_center_on_me">Center on your position</string>
     <string name="map_my_position">Your position</string>
@@ -12,6 +10,9 @@
     <string name="map_error_unexpected">The map could not be loaded.</string>
     <string name="map_retry">Retry</string>
     <string name="map_close">Close</string>
+    <!-- A mission's pin: "Live" while it runs, its hours once selected. -->
+    <string name="map_pin_live">Live</string>
+    <string name="map_pin_hours">%1$s–%2$s</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
     <string name="map_photo_attribution" translatable="false">© swisstopo</string>
     <!-- The location gate over the map: short, so the message fits beside its button. -->

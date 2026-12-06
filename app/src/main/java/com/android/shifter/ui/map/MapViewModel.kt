@@ -92,8 +92,8 @@ data class MissionPin(
  * the mission tapped last.
  *
  * @property venue the event's address, shown above the map.
- * @property markers the markers of the missions, by start time (then end time and id), the order
- *   the map draws them in.
+ * @property markers the markers of the missions, by start time (then end time and id); the map
+ *   draws them as [missions].
  * @property center where the camera opens: the venue when it has coordinates, else the first
  *   mission. Null keeps the map's default position.
  * @property selected the marker of the mission tapped last, shown in a card over the map.
@@ -114,8 +114,8 @@ data class MapUiState(
     val error: MapError? = null,
 ) {
   /**
-   * The signed-in user's current mission, which the screen highlights: the one they are doing, else
-   * their next one; null when they have none left.
+   * The signed-in user's current mission: the one they are doing, else their next one; null when
+   * they have none left.
    */
   val current: MissionPin?
     get() =
