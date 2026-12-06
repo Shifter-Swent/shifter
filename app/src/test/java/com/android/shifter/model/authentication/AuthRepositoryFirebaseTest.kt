@@ -13,6 +13,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import io.mockk.every
 import io.mockk.just
@@ -288,7 +289,6 @@ class AuthRepositoryFirebaseTest {
 
     val result = repository.reauthenticateWithGoogle(googleCredential())
 
-    // The account it proved, which is the one a deletion then has to name.
     assertEquals(AUTH_USER, result.getOrNull())
     verify(exactly = 1) { user.reauthenticate(authCredential) }
     // Signing in would hand the session to whichever account the credential names.
@@ -367,8 +367,6 @@ class AuthRepositoryFirebaseTest {
     val user = signedInUser()
     every { auth.currentUser } returns user
 
-    // The data of the account named is already gone, so deleting another one destroys an account
-    // whose data is untouched.
     val result = repository.deleteAccount("another-uid")
 
     assertEquals(
@@ -390,8 +388,11 @@ class AuthRepositoryFirebaseTest {
   @Test
   fun deleteAccount_returnsFirebaseFailure() = runBlocking {
     val user = signedInUser()
-    // What Firebase answers once the reauthentication is too old to authorize a deletion.
-    val failure = IllegalStateException("This operation requires a recent login")
+    val failure =
+        FirebaseAuthRecentLoginRequiredException(
+            "ERROR_REQUIRES_RECENT_LOGIN",
+            "This operation is sensitive and requires recent authentication.",
+        )
     every { auth.currentUser } returns user
     every { user.delete() } returns Tasks.forException(failure)
 

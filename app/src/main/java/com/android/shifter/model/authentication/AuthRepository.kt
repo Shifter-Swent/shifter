@@ -52,7 +52,8 @@ interface AuthRepository {
    *
    * [uid] names the account the caller means to delete and nothing else is ever deleted: a session
    * that is no longer that account, or no session at all, fails the call instead. The account also
-   * has to have been authenticated recently, which [reauthenticateWithGoogle] does.
+   * has to have been authenticated recently, which [reauthenticateWithGoogle] does; once that
+   * window has passed, a further attempt needs the same account reauthenticated first.
    *
    * Cancelling only stops the waiting: a deletion already sent may still go through, so a caller
    * that must not lose the outcome runs it where cancellation cannot reach it.
