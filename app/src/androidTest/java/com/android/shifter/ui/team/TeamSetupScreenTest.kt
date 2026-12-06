@@ -708,13 +708,38 @@ class TeamSetupScreenTest {
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
     inSavedTeam("team-1", CreateTeamFormTestTags.DESCRIPTION_FIELD).performClick()
 
-    val failure = context.getString(R.string.team_setup_save_failed)
+    val failure = context.getString(R.string.team_setup_save_failed, "Logistics")
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
     }
     // Typing on leaves the report on screen.
     inSavedTeam("team-1", CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput(" more")
     composeTestRule.onNodeWithText(failure).assertIsDisplayed()
+  }
+
+  @Test
+  fun saveRefusedOnceTheEditIsClosed_isReportedAndTakenBack() {
+    val teams = FakeTeams(listOf(team("team-1", "Logistics")))
+    open(teams)
+    startEditing("team-1")
+    composeTestRule.waitForIdle()
+    val release = CompletableDeferred<Unit>()
+    teams.beforeUpdate = { release.await() }
+    teams.failure = IllegalStateException("denied")
+
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
+    tapOutsideTheEdit()
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertDoesNotExist()
+    release.complete(Unit)
+
+    val failure = context.getString(R.string.team_setup_save_failed, "Logistics")
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+    }
+    // The card takes the refused name back, and so does the edit opened again.
+    inSavedTeam("team-1", hasText("Logistics")).assertIsDisplayed()
+    startEditing("team-1")
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertTextEquals("Logistics")
   }
 
   @Test

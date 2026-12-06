@@ -155,6 +155,13 @@ fun TeamSetupScreen(
   val scope = rememberCoroutineScope()
   val retry = stringResource(R.string.team_setup_retry)
   LaunchedEffect(viewModel) {
+    viewModel.saveFailures.collect { team ->
+      snackbarHostState.showSnackbar(
+          resources.getString(R.string.team_setup_save_failed, team.name)
+      )
+    }
+  }
+  LaunchedEffect(viewModel) {
     viewModel.deleteFailures.collect { failure ->
       val result =
           snackbarHostState.showSnackbar(
@@ -177,7 +184,6 @@ fun TeamSetupScreen(
           EditableTeamCard(
               team = team,
               factory = remember(team.id) { viewModel.editTeamFactory(team) },
-              snackbarHostState = snackbarHostState,
               enabled = enabled,
               area = editArea,
               // The card saved its fields first.
@@ -353,8 +359,8 @@ private fun SectionHeading() {
  * The [team], edited in place over the [CreateTeamViewModel] it keeps for as long as the step is
  * open (#226): every edit of a team goes through the same one, so its saves are written in the
  * order they were asked for. A field is saved when it loses the focus, which leaving the edit or
- * the screen also does, and the icon as soon as it is picked; a failed save is reported in a
- * Snackbar.
+ * the screen also does, and the icon as soon as it is picked; a failed save is reported by the
+ * screen, even once the edit is closed.
  *
  * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
@@ -370,7 +376,6 @@ private fun SectionHeading() {
 private fun EditableTeamCard(
     team: Team,
     factory: ViewModelProvider.Factory,
-    snackbarHostState: SnackbarHostState,
     enabled: Boolean,
     area: TapOutsideArea,
     onFinish: () -> Unit,
@@ -379,8 +384,6 @@ private fun EditableTeamCard(
       viewModel(key = "$EDIT_TEAM_FORM_KEY${team.id}", factory = factory)
   val state by form.uiState.collectAsState()
   val canFinish = state.errors.isEmpty()
-  val failure = stringResource(R.string.team_setup_save_failed)
-  LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
   val focusManager = LocalFocusManager.current
   // Saves the field being edited, whose error then shows if it is invalid, and closes the keyboard.
