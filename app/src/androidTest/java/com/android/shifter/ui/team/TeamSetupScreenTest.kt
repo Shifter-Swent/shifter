@@ -406,17 +406,37 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun editingATeam_opensItsFormAndLocksTheOthersUntilItIsDone() {
+  fun editingATeam_opensItsFormInPlace() {
     open(FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar"))))
 
     startEditing("team-1")
 
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertTextEquals("Logistics")
     composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(1)
-    // One edit at a time, left on purpose before the next.
-    composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).assertIsNotEnabled()
-    tapOutsideTheEdit()
-    composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).assertIsEnabled()
+  }
+
+  @Test
+  fun anotherTeamsMenu_whileEditing_leavesTheEditAndOpensInOneTap() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar"))))
+    startEditing("team-1")
+
+    composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).performClick()
+
+    composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(TeamCardTestTags.editButton("team-2")).assertIsDisplayed()
+  }
+
+  @Test
+  fun anotherTeamsMenu_withAnInvalidField_staysInTheEditAndOpensNothing() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar"))))
+    startEditing("team-1")
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("")
+
+    composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).performClick()
+
+    // One edit at a time: opening another would drop the invalid field.
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
+    composeTestRule.onNodeWithTag(TeamCardTestTags.editButton("team-2")).assertDoesNotExist()
   }
 
   @Test
@@ -608,8 +628,8 @@ class TeamSetupScreenTest {
           .isEmpty()
     }
 
-    // Nothing is left being edited: the other team can be, and Back leaves the step at once.
-    composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).assertIsEnabled()
+    // Nothing is left being edited, and Back leaves the step at once.
+    composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(0)
     pressBack()
     assertEquals(listOf("back"), events)
   }

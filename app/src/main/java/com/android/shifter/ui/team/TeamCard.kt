@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,13 +62,14 @@ object TeamCardTestTags {
  * the card of the creation form but with nothing to type in. Its actions sit behind three dots:
  * editing it, with [onEdit], and deleting it, with [onDelete].
  *
- * @param enabled whether its menu can be opened: not while another team is being edited.
+ * @param canOpenMenu whether its menu may open: not while another team's edit stays open, e.g. on
+ *   an invalid field. A tap on the three dots that closes that edit opens the menu in the same tap.
  * @param deleting whether the team's deletion runs: a spinner then takes the place of its actions.
  */
 @Composable
 fun TeamCard(
     team: Team,
-    enabled: Boolean,
+    canOpenMenu: Boolean,
     deleting: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -113,7 +115,7 @@ fun TeamCard(
             modifier = Modifier.size(24.dp).testTag(TeamCardTestTags.deletingIndicator(team.id)),
         )
       } else {
-        TeamCardMenu(team, enabled = enabled, onEdit = onEdit, onDelete = onDelete)
+        TeamCardMenu(team, canOpen = canOpenMenu, onEdit = onEdit, onDelete = onDelete)
       }
     }
   }
@@ -124,12 +126,14 @@ private val ACTION_SIZE = 48.dp
 
 /** The three dots of a card, and the menu they open: edit the team, or delete it. */
 @Composable
-private fun TeamCardMenu(team: Team, enabled: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TeamCardMenu(team: Team, canOpen: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
   val colorScheme = MaterialTheme.colorScheme
   var expanded by remember { mutableStateOf(false) }
+  // Never disabled: a tap around the team being edited closes that edit as the finger lifts, before
+  // this click, so the menu shows once [canOpen] follows. An edit kept open opens nothing.
+  LaunchedEffect(expanded, canOpen) { if (expanded && !canOpen) expanded = false }
   IconButton(
       onClick = { expanded = true },
-      enabled = enabled,
       modifier = Modifier.testTag(TeamCardTestTags.menuButton(team.id)),
   ) {
     Icon(
@@ -139,7 +143,7 @@ private fun TeamCardMenu(team: Team, enabled: Boolean, onEdit: () -> Unit, onDel
     )
   }
   DropdownMenu(
-      expanded = expanded,
+      expanded = expanded && canOpen,
       onDismissRequest = { expanded = false },
       shape = MaterialTheme.shapes.medium,
       containerColor = colorScheme.surfaceVariant,

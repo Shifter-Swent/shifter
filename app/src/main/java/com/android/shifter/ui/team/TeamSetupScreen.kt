@@ -305,7 +305,7 @@ fun TeamSetupContent(
                 else
                     TeamCard(
                         team = team,
-                        enabled = editingTeamId == null,
+                        canOpenMenu = editingTeamId == null,
                         deleting = deleting,
                         onEdit = { onEditTeam(team) },
                         onDelete = { teamToDelete = team.id },
