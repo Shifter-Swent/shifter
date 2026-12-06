@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * The people each user blocked. A block holds for the whole app: the chat hides the messages of the
- * people a user blocked in every channel (#693), and the person blocked is never told. ViewModels
+ * people a user blocked in every channel (#693), a blocked teammate no longer reads the user's live
+ * position unless the user manages their team, and the person blocked is never told. ViewModels
  * depend on this interface, never on an implementation.
  *
  * Rules every implementation enforces:

@@ -30,9 +30,9 @@ import org.junit.runner.RunWith
  * The `firestore.rules` of `events/{eventId}/teams/{teamId}/liveLocations/{uid}`, written with the
  * raw SDK so they are checked on their own, whatever the repository does.
  *
- * Every account shares its location by default ([account] turns the consent on) and the event of
- * [event] is ongoing, so a test that ends in a denial shows the boundary it is about rather than a
- * missing consent or a period that has not come.
+ * Every account shares its location by default ([account] turns the consent on), the event of
+ * [event] is ongoing and nobody has blocked anybody, so a test that ends in a denial shows the
+ * boundary it is about rather than a missing consent, a period that has not come or a stray block.
  */
 @RunWith(AndroidJUnit4::class)
 class LiveLocationRulesTest {
@@ -354,6 +354,76 @@ class LiveLocationRulesTest {
   }
 
   @Test
+  fun read_ofAPositionWhoseOwnerBlockedTheReader_isDeniedUntilTheyUnblock() = emulatorTest {
+    shareTeamPositions()
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    block(blocker = otherVolunteer, blocked = volunteer)
+
+    // Still in the team and still reading its other positions, so the denial is the block alone.
+    signIn(volunteer)
+    assertDenied { locationRef(otherVolunteer).get(Source.SERVER).await() }
+    assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
+
+    // The block is read as it is now, so unblocking needs nothing written to the position.
+    signIn(otherVolunteer)
+    blockRef(otherVolunteer, volunteer).delete().await()
+    signIn(volunteer)
+    assertTrue(locationRef(otherVolunteer).get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun read_ofABlockedTeammatesPosition_byTheBlocker_isAllowed() = emulatorTest {
+    shareTeamPositions()
+    block(blocker = otherVolunteer, blocked = volunteer)
+
+    // One way only: a rule reading the two uids the wrong way round fails here and nowhere else.
+    signIn(otherVolunteer)
+    assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun read_afterTheVolunteerBlockedTheManagerAndTheOrganizer_isAllowed() = emulatorTest {
+    shareTeamPositions()
+    block(blocker = volunteer, blocked = manager)
+    block(blocker = volunteer, blocked = organizer)
+
+    // A block is between teammates, so these two keep the position, by get and by the query.
+    for (user in listOf(manager, organizer)) {
+      signIn(user)
+      assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
+      assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
+    }
+  }
+
+  @Test
+  fun read_ofTheManagersPosition_afterTheyBlockedItsReaders_isAllowed() = emulatorTest {
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    makeEventManager(otherManager, OTHER_TEAM_ID)
+    block(blocker = manager, blocked = volunteer)
+    block(blocker = manager, blocked = otherManager)
+
+    // A block never hides a manager's own position. The second reader is also the heaviest case
+    // the get rule has, so going over the ten document accesses it may make fails here first.
+    for (user in listOf(volunteer, otherManager)) {
+      signIn(user)
+      assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
+    }
+  }
+
+  @Test
+  fun write_byABlockedTeammate_isAllowed() = emulatorTest {
+    block(blocker = otherVolunteer, blocked = volunteer)
+
+    // A block takes a position away from the person blocked; it never stops them sharing theirs.
+    signIn(volunteer)
+    locationRef(volunteer).set(location()).await()
+    signIn(manager)
+    assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
+  }
+
+  @Test
   fun read_byAVolunteerTakenOutOfTheTeam_isDeniedExceptTheirOwnPosition() = emulatorTest {
     shareTeamPositions()
 
@@ -605,6 +675,19 @@ class LiveLocationRulesTest {
           "measuredAt" to measuredAt,
       )
 
+  /** Blocks [blocked] for [blocker], which signs [blocker] in. */
+  private suspend fun block(blocker: Account, blocked: Account) {
+    signIn(blocker)
+    blockRef(blocker, blocked).set(mapOf(BLOCKED_AT to FieldValue.serverTimestamp())).await()
+  }
+
+  private fun blockRef(blocker: Account, blocked: Account): DocumentReference =
+      db.collection(USERS)
+          .document(blocker.uid)
+          .collection(BLOCKED_USERS)
+          .document(blocked.uid)
+          .also { paths += it.path }
+
   /** Signs [user] in and sets the consent in their own profile, the way the settings would. */
   private suspend fun setSharing(user: Account, enabled: Boolean) {
     signIn(user)
@@ -662,6 +745,8 @@ class LiveLocationRulesTest {
     const val TEAMS = "teams"
     const val LIVE_LOCATIONS = "liveLocations"
     const val USERS = "users"
+    const val BLOCKED_USERS = "blockedUsers"
+    const val BLOCKED_AT = "blockedAt"
     const val LOCATION_SHARING_ENABLED = "locationSharingEnabled"
     const val TEAM_ID = "team-bar"
     const val OTHER_TEAM_ID = "team-logistics"

@@ -26,10 +26,11 @@ import kotlinx.coroutines.flow.Flow
  *   Removing their own position is the exception: the rules always allow it.
  * - **Reading** is the team's manager's and the event's organizer's, who read every position of the
  *   team and alone may query the collection, and its members', who read **one position at a time**
- *   (#902). The manager's own position is read one document at a time by the event's other managers
- *   too. Reading is only while the event is running, and neither the consent nor the membership of
- *   the user is checked there, so a position already shared stays readable once sharing is turned
- *   off or the user leaves the team, until it is deleted or the event's period ends.
+ *   and are refused that of a teammate who blocked them. A block never hides a manager's own
+ *   position, which the event's other managers read one document at a time too. Reading is only
+ *   while the event is running, and neither the consent nor the membership of the user is checked
+ *   there, so a position already shared stays readable once sharing is turned off or the user
+ *   leaves the team, until it is deleted or the event's period ends.
  *
  * The in-memory fake used by unit tests checks none of that on purpose, being a test double rather
  * than a second implementation of the policy.
