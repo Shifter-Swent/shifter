@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -375,6 +376,8 @@ fun MapContent(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
+          // Gone once it has slid away, which no longer measures it: the map takes its place back.
+          DisposableEffect(Unit) { onDispose { sheetHeight = 0.dp } }
           // Kept while the card slides away, so it leaves with the mission it showed.
           val shown = remember { mutableStateOf(selectedMission) }
           if (selectedMission != null) shown.value = selectedMission
