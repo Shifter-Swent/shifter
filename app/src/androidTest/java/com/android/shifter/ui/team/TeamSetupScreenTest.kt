@@ -16,6 +16,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.filter
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,6 +36,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -152,12 +156,9 @@ class TeamSetupScreenTest {
     composeTestRule.onNodeWithTag(TeamCardTestTags.editButton(teamId)).performClick()
   }
 
-  /** Leaves the edit of the team [teamId]. */
-  private fun finishEditing(teamId: String) {
-    composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.finishEditingButton(teamId))
-        .performScrollTo()
-        .performClick()
+  /** Leaves the edit of the team being edited, with a tap around its card: on the heading. */
+  private fun tapOutsideTheEdit() {
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).performClick()
   }
 
   /** Fills the open form with a team called [name] and submits it. */
@@ -414,7 +415,7 @@ class TeamSetupScreenTest {
     composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(1)
     // One edit at a time, left on purpose before the next.
     composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).assertIsNotEnabled()
-    finishEditing("team-1")
+    tapOutsideTheEdit()
     composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).assertIsEnabled()
   }
 
@@ -425,7 +426,7 @@ class TeamSetupScreenTest {
     startEditing("team-1")
 
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    finishEditing("team-1")
+    tapOutsideTheEdit()
 
     composeTestRule.onNodeWithTag(CreateTeamFormTestTags.FORM).assertDoesNotExist()
     inSavedTeam("team-1", hasText("Supply")).assertIsDisplayed()
@@ -442,7 +443,7 @@ class TeamSetupScreenTest {
     startEditing("team-1")
 
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    finishEditing("team-1")
+    tapOutsideTheEdit()
 
     // Shown while the write still waits for the backend.
     inSavedTeam("team-1", hasText("Supply")).assertIsDisplayed()
@@ -450,15 +451,74 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun finishingTheEdit_waitsForEveryFieldToBeValid() {
+  fun tapOutside_withAnInvalidField_staysInTheEditOnItsError() {
+    val teams = FakeTeams(listOf(team("team-1", "Logistics")))
+    open(teams)
+    startEditing("team-1")
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("")
+    inSavedTeam("team-1", CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextReplacement("Load")
+
+    tapOutsideTheEdit()
+
+    // The empty name stays on screen with its error; the valid description is saved.
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertTextEquals("")
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.create_team_error_name_empty))
+        .assertIsDisplayed()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) { teams.teams.single().description == "Load" }
+    assertEquals("Logistics", teams.teams.single().name)
+  }
+
+  @Test
+  fun tapInsideTheEditedCard_staysInTheEdit() {
     open(FakeTeams(listOf(team("team-1", "Logistics"))))
     startEditing("team-1")
 
-    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("")
+    inSavedTeam("team-1", CreateTeamFormTestTags.DESCRIPTION_FIELD).performClick()
 
-    composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.finishEditingButton("team-1"))
-        .assertIsNotEnabled()
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
+  }
+
+  @Test
+  fun scrollingAroundTheEditedCard_staysInTheEdit() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    startEditing("team-1")
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).performTouchInput {
+      swipeUp()
+    }
+
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
+  }
+
+  @Test
+  fun longPressAroundTheEditedCard_isNotATapAndKeepsTheFieldPressed() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+    startEditing("team-1")
+
+    // A long press selects text: it gives the field of the next team the focus, and leaves the
+    // edit open.
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performScrollTo().performTouchInput {
+      longClick()
+    }
+
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).assertIsFocused()
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
+  }
+
+  @Test
+  fun tapOnAnotherButton_leavesTheEditAndDoesWhatTheButtonDoes() {
+    val teams = FakeTeams(listOf(team("team-1", "Logistics")))
+    open(teams)
+    startEditing("team-1")
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+
+    inSavedTeam("team-1", hasText("Supply")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertExists()
+    composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(1)
   }
 
   @Test
@@ -466,7 +526,7 @@ class TeamSetupScreenTest {
     open(FakeTeams(listOf(team("team-1", "Logistics"))))
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    finishEditing("team-1")
+    tapOutsideTheEdit()
 
     startEditing("team-1")
 
@@ -498,10 +558,10 @@ class TeamSetupScreenTest {
     inSavedTeam("team-1", CreateTeamFormTestTags.ICON_SELECTOR).performClick()
     composeTestRule.onNodeWithTag(CreateTeamFormTestTags.iconOption(TeamIcon.WINE)).performClick()
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    finishEditing("team-1")
+    tapOutsideTheEdit()
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Kitchen")
-    finishEditing("team-1")
+    tapOutsideTheEdit()
 
     release.complete(Unit)
 
