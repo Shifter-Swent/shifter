@@ -98,21 +98,21 @@ class FirestoreChatRepository(
    * write on reconnection (#860), the sender learns it, while Firestore rolls it back from
    * [messages].
    *
-   * An [announcement] goes in one batch with its notifications (#618), so neither is stored without
-   * the other: see [notificationsOf]. Reading its members takes from the same
+   * An announcement, if [announce], goes in one batch with its notifications (#618), so neither is
+   * stored without the other: see [notificationsOf]. Reading its members takes from the same
    * [SEND_TIMEOUT_MILLIS].
    */
   override suspend fun send(
       channel: ChatChannelId,
       text: String,
-      announcement: Boolean,
+      announce: Boolean,
   ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     val senderId = auth.currentUser?.uid ?: throw ChatRepositoryException.NotAllowed()
     val deadline = TimeSource.Monotonic.markNow() + SEND_TIMEOUT_MILLIS.milliseconds
     val batch = firestore.batch()
-    batch.set(messagesOf(channel).document(), newMessageFields(senderId, trimmed, announcement))
-    if (announcement) {
+    batch.set(messagesOf(channel).document(), newMessageFields(senderId, trimmed, announce))
+    if (announce) {
       notificationsOf(channel, senderId, trimmed, deadline).forEach { (document, fields) ->
         batch.set(document, fields)
       }

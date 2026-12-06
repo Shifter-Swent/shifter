@@ -110,11 +110,11 @@ class FakeChatRepository(
   override suspend fun send(
       channel: ChatChannelId,
       text: String,
-      announcement: Boolean,
+      announce: Boolean,
   ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     failure?.let { throw it }
-    if (announcement && channel !in announcingChannels) throw ChatRepositoryException.NotAllowed()
+    if (announce && channel !in announcingChannels) throw ChatRepositoryException.NotAllowed()
     val confirmation = confirmation
     val message =
         ChatMessage(
@@ -123,7 +123,7 @@ class FakeChatRepository(
             text = trimmed,
             sentAt = clock(),
             pending = confirmation != null,
-            announcement = announcement,
+            announcement = announce,
         )
     val stored = Stored(channel, message)
     state.update { it.copy(stored = it.stored + stored) }
