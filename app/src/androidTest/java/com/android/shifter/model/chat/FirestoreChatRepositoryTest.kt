@@ -109,7 +109,7 @@ class FirestoreChatRepositoryTest {
   fun send_asAnAnnouncementByTheManager_isReadAsAnAnnouncement() = emulatorTest {
     signIn(manager)
 
-    repository.send(channel, "Briefing at 18:00", announcement = true)
+    repository.send(channel, "Briefing at 18:00", announce = true)
 
     assertTrue(repository.messages(channel).first().single().announcement)
   }
@@ -121,7 +121,7 @@ class FirestoreChatRepositoryTest {
     repository.send(channel, "Hello team")
 
     assertFailsWith<ChatRepositoryException.NotAllowed> {
-      repository.send(channel, "Briefing at 18:00", announcement = true)
+      repository.send(channel, "Briefing at 18:00", announce = true)
     }
 
     // The refused announcement is taken out of the channel again.
@@ -360,8 +360,9 @@ class FirestoreChatRepositoryTest {
 
   /**
    * The promise of [ChatRepository.send] offline: the message is listed at once as pending, the
-   * call gives up with `Unavailable` rather than waiting, and the message still goes out once the
-   * connection is back, which the flow reports by emitting it again, confirmed.
+   * call gives up waiting with the backend's answer still open, and the message still goes out once
+   * the connection is back, which the flow reports by emitting it again, confirmed, and the answer
+   * by completing.
    */
   @Test
   fun send_whileOffline_listsThePendingMessageThenConfirmsItOnceOnline() =
@@ -375,29 +376,61 @@ class FirestoreChatRepositoryTest {
             val before = Instant.now()
             val sending =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                  runCatching { repository.send(channel, "Hello team") }
+                  repository.send(channel, "Hello team")
                 }
 
             val pending = emissions.receiveUntil { it.isNotEmpty() }.single()
             assertEquals("Hello team", pending.text)
             assertTrue("an unsent message must be marked pending", pending.pending)
             assertNear(before, pending.sentAt)
-            val failure = step("offline send") { sending.await() }.exceptionOrNull()
-            assertTrue(
-                "Expected Unavailable, got $failure",
-                failure is ChatRepositoryException.Unavailable,
-            )
+            val answer = step("offline send") { sending.await() }
+            assertTrue("the backend cannot have answered offline", answer.isActive)
 
             db.enableNetwork().await()
             // Only its metadata changes when the server confirms it, which must still be emitted.
             val confirmed = emissions.receiveUntil { list -> list.none { it.pending } }.single()
             assertEquals(pending.id, confirmed.id)
             assertFalse(confirmed.pending)
+            step("answer once online") { answer.await() }
           } finally {
             db.enableNetwork().await()
             db.waitForPendingWrites().await()
             emissions.cancel()
           }
+        }
+      }
+
+  /**
+   * #860: a member removed from the team while their message waits offline learns, once back
+   * online, that the backend refused it, through the answer [ChatRepository.send] returned.
+   */
+  @Test
+  fun send_queuedThenRefusedOnceOnline_reportsNotAllowed() =
+      emulatorTest(OFFLINE_TIMEOUT_MILLIS) {
+        signIn(member)
+        val teamPath = "events/$eventId/teams/$TEAM_ID"
+        try {
+          db.disableNetwork().await()
+          val answer = step("offline send") { repository.send(channel, "On my way") }
+          assertTrue("the backend cannot have answered offline", answer.isActive)
+
+          // Through the admin API, which the device's lost network does not stop, so the member
+          // stays signed in with their message queued.
+          FirestoreEmulatorAdmin.deleteDocument(teamPath)
+          FirestoreEmulatorAdmin.createDocument(
+              teamPath,
+              mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>()),
+          )
+          db.enableNetwork().await()
+
+          val failure = runCatching { step("refusal once online") { answer.await() } }
+          assertTrue(
+              "Expected NotAllowed, got ${failure.exceptionOrNull()}",
+              failure.exceptionOrNull() is ChatRepositoryException.NotAllowed,
+          )
+        } finally {
+          db.enableNetwork().await()
+          db.waitForPendingWrites().await()
         }
       }
 

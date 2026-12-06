@@ -17,7 +17,7 @@ import java.time.Instant
  *   message not confirmed yet, typically sent offline, it is an estimate.
  * @property pending whether the message was sent from this device but not confirmed by the backend
  *   yet, typically offline. It becomes false once the backend has it, even after
- *   [ChatRepository.send] gave up waiting.
+ *   [ChatRepository.send] gave up waiting; a message the backend refuses is taken out instead.
  * @property announcement whether it was sent as an announcement, which only the person heading the
  *   channel can do: the team's manager in a team channel (see [ChatChannelId]). Messages sent
  *   before announcements existed are normal messages.

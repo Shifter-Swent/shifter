@@ -96,7 +96,7 @@ class FirestoreAnnouncementNotificationsTest {
   fun send_anAnnouncementInTheGeneralChannel_notifiesEachParticipant() = emulatorTest {
     signIn(organizer)
 
-    repository.send(ChatChannelId.General(eventId), "Gates open at 18:00.", announcement = true)
+    repository.send(ChatChannelId.General(eventId), "Gates open at 18:00.", announce = true)
 
     val received = inboxOf(participant).single()
     assertEquals(NotificationKind.ANNOUNCEMENT, received.kind)
@@ -121,7 +121,7 @@ class FirestoreAnnouncementNotificationsTest {
   fun send_anAnnouncementInATeamsChannel_notifiesOnlyTheTeam() = emulatorTest {
     signIn(manager)
 
-    repository.send(ChatChannelId.Team(eventId, BAR), "Briefing at 17:00.", announcement = true)
+    repository.send(ChatChannelId.Team(eventId, BAR), "Briefing at 17:00.", announce = true)
 
     val received = inboxOf(member).single()
     assertEquals(manager.uid, received.senderId)
@@ -143,7 +143,7 @@ class FirestoreAnnouncementNotificationsTest {
   fun send_anAnnouncementInTheAdminChannel_notifiesTheManagers() = emulatorTest {
     signIn(organizer)
 
-    repository.send(ChatChannelId.Admin(eventId), "Meeting at 16:00.", announcement = true)
+    repository.send(ChatChannelId.Admin(eventId), "Meeting at 16:00.", announce = true)
 
     for (each in listOf(manager, otherManager)) {
       assertEquals("ADMIN", inboxOf(each).single().data[Key.CHANNEL])
@@ -161,7 +161,7 @@ class FirestoreAnnouncementNotificationsTest {
     )
     signIn(organizer)
 
-    repository.send(ChatChannelId.Admin(eventId), "Meeting at 16:00.", announcement = true)
+    repository.send(ChatChannelId.Admin(eventId), "Meeting at 16:00.", announce = true)
 
     assertEquals(1, inboxOf(manager).size)
     assertTrue(inboxOf(otherManager).isEmpty())
@@ -208,7 +208,7 @@ class FirestoreAnnouncementNotificationsTest {
     signIn(manager)
 
     val failure = runCatching {
-      repository.send(ChatChannelId.Team(eventId, BAR), "Briefing", announcement = true)
+      repository.send(ChatChannelId.Team(eventId, BAR), "Briefing", announce = true)
     }
     // Back, so that its channel can be read and cleaned up.
     createBar()
@@ -234,14 +234,14 @@ class FirestoreAnnouncementNotificationsTest {
   }
 
   private suspend fun announceInGeneral() =
-      repository.send(ChatChannelId.General(eventId), "Gates open", announcement = true)
+      repository.send(ChatChannelId.General(eventId), "Gates open", announce = true)
 
   /**
    * Checks that [failure] is an [expected] and that nothing was written: no message in [channel],
    * no notification for [told].
    */
   private suspend fun assertRefusedWithNothingSent(
-      failure: Result<Unit>,
+      failure: Result<*>,
       expected: KClass<out ChatRepositoryException> = ChatRepositoryException.Unknown::class,
       channel: String = GENERAL,
       told: Account = participant,
