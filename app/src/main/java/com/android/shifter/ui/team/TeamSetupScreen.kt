@@ -28,6 +28,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,8 +72,6 @@ object TeamSetupScreenTestTags {
 
   /** "Not synced yet", under a team the backend has not confirmed. */
   fun pendingSync(teamId: String) = "TeamSetupPendingSync_$teamId"
-
-  fun finishEditingButton(teamId: String) = "TeamSetupFinishEditing_$teamId"
 }
 
 /**
@@ -136,7 +135,7 @@ fun TeamSetupScreen(
   }
   // The one team being edited, if any.
   var editingTeamId by rememberSaveable { mutableStateOf<String?>(null) }
-  // A team gone from the list, e.g. deleted from its own edit, is no longer being edited.
+  // A team gone from the list, e.g. deleted from another phone, is no longer being edited.
   LaunchedEffect(state.teams, state.isLoading) {
     if (!state.isLoading && state.teams.none { it.id == editingTeamId }) editingTeamId = null
   }
@@ -147,11 +146,8 @@ fun TeamSetupScreen(
     focusManager.clearFocus(force = true)
     navigate()
   }
-  // Saves the field being edited, then shows the team as it now reads.
-  val finishEditing = {
-    focusManager.clearFocus(force = true)
-    editingTeamId = null
-  }
+  // Around the team being edited, which a tap on misses to leave its edit.
+  val editArea = remember { TapOutsideArea() }
   BackHandler { leave(onBack) }
   val deleteFailed = stringResource(R.string.team_setup_delete_failed)
   val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
@@ -170,50 +166,54 @@ fun TeamSetupScreen(
     }
   }
 
-  TeamSetupContent(
-      state = state,
-      mode = mode,
-      snackbarHostState = snackbarHostState,
-      editingTeamId = editingTeamId,
-      onEditTeam = { team -> editingTeamId = team.id },
-      editCard = { team, enabled ->
-        EditableTeamCard(
-            team = team,
-            factory = remember(team.id) { viewModel.editTeamFactory(team) },
-            snackbarHostState = snackbarHostState,
-            enabled = enabled,
-            onFinish = finishEditing,
-        )
-      },
-      onDeleteTeam = viewModel::deleteTeam,
-      onBack = { leave(onBack) },
-      onProceed = { leave(onProceed) },
-      onRetry = viewModel::refresh,
-      onAddAnotherTeam = { formShown = true },
-      form =
-          if (formShown ?: state.mayHaveNoTeam) {
-            {
-              NewTeamForm(
-                  factory = newTeamFactory,
-                  formKey = formKey,
-                  onTeamCreated = { team ->
-                    viewModel.onTeamCreated(team)
-                    formKey++
-                    formShown = false
-                    // The form goes away, so the organizer is told what became of it.
-                    scope.launch {
-                      snackbarHostState.showSnackbar(
-                          resources.getString(R.string.team_setup_created, team.name)
-                      )
-                    }
-                  },
-                  onCancel = { formShown = false },
-              )
-            }
-          } else {
-            null
-          },
-  )
+  Box(Modifier.fillMaxSize().onTapOutside(editArea)) {
+    TeamSetupContent(
+        state = state,
+        mode = mode,
+        snackbarHostState = snackbarHostState,
+        editingTeamId = editingTeamId,
+        onEditTeam = { team -> editingTeamId = team.id },
+        editCard = { team, enabled ->
+          EditableTeamCard(
+              team = team,
+              factory = remember(team.id) { viewModel.editTeamFactory(team) },
+              snackbarHostState = snackbarHostState,
+              enabled = enabled,
+              area = editArea,
+              // The card saved its fields first.
+              onFinish = { editingTeamId = null },
+          )
+        },
+        onDeleteTeam = viewModel::deleteTeam,
+        onBack = { leave(onBack) },
+        onProceed = { leave(onProceed) },
+        onRetry = viewModel::refresh,
+        onAddAnotherTeam = { formShown = true },
+        form =
+            if (formShown ?: state.mayHaveNoTeam) {
+              {
+                NewTeamForm(
+                    factory = newTeamFactory,
+                    formKey = formKey,
+                    onTeamCreated = { team ->
+                      viewModel.onTeamCreated(team)
+                      formKey++
+                      formShown = false
+                      // The form goes away, so the organizer is told what became of it.
+                      scope.launch {
+                        snackbarHostState.showSnackbar(
+                            resources.getString(R.string.team_setup_created, team.name)
+                        )
+                      }
+                    },
+                    onCancel = { formShown = false },
+                )
+              }
+            } else {
+              null
+            },
+    )
+  }
 }
 
 /**
@@ -360,8 +360,11 @@ private fun SectionHeading() {
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
  * its text: its next save then writes all three fields without taking a newer one back.
  *
- * @param onFinish leaves the edit, from its button or from Back. Both wait for every field to be
- *   valid, as an invalid one is never saved: leaving would drop it without a word.
+ * @param area where the card is laid out, a tap around which saves its fields and closes the
+ *   keyboard, as Back does.
+ * @param onFinish leaves the edit, on that tap or on Back, once every field is valid: an invalid
+ *   one is never saved, so leaving would drop it without a word. It stays shown with its error
+ *   instead.
  */
 @Composable
 private fun EditableTeamCard(
@@ -369,6 +372,7 @@ private fun EditableTeamCard(
     factory: ViewModelProvider.Factory,
     snackbarHostState: SnackbarHostState,
     enabled: Boolean,
+    area: TapOutsideArea,
     onFinish: () -> Unit,
 ) {
   val form: CreateTeamViewModel =
@@ -378,40 +382,30 @@ private fun EditableTeamCard(
   val failure = stringResource(R.string.team_setup_save_failed)
   LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
-  // Registered after the screen's, so Back leaves the edit first. Kept while a field is invalid,
-  // whose error stays shown under it, so Back cannot drop it.
-  BackHandler { if (canFinish) onFinish() }
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    CreateTeamContent(
-        state = state,
-        actions =
-            CreateTeamActions(
-                onNameChange = form::onNameChange,
-                onIconChange = {
-                  form.onIconChange(it)
-                  form.saveChanges()
-                },
-                onDescriptionChange = form::onDescriptionChange,
-                onFieldDone = form::saveChanges,
-            ),
-        enabled = enabled,
-    )
-    OutlinedButton(
-        onClick = onFinish,
-        enabled = enabled && canFinish,
-        shape = MaterialTheme.shapes.medium,
-        modifier =
-            Modifier.fillMaxWidth()
-                .height(ACTION_HEIGHT)
-                .testTag(TeamSetupScreenTestTags.finishEditingButton(team.id)),
-    ) {
-      Text(
-          text = stringResource(R.string.team_setup_finish_editing),
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-      )
-    }
+  val focusManager = LocalFocusManager.current
+  // Saves the field being edited, whose error then shows if it is invalid, and closes the keyboard.
+  val tryFinish = {
+    focusManager.clearFocus(force = true)
+    if (canFinish) onFinish()
   }
+  SideEffect { area.onTapOutside = tryFinish }
+  // Registered after the screen's, so Back leaves the edit first.
+  BackHandler(onBack = tryFinish)
+  CreateTeamContent(
+      state = state,
+      actions =
+          CreateTeamActions(
+              onNameChange = form::onNameChange,
+              onIconChange = {
+                form.onIconChange(it)
+                form.saveChanges()
+              },
+              onDescriptionChange = form::onDescriptionChange,
+              onFieldDone = form::saveChanges,
+          ),
+      enabled = enabled,
+      modifier = Modifier.tapOutsideArea(area),
+  )
 }
 
 /**
