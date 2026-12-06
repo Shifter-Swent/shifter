@@ -114,7 +114,7 @@ class TeamSetupViewModel(
    */
   val deleteFailures: Flow<TeamDeleteFailure> = _deleteFailures.receiveAsFlow()
 
-  private val _saveFailures = Channel<Team>(Channel.CONFLATED)
+  private val _saveFailures = Channel<Team>(Channel.UNLIMITED)
 
   /**
    * One element per failed save of a team edited, the team as kept, for the screen to report once.
