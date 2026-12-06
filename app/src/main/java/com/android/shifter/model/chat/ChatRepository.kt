@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.Flow
  *   so nobody can send in someone else's name or backdate a message.
  * - Only the person heading a channel, given by its [ChatChannelId], can send an announcement.
  * - A message is final: it can be neither edited nor deleted, by anyone, nor turned into an
- *   announcement or back.
+ *   announcement or back. Only the event's organizer can [remove] it, which takes its text away and
+ *   leaves the rest in place.
  *
  * Every method throws, or every flow fails with, a [ChatRepositoryException] when the operation
  * fails, except [send] for an invalid text.
@@ -63,4 +64,20 @@ interface ChatRepository {
    * @throws ChatRepositoryException.Unknown on any other failure.
    */
   suspend fun send(channel: ChatChannelId, text: String, announcement: Boolean = false)
+
+  /**
+   * Removes the message [messageId] of [channel], as the event's organizer does with a message
+   * reported to them: [messages] then emits it [ChatMessage.removed], with no text, at its place,
+   * so the channel still shows that something was said there. Removing a message already removed
+   * does nothing.
+   *
+   * Returns once the change is recorded on the phone, without waiting for the backend, so it also
+   * works offline. One the backend refuses afterwards, such as from someone who is not the
+   * organizer, or of a message that does not exist, is not reported: the message comes back in
+   * [messages] as it was.
+   *
+   * @throws ChatRepositoryException.Unknown for an id no message can have, such as an empty one;
+   *   nothing is removed.
+   */
+  suspend fun remove(channel: ChatChannelId, messageId: String)
 }

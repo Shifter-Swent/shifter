@@ -123,6 +123,21 @@ class FakeChatRepository(
     }
   }
 
+  /** Removes the message at once, as the cache shows it; [failure] throws instead. */
+  override suspend fun remove(channel: ChatChannelId, messageId: String) {
+    failure?.let { throw it }
+    state.update { state ->
+      state.copy(
+          stored =
+              state.stored.map {
+                if (it.channel == channel && it.message.id == messageId) {
+                  it.copy(message = it.message.copy(text = "", removed = true))
+                } else it
+              }
+      )
+    }
+  }
+
   private data class State(val stored: List<Stored>, val failure: ChatRepositoryException?)
 
   private data class Stored(val channel: ChatChannelId, val message: ChatMessage) {

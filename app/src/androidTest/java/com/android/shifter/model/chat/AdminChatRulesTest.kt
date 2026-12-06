@@ -237,6 +237,17 @@ class AdminChatRulesTest {
     }
   }
 
+  @Test
+  fun remove_byTheOrganizerOnly_isAllowed() = emulatorTest {
+    val sent = sentByManager()
+
+    assertDenied { sent.update(REMOVAL).await() }
+    signIn(organizer)
+    sent.update(REMOVAL).await()
+
+    assertEquals(true, sent.get(Source.SERVER).await().getBoolean("removed"))
+  }
+
   /**
    * Appoints [newManager] as the app does, as the organizer: the team's manager and members, and
    * the team moved from the previous manager's entry to theirs, in one commit.
@@ -376,5 +387,8 @@ class AdminChatRulesTest {
      * cannot always create within the default budget of an emulator test.
      */
     const val SETUP_TIMEOUT_MILLIS = 60_000L
+
+    /** How the organizer removes a message, as `TeamChatRulesTest` checks in detail. */
+    val REMOVAL: Map<String, Any> = mapOf("removed" to true, "text" to FieldValue.delete())
   }
 }

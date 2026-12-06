@@ -37,6 +37,7 @@ internal object ChatMessageSchema {
   const val TEXT = "text"
   const val SENT_AT = "sentAt"
   const val ANNOUNCEMENT = "announcement"
+  const val REMOVED = "removed"
 }
 
 /**
@@ -57,22 +58,33 @@ internal fun newMessageFields(
     )
 
 /**
+ * The change that removes a message: its text is deleted, not only hidden, so nobody can read it
+ * any more, and the rest stays, so the channel still shows a removed message at its place.
+ */
+internal fun removedMessageFields(): Map<String, Any> =
+    mapOf(ChatMessageSchema.REMOVED to true, ChatMessageSchema.TEXT to FieldValue.delete())
+
+/**
  * Rebuilds the [ChatMessage] stored in this document, taking [ChatMessage.id] from the document id.
  *
  * A message whose write is still pending has no server time yet: it is read with an estimate of it,
  * as [ChatRepository.messages] promises, and marked [ChatMessage.pending]. A message with no
- * [ChatMessageSchema.ANNOUNCEMENT] field, sent before announcements existed, is a normal message.
+ * [ChatMessageSchema.ANNOUNCEMENT] field, sent before announcements existed, is a normal message. A
+ * removed message has no text, and is read with an empty one.
  *
  * Throws [IllegalStateException] when a field is missing or has an unexpected type.
  */
-internal fun DocumentSnapshot.toChatMessage(): ChatMessage =
-    ChatMessage(
-        id = id,
-        senderId = requireString(ENTITY, ChatMessageSchema.SENDER_ID),
-        text = requireString(ENTITY, ChatMessageSchema.TEXT),
-        sentAt =
-            (get(ChatMessageSchema.SENT_AT, ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-                ?.toInstant() ?: invalidField(ENTITY, ChatMessageSchema.SENT_AT),
-        pending = metadata.hasPendingWrites(),
-        announcement = optionalBoolean(ENTITY, ChatMessageSchema.ANNOUNCEMENT) ?: false,
-    )
+internal fun DocumentSnapshot.toChatMessage(): ChatMessage {
+  val removed = optionalBoolean(ENTITY, ChatMessageSchema.REMOVED) ?: false
+  return ChatMessage(
+      id = id,
+      senderId = requireString(ENTITY, ChatMessageSchema.SENDER_ID),
+      text = if (removed) "" else requireString(ENTITY, ChatMessageSchema.TEXT),
+      sentAt =
+          (get(ChatMessageSchema.SENT_AT, ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+              ?.toInstant() ?: invalidField(ENTITY, ChatMessageSchema.SENT_AT),
+      pending = metadata.hasPendingWrites(),
+      announcement = optionalBoolean(ENTITY, ChatMessageSchema.ANNOUNCEMENT) ?: false,
+      removed = removed,
+  )
+}

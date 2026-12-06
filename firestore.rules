@@ -315,6 +315,19 @@ service cloud.firestore {
         && data.get('announcement', false) is bool;
     }
 
+    // The organizer removes a message reported to them (#694), the same in every channel: its text
+    // is deleted, so nobody reads it in the channel any more (the copy of an announcement in the
+    // members' notifications stays until it expires), and nothing else changes, so the channel shows
+    // that a message was removed at its place. Removing it again changes nothing, so a removal
+    // repeated offline is harmless. A removed message has no text to copy, so it cannot be
+    // reported any more.
+    function isMessageRemoval(eventId) {
+      return isOrganizer(eventId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'removed'])
+        && request.resource.data.get('removed', false) == true
+        && !('text' in request.resource.data);
+    }
+
     // The fields of teams and missions are checked when the organizer or a manager writes them: no
     // field outside the schema, and each field that is there with the type the app writes. A field
     // may be absent, as the mappers already fail loudly on a missing required one. These helpers
@@ -766,9 +779,9 @@ service cloud.firestore {
           allow create: if canUseTeamChannel(eventId, teamId)
             && isValidMessage() && mayAnnounce() && !isBeingDeleted() && isEventOpen(eventId);
           // A message is final, so the channel stays a faithful record of what was said, and is
-          // never turned into an announcement or back. It is only deleted with its team, by the
-          // organizer.
-          allow update: if false;
+          // never turned into an announcement or back. The organizer only removes one reported to
+          // them, and deletes them all with their team.
+          allow update: if isMessageRemoval(eventId);
           allow delete: if isOrganizer(eventId) && isBeingDeleted();
         }
       }
@@ -845,9 +858,9 @@ service cloud.firestore {
         // Nobody sends one while the event is being deleted (#799).
         allow create: if canReadEventContent(eventId) && isValidMessage() && mayAnnounce()
           && isEventOpen(eventId);
-        // A message is final, like in a team's channel. It is only deleted with the event, by its
-        // organizer.
-        allow update: if false;
+        // A message is final, like in a team's channel, but for the organizer's removal. It is only
+        // deleted with the event, by its organizer.
+        allow update: if isMessageRemoval(eventId);
         allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
@@ -864,8 +877,9 @@ service cloud.firestore {
         // Nobody sends one while the event is being deleted (#799).
         allow create: if canUseAdminChannel(eventId) && isValidMessage() && mayAnnounce()
           && isEventOpen(eventId);
-        // A message is final, like in the other channels, and only deleted with the event.
-        allow update: if false;
+        // A message is final, like in the other channels, but for the organizer's removal, and only
+        // deleted with the event.
+        allow update: if isMessageRemoval(eventId);
         allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 

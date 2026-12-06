@@ -51,6 +51,8 @@ enum class ChatError {
  * @property sentAt when it was sent, or null for a message not yet in the channel.
  * @property isPending whether it is sent by the user and not confirmed by the server yet.
  * @property isAnnouncement whether it was sent as an announcement, to stand out from the others.
+ * @property isRemoved whether the organizer removed it: it has no [text], and shows that a message
+ *   was removed instead.
  */
 data class ChatMessageItem(
     val id: String,
@@ -61,13 +63,14 @@ data class ChatMessageItem(
     val isMine: Boolean,
     val isPending: Boolean = false,
     val isAnnouncement: Boolean = false,
+    val isRemoved: Boolean = false,
 ) {
   /**
    * Whether the user can act on it, by long-pressing it: only someone else's message, once in the
-   * channel.
+   * channel, and not once removed.
    */
   val hasActions: Boolean
-    get() = !isMine && !isPending
+    get() = !isMine && !isPending && !isRemoved
 }
 
 /**
@@ -371,7 +374,7 @@ class TeamChatViewModel(
     val report = _uiState.value.action as? MessageAction.Report ?: return
     val reason = report.reason ?: return
     val message = received.firstOrNull { it.id == report.message.id }
-    if (!report.detailsFit || message == null) return
+    if (!report.detailsFit || message == null || message.removed) return
     launchAsMe(onFailure = { it.copy(action = report.copy(failed = true)) }) {
       reportRepository.report(ReportSubject.Message(channel, message), reason, report.details)
       _uiState.update { it.copy(action = null, notice = ChatNotice.ReportSent(message.id)) }
@@ -559,7 +562,9 @@ class TeamChatViewModel(
           isMine = mine,
           // As the backend says: still queued, also after send gave up or from a previous visit.
           isPending = mine && message.pending,
-          isAnnouncement = message.announcement,
+          // Its announcement went with its text: it shows as any removed message.
+          isAnnouncement = message.announcement && !message.removed,
+          isRemoved = message.removed,
       )
     }
     // The messages being sent that the channel does not list yet.
@@ -580,8 +585,10 @@ class TeamChatViewModel(
             }
     val shown = items + notListed
     _uiState.update { state ->
-      // The actions close with their message, once it is hidden or no longer in the channel.
-      val action = state.action?.takeIf { open -> shown.any { it.id == open.message.id } }
+      // The actions close with their message, once it is hidden, removed or no longer in the
+      // channel.
+      val action =
+          state.action?.takeIf { open -> shown.any { it.id == open.message.id && !it.isRemoved } }
       state.copy(messages = shown, isLoading = isLoading, action = action)
     }
   }

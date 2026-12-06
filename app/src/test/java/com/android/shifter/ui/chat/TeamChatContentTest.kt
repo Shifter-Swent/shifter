@@ -406,6 +406,46 @@ class TeamChatContentTest {
   }
 
   @Test
+  fun removedMessages_showMessageDeletedWithTheirTime() {
+    val theirs = FROM_ALICE.copy(text = "", isRemoved = true)
+    val mine = MINE.copy(text = "", isRemoved = true)
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(theirs, mine)))
+
+    for (removed in listOf(theirs, mine)) {
+      composeTestRule
+          .onNodeWithTag(TeamChatTestTags.removedMessage(removed.id), useUnmergedTree = true)
+          .assertIsDisplayed()
+      tag(TeamChatTestTags.message(removed.id))
+          .assert(hasText("Message deleted", substring = true))
+          .assert(hasText("09:30", substring = true))
+    }
+    tag(TeamChatTestTags.message(theirs.id)).assert(hasText("Alice", substring = true))
+  }
+
+  @Test
+  fun removedMessage_withinARun_leavesTheTimeToItsLastMessage() {
+    val removed = FROM_ALICE.copy(text = "", isRemoved = true)
+    val next = FROM_ALICE.copy(id = "5", text = "Still there?")
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(removed, next)))
+
+    tag(TeamChatTestTags.message(removed.id))
+        .assert(hasText("Message deleted", substring = true))
+        .assert(hasText("09:30", substring = true).not())
+    tag(TeamChatTestTags.message(next.id)).assert(hasText("09:30", substring = true))
+  }
+
+  @Test
+  fun removedAnnouncement_showsAsADeletedMessage() {
+    val removed = ANNOUNCEMENT.copy(text = "", isAnnouncement = false, isRemoved = true)
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(removed)))
+
+    tag(TeamChatTestTags.message(removed.id)).assert(hasText("Message deleted", substring = true))
+    composeTestRule
+        .onNodeWithTag(TeamChatTestTags.announcementTag(removed.id), useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun announcementOption_whenNotAllowed_isHidden() {
     setContent(TeamChatUiState(isLoading = false))
 
@@ -469,6 +509,16 @@ class TeamChatContentTest {
     tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).performTouchInput { longClick() }
 
     assertEquals(listOf(ANNOUNCEMENT.id), opened)
+  }
+
+  @Test
+  fun longPress_onARemovedMessage_opensNothing() {
+    val removed = FROM_ALICE.copy(text = "", isRemoved = true)
+    setContent(TeamChatUiState(messages = listOf(removed), isLoading = false))
+
+    tag(TeamChatTestTags.message(removed.id)).performTouchInput { longClick() }
+
+    assertTrue(opened.isEmpty())
   }
 
   @Test
