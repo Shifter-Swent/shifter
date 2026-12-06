@@ -4,6 +4,7 @@ package com.swent.shifter.ui.mission
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -295,54 +297,51 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun typingTheLocation_isReported() {
+  fun typingTheAddress_isReportedAndNoCoordinateIsAsked() {
     var address by mutableStateOf("")
-    var latitude by mutableStateOf("")
-    var longitude by mutableStateOf("")
     composeTestRule.setContent {
       ShifterTheme {
         AddMissionContent(
-            loaded.copy(address = address, latitude = latitude, longitude = longitude),
-            AddMissionActions(
-                onAddressChange = { address = it },
-                onLatitudeChange = { latitude = it },
-                onLongitudeChange = { longitude = it },
-            ),
+            loaded.copy(address = address),
+            AddMissionActions(onAddressChange = { address = it }),
         )
       }
     }
 
     node(AddMissionScreenTestTags.ADDRESS_FIELD).performScrollTo().performTextInput("Grand Place")
-    node(AddMissionScreenTestTags.LATITUDE_FIELD).performScrollTo().performTextInput("50.63")
-    node(AddMissionScreenTestTags.LONGITUDE_FIELD).performScrollTo().performTextInput("3.06")
 
     assertEquals("Grand Place", address)
-    assertEquals("50.63", latitude)
-    assertEquals("3.06", longitude)
+    // The place is chosen on the map, never typed as numbers (#747).
+    composeTestRule.onAllNodesWithText("Latitude").assertCountEquals(0)
+    composeTestRule.onAllNodesWithText("Longitude").assertCountEquals(0)
+  }
+
+  @Test
+  fun aPlace_isShownByItsAddress() {
+    setContent(loaded.copy(address = "Grand Place, Lille", position = LILLE))
+
+    node(AddMissionScreenTestTags.LOCATION_SUMMARY)
+        .performScrollTo()
+        .assertTextEquals("Grand Place, Lille")
+    node(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON)
+        .performScrollTo()
+        .assertTextEquals("Change on the map")
   }
 
   @Test
   fun locationErrors_areShownUnderTheirFields() {
     setContent(
         loaded.copy(
-            errors =
-                setOf(
-                    MissionFormError.ADDRESS_MISSING,
-                    MissionFormError.LATITUDE_INVALID,
-                    MissionFormError.LONGITUDE_INVALID,
-                )
+            errors = setOf(MissionFormError.ADDRESS_MISSING, MissionFormError.POSITION_MISSING)
         )
     )
 
     node(AddMissionScreenTestTags.error(MissionFormField.ADDRESS))
         .performScrollTo()
         .assertTextEquals("Enter the address")
-    node(AddMissionScreenTestTags.error(MissionFormField.LATITUDE))
+    node(AddMissionScreenTestTags.error(MissionFormField.POSITION))
         .performScrollTo()
-        .assertTextEquals("Enter a number between -90 and 90")
-    node(AddMissionScreenTestTags.error(MissionFormField.LONGITUDE))
-        .performScrollTo()
-        .assertTextEquals("Enter a number between -180 and 180")
+        .assertTextEquals("Choose the place on the map")
   }
 
   @Test
@@ -352,15 +351,15 @@ class AddMissionScreenTest {
     node(AddMissionScreenTestTags.ADDRESS_RULE)
         .performScrollTo()
         .assertTextEquals(
-            "Required as soon as the location has coordinates. Leave the address and the " +
-                "coordinates empty for a mission with no location."
+            "Required once the place is chosen on the map. Leave both empty for a mission with " +
+                "no location."
         )
   }
 
   @Test
   fun addressMissing_keepsTheRuleUnderTheError() {
     // The error says what is missing and the rule says why: both must stay visible.
-    setContent(loaded.copy(latitude = "50.63", errors = setOf(MissionFormError.ADDRESS_MISSING)))
+    setContent(loaded.copy(position = LILLE, errors = setOf(MissionFormError.ADDRESS_MISSING)))
 
     node(AddMissionScreenTestTags.error(MissionFormField.ADDRESS))
         .performScrollTo()
@@ -400,7 +399,8 @@ class AddMissionScreenTest {
     )
 
     node(AddMissionScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    node(LocationPickerTestTags.SELECTED).assertTextEquals("Selected: 46.50690, 6.62660")
+    node(LocationPickerTestTags.SELECTED)
+        .assertTextEquals("Place chosen. Tap elsewhere to move it.")
     node(AddMissionScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsEnabled().performClick()
 
     assertEquals(true, confirmed)
@@ -585,6 +585,10 @@ class AddMissionScreenTest {
     composeTestRule.waitForIdle()
 
     assertEquals(1, reports)
+  }
+
+  private companion object {
+    val LILLE = GeoPosition(50.6366, 3.0635)
   }
 }
 

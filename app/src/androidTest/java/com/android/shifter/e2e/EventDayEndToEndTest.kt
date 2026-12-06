@@ -44,6 +44,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
@@ -55,9 +56,9 @@ import org.junit.runner.RunWith
  *
  * An organizer creates an event starting in a few minutes and its team. A future manager and a
  * volunteer apply to the team with its code. The organizer accepts both, appoints the manager, and
- * adds a mission with a location, assigned to the volunteer. The volunteer then finds the mission
- * in their Planning, and is checked in automatically once their position reaches it, but not while
- * they are still away. The manager finally sees them present in the Attendance.
+ * adds a mission assigned to the volunteer, then places it at the desk. The volunteer then finds
+ * the mission in their Planning, and is checked in automatically once their position reaches it,
+ * but not while they are still away. The manager finally sees them present in the Attendance.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Only the position is a fake, [MovableLocationProvider], as
@@ -152,14 +153,13 @@ class EventDayEndToEndTest {
     // A manager leads the members without being one of them: only the volunteer can be assigned.
     assertEquals(listOf(volunteerId), managed?.memberIds)
 
-    // ── 4. The organizer adds a mission with a location, assigned to the volunteer ──
+    // ── 4. The organizer adds a mission assigned to the volunteer, then places it at the desk ──
     app.click(OrganizerTabs.Overview.testTag)
     app.click(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON)
     app.addMissionForTeam(
         team.id,
         "Welcome desk",
         startHour = start.hour,
-        location = DESK,
         assigneeId = volunteerId,
     )
 
@@ -171,7 +171,15 @@ class EventDayEndToEndTest {
     app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
     app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}/checkIns/$volunteerId")
     assertEquals("Welcome desk", mission.title)
-    assertEquals(DESK, mission.location)
+    // The form gives no place: it is chosen on a map, which a Compose test cannot tap (#747). The
+    // organizer places it through the repository instead, while still signed in, which also tells
+    // the volunteer that the place changed.
+    assertNull(mission.location)
+    runBlocking { repositories.missionRepository.updateMission(mission.copy(location = DESK)) }
+    assertEquals(
+        DESK,
+        runBlocking { repositories.missionRepository.getMission(event.id, mission.id) }?.location,
+    )
     assertEquals(listOf(volunteerId), mission.assigneeIds)
     assertEquals(event.startAt, mission.startAt)
     assertEquals(mission.startAt.plus(Duration.ofHours(1)), mission.endAt)
