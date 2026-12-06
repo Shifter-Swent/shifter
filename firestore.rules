@@ -647,14 +647,10 @@ service cloud.firestore {
               || (itsManager == uid && isParticipant(eventId) && managesATeam(eventId));
           }
 
-          // Who queries the whole collection, which no condition on its documents can narrow: the
-          // same people, apart from the event's other managers, whose read is one position at a
-          // time.
+          // Who queries the whole collection: the team's manager and the event's organizer only,
+          // for the reason the allow list below gives.
           function mayListTheTeam() {
-            let current = team();
-            return request.auth.uid in current.get('memberIds', [])
-              || current.get('managerId', null) == request.auth.uid
-              || isOrganizer(eventId);
+            return team().get('managerId', null) == request.auth.uid || isOrganizer(eventId);
           }
 
           // Whether uid is in the team, as one of its volunteers or as its manager, who is never
@@ -702,10 +698,11 @@ service cloud.firestore {
             && duringEvent()
             && (request.auth.uid == uid || mayReadThePosition());
           // Listing the collection is allowed by the path alone: a condition on the documents
-          // would make the query fail whenever one of them did not satisfy it. Within the event's
-          // period a position therefore stays readable until it is deleted, even once its
-          // volunteer turns sharing off or leaves the team; see docs/firestore-schema.md for what
-          // has to delete it.
+          // would make the query fail whenever one of them did not satisfy it, so it can leave no
+          // position out and no block can be asked of it, which is why only the manager and the
+          // organizer may query it. Within the event's period a position therefore stays
+          // readable to them until it is deleted, even once its volunteer turns sharing off or
+          // leaves the team; see docs/firestore-schema.md for what has to delete it.
           allow list: if signedIn() && duringEvent() && mayListTheTeam();
           // Nor while the event is being deleted (#799), so a position sent after the deletion of
           // the team read its members does not outlive it.

@@ -164,15 +164,13 @@ class LiveLocationRulesTest {
   }
 
   @Test
-  fun read_ofTheManagersPosition_byTheTeamsVolunteers_isAllowedWithTheTeam() = emulatorTest {
+  fun read_ofTheManagersPosition_byTheTeamsVolunteers_isAllowed() = emulatorTest {
     shareTeamPositions()
     signIn(manager)
     locationRef(manager).set(location()).await()
 
-    // The manager's position is one of the team's, which its members read (#890).
     signIn(volunteer)
     assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
-    assertEquals(setOf(volunteer.uid, otherVolunteer.uid, manager.uid), sharedUids())
   }
 
   @Test
@@ -329,18 +327,31 @@ class LiveLocationRulesTest {
   }
 
   @Test
-  fun read_byTheTeamsMembersManagerOrTheOrganizer_isAllowedForOnePositionAndForTheQuery() =
-      emulatorTest {
-        shareTeamPositions()
+  fun read_byTheTeamsMembersManagerOrTheOrganizer_isAllowedForOnePosition() = emulatorTest {
+    shareTeamPositions()
 
-        // A member sees their teammates (#890), as the manager and the organizer see the team.
-        for (user in listOf(volunteer, manager, organizer)) {
-          signIn(user)
-          val teammate = locationRef(otherVolunteer).get(Source.SERVER).await()
-          assertEquals(LAUSANNE_LATITUDE, teammate.getDouble("position.latitude"))
-          assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
-        }
-      }
+    // A member sees their teammates, as the manager and the organizer see the team.
+    for (user in listOf(volunteer, manager, organizer)) {
+      signIn(user)
+      val teammate = locationRef(otherVolunteer).get(Source.SERVER).await()
+      assertEquals(LAUSANNE_LATITUDE, teammate.getDouble("position.latitude"))
+    }
+  }
+
+  @Test
+  fun list_ofTheTeamsPositions_isTheManagersAndTheOrganizersOnly() = emulatorTest {
+    shareTeamPositions()
+
+    for (user in listOf(manager, organizer)) {
+      signIn(user)
+      assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
+    }
+
+    // A query is checked on the path, so it cannot leave out one position of the team: a member
+    // is refused it and reads one document at a time (#902).
+    signIn(volunteer)
+    assertDenied { liveLocations().get(Source.SERVER).await() }
+  }
 
   @Test
   fun read_byAVolunteerTakenOutOfTheTeam_isDeniedExceptTheirOwnPosition() = emulatorTest {

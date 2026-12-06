@@ -151,10 +151,13 @@ class TeamLocationCleanupTest {
 
         assertEquals(listOf(teammate.uid, manager.uid), memberIds())
         // A manager shares their position under the same uid (#888), so it stays, now the
-        // manager's. Read as the organizer, who sees the team whoever leads it, and as the previous
-        // manager, who keeps reading it as a member (#890).
+        // manager's. Read as the organizer, who sees the team whoever leads it.
         assertEquals(setOf(volunteer.uid, teammate.uid), positionsSeenBy(organizer))
-        assertEquals(setOf(volunteer.uid, teammate.uid), positionsSeenBy(manager))
+        // The previous manager is one of the members now, so they read each position on its own.
+        signIn(manager)
+        for (user in listOf(volunteer, teammate)) {
+          assertTrue(locationRef(user).get(Source.SERVER).await().exists())
+        }
       }
 
   @Test
