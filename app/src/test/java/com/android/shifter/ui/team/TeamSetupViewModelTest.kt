@@ -426,6 +426,29 @@ class TeamSetupViewModelTest {
   }
 
   @Test
+  fun saveOfATeamEdited_onFailure_isReportedByTheStepItself() = runTest {
+    val logistics = team("logistics", "Logistics")
+    teams.teams += logistics
+    open()
+    val failures = mutableListOf<Team>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.saveFailures.toList(failures)
+    }
+    val form =
+        viewModel
+            .editTeamFactory(logistics)
+            .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
+
+    teams.failure = IllegalStateException("denied")
+    form.onNameChange("Supply")
+    form.saveChanges()
+    advanceUntilIdle()
+
+    // Reported with the team as kept, whose name the report gives.
+    assertEquals(listOf(logistics), failures)
+  }
+
+  @Test
   fun deleteTeam_onFailure_keepsTheTeamAndReportsIt() = runTest {
     teams.teams += team("logistics", "Logistics")
     open()
