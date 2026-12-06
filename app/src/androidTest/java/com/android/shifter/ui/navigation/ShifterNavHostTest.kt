@@ -1187,7 +1187,13 @@ class ShifterNavHostTest {
         NavigationActions(
             showSignedInApp(
                 UserMode.ORGANIZER,
-                EventSharer { title, code -> shared += title to code },
+                object : EventSharer {
+                  override fun share(eventTitle: String, joinCode: String) {
+                    shared += eventTitle to joinCode
+                  }
+
+                  override suspend fun shareImage(eventTitle: String, joinCode: String) = Unit
+                },
             )
         )
     composeTestRule.runOnUiThread { nav.enterEvent(OrganizerEvent(event.id, event.title)) }
@@ -2632,7 +2638,7 @@ class ShifterNavHostTest {
    */
   private fun showSignedInApp(
       mode: UserMode = UserMode.VOLUNTEER,
-      eventSharer: EventSharer = EventSharer { _, _ -> },
+      eventSharer: EventSharer = NoEventSharer,
   ): NavHostController {
     // Without a profile, the app would ask for the mode instead.
     saveMode(checkNotNull(AuthEmulator.auth.currentUser).uid, mode)
@@ -2910,4 +2916,11 @@ class ShifterNavHostTest {
 
     const val EVENT_TITLE = "City Marathon"
   }
+}
+
+/** A sharer that sends nothing, so no test opens the system share sheet. */
+private object NoEventSharer : EventSharer {
+  override fun share(eventTitle: String, joinCode: String) = Unit
+
+  override suspend fun shareImage(eventTitle: String, joinCode: String) = Unit
 }
