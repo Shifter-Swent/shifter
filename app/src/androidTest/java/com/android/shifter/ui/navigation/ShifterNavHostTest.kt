@@ -87,6 +87,7 @@ import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
+import com.swent.shifter.ui.map.MissionSheetTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
@@ -991,11 +992,11 @@ class ShifterNavHostTest {
 
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).performClick()
 
-    waitForNode(MapScreenTestTags.MISSION_CARD)
+    waitForNode(MissionSheetTestTags.SHEET)
     composeTestRule
         .onNode(
             hasText("Pick up the litter") and
-                hasAnyAncestor(hasTestTag(MapScreenTestTags.MISSION_CARD)),
+                hasAnyAncestor(hasTestTag(MissionSheetTestTags.SHEET)),
             useUnmergedTree = true,
         )
         .assertIsDisplayed()

@@ -2,6 +2,11 @@
 package com.swent.shifter.ui.map
 
 import android.content.res.Resources
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +62,7 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 object MapScreenTestTags {
@@ -66,8 +72,6 @@ object MapScreenTestTags {
   const val ERROR = "MapError"
   const val RETRY_BUTTON = "MapRetryButton"
   const val NO_MISSIONS = "MapNoMissions"
-  const val MISSION_CARD = "MapMissionCard"
-  const val CLOSE_CARD_BUTTON = "MapCloseCardButton"
   const val RECENTER_BUTTON = "MapRecenterButton"
   const val CENTER_ON_ME_BUTTON = "MapCenterOnMeButton"
   const val VOLUNTEER = "MapVolunteer"
@@ -80,6 +84,12 @@ private const val VOLUNTEER_MARKER_PREFIX = "volunteer-"
 
 /** Zoom the camera opens at once the event is loaded: close enough to tell missions apart. */
 private const val EVENT_ZOOM = 15f
+
+/** The least zoom the camera follows a selected mission at: close enough to see around it. */
+private const val MISSION_ZOOM = 16f
+
+/** How long the camera takes to follow the selected mission. */
+private const val FOLLOW_MILLIS = 450
 
 /**
  * The zooms over which the aerial photos fade in over the plan: from just past [EVENT_ZOOM], so the
@@ -147,6 +157,10 @@ fun MapScreen(
  * @param cameraPositionState the camera of the map, which tests pass to check where it points.
  * @param contentPadding the space taken by the bars around the screen. The map runs behind the
  *   bottom one, while its controls, its cards and its logo stay above it.
+ * @param zone the time zone the card of the selected mission shows its hours in.
+ *
+ * The card of [MapUiState.selectedMission] rises from the bottom, and the camera follows it. Pulled
+ * down, or with a tap on the map away from the markers, it closes through [onCloseCard].
  */
 @Composable
 fun MapContent(
@@ -163,6 +177,7 @@ fun MapContent(
       position = CameraPosition.fromLatLngZoom(DEFAULT_CENTER, DEFAULT_ZOOM)
     },
     contentPadding: PaddingValues = PaddingValues(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val bottomPadding = contentPadding.calculateBottomPadding()
   Column(
@@ -205,6 +220,17 @@ fun MapContent(
           onFocusShown()
         }
       }
+      // The camera follows the card of a tapped pin. A mission opened from elsewhere is already
+      // brought there by the focus. A selection kept while the tab was away comes back before the
+      // map is ready, so it moves the camera, which waits for the map, rather than animating it.
+      val selected = uiState.selected
+      LaunchedEffect(selected?.id) {
+        if (selected == null || uiState.focus != null) return@LaunchedEffect
+        val zoom = maxOf(cameraPositionState.position.zoom, MISSION_ZOOM)
+        val update = CameraUpdateFactory.newLatLngZoom(selected.position.toLatLng(), zoom)
+        if (cameraPositionState.projection == null) cameraPositionState.move(update)
+        else cameraPositionState.animate(update, FOLLOW_MILLIS)
+      }
       val resources = LocalResources.current
       // Each person's marker, with whether their position is stale, rebuilt only when the people
       // change. The age is part of the marker, so its drawing is redone when it changes.
@@ -222,6 +248,8 @@ fun MapContent(
       val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
       // The gate's height, so the map's own controls, such as its compass, stay below it.
       var gateHeight by remember { mutableStateOf(0.dp) }
+      // The card's height, so the mission the camera follows stays above it.
+      var sheetHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
       ShifterMap(
@@ -229,10 +257,15 @@ fun MapContent(
           markers = personMarkers.keys.toList(),
           onMarkerClick = {},
           modifier = Modifier.fillMaxSize(),
+          // A tap away from the markers closes the card.
+          onMapClick = { onCloseCard() },
           myPosition = myPosition,
           cameraPositionState = cameraPositionState,
           contentPadding =
-              PaddingValues(top = if (showGate) gateHeight else 0.dp, bottom = bottomPadding),
+              PaddingValues(
+                  top = if (showGate) gateHeight else 0.dp,
+                  bottom = bottomPadding + sheetHeight,
+              ),
           markerContent = { VolunteerLabel(it, personMarkers[it] == true) },
           satelliteZooms = SATELLITE_ZOOMS,
       ) {
@@ -329,11 +362,23 @@ fun MapContent(
         when {
           uiState.isLoading -> Unit
           uiState.error != null -> ErrorCard(uiState.error, onRetry, overlay)
-          uiState.selected != null -> MissionCard(uiState.selected, onCloseCard, overlay)
           uiState.markers.isEmpty() ->
               MapCard(overlay.testTag(MapScreenTestTags.NO_MISSIONS)) {
                 Text(stringResource(R.string.map_no_missions))
               }
+        }
+        val selectedMission =
+            uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
+        AnimatedVisibility(
+            visible = selectedMission != null,
+            modifier = Modifier.onSizeChanged { sheetHeight = with(density) { it.height.toDp() } },
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+          // Kept while the card slides away, so it leaves with the mission it showed.
+          val shown = remember { mutableStateOf(selectedMission) }
+          if (selectedMission != null) shown.value = selectedMission
+          shown.value?.let { MissionSheet(it, uiState.now, onCloseCard, zone = zone) }
         }
       }
     }
@@ -459,35 +504,6 @@ private fun MapButton(
   ) {
     Box(contentAlignment = Alignment.Center) {
       Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.primary)
-    }
-  }
-}
-
-/** The tapped mission: its name, then its hours and address. */
-@Composable
-private fun MissionCard(marker: MapMarker, onClose: () -> Unit, modifier: Modifier) {
-  MapCard(modifier.testTag(MapScreenTestTags.MISSION_CARD)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = marker.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        marker.info?.let {
-          Text(
-              text = it,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      TextButton(
-          onClick = onClose,
-          modifier = Modifier.testTag(MapScreenTestTags.CLOSE_CARD_BUTTON),
-      ) {
-        Text(stringResource(R.string.map_close))
-      }
     }
   }
 }

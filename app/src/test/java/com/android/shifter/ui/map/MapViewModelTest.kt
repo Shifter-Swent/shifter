@@ -579,6 +579,9 @@ class MapViewModelTest {
     )
     assertEquals(listOf(true, false), state.missions.map { it.isAssigned })
     assertEquals(state.markers, state.missions.map { it.marker })
+    assertEquals(DAY.plusSeconds(14 * 3600L), state.missions.first().startAt)
+    assertEquals(DAY.plusSeconds(15 * 3600L), state.missions.first().endAt)
+    assertEquals(NOON, state.now)
   }
 
   @Test
@@ -630,6 +633,7 @@ class MapViewModelTest {
         listOf("Evening" to MissionPhase.NEXT, "Afternoon" to MissionPhase.PAST),
         viewModel.phases(),
     )
+    assertEquals(DAY.plusSeconds(15 * 3600L), viewModel.uiState.value.now)
   }
 
   @Test
@@ -671,9 +675,11 @@ class MapViewModelTest {
 
     viewModel.selectMarker(marker)
     assertEquals(marker, viewModel.uiState.value.selected)
+    assertEquals(marker, viewModel.uiState.value.selectedMission?.marker)
 
     viewModel.clearSelection()
     assertNull(viewModel.uiState.value.selected)
+    assertNull(viewModel.uiState.value.selectedMission)
   }
 
   @Test

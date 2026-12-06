@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeWithVelocity
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,6 +44,7 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.Instant
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,18 +60,25 @@ class MapScreenTest {
   private var retries = 0
   private var refreshes = 0
 
+  /** The state [setContent] shows, which a test may change afterwards. */
+  private var shownState by mutableStateOf(MapUiState())
+
   private fun setContent(
       uiState: MapUiState,
       people: List<MapPerson> = emptyList(),
       myPosition: GeoPosition? = null,
       locationStatus: LocationStatus? = null,
   ) {
+    shownState = uiState
     compose.setContent {
       ShifterTheme {
         MapContent(
-            uiState = uiState,
+            uiState = shownState,
             onMarkerClick = {},
-            onCloseCard = { closes++ },
+            onCloseCard = {
+              closes++
+              shownState = shownState.copy(selected = null)
+            },
             onRetry = { retries++ },
             myPosition = myPosition,
             people = people,
@@ -599,10 +612,11 @@ class MapScreenTest {
   // screen still shows with them and their card.
   @Test
   fun loaded_withMissionsOfEachPhase_showsTheMap() {
-    setContent(LOADED.copy(missions = MissionPhase.entries.map { pin(it) }, selected = WATER))
+    val pins = MissionPhase.entries.map { pin(it) }
+    setContent(LOADED.copy(missions = pins, selected = pins.first().marker))
 
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
-    compose.onNodeWithTag(MapScreenTestTags.MISSION_CARD).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertIsDisplayed()
   }
 
   private fun pin(phase: MissionPhase, isAssigned: Boolean = true) =
@@ -611,18 +625,108 @@ class MapScreenTest {
           phase = phase,
           startTime = "10:00",
           endTime = "11:00",
+          startAt = DAY.plusSeconds(10 * 3600L),
+          endAt = DAY.plusSeconds(11 * 3600L),
           isAssigned = isAssigned,
       )
 
   @Test
-  fun selectingAMission_showsItAndClosesIt() {
+  fun selectingAMission_raisesItsCard() {
+    setContent(LOADED)
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+
+    setSelected(WATER)
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Water")
+  }
+
+  @Test
+  fun swipingTheCardDown_closesIt() {
     setContent(LOADED.copy(selected = WATER))
 
-    compose.onNodeWithTag(MapScreenTestTags.MISSION_CARD).assertIsDisplayed()
-    compose.onNodeWithText("10:00–11:00 · Stand").assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput { swipeDown() }
 
-    compose.onNodeWithTag(MapScreenTestTags.CLOSE_CARD_BUTTON).performClick()
-    assertEquals(1, closes)
+    compose.runOnIdle { assertEquals(1, closes) }
+    // It slides away with its mission, then leaves.
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun flingingTheCardDown_closesItBeforeItsDistance() {
+    setContent(LOADED.copy(selected = WATER))
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput {
+      // Well short of the distance, but let go fast.
+      swipeWithVelocity(
+          start = Offset(centerX, top + 10f),
+          end = Offset(centerX, top + 70f),
+          endVelocity = 3_000f,
+      )
+    }
+
+    compose.runOnIdle { assertEquals(1, closes) }
+  }
+
+  @Test
+  fun selectedMission_overAnError_showsTheErrorAlone() {
+    setContent(LOADED.copy(selected = WATER, error = MapError.OFFLINE))
+
+    compose.onNodeWithTag(MapScreenTestTags.ERROR).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun tappingTheEmptyMap_closesTheCard() {
+    val camera = showOnTheMap(LOADED)
+    setSelected(WATER)
+    // The map only reports taps once it is ready: the camera following the card shows it.
+    compose.waitUntilCentred(camera, WATER.position, FOLLOW_ZOOM)
+
+    // Near the top corner, away from the mission's marker in the middle and the card below.
+    compose.onNodeWithTag(ShifterMapTestTags.MAP).performTouchInput {
+      click(topLeft + Offset(40f, 40f))
+    }
+
+    compose.waitUntil(timeoutMillis = 20_000) { closes > 0 }
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun selectingAMission_movesTheCameraToIt() {
+    val camera = showOnTheMap(LOADED)
+
+    setSelected(WATER)
+
+    compose.waitUntilCentred(camera, WATER.position, FOLLOW_ZOOM)
+  }
+
+  /** Shows [uiState] like [setContent], on a map that is ready, its camera parked [AWAY]. */
+  private fun showOnTheMap(uiState: MapUiState): CameraPositionState {
+    lateinit var camera: CameraPositionState
+    shownState = uiState
+    compose.setContent {
+      ShifterTheme {
+        camera = rememberCameraPositionState()
+        MapContent(
+            uiState = shownState,
+            onMarkerClick = {},
+            onCloseCard = {
+              closes++
+              shownState = shownState.copy(selected = null)
+            },
+            onRetry = {},
+            cameraPositionState = camera,
+        )
+      }
+    }
+    awaitTheMap(camera, AWAY)
+    return camera
+  }
+
+  /** Shows [LOADED] with [marker] selected, as a tap on its pin does. */
+  private fun setSelected(marker: MapMarker) {
+    compose.runOnIdle { shownState = shownState.copy(selected = marker) }
   }
 
   @Test
@@ -716,7 +820,7 @@ class MapScreenTest {
     )
 
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
-    compose.onNodeWithTag(MapScreenTestTags.MISSION_CARD).assertDoesNotExist()
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
     compose.onNodeWithTag(MapScreenTestTags.ERROR).assertDoesNotExist()
   }
 
@@ -729,13 +833,28 @@ class MapScreenTest {
     val FOCUS = GeoPosition(46.53, 6.58)
     /** Far from the event and the user, at another zoom than the buttons'. */
     val AWAY: CameraPosition = CameraPosition.fromLatLngZoom(LatLng(0.0, 0.0), 10f)
+    /** The zoom the camera follows a mission at from [AWAY]: the least the card zooms to. */
+    const val FOLLOW_ZOOM = 16f
     /** Where the loaded event centres the map. */
     val EVENT = GeoPosition(46.52, 6.57)
+    val DAY: Instant = Instant.parse("2026-06-01T00:00:00Z")
+    val WATER_PIN =
+        MissionPin(
+            marker = WATER,
+            phase = MissionPhase.UPCOMING,
+            startTime = "10:00",
+            endTime = "11:00",
+            startAt = DAY.plusSeconds(10 * 3600L),
+            endAt = DAY.plusSeconds(11 * 3600L),
+            isAssigned = false,
+        )
     val LOADED =
         MapUiState(
             venue = "Place Bellecour",
             center = EVENT,
             markers = listOf(WATER),
+            missions = listOf(WATER_PIN),
+            now = DAY.plusSeconds(8 * 3600L),
             isLoading = false,
         )
     /** An event with an address alone: no venue position and no located mission. */
