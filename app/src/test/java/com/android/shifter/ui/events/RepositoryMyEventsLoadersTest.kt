@@ -14,6 +14,9 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -76,6 +79,32 @@ class RepositoryMyEventsLoadersTest {
             "past" to EventBadge.ENDED,
         ),
         cards,
+    )
+  }
+
+  @Test
+  fun staffCards_requestDecidedWhileFollowed_showsEachDecision() = runTest {
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.PENDING))
+    val badges = mutableListOf<EventBadge>()
+
+    // Decides the request once the pending card is shown, then rejects it once accepted.
+    staffLoader()
+        .cards()
+        .map { cards -> cards.single().badge }
+        .onEach { badge ->
+          badges += badge
+          when (badge) {
+            EventBadge.PENDING_APPROVAL -> requests.accept("upcoming", "volunteer")
+            EventBadge.CONFIRMED -> requests.reject("upcoming", "volunteer")
+            else -> Unit
+          }
+        }
+        .first { it == EventBadge.REJECTED }
+
+    assertEquals(
+        listOf(EventBadge.PENDING_APPROVAL, EventBadge.CONFIRMED, EventBadge.REJECTED),
+        badges,
     )
   }
 

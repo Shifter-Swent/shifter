@@ -18,11 +18,15 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -49,6 +53,7 @@ class JoinEventViewModelTest {
   fun setUp() {
     Dispatchers.setMain(UnconfinedTestDispatcher())
     coEvery { requests.getMembershipRequest(any(), any()) } returns null
+    every { requests.observeMembershipRequestsByUId(any()) } returns emptyFlow()
   }
 
   @After fun resetMain() = Dispatchers.resetMain()
@@ -154,6 +159,50 @@ class JoinEventViewModelTest {
     viewModel.findEvent()
 
     assertEquals(MembershipRequestStatus.PENDING, viewModel.uiState.value.requestStatus)
+  }
+
+  @Test
+  fun findEvent_requestDecidedMeanwhile_showsTheNewStatus() {
+    val followed = MutableSharedFlow<Map<String, MembershipRequest>>(extraBufferCapacity = 1)
+    every { requests.observeMembershipRequestsByUId(UID) } returns followed
+    coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
+        request(MembershipRequestStatus.PENDING)
+    loadEvent()
+
+    followed.tryEmit(mapOf(EVENT.id to request(MembershipRequestStatus.ACCEPTED)))
+
+    assertEquals(MembershipRequestStatus.ACCEPTED, viewModel.uiState.value.requestStatus)
+
+    // A request gone meanwhile keeps its last status, as does a failure.
+    followed.tryEmit(emptyMap())
+
+    assertEquals(MembershipRequestStatus.ACCEPTED, viewModel.uiState.value.requestStatus)
+  }
+
+  @Test
+  fun findEvent_followingFailing_keepsTheStatusFound() {
+    every { requests.observeMembershipRequestsByUId(UID) } returns
+        flow { throw MembershipRequestRepositoryException.Unavailable() }
+    coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
+        request(MembershipRequestStatus.PENDING)
+
+    loadEvent()
+
+    assertEquals(MembershipRequestStatus.PENDING, viewModel.uiState.value.requestStatus)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun changeCode_stopsFollowingTheStatus() {
+    val followed = MutableSharedFlow<Map<String, MembershipRequest>>(extraBufferCapacity = 1)
+    every { requests.observeMembershipRequestsByUId(UID) } returns followed
+    coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
+        request(MembershipRequestStatus.PENDING)
+    loadEvent()
+
+    viewModel.changeCode()
+
+    assertEquals(0, followed.subscriptionCount.value)
   }
 
   @Test

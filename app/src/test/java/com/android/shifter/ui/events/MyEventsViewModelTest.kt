@@ -2,11 +2,20 @@
 package com.swent.shifter.ui.events
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.event.EventRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +44,14 @@ class MyEventsViewModelTest {
   private val preparation = card("preparation", EventBadge.IN_PREPARATION)
   private val ongoing = card("ongoing", EventBadge.ONGOING)
   private val ended = card("ended", EventBadge.ENDED)
+
+  /** A loader following [cards], as one following the backend does. */
+  private fun following(cards: Flow<List<EventCardUi>>) =
+      object : MyEventsLoader {
+        override suspend fun load() = cards.first()
+
+        override fun cards() = cards
+      }
 
   @Test
   fun init_showsLoadingUntilTheLoaderAnswers() = runTest {
@@ -134,5 +151,85 @@ class MyEventsViewModelTest {
     advanceUntilIdle()
 
     assertEquals(listOf(ongoing), viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun refresh_requestDecidedWhileShown_showsEachDecision() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = MyEventsViewModel(following(cards))
+    val accepted = card(pending.id, EventBadge.CONFIRMED)
+    val rejected = card(pending.id, EventBadge.REJECTED)
+
+    cards.emit(listOf(pending))
+    advanceUntilIdle()
+    assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+
+    cards.emit(listOf(accepted))
+    advanceUntilIdle()
+    assertEquals(listOf(accepted), viewModel.uiState.value.upcoming)
+
+    cards.emit(listOf(rejected))
+    advanceUntilIdle()
+    assertEquals(listOf(rejected), viewModel.uiState.value.upcoming)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun refresh_failingAfterCardsShown_keepsThemAndFollowsAgain() = runTest {
+    // Backend failures that may clear, from the requests followed or from an event read.
+    for (failure in
+        listOf(
+            MembershipRequestRepositoryException.Unavailable(),
+            EventRepositoryException.Unavailable(),
+        )) {
+      var follows = 0
+      val accepted = card(pending.id, EventBadge.CONFIRMED)
+      val cards = flow {
+        if (follows++ == 0) {
+          emit(listOf(pending))
+          throw failure
+        }
+        emit(listOf(accepted))
+        awaitCancellation()
+      }
+      val viewModel = MyEventsViewModel(following(cards))
+      runCurrent()
+
+      assertTrue(viewModel.uiState.value.loadFailed)
+      assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+
+      advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
+
+      assertFalse(viewModel.uiState.value.loadFailed)
+      assertEquals(listOf(accepted), viewModel.uiState.value.upcoming)
+      assertEquals(2, follows)
+    }
+  }
+
+  @Test
+  fun refresh_refusedAfterCardsShown_keepsThemAndStopsFollowing() = runTest {
+    // Failures that will not clear by themselves: following again would only read for nothing.
+    for (failure in
+        listOf(
+            MembershipRequestRepositoryException.PermissionDenied(),
+            EventRepositoryException.PermissionDenied(),
+            IllegalStateException("My Events needs a signed-in user"),
+        )) {
+      var follows = 0
+      val cards = flow {
+        follows++
+        emit(listOf(pending))
+        throw failure
+      }
+      val viewModel = MyEventsViewModel(following(cards))
+      runCurrent()
+
+      advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
+
+      assertEquals(1, follows)
+      assertTrue(viewModel.uiState.value.loadFailed)
+      assertFalse(viewModel.uiState.value.isLoading)
+      assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
+    }
   }
 }

@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
@@ -665,29 +666,45 @@ class MembershipRequestRepositoryFirestore(
         it.documents.toReadableRequests()
       }
 
+  // A request that is malformed or under no event is skipped, so the listener never ends on one.
+  override fun observeMembershipRequestsByUId(
+      userId: String
+  ): Flow<Map<String, MembershipRequest>> =
+      requestsOf(userId).listen(
+          ::toRepositoryException,
+          MembershipRequestRepositoryException::Unknown,
+      ) { snapshot ->
+        snapshot.documents
+            .mapNotNull { document ->
+              val eventId = document.reference.parent.parent?.id ?: return@mapNotNull null
+              document.toRequestOrNull()?.let { eventId to it }
+            }
+            .toMap()
+      }
+
   override suspend fun getMembershipRequestsByUId(userId: String): Map<String, MembershipRequest> =
       translatingErrors {
-        db.collectionGroup(MembershipRequestSchema.COLLECTION)
-            .whereEqualTo(MembershipRequestSchema.USER_ID, userId)
-            .get()
-            .await()
-            .documents
-            .associate { document ->
-              val eventId =
-                  document.reference.parent.parent?.id
-                      ?: throw MembershipRequestRepositoryException.Unknown(
-                          IllegalStateException(
-                              "Membership request '${document.id}' has no parent event"
-                          )
+        requestsOf(userId).get().await().documents.associate { document ->
+          val eventId =
+              document.reference.parent.parent?.id
+                  ?: throw MembershipRequestRepositoryException.Unknown(
+                      IllegalStateException(
+                          "Membership request '${document.id}' has no parent event"
                       )
-              eventId to document.toRequestOrThrow()
-            }
+                  )
+          eventId to document.toRequestOrThrow()
+        }
       }
 
   private fun requests(eventId: String): CollectionReference =
       db.collection(EventSchema.COLLECTION)
           .document(eventId)
           .collection(MembershipRequestSchema.COLLECTION)
+
+  /** The requests of [userId], across events. */
+  private fun requestsOf(userId: String): Query =
+      db.collectionGroup(MembershipRequestSchema.COLLECTION)
+          .whereEqualTo(MembershipRequestSchema.USER_ID, userId)
 
   private fun participants(eventId: String): DocumentReference =
       db.collection(EventParticipantsSchema.COLLECTION).document(eventId)
@@ -900,8 +917,13 @@ class MembershipRequestRepositoryFirestore(
      * document does not hide the others from the organizer.
      */
     private fun List<DocumentSnapshot>.toReadableRequests(): List<MembershipRequest> = mapNotNull {
-      runCatching { it.toMembershipRequest() }
-          .getOrElse { e -> if (e is IllegalStateException) null else throw e }
+      it.toRequestOrNull()
     }
+
+    /** Maps a stored document, or null when it does not match the schema. */
+    private fun DocumentSnapshot.toRequestOrNull(): MembershipRequest? = runCatching {
+      toMembershipRequest()
+    }
+        .getOrElse { e -> if (e is IllegalStateException) null else throw e }
   }
 }
