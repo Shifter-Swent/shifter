@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the FileProvider may hand to other apps: only the files written to share them, such as
+     the QR code of an event (#506). -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

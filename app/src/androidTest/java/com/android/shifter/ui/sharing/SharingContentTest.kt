@@ -25,6 +25,7 @@ import com.swent.shifter.ui.components.FakeClipboard
 import com.swent.shifter.ui.event.EventCreatedError
 import com.swent.shifter.ui.event.EventCreatedUiState
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,16 +45,26 @@ class SharingContentTest {
   /** What the share button was called with, as (event title, join code). */
   private val shared = mutableListOf<Pair<String, String>>()
 
+  /** What the export button was called with, as (event title, join code). */
+  private val exported = mutableListOf<Pair<String, String>>()
+
   private fun setContent(
       state: EventCreatedUiState,
-      onExport: () -> Unit = {},
+      exportFailure: Exception? = null,
       onRetry: () -> Unit = {},
   ) {
-    val sharer = EventSharer { eventTitle, joinCode -> shared.add(eventTitle to joinCode) }
     composeTestRule.setContent {
       ShifterTheme {
         CompositionLocalProvider(LocalClipboard provides clipboard) {
-          SharingContent(state, onShare = sharer::share, onExport = onExport, onRetry = onRetry)
+          SharingContent(
+              state,
+              onShare = { eventTitle, joinCode -> shared.add(eventTitle to joinCode) },
+              onExport = { eventTitle, joinCode ->
+                exported.add(eventTitle to joinCode)
+                exportFailure?.let { throw it }
+              },
+              onRetry = onRetry,
+          )
         }
       }
     }
@@ -137,13 +148,31 @@ class SharingContentTest {
   }
 
   @Test
-  fun export_isOfferedOnceTheCodeIsLoaded() {
-    var exported = false
-    setContent(loaded, onExport = { exported = true })
+  fun export_sendsTheEventAndItsCodeAsAnImage() {
+    setContent(loaded)
 
     node(SharingScreenTestTags.EXPORT_BUTTON).performScrollTo().assertIsEnabled().performClick()
 
-    assertTrue(exported)
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("City Marathon 2025" to "ABC234"), exported)
+    // Only the image: the message is the other button's.
+    assertEquals(emptyList<Pair<String, String>>(), shared)
+    composeTestRule.onNodeWithText(string(R.string.sharing_export_failed)).assertDoesNotExist()
+  }
+
+  @Test
+  fun export_whenTheImageCannotBeWritten_saysTheExportFailed() {
+    setContent(loaded, exportFailure = IOException("No space left"))
+
+    node(SharingScreenTestTags.EXPORT_BUTTON).performScrollTo().performClick()
+
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText(string(R.string.sharing_export_failed))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithText(string(R.string.sharing_export_failed)).assertIsDisplayed()
   }
 
   @Test
