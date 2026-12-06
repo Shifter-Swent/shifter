@@ -692,6 +692,40 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun onTeamChanged_whileASaveWaits_keepsTheNewerValueOfTheFieldsNotChanged() = runTest {
+    teams.teams += logistics
+    val release = CompletableDeferred<Unit>()
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun updateTeam(
+              eventId: String,
+              teamId: String,
+              name: String,
+              description: String,
+              icon: String,
+          ) {
+            release.await()
+            teams.updateTeam(eventId, teamId, name, description, icon)
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics)
+    viewModel.onNameChange("Supply")
+    viewModel.saveChanges()
+    runCurrent()
+    // Queued behind the rename, this save only changes the icon.
+    viewModel.onIconChange("wine")
+    viewModel.saveChanges()
+    runCurrent()
+    // Meanwhile, another organizer rewrote the description.
+    val described = logistics.copy(name = "Supply", description = "Keep the stock")
+    viewModel.onTeamChanged(described)
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf(described.copy(icon = "wine")), teams.teams)
+  }
+
+  @Test
   fun onTeamChanged_forANewTeamOrOfAnotherTeam_changesNothing() = runTest {
     viewModel.onTeamChanged(logistics)
     assertEquals("", state.name)
