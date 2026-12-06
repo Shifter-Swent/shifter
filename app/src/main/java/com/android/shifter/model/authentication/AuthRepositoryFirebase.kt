@@ -34,8 +34,8 @@ class AuthRepositoryFirebase(
    * profile at once, even right after another account signed out on this device (#872).
    */
   override suspend fun signInWithGoogle(credential: Credential): Result<AuthUser> {
-    if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-      return Result.failure(IllegalArgumentException("Unsupported Google credential"))
+    unsupportedCredentialFailure(credential)?.let {
+      return it
     }
 
     return try {
@@ -80,15 +80,15 @@ class AuthRepositoryFirebase(
       .distinctUntilChanged()
 
   /**
-   * Reauthenticates the signed-in Firebase user, rather than signing in with [credential]: a
-   * credential that resolves to another account is refused, and a reauthentication never opens a
-   * session, so picking another Google account can neither take over the session nor stand in for
-   * the signed-in account. The session is read again afterwards and has to be the same one, since
+   * Reauthenticates the signed-in Firebase user rather than signing in with [credential]: the SDK
+   * refuses it on the device unless the account it authenticated is the one signed in, and opens no
+   * session either way, so another Google account can neither take over the session nor stand in
+   * for the signed-in one. The session is read again afterwards and has to be the same one, since
    * what this authorizes cannot be taken back.
    */
   override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> {
-    if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-      return Result.failure(IllegalArgumentException("Unsupported Google credential"))
+    unsupportedCredentialFailure(credential)?.let {
+      return it
     }
 
     return try {
@@ -130,6 +130,14 @@ class AuthRepositoryFirebase(
   override fun signOut(): Result<Unit> {
     return runCatching { auth.signOut() }
   }
+
+  /** The failure both Google calls answer for a credential that is not a Google ID token. */
+  private fun unsupportedCredentialFailure(credential: Credential): Result<Nothing>? =
+      if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        null
+      } else {
+        Result.failure(IllegalArgumentException("Unsupported Google credential"))
+      }
 }
 
 /** Maps the Firebase account to the provider-independent [AuthUser]. */
