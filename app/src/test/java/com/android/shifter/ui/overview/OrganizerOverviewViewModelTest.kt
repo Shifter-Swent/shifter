@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
@@ -1494,21 +1496,276 @@ class OrganizerOverviewViewModelTest {
     assertEquals(setUp.id, viewModel.uiState.value.revealMissionId)
   }
 
+  private val deletion: EventDeletion
+    get() = viewModel.uiState.value.deletion
+
+  /** Opens the Overview, then confirms the deletion of the event. */
+  private fun TestScope.confirmDeletion() {
+    open()
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+  }
+
+  @Test
+  fun open_withAnEventDeletedHalfway_showsTheDeletionUnfinished() = runTest {
+    eventReads.markDeleting(eventId)
+
+    open()
+
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+  }
+
+  @Test
+  fun askToDelete_asksToConfirm() = runTest {
+    open()
+
+    viewModel.askToDelete()
+
+    assertEquals(EventDeletion.CONFIRMING, deletion)
+  }
+
+  @Test
+  fun keepEvent_afterTheConfirmation_deletesNothing() = runTest {
+    open()
+    viewModel.askToDelete()
+
+    viewModel.keepEvent()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.NONE, deletion)
+    assertEquals(0, eventReads.deletions)
+  }
+
+  @Test
+  fun deleteEvent_withoutConfirmation_isIgnored() = runTest {
+    open()
+
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.NONE, deletion)
+    assertEquals(0, eventReads.deletions)
+  }
+
+  @Test
+  fun deleteEvent_onceConfirmed_deletesTheEvent() = runTest {
+    confirmDeletion()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertTrue(events.events.isEmpty())
+  }
+
+  @Test
+  fun deleteEvent_whileItRuns_cannotBeCalledOffNorStartedTwice() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    confirmDeletion()
+    assertEquals(EventDeletion.DELETING, deletion)
+
+    viewModel.keepEvent()
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETING, deletion)
+
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertEquals(1, eventReads.deletions)
+  }
+
+  @Test
+  fun deleteEvent_whenTheScreenIsLeft_doesNotTakeItForAFailure() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    val store = ViewModelStore()
+    viewModel =
+        ViewModelProvider(
+            store,
+            OrganizerOverviewViewModel.factory(
+                eventId,
+                repository,
+                teams,
+                candidates,
+                eventReads,
+                users,
+            ),
+        )[OrganizerOverviewViewModel::class.java]
+    advanceUntilIdle()
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    store.clear()
+    advanceUntilIdle()
+
+    // Cancelled, not failed: it never reads the event again to tell what was deleted.
+    assertEquals(EventDeletion.DELETING, deletion)
+  }
+
+  @Test
+  fun askToDelete_onAnEventDeletedHalfway_isIgnored() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+
+    viewModel.askToDelete()
+
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+  }
+
+  @Test
+  fun refresh_whileTheEventIsBeingDeleted_keepsTheDeletionRunning() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    confirmDeletion()
+
+    // The deletion marked the event: reading it again must not take it for one that stopped.
+    eventReads.markDeleting(eventId)
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETING, deletion)
+  }
+
+  @Test
+  fun deleteEvent_whenNothingWasDeleted_offersToTryAgain() = runTest {
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    confirmDeletion()
+    assertEquals(EventDeletion.NOT_DELETED, deletion)
+
+    eventReads.deletionFailure = null
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
+  @Test
+  fun keepEvent_afterAFailureThatDeletedNothing_keepsTheEvent() = runTest {
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    confirmDeletion()
+
+    viewModel.keepEvent()
+
+    assertEquals(EventDeletion.NONE, deletion)
+    assertEquals(1, events.events.size)
+  }
+
+  @Test
+  fun deleteEvent_whenItStopsMidway_canOnlyBeFinished() = runTest {
+    eventReads.deletionFailure = EventRepositoryException.Unknown()
+    eventReads.stopsMidway = true
+    confirmDeletion()
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+
+    viewModel.keepEvent()
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+    assertEquals(1, eventReads.deletions)
+  }
+
+  @Test
+  fun deleteEvent_whenTheEventCannotBeReadAgain_saysNothingWasDeleted() = runTest {
+    open()
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    eventReads.stopsMidway = true
+    eventReads.readFailure = EventRepositoryException.Unavailable()
+
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    // Trying again from there is safe: it completes what was started.
+    assertEquals(EventDeletion.NOT_DELETED, deletion)
+  }
+
+  @Test
+  fun finishDeletion_whenNothingStoppedMidway_isIgnored() = runTest {
+    open()
+
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.NONE, deletion)
+    assertEquals(0, eventReads.deletions)
+  }
+
+  @Test
+  fun finishDeletion_ofAnEventDeletedHalfway_deletesIt() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    eventReads.deletion = CompletableDeferred()
+
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.FINISHING, deletion)
+
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertTrue(events.events.isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_whenItFailsAgain_saysSoAndOffersItAgain() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.STILL_UNFINISHED, deletion)
+
+    eventReads.deletionFailure = null
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
   private companion object {
     /** A mission the backend has, but not the cache. */
     const val RECENT = "recent"
   }
 }
 
-/** Delegates to [events], and lets a test hold the read of the event, as a slow network would. */
+/**
+ * Delegates to [events], and lets a test hold the read of the event or its deletion, as a slow
+ * network would, or fail either alone: the fake's own failure would fail both, and the missions.
+ *
+ * @property deletionFailure thrown by each deletion when set, which then deletes nothing, or only
+ *   marks the event as being deleted with [stopsMidway].
+ * @property stopsMidway whether a failed deletion marks the event first, as one that stopped midway
+ *   leaves it.
+ * @property deletions how many deletions were asked for.
+ */
 private class SlowEventRepository(private val events: FakeEventRepository) :
     EventRepository by events {
 
   var read: CompletableDeferred<Unit>? = null
+  var readFailure: Exception? = null
+  var deletion: CompletableDeferred<Unit>? = null
+  var deletionFailure: Exception? = null
+  var stopsMidway = false
+  var deletions = 0
 
   override suspend fun getEvent(eventId: String): Event? {
     read?.await()
+    readFailure?.let { throw it }
     return events.getEvent(eventId)
+  }
+
+  override suspend fun deleteEvent(eventId: String) {
+    deletions++
+    deletion?.await()
+    deletionFailure?.let { failure ->
+      if (stopsMidway) markDeleting(eventId)
+      throw failure
+    }
+    events.deleteEvent(eventId)
+  }
+
+  /** Marks the event [eventId] as being deleted, as the first step of its deletion does. */
+  fun markDeleting(eventId: String) {
+    events.events.replaceAll { if (it.id == eventId) it.copy(deleting = true) else it }
   }
 }
 

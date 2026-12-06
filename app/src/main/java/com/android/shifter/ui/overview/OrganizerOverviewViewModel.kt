@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.AssigneesAboveVolunteersException
 import com.swent.shifter.model.mission.Mission
@@ -31,6 +32,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * Where the deletion of the event stands, from its Overview. A deletion that stopped midway can
+ * only be finished: the event is already partly gone, and the rules refuse any other write to it.
+ */
+enum class EventDeletion {
+  /** Not asked for: the Overview as usual. */
+  NONE,
+  /** The organizer is asked to confirm. */
+  CONFIRMING,
+  /** Being deleted, once confirmed: it can no longer be called off. */
+  DELETING,
+  /** Failed before anything was deleted: the organizer may try again or keep the event. */
+  NOT_DELETED,
+  /** Stopped midway, now or before the Overview was opened: it can only be finished. */
+  UNFINISHED,
+  /** Finishing a deletion that stopped midway. */
+  FINISHING,
+  /** Finishing failed again: as [UNFINISHED], and the screen says so. */
+  STILL_UNFINISHED,
+  /** Deleted: the screen leaves the event. */
+  DELETED,
+}
 
 /** A team ("pôle") of the event, offered as a filter of the missions. */
 data class OverviewTeam(val id: String, val name: String)
@@ -78,6 +102,8 @@ data class OverviewMission(
  * @property offline whether the teams and missions shown may be out of date or incomplete: they
  *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
  *   they stopped being followed after the connection was lost, until they are followed again.
+ * @property deletion where the deletion of the event stands, [EventDeletion.NONE] until it is asked
+ *   for or the event is read as partly deleted.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -91,6 +117,7 @@ data class OrganizerOverviewUiState(
     val assigneeNames: Map<String, String?> = emptyMap(),
     val revealMissionId: String? = null,
     val offline: Boolean = false,
+    val deletion: EventDeletion = EventDeletion.NONE,
 ) {
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
@@ -122,9 +149,9 @@ data class OrganizerOverviewUiState(
 
 /**
  * Follows the missions and teams of the event [eventId] for its management screen, filters the
- * missions by team, and assigns people to a mission. Also reads the event's period from
- * [eventRepository], for the days the screen offers, and the names of the people assigned from
- * [userRepository].
+ * missions by team, assigns people to a mission, and deletes the event. Also reads the event from
+ * [eventRepository], for the days the screen offers and a deletion it stopped midway, and the names
+ * of the people assigned from [userRepository].
  *
  * Opening it gives the teams created before the public cards theirs (#474), through
  * [TeamRepository.ensurePublicCards].
@@ -183,9 +210,7 @@ class OrganizerOverviewViewModel(
     loadJob = viewModelScope.launch {
       // Alongside the missions, which never wait for it, and kept as soon as it is read, even if
       // the missions fail.
-      launch {
-        readEventPeriod()?.let { period -> _uiState.update { it.copy(eventPeriod = period) } }
-      }
+      launch { readEvent()?.let { event -> _uiState.update { it.showing(event) } } }
       follow()
     }
   }
@@ -265,12 +290,24 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * When the event starts and ends, or null when it cannot be read: the days then run from the
-   * first mission to the last, and a period already known is kept.
+   * The state with the period of [event], and the deletion it stopped midway, if any. Only an
+   * Overview with no deletion asked for turns to it: one running decides by itself how it ended.
    */
-  private suspend fun readEventPeriod(): ClosedRange<Instant>? =
+  private fun OrganizerOverviewUiState.showing(event: Event) =
+      copy(
+          eventPeriod = event.startAt..event.endAt,
+          deletion =
+              if (event.deleting && deletion == EventDeletion.NONE) EventDeletion.UNFINISHED
+              else deletion,
+      )
+
+  /**
+   * The event, or null when it cannot be read: the days then run from the first mission to the
+   * last, a period already known is kept, and so is the deletion shown.
+   */
+  private suspend fun readEvent(): Event? =
       try {
-        eventRepository.getEvent(eventId)?.let { it.startAt..it.endAt }
+        eventRepository.getEvent(eventId)
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
@@ -510,6 +547,84 @@ class OrganizerOverviewViewModel(
       if (assigning == null) state else state.copy(assigning = change(assigning))
     }
   }
+
+  /** Asks the organizer to confirm the deletion of the event. Ignored once one was asked for. */
+  fun askToDelete() {
+    moveDeletion(EventDeletion.NONE, to = EventDeletion.CONFIRMING)
+  }
+
+  /**
+   * Keeps the event: closes the confirmation, or a failure that deleted nothing. Ignored while it
+   * is being deleted, which can no longer be called off, and once part of it is gone.
+   */
+  fun keepEvent() {
+    moveDeletion(EventDeletion.CONFIRMING, EventDeletion.NOT_DELETED, to = EventDeletion.NONE)
+  }
+
+  /**
+   * Deletes the event, once confirmed or after a failure that deleted nothing. When it fails, the
+   * event is read again: marked as being deleted, part of it is gone, and the deletion can only be
+   * finished ([EventDeletion.UNFINISHED]); otherwise, or when it cannot be read, nothing was
+   * deleted ([EventDeletion.NOT_DELETED]). Trying again is safe either way, as deleting again
+   * completes an interrupted deletion.
+   */
+  fun deleteEvent() {
+    val started =
+        moveDeletion(
+            EventDeletion.CONFIRMING,
+            EventDeletion.NOT_DELETED,
+            to = EventDeletion.DELETING,
+        )
+    if (!started) return
+    viewModelScope.launch {
+      val end =
+          when {
+            deleted() -> EventDeletion.DELETED
+            readEvent()?.deleting == true -> EventDeletion.UNFINISHED
+            else -> EventDeletion.NOT_DELETED
+          }
+      _uiState.update { it.copy(deletion = end) }
+    }
+  }
+
+  /** Finishes a deletion that stopped midway. When it fails again, the screen says so. */
+  fun finishDeletion() {
+    val started =
+        moveDeletion(
+            EventDeletion.UNFINISHED,
+            EventDeletion.STILL_UNFINISHED,
+            to = EventDeletion.FINISHING,
+        )
+    if (!started) return
+    viewModelScope.launch {
+      val end = if (deleted()) EventDeletion.DELETED else EventDeletion.STILL_UNFINISHED
+      _uiState.update { it.copy(deletion = end) }
+    }
+  }
+
+  /**
+   * Moves the deletion to [to] if it stands at one of [from], in a single update, so two quick taps
+   * never start two deletions. Whether it moved.
+   */
+  private fun moveDeletion(vararg from: EventDeletion, to: EventDeletion): Boolean {
+    var moved = false
+    _uiState.update { state ->
+      moved = state.deletion in from
+      if (moved) state.copy(deletion = to) else state
+    }
+    return moved
+  }
+
+  /** Deletes the event with everything under it. Whether it is gone. */
+  private suspend fun deleted(): Boolean =
+      try {
+        eventRepository.deleteEvent(eventId)
+        true
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        false
+      }
 
   companion object {
     private const val TAG = "OrganizerOverviewViewModel"
