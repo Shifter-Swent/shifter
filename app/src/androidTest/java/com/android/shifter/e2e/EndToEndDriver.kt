@@ -34,7 +34,6 @@ import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
-import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
@@ -288,13 +287,13 @@ class EndToEndDriver(
    * Fills the mission form for [teamId], on the event's first day from [startHour] to an hour
    * later, and saves it. The start picker opens on the event's start, at [eventStartHour]: a later
    * [startHour] is picked on its dial. The end one is moved to the next hour on its dial.
-   * [location] is typed in when given, and [assigneeId] picked among the team's members.
+   * [assigneeId] is picked among the team's members. The form gives the mission no place: it is
+   * chosen on a map, which a Compose test cannot tap (#747).
    */
   fun addMissionForTeam(
       teamId: String,
       title: String,
       startHour: Int,
-      location: MissionLocation? = null,
       assigneeId: String? = null,
       eventStartHour: Int = startHour,
   ) {
@@ -316,12 +315,6 @@ class EndToEndDriver(
     composeTestRule.onNodeWithTag(AddMissionScreenTestTags.END_FIELD).performClick()
     tapDialHour((startHour + 1) % 24)
     click(AddMissionScreenTestTags.PICKER_CONFIRM)
-    location?.let {
-      fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
-      field(AddMissionScreenTestTags.ADDRESS_FIELD).performTextInput(it.address)
-      field(AddMissionScreenTestTags.LATITUDE_FIELD).performTextInput("${it.position.latitude}")
-      field(AddMissionScreenTestTags.LONGITUDE_FIELD).performTextInput("${it.position.longitude}")
-    }
     assigneeId?.let {
       // The candidates are the team's members, loaded once the team is chosen.
       waitForNode(AssigneePickerTestTags.option(it))
