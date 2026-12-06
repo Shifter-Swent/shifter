@@ -216,23 +216,27 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
-  fun observeTeamLocations_byAUserOutsideTheTeam_failsWithPermissionDenied() = emulatorTest {
-    // The team's members read it too (#890), so the refusal needs someone outside it.
+  fun observeTeamLocations_byAMemberOrAnOutsider_failsWithPermissionDenied() = emulatorTest {
+    // The rules keep the query of the collection to the team's manager and the event's
+    // organizer, so a member is refused it as much as an outsider.
     val outsider = account()
-    signIn(outsider)
 
-    assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
-      repository.observeTeamLocations(eventId, TEAM_ID).first()
+    for (user in listOf(volunteer, outsider)) {
+      signIn(user)
+      assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
+        repository.observeTeamLocations(eventId, TEAM_ID).first()
+      }
     }
   }
 
   /**
-   * The end of every event, and of a reader taken out of the team: the right to read is lost while
-   * the flow is open, and the flow has to end with the refusal rather than go quiet. The screen of
-   * a later PR turns it into "sharing has ended" instead of an error.
+   * The end of every event, and of a manager who is replaced: the right to read is lost while the
+   * flow is open, and the flow has to end with the refusal rather than go quiet. The screen of a
+   * later PR turns it into "sharing has ended" instead of an error.
    *
-   * A manager replaced through `setManager` goes back among the members and keeps reading (#890),
-   * so the team is rewritten here without them: a manager taken out of the team altogether.
+   * A manager replaced through `setManager` goes back among the members, who do not query the
+   * collection, so replacing them would be enough; the team is still rewritten without them, which
+   * does not depend on that.
    */
   @Test
   fun observeTeamLocations_whenTheManagerIsReplaced_failsWithPermissionDenied() = emulatorTest {
@@ -247,8 +251,8 @@ class FirestoreLiveLocationRepositoryTest {
         // Through the admin API so the manager stays signed in: signing the new manager in would
         // take the permission away by itself and prove nothing about the rules.
         replaceManagerAsAdmin(otherVolunteer)
-        // Firestore checks the rules again when the query's result changes, not when the team
-        // document does, so a position has to be written for the listener to notice.
+        // A position is written so the listener is certain to be re-evaluated; whether the team
+        // changing is enough on its own is not promised.
         shareAsAdmin(volunteer, GENEVA)
 
         val failure = runCatching { step("denial") { emissions.receiveUntilFailure() } }

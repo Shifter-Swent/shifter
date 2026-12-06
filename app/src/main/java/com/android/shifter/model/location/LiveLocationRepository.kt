@@ -24,12 +24,12 @@ import kotlinx.coroutines.flow.Flow
  * - **Writing** is the user's own, and only while they are in the team, as a member or as its
  *   manager, have sharing on and the event is running (its period, with an hour of margin).
  *   Removing their own position is the exception: the rules always allow it.
- * - **Reading** is the team's members', who see their teammates, its manager's and the event's
- *   organizer's, and only while the event is running. The manager's own position is also read, one
- *   document at a time, by the event's other managers; [observeTeamLocations] stays the team's.
- *   Neither the consent nor the membership of the user is checked there, so a position already
- *   shared stays readable to them once sharing is turned off or the user leaves the team, until it
- *   is deleted or the event's period ends.
+ * - **Reading** is the team's manager's and the event's organizer's, who read every position of the
+ *   team and alone may query the collection, and its members', who read **one position at a time**
+ *   (#902). The manager's own position is read one document at a time by the event's other managers
+ *   too. Reading is only while the event is running, and neither the consent nor the membership of
+ *   the user is checked there, so a position already shared stays readable once sharing is turned
+ *   off or the user leaves the team, until it is deleted or the event's period ends.
  *
  * The in-memory fake used by unit tests checks none of that on purpose, being a test double rather
  * than a second implementation of the policy.
@@ -85,13 +85,16 @@ interface LiveLocationRepository {
    * changes, so the manager's map follows the volunteers as they move. Emits an empty list when
    * nobody shares their position.
    *
+   * **Only the team's manager and the event's organizer may collect it**, since it queries the
+   * whole collection and no query can leave one position out. The team's members read one position
+   * at a time instead, which this interface does not offer yet (#882).
+   *
    * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector is
-   * neither a member nor the manager of the team, nor the event's organizer, or when the event is
-   * not running.
+   * neither the manager of the team nor the event's organizer, or when the event is not running.
    *
    * That refusal also ends an observation already running, since the right to read can be lost
-   * while it is open: the event's period ends, or the organizer takes the collector out of the
-   * team. It is the expected end of every event rather than a fault, so a consumer should
+   * while it is open: the event's period ends, or the organizer replaces the collector as the
+   * team's manager. It is the expected end of every event rather than a fault, so a consumer should
    * distinguish it from an unexpected failure and present it as sharing having ended. When it
    * arrives is the implementation's business: a backend may only notice on the next change to the
    * team's positions.
