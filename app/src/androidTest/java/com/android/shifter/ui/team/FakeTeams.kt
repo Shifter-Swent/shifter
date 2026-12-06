@@ -20,13 +20,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  *
  * [observeTeamsByEvent] follows the fake's own writes and [fromCache], like a Firestore listener. A
  * creation is listed at once, then waits for [creationAnswer] when one is set before it returns, as
- * a write the backend has not confirmed yet. A test editing [teams] directly calls [teamsChanged]
- * for the change to reach the followers.
+ * a write the backend has not confirmed yet. An update is listed at once too, then waits for
+ * [beforeUpdate], and is taken back if it fails. A test editing [teams] directly calls
+ * [teamsChanged] for the change to reach the followers.
  */
 internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepository {
   val teams: MutableList<Team> = initialTeams.toMutableList()
   var failure: Exception? = null
   var beforeUpdate: suspend () -> Unit = {}
+
+  /** The names of the updates, in the order they were asked for, before [beforeUpdate] waits. */
+  val updatedNames = mutableListOf<String>()
   var deletionAnswer: CompletableDeferred<Unit>? = null
   var deletionFailure: Exception? = null
   var creationAnswer: CompletableDeferred<Unit>? = null
@@ -82,11 +86,20 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
       description: String,
       icon: String,
   ) {
-    beforeUpdate()
-    failure?.let { throw it }
+    updatedNames += name
     val index = teams.indexOfFirst { it.id == teamId }
-    teams[index] = teams[index].copy(name = name, description = description, icon = icon)
+    val before = teams[index]
+    // Listed at once, as a write Firestore holds locally, then taken back if refused.
+    teams[index] = before.copy(name = name, description = description, icon = icon)
     teamsChanged()
+    try {
+      beforeUpdate()
+      failure?.let { throw it }
+    } catch (e: Exception) {
+      teams[teams.indexOfFirst { it.id == teamId }] = before
+      teamsChanged()
+      throw e
+    }
   }
 
   override suspend fun addMember(eventId: String, teamId: String, userId: String) = Unit

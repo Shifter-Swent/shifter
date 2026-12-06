@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,7 +52,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
@@ -77,8 +75,6 @@ data class CreateTeamActions(
  * [CreateTeamViewModel].
  *
  * @param enabled false keeps every field read-only, e.g. while the team is being deleted.
- * @param headerAction drawn in the top right corner, at the height of the first label, filling
- *   [HEADER_ACTION_SIZE], e.g. the button that deletes a saved team.
  */
 @Composable
 fun CreateTeamContent(
@@ -86,7 +82,6 @@ fun CreateTeamContent(
     actions: CreateTeamActions,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    headerAction: (@Composable () -> Unit)? = null,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   // 16dp in the designs, as `large` is; the fields inside use `small`, which is their 8dp.
@@ -144,18 +139,6 @@ fun CreateTeamContent(
         )
       }
     }
-    headerAction?.let {
-      // Over the card rather than in its first line, whose bounds would cut the touch target of
-      // a button down to the line: in the corner above the name field.
-      Box(
-          modifier =
-              Modifier.align(Alignment.TopEnd)
-                  .offset(y = HEADER_ACTION_OFFSET)
-                  .size(HEADER_ACTION_SIZE)
-      ) {
-        it()
-      }
-    }
   }
 }
 
@@ -202,15 +185,6 @@ private fun FieldLabel(@StringRes label: Int, modifier: Modifier = Modifier) {
       modifier = modifier,
   )
 }
-
-/**
- * The corner of the header action, above the name field: 48dp wide but only 32dp high, under the
- * 48dp Material asks for, so that it stops above the field. It still exceeds the 24dp of WCAG.
- */
-private val HEADER_ACTION_SIZE = DpSize(48.dp, 32.dp)
-
-/** Lowers the header action's corner so that its bottom stops where the name field starts. */
-private val HEADER_ACTION_OFFSET = 3.dp
 
 /**
  * The 11sp regular of the designs, which labels the fields and, in red, says what is wrong with

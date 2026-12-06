@@ -99,7 +99,12 @@ class CreateTeamFormTest {
   }
 
   private fun viewModelOn(repository: TeamRepository) =
-      CreateTeamViewModel(eventId = EVENT_ID, teamRepository = repository, clock = clock)
+      CreateTeamViewModel(
+          eventId = EVENT_ID,
+          teamRepository = repository,
+          clock = clock,
+          onSaveFailed = {},
+      )
 
   private fun setForm(
       repository: TeamRepository,
