@@ -4,6 +4,7 @@ package com.swent.shifter.ui.authentication
 import android.os.Looper
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -52,10 +53,28 @@ class StartViewModelTest {
   }
 
   @Test
+  fun terms_olderOrNone_areAskedBeforeEnteringTheMode() {
+    // Accepted before the current version, or before the terms were stored.
+    val older = FakeUserRepository(listOf(user(UserMode.ORGANIZER, terms = "2026-01")))
+    val none = FakeUserRepository(listOf(user(mode = null, terms = null)))
+
+    assertEquals(StartState.AcceptTerms(UserMode.ORGANIZER), stateRead(older))
+    assertEquals(StartState.AcceptTerms(UserMode.VOLUNTEER), stateRead(none))
+  }
+
+  @Test
+  fun terms_newerThanTheCurrentOnes_areNotAskedAgain() {
+    // Accepted in a newer version of the app, on another device.
+    val newer = FakeUserRepository(listOf(user(UserMode.ORGANIZER, terms = "2099-01")))
+
+    assertEquals(StartState.Enter(UserMode.ORGANIZER), stateRead(newer))
+  }
+
+  @Test
   fun mode_noProfile_asksForTheModeWithoutWriting() {
     val users = FakeUserRepository()
 
-    assertEquals(StartState.ChooseMode, stateRead(users))
+    assertEquals(StartState.NoProfile, stateRead(users))
     assertTrue(users.users.isEmpty())
   }
 
@@ -80,8 +99,16 @@ class StartViewModelTest {
     )
   }
 
-  private fun user(mode: UserMode?) =
-      User(uid = UID, displayName = "Ada", email = "", createdAt = Instant.EPOCH, mode = mode)
+  /** A profile with [mode] that accepted [terms]. */
+  private fun user(mode: UserMode?, terms: String? = CURRENT_TERMS_VERSION) =
+      User(
+          uid = UID,
+          displayName = "Ada",
+          email = "",
+          createdAt = Instant.EPOCH,
+          mode = mode,
+          acceptedTermsVersion = terms,
+      )
 
   private companion object {
     const val UID = "uid-1"

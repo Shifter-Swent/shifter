@@ -261,7 +261,8 @@ private fun ShifterNavGraph(
                 viewModel(factory = SignInViewModel.factory(auth, repositories.userRepository)),
             credentialManager = credentialManager,
             onSignedIn = { saved -> enterAppOrTarget(saved) },
-            onNewAccount = { nav.enterApp(AcceptingTerms) },
+            onNewAccount = { nav.enterApp(AcceptingTerms(mode = null)) },
+            onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
         )
       }
     }
@@ -272,17 +273,33 @@ private fun ShifterNavGraph(
             viewModel =
                 viewModel(factory = StartViewModel.factory(auth, repositories.userRepository)),
             onModeRead = { mode -> enterAppOrTarget(mode) },
-            onNoProfile = { nav.enterApp(AcceptingTerms) },
+            onNoProfile = { nav.enterApp(AcceptingTerms(mode = null)) },
+            onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
         )
       }
     }
 
-    // A user without a profile accepts the terms first; the mode choice saves them with it.
+    // The current terms come first: a user without a profile then chooses their mode, which saves
+    // them with it, and one with a profile enters its mode.
     navigation<AcceptingTerms>(startDestination = AcceptingTerms.Terms) {
-      composable<AcceptingTerms.Terms> {
+      composable<AcceptingTerms.Terms> { entry ->
+        val mode =
+            remember(entry) {
+              navController.getBackStackEntry<AcceptingTerms>().toRoute<AcceptingTerms>().mode
+            }
         TermsScreen(
-            viewModel = viewModel(factory = TermsViewModel.factory(auth)),
-            onAccepted = { nav.enterApp(ChoosingMode) },
+            viewModel =
+                viewModel(
+                    factory =
+                        TermsViewModel.factory(
+                            auth,
+                            repositories.userRepository,
+                            hasProfile = mode != null,
+                        )
+                ),
+            onAccepted = {
+              if (mode == null) nav.enterApp(ChoosingMode) else enterAppOrTarget(mode)
+            },
         )
       }
     }

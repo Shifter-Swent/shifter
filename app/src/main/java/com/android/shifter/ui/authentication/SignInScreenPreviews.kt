@@ -37,7 +37,8 @@ fun SignInScreenPreview() {
                         PreviewAuthRepository,
                         PreviewUserRepository,
                     )
-            )
+            ),
+        onTermsChanged = {},
     )
   }
 }

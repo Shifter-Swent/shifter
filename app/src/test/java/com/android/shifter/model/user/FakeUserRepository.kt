@@ -82,15 +82,16 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
     failure?.let { throw it }
     val user = users[uid] ?: throw UserRepositoryException.PermissionDenied()
     users[uid] = user.copy(acceptedTermsVersion = version)
+    unconfirmedWrite?.await()
   }
 
   /** The teams whose position the last [setLocationSharing] turning sharing off deleted. */
   var positionsRemovedFrom: List<Team> = emptyList()
 
   /**
-   * When set, [setLocationSharing] and [setNotificationEnabled] wait for it after saving, as
-   * Firestore does offline. Completed with a [UserRepositoryException], it is the server refusing
-   * the write once online.
+   * When set, [setLocationSharing], [setNotificationEnabled] and [acceptTerms] wait for it after
+   * saving, as Firestore does offline. Completed with a [UserRepositoryException], it is the server
+   * refusing the write once online.
    */
   var unconfirmedWrite: CompletableDeferred<Unit>? = null
 

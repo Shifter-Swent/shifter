@@ -7,12 +7,16 @@ import com.swent.shifter.ui.theme.ShifterTheme
 
 @Preview(showBackground = true)
 @Composable
-private fun TermsContentDarkPreview() {
-  ShifterTheme(darkTheme = true) { TermsContent(leaving = false, onAccept = {}, onSignOut = {}) }
+private fun TermsContentNewUserDarkPreview() {
+  ShifterTheme(darkTheme = true) {
+    TermsContent(updated = false, leaving = false, onAccept = {}, onSignOut = {})
+  }
 }
 
 @Preview(showBackground = true)
 @Composable
-private fun TermsContentLightPreview() {
-  ShifterTheme(darkTheme = false) { TermsContent(leaving = false, onAccept = {}, onSignOut = {}) }
+private fun TermsContentUpdatedLightPreview() {
+  ShifterTheme(darkTheme = false) {
+    TermsContent(updated = true, leaving = false, onAccept = {}, onSignOut = {})
+  }
 }
