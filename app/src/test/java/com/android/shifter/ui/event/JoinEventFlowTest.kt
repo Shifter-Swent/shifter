@@ -36,6 +36,7 @@ import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +122,11 @@ class JoinEventFlowTest {
         override suspend fun getMembershipRequestsByUId(
             userId: String
         ): Map<String, MembershipRequest> = error("unused")
+
+        // A request found again by its code is followed: nothing changes it here.
+        override fun observeMembershipRequestsByUId(
+            userId: String
+        ): Flow<Map<String, MembershipRequest>> = emptyFlow()
       }
 
   @Test

@@ -273,6 +273,9 @@ class MyEventsScreensTest : TestCase() {
 
     override suspend fun getMembershipRequestsByUId(userId: String) =
         emptyMap<String, MembershipRequest>()
+
+    override fun observeMembershipRequestsByUId(userId: String) =
+        flowOf(emptyMap<String, MembershipRequest>())
   }
 
   private companion object {

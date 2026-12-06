@@ -3,13 +3,17 @@ package com.swent.shifter.model.membership
 
 import com.swent.shifter.model.team.TeamRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /**
  * In-memory [MembershipRequestRepository] for unit tests.
  *
  * It does not record the shifts a request names in their `volunteerIds`, as that link is the
  * backend's (#594): a test that needs a chosen shift seeds it in a `FakeShiftRepository`.
+ *
+ * Its `observe` methods emit the requests again after each change.
  *
  * @property failure when set, every call throws it, to simulate a backend error.
  * @param teams when set, decisions and withdrawals keep the requested team's members in step, like
@@ -23,6 +27,9 @@ class FakeMembershipRequestRepository(
   /** Requests keyed by event id, then by the volunteer's user id. */
   private val requests = mutableMapOf<String, MutableMap<String, MembershipRequest>>()
 
+  /** Bumped by every change of the requests, so their followers read them again. */
+  private val version = MutableStateFlow(0)
+
   /** Accepted volunteers of each event, kept in step with the requests like the backend does. */
   val participants = mutableMapOf<String, MutableSet<String>>()
 
@@ -30,14 +37,17 @@ class FakeMembershipRequestRepository(
   fun add(eventId: String, request: MembershipRequest) {
     requests.getOrPut(eventId) { mutableMapOf() }[request.userId] =
         request.copy(id = request.userId)
+    changed()
   }
 
   override suspend fun apply(eventId: String, request: MembershipRequest): MembershipRequest {
     failure?.let { throw it }
     val byUser = requests.getOrPut(eventId) { mutableMapOf() }
-    return byUser.getOrPut(request.userId) {
-      request.copy(id = request.userId, status = MembershipRequestStatus.PENDING)
-    }
+    return byUser
+        .getOrPut(request.userId) {
+          request.copy(id = request.userId, status = MembershipRequestStatus.PENDING)
+        }
+        .also { changed() }
   }
 
   override suspend fun accept(eventId: String, userId: String) {
@@ -55,6 +65,7 @@ class FakeMembershipRequestRepository(
   override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) {
     failure?.let { throw it }
     val request = requests[eventId]?.remove(userId)
+    changed()
     participants[eventId]?.remove(userId)
     if (request?.status == MembershipRequestStatus.ACCEPTED) {
       leaveTeam(eventId, request.teamId, userId)
@@ -69,6 +80,7 @@ class FakeMembershipRequestRepository(
   override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) {
     failure?.let { throw it }
     requests.values.forEach { byUser -> byUser.remove(userId) }
+    changed()
   }
 
   /**
@@ -86,6 +98,7 @@ class FakeMembershipRequestRepository(
     val teams = teams
     if (teams == null) {
       requests.getValue(eventId)[userId] = request.copy(teamId = teamId)
+      changed()
       return
     }
     val target =
@@ -102,6 +115,7 @@ class FakeMembershipRequestRepository(
     if (previous != null) teams.removeMember(eventId, previous.id, userId)
     teams.addMember(eventId, teamId, userId)
     requests.getValue(eventId)[userId] = request.copy(teamId = teamId)
+    changed()
   }
 
   /** Like the backend, only a pending request can change its shifts. */
@@ -118,6 +132,7 @@ class FakeMembershipRequestRepository(
     }
     requests.getValue(eventId)[userId] =
         request.copy(shiftIds = shiftIds, availability = availability)
+    changed()
   }
 
   /** Takes [userId] out of the team [teamId], and out of its management when they lead it. */
@@ -140,10 +155,9 @@ class FakeMembershipRequestRepository(
     return requests[eventId]?.values?.toList().orEmpty()
   }
 
-  /** Emits the requests of [eventId] once: this fake does not follow later changes. */
   override fun observeMembershipRequestsByEId(eventId: String): Flow<List<MembershipRequest>> =
-      flow {
-        emit(getMembershipRequestsByEId(eventId))
+      version.map {
+        getMembershipRequestsByEId(eventId)
       }
 
   override suspend fun getMembershipRequestsByUId(userId: String): Map<String, MembershipRequest> {
@@ -152,6 +166,12 @@ class FakeMembershipRequestRepository(
         .mapNotNull { (eventId, byUser) -> byUser[userId]?.let { eventId to it } }
         .toMap()
   }
+
+  override fun observeMembershipRequestsByUId(
+      userId: String
+  ): Flow<Map<String, MembershipRequest>> = version.map { getMembershipRequestsByUId(userId) }
+
+  private fun changed() = version.update { it + 1 }
 
   /**
    * Sets the status of an existing request and returns it, failing like the backend when there is
@@ -169,6 +189,9 @@ class FakeMembershipRequestRepository(
             ?: throw MembershipRequestRepositoryException.Unknown(
                 IllegalStateException("No request from '$userId' for event '$eventId'")
             )
-    return request.copy(status = status).also { byUser[userId] = it }
+    return request.copy(status = status).also {
+      byUser[userId] = it
+      changed()
+    }
   }
 }
