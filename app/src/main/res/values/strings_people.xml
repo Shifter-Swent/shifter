@@ -4,6 +4,7 @@
     <!-- People screen -->
     <string name="people_tab_participants">Participants</string>
     <string name="people_tab_requests">Requests</string>
+    <string name="people_tab_reports">Reports</string>
 
     <!-- Participants -->
     <string name="participants_empty">No teams or participants yet.</string>
@@ -42,4 +43,46 @@
     <string name="participants_add_title">Add %1$s to a team</string>
     <string name="participants_move_no_other_team">There is no other team to choose.</string>
     <string name="participants_move_failed">The volunteer could not be moved, try again</string>
+    <!-- Reports: the messages reported in the event, for its organizer. -->
+    <string name="reports_reason_harassment">Harassment</string>
+    <string name="reports_reason_hate_speech">Hate speech</string>
+    <string name="reports_reason_spam">Spam</string>
+    <string name="reports_reason_illegal">Illegal</string>
+    <string name="reports_reason_other">Other</string>
+    <!-- On the Reports tab, for TalkBack: how many messages are reported. -->
+    <plurals name="reports_tab_badge">
+        <item quantity="one">%d message reported</item>
+        <item quantity="other">%d messages reported</item>
+    </plurals>
+    <plurals name="reports_count">
+        <item quantity="one">%d report</item>
+        <item quantity="other">%d reports</item>
+    </plurals>
+    <!-- Above the message: who sent it, in which channel, and when. -->
+    <string name="reports_message_header">%1$s · %2$s · %3$s</string>
+    <string name="reports_unnamed">Unnamed member</string>
+    <string name="reports_team_gone">Deleted team</string>
+    <string name="reports_reported_by">Reported by %1$s.</string>
+    <string name="reports_reported_by_with_details">Reported by %1$s: “%2$s”</string>
+    <plurals name="reports_reported_by_others">
+        <item quantity="one">Reported by %1$s and %2$d other.</item>
+        <item quantity="other">Reported by %1$s and %2$d others.</item>
+    </plurals>
+    <!-- How long ago the message was last reported. -->
+    <string name="reports_just_now">Just now</string>
+    <plurals name="reports_minutes_ago">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="reports_hours_ago">
+        <item quantity="one">%d h ago</item>
+        <item quantity="other">%d h ago</item>
+    </plurals>
+    <string name="reports_dismiss">Dismiss</string>
+    <string name="reports_dismiss_named">Dismiss the report of %1$s\'s message</string>
+    <string name="reports_dismiss_failed">The report could not be dismissed, try again</string>
+    <string name="reports_empty_title">No reports</string>
+    <string name="reports_empty_message">When someone reports a message of %1$s, it shows up here.</string>
+    <string name="reports_load_failed">The reports could not be loaded</string>
+    <string name="reports_retry">Retry</string>
 </resources>
