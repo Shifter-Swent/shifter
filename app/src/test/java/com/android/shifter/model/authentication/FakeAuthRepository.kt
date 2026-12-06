@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.authentication
 
@@ -24,6 +25,13 @@ class FakeAuthRepository(signedInUser: AuthUser? = null) : AuthRepository {
   /** What [signOut] returns. */
   var signOutResult: Result<Unit> = Result.success(Unit)
 
+  /** What [reauthenticateWithGoogle] returns. */
+  var reauthenticateResult: Result<AuthUser> =
+      Result.failure(IllegalStateException("No result configured"))
+
+  /** What [deleteAccount] returns. */
+  var deleteAccountResult: Result<Unit> = Result.success(Unit)
+
   /** The credential of the last [signInWithGoogle] call, `null` if it was never called. */
   var receivedCredential: Credential? = null
     private set
@@ -35,6 +43,20 @@ class FakeAuthRepository(signedInUser: AuthUser? = null) : AuthRepository {
   override suspend fun signInWithGoogle(credential: Credential): Result<AuthUser> {
     receivedCredential = credential
     return signInResult.onSuccess { session.value = it }
+  }
+
+  override suspend fun reauthenticateWithGoogle(credential: Credential): Result<AuthUser> =
+      reauthenticateResult
+
+  /**
+   * Deletes [uid] only while it is the session's account, as the real repository does, and ends the
+   * session when it succeeds, as deleting the Firebase account does.
+   */
+  override suspend fun deleteAccount(uid: String): Result<Unit> {
+    if (session.value?.uid != uid) {
+      return Result.failure(IllegalStateException("The account to delete is not the signed-in one"))
+    }
+    return deleteAccountResult.onSuccess { session.value = null }
   }
 
   override fun currentUser(): AuthUser? = session.value
