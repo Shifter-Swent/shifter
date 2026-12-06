@@ -109,7 +109,7 @@ class FirestoreChatRepositoryTest {
   fun send_asAnAnnouncementByTheManager_isReadAsAnAnnouncement() = emulatorTest {
     signIn(manager)
 
-    repository.send(channel, "Briefing at 18:00", announcement = true)
+    repository.send(channel, "Briefing at 18:00", announce = true)
 
     assertTrue(repository.messages(channel).first().single().announcement)
   }
@@ -121,7 +121,7 @@ class FirestoreChatRepositoryTest {
     repository.send(channel, "Hello team")
 
     assertFailsWith<ChatRepositoryException.NotAllowed> {
-      repository.send(channel, "Briefing at 18:00", announcement = true)
+      repository.send(channel, "Briefing at 18:00", announce = true)
     }
 
     // The refused announcement is taken out of the channel again.

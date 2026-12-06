@@ -45,7 +45,7 @@ class FakeChatRepositoryTest {
   fun send_asAnAnnouncement_recordsIt() = runTest {
     repository.announcingChannels = setOf(CHANNEL)
 
-    repository.send(CHANNEL, "Briefing at 18:00", announcement = true)
+    repository.send(CHANNEL, "Briefing at 18:00", announce = true)
 
     assertTrue(repository.messages(CHANNEL).first().single().announcement)
   }
@@ -53,7 +53,7 @@ class FakeChatRepositoryTest {
   @Test
   fun send_asAnAnnouncementByDefault_throwsAndSendsNothing() = runTest {
     assertThrowsSuspending<ChatRepositoryException.NotAllowed> {
-      repository.send(CHANNEL, "Briefing at 18:00", announcement = true)
+      repository.send(CHANNEL, "Briefing at 18:00", announce = true)
     }
 
     assertEquals(emptyList<ChatMessage>(), repository.messages(CHANNEL).first())
@@ -68,7 +68,7 @@ class FakeChatRepositoryTest {
     val otherTeam = ChatChannelId.Team(EVENT_ID, OTHER_TEAM_ID)
 
     assertThrowsSuspending<ChatRepositoryException.NotAllowed> {
-      repository.send(otherTeam, "Briefing at 18:00", announcement = true)
+      repository.send(otherTeam, "Briefing at 18:00", announce = true)
     }
 
     assertEquals(emptyList<ChatMessage>(), repository.messages(otherTeam).first())

@@ -41,9 +41,9 @@ interface ChatRepository {
   fun messages(channel: ChatChannelId): Flow<List<ChatMessage>>
 
   /**
-   * Sends [text], trimmed, to [channel], in the signed-in user's name, as an [announcement] or not,
-   * and waits for the backend to confirm it, for a bounded time. [messages] already emits the
-   * message while this call waits.
+   * Sends [text], trimmed, to [channel], in the signed-in user's name, as an announcement if
+   * [announce], and waits for the backend to confirm it, for a bounded time. [messages] already
+   * emits the message while this call waits.
    *
    * Returns the backend's answer: already completed when it confirmed the message in time. When
    * this call gives up waiting, typically offline, the message stays queued and goes out once the
@@ -53,7 +53,7 @@ interface ChatRepository {
    * [messages] again. Until the answer comes, the message must not be sent again, which would post
    * it twice.
    *
-   * An [announcement] also notifies the channel's members, whom an implementation may read from the
+   * An announcement also notifies the channel's members, whom an implementation may read from the
    * backend first: when it cannot read them, nothing is sent, and the failure is not
    * [ChatRepositoryException.Unavailable].
    *
@@ -66,9 +66,5 @@ interface ChatRepository {
    *   backend; nothing is sent. Giving up waiting is not a failure: see the answer above.
    * @throws ChatRepositoryException.Unknown on any other failure.
    */
-  suspend fun send(
-      channel: ChatChannelId,
-      text: String,
-      announcement: Boolean = false,
-  ): Deferred<Unit>
+  suspend fun send(channel: ChatChannelId, text: String, announce: Boolean = false): Deferred<Unit>
 }
