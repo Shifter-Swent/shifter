@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
+import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.shifterColors
 
@@ -75,6 +76,9 @@ object TeamSetupScreenTestTags {
   fun deleteButton(teamId: String) = "TeamSetupDeleteTeam_$teamId"
 
   fun deletingIndicator(teamId: String) = "TeamSetupDeletingTeam_$teamId"
+
+  /** "Not synced yet", under a team the backend has not confirmed. */
+  fun pendingSync(teamId: String) = "TeamSetupPendingSync_$teamId"
 }
 
 /**
@@ -126,9 +130,16 @@ fun TeamSetupScreen(
   // Only one team is created at a time, and each gets a fresh ViewModel: a key that moves on after
   // every creation, since a CreateTeamViewModel refuses to create a second team.
   var formKey by rememberSaveable { mutableIntStateOf(0) }
-  // Null until the first load answers, which decides whether the step opens on a form: an event
-  // without teams does, one the organizer comes back to lists what it has instead.
+  // Null until the teams tell whether the event has any, which decides whether the step opens on a
+  // form: an event without teams does, one the organizer comes back to lists what it has instead.
+  // Until then, e.g. offline over a cache that never held them, the form shows while no team the
+  // backend confirmed is listed.
   var formShown by rememberSaveable { mutableStateOf<Boolean?>(null) }
+  // Decided once: the teams are followed, so the team the form saves is listed before the form
+  // reports it, and deciding on every load would close the form under it.
+  LaunchedEffect(state.knowsIfEventHasTeams) {
+    if (formShown == null && state.knowsIfEventHasTeams) formShown = state.isEmpty
+  }
   val snackbarHostState = remember { SnackbarHostState() }
   val focusManager = LocalFocusManager.current
   // Submit the focused field while its ViewModel is still alive, before removing the entry.
@@ -171,7 +182,7 @@ fun TeamSetupScreen(
       onRetry = viewModel::refresh,
       onAddAnotherTeam = { formShown = true },
       form =
-          if (formShown ?: state.isEmpty) {
+          if (formShown ?: state.mayHaveNoTeam) {
             {
               NewTeamForm(
                   factory = newTeamFactory,
@@ -330,7 +341,7 @@ private fun SectionHeading() {
  */
 @Composable
 private fun SavedTeamCard(team: Team, deleteAction: @Composable () -> Unit) {
-  Box(modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id))) {
+  SavedTeamFrame(team) {
     CreateTeamContent(
         state =
             CreateTeamUiState(
@@ -350,8 +361,9 @@ private fun SavedTeamCard(team: Team, deleteAction: @Composable () -> Unit) {
  * field is saved when it loses the focus, which leaving the screen also does, and the icon as soon
  * as it is picked; a failed save is reported in a Snackbar.
  *
- * The card keeps the values of [team] it first opened on: a reload that brings newer ones, saved
- * meanwhile by another organizer, does not change it, and its next save writes all three fields.
+ * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
+ * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
+ * its text: its next save then writes all three fields without taking a newer one back.
  */
 @Composable
 private fun EditableTeamCard(
@@ -366,7 +378,8 @@ private fun EditableTeamCard(
   val state by form.uiState.collectAsState()
   val failure = stringResource(R.string.team_setup_save_failed)
   LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
-  Box(modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id))) {
+  LaunchedEffect(form, team) { form.onTeamChanged(team) }
+  SavedTeamFrame(team) {
     CreateTeamContent(
         state = state,
         actions =
@@ -382,6 +395,26 @@ private fun EditableTeamCard(
         enabled = enabled,
         headerAction = deleteAction,
     )
+  }
+}
+
+/**
+ * A team the event already has, drawn by [card], then whether it waits to be synced: saved on this
+ * phone, not confirmed by the backend yet.
+ */
+@Composable
+private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
+  Column(
+      modifier = Modifier.testTag(TeamSetupScreenTestTags.savedTeam(team.id)),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    card()
+    if (team.pending) {
+      PendingSyncLabel(
+          modifier =
+              Modifier.padding(start = 4.dp).testTag(TeamSetupScreenTestTags.pendingSync(team.id))
+      )
+    }
   }
 }
 

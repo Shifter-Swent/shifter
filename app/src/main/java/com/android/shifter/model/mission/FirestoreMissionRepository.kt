@@ -82,7 +82,8 @@ class FirestoreMissionRepository(
 
   /**
    * Listens with the metadata changes, so the backend confirming missions first read from the cache
-   * is delivered even when they did not change: otherwise [Synced.fromCache] would stay true.
+   * is delivered even when they did not change: otherwise [Synced.fromCache] would stay true. The
+   * same goes for a write this phone has not had confirmed yet, which [Mission.pending] says.
    */
   override fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>> =
       missionsOf(eventId)
@@ -91,9 +92,14 @@ class FirestoreMissionRepository(
               MissionRepositoryException::Unknown,
               includeMetadataChanges = true,
           ) {
-            Synced(it.documents.map { mission -> mission.toMission() }, it.metadata.isFromCache)
+            Synced(
+                it.documents.map { mission ->
+                  mission.toMission().copy(pending = mission.metadata.hasPendingWrites())
+                },
+                it.metadata.isFromCache,
+            )
           }
-          // The other metadata changes, such as a pending write confirmed, give the same missions.
+          // The other metadata changes give the same missions.
           .distinctUntilChanged()
 
   /**

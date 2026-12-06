@@ -8,13 +8,20 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * The teams of the event, in memory: the fakes of the unit tests live in `src/test` and are out of
  * reach here. Ids are assigned in creation order, and [failure] makes every call throw.
  *
  * A deletion waits for [deletionAnswer] when one is set, then throws [deletionFailure] if set.
+ *
+ * [observeTeamsByEvent] follows the fake's own writes and [fromCache], like a Firestore listener. A
+ * creation is listed at once, then waits for [creationAnswer] when one is set before it returns, as
+ * a write the backend has not confirmed yet. A test editing [teams] directly calls [teamsChanged]
+ * for the change to reach the followers.
  */
 internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepository {
   val teams: MutableList<Team> = initialTeams.toMutableList()
@@ -22,11 +29,33 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   var beforeUpdate: suspend () -> Unit = {}
   var deletionAnswer: CompletableDeferred<Unit>? = null
   var deletionFailure: Exception? = null
+  var creationAnswer: CompletableDeferred<Unit>? = null
   private var createdCount = 0
+
+  /** Bumped by every change of [teams], so their followers read them again. */
+  private val version = MutableStateFlow(0)
+
+  private val cacheOnly = MutableStateFlow(false)
+
+  /** Whether the teams followed come from the cache, as offline. */
+  var fromCache: Boolean
+    get() = cacheOnly.value
+    set(value) {
+      cacheOnly.value = value
+    }
+
+  /** Tells the followers of the teams that [teams] was edited directly. */
+  fun teamsChanged() {
+    version.value++
+  }
 
   override suspend fun createTeam(team: Team): Team {
     failure?.let { throw it }
-    return team.copy(id = "team-${++createdCount}").also { teams += it }
+    val created = team.copy(id = "team-${++createdCount}")
+    teams += created
+    teamsChanged()
+    creationAnswer?.await()
+    return created
   }
 
   override suspend fun getTeamsByEvent(eventId: String): List<Team> {
@@ -34,10 +63,9 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     return teams.filter { it.eventId == eventId }
   }
 
-  /** Read once, as the screens using this fake only read the teams. */
-  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> = flow {
-    emit(Synced(getTeamsByEvent(eventId)))
-  }
+  override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
+      combine(version, cacheOnly) { _, cached -> Synced(getTeamsByEvent(eventId), cached) }
+          .distinctUntilChanged()
 
   override suspend fun getTeam(eventId: String, teamId: String): Team? = null
 
@@ -58,6 +86,7 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     failure?.let { throw it }
     val index = teams.indexOfFirst { it.id == teamId }
     teams[index] = teams[index].copy(name = name, description = description, icon = icon)
+    teamsChanged()
   }
 
   override suspend fun addMember(eventId: String, teamId: String, userId: String) = Unit
@@ -68,5 +97,6 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     deletionAnswer?.await()
     deletionFailure?.let { throw it }
     teams.removeAll { it.eventId == eventId && it.id == teamId }
+    teamsChanged()
   }
 }

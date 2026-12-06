@@ -41,6 +41,8 @@ data class OverviewTeam(val id: String, val name: String)
  * @property endAt when the mission ends, shown with [startAt] as its slot.
  * @property volunteersNeeded how many people the mission needs, the most that can be assigned.
  * @property assigneeIds ids of the people assigned to the mission.
+ * @property pending whether the mission was saved on this phone but not confirmed by the backend
+ *   yet, as [Mission.pending] says.
  */
 data class OverviewMission(
     val id: String,
@@ -51,6 +53,7 @@ data class OverviewMission(
     val endAt: Instant,
     val volunteersNeeded: Int = 1,
     val assigneeIds: List<String> = emptyList(),
+    val pending: Boolean = false,
 )
 
 /**
@@ -217,6 +220,7 @@ class OrganizerOverviewViewModel(
                   endAt = it.endAt,
                   volunteersNeeded = it.volunteersNeeded,
                   assigneeIds = it.assigneeIds,
+                  pending = it.pending,
               )
             }
     val assigned = overviewMissions.flatMap { it.assigneeIds }.toSet()

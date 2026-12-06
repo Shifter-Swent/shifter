@@ -10,11 +10,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -233,6 +236,119 @@ class TeamSetupScreenTest {
 
     // Coming back to the step lists what the event has instead of asking for one more team.
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
+  }
+
+  @Test
+  fun teamNotSyncedYet_saysSoUnderItsCardOnly() {
+    open(FakeTeams(listOf(team("team-1", "Logistics").copy(pending = true), team("team-2", "Bar"))))
+
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.pending_sync))
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-2"))
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun teamNotSyncedYet_onceConfirmed_losesItsLabel() {
+    val teams = FakeTeams(listOf(team("team-1", "Logistics").copy(pending = true)))
+    open(teams)
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1")).assertExists()
+
+    teams.teams[0] = teams.teams[0].copy(pending = false)
+    teams.teamsChanged()
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertExists()
+  }
+
+  @Test
+  fun emptyCache_thenTheBackendsTeams_listsThemWithoutAForm() {
+    val teams = FakeTeams()
+    teams.fromCache = true
+    open(teams)
+    // Offline over a cache that never held the teams, the form still lets the organizer add one.
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertExists()
+
+    teams.teams += team("team-1", "Logistics")
+    teams.fromCache = false
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
+  }
+
+  @Test
+  fun teamListedBeforeItsFormReportsIt_keepsTheFormUntilThen() {
+    val teams = FakeTeams()
+    val answer = CompletableDeferred<Unit>()
+    teams.creationAnswer = answer
+    open(teams)
+
+    createTeam("Logistics")
+
+    // Listed as soon as it is written, while the form still waits for the backend.
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertExists()
+
+    answer.complete(Unit)
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.ACTIVE_FORM)
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+    assertEquals(1, teams.teams.size)
+  }
+
+  @Test
+  fun editableCard_followsANewerNameFromTheBackend() {
+    val teams = FakeTeams(listOf(team("team-1", "Logistics")))
+    open(teams)
+
+    teams.teams[0] = teams.teams[0].copy(name = "Stock")
+    teams.teamsChanged()
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(CreateTeamFormTestTags.NAME_FIELD)
+          .filter(hasAnyAncestor(hasTestTag(TeamSetupScreenTestTags.savedTeam("team-1"))))
+          .fetchSemanticsNodes()
+          .any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Stock" }
+    }
+  }
+
+  @Test
+  fun savedTeamNotSyncedYet_withoutAWayToEdit_saysSo() {
+    show(
+        TeamSetupUiState(
+            isLoading = false,
+            teams = listOf(team("team-1", "Logistics").copy(pending = true)),
+        )
+    )
+
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .performScrollTo()
+        .assertIsDisplayed()
   }
 
   @Test

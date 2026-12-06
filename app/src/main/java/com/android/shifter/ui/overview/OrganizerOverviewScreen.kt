@@ -62,6 +62,7 @@ import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.OfflineNotice
+import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
@@ -108,6 +109,9 @@ object OrganizerOverviewScreenTestTags {
   fun assignedCount(missionId: String) = "OrganizerOverviewAssignedCount_$missionId"
 
   fun completed(missionId: String) = "OrganizerOverviewCompleted_$missionId"
+
+  /** "Not synced yet", under the slot of a mission the backend has not confirmed. */
+  fun pendingSync(missionId: String) = "OrganizerOverviewPendingSync_$missionId"
 
   fun assignButton(missionId: String) = "OrganizerOverviewAssignButton_$missionId"
 
@@ -646,8 +650,8 @@ private fun MissionCard(
 }
 
 /**
- * The mission's title, slot and team, and whether it is completed; its count on the right, in
- * [tone].
+ * The mission's title, slot and team, whether it is completed and whether it waits to be synced;
+ * its count on the right, in [tone].
  */
 @Composable
 private fun MissionHeading(
@@ -686,6 +690,11 @@ private fun MissionHeading(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.shifterColors.success,
             modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.completed(mission.id)),
+        )
+      }
+      if (mission.pending) {
+        PendingSyncLabel(
+            modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.pendingSync(mission.id))
         )
       }
     }

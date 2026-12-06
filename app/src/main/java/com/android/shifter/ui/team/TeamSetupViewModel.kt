@@ -12,8 +12,10 @@ import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,16 +32,35 @@ import kotlinx.coroutines.withContext
  *   listed.
  * @property teams the teams of the event, in the order the backend returns them.
  * @property deletingTeamIds the ids of the teams whose deletion is running.
+ * @property fromCache whether [teams] come from the phone's cache, the backend not having answered
+ *   yet: an empty list may then only mean that this phone never read them.
  */
 data class TeamSetupUiState(
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
     val teams: List<Team> = emptyList(),
     val deletingTeamIds: Set<String> = emptySet(),
+    val fromCache: Boolean = false,
 ) {
   /** Whether the event is known to have no team: not while a load runs, nor after one failed. */
   val isEmpty: Boolean
     get() = !isLoading && !loadFailed && teams.isEmpty()
+
+  /**
+   * Whether no team the backend confirmed is listed, so the event may have none yet: an empty list,
+   * or one holding only teams written on this phone ([Team.pending]). Not while a load runs, nor
+   * after one failed.
+   */
+  val mayHaveNoTeam: Boolean
+    get() = !isLoading && !loadFailed && teams.all { it.pending }
+
+  /**
+   * Whether [teams] tell for sure if the event had teams before this phone added any: the backend
+   * answered, or the cache holds a team it confirmed. Teams from the cache that are all
+   * [Team.pending] do not, as this phone may never have read the others.
+   */
+  val knowsIfEventHasTeams: Boolean
+    get() = !isLoading && !loadFailed && (!fromCache || !mayHaveNoTeam)
 
   /**
    * Whether the organizer can move on to the join code: the event has a team, new or older, that is
@@ -66,6 +87,9 @@ data class TeamDeleteFailure(val team: Team, val needsConnection: Boolean)
  *
  * The event itself is never loaded: the teams hang under its id, so that id is all this ViewModel
  * needs and it stays free of [com.swent.shifter.model.event.EventRepository].
+ *
+ * The teams are followed rather than read once, so a team saved on this phone but not confirmed by
+ * the backend yet ([Team.pending]) is listed at once, and shown confirmed as soon as it is.
  */
 class TeamSetupViewModel(
     private val eventId: String,
@@ -94,17 +118,49 @@ class TeamSetupViewModel(
     refresh()
   }
 
-  /** Loads the teams of the event again, e.g. after a team was created or a load failed. */
+  /** The following of the teams running, which [refresh] stops before it starts another. */
+  private var loadJob: Job? = null
+
+  /**
+   * Follows the teams of the event again, e.g. after a team was created or they could not be
+   * followed. The previous following stops first, so they are never followed twice.
+   */
   fun refresh() {
+    loadJob?.cancel()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
-    viewModelScope.launch {
+    loadJob = viewModelScope.launch { followTeams() }
+  }
+
+  /**
+   * Lists the teams each time they change. A failure before they are listed fails the load, for its
+   * Retry. A lost connection once they are listed keeps them, from the cache, and follows them
+   * again after [TEAMS_RETRY_DELAY_MILLIS], as the Overview does; any other failure fails the load,
+   * as following again would fail the same way.
+   */
+  private suspend fun followTeams() {
+    while (true) {
       try {
-        val teams = teamRepository.getTeamsByEvent(eventId).filterNot { it.id in deletedTeamIds }
-        _uiState.update { it.copy(isLoading = false, teams = teams) }
+        teamRepository.observeTeamsByEvent(eventId).collect { synced ->
+          val teams = synced.value.filterNot { it.id in deletedTeamIds }
+          _uiState.update {
+            it.copy(
+                isLoading = false,
+                loadFailed = false,
+                teams = teams,
+                fromCache = synced.fromCache,
+            )
+          }
+        }
+        return
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+      } catch (e: Exception) {
+        if (_uiState.value.isLoading || e !is TeamRepositoryException.Unavailable) {
+          _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+          return
+        }
+        _uiState.update { it.copy(fromCache = true) }
+        delay(TEAMS_RETRY_DELAY_MILLIS)
       }
     }
   }
@@ -174,6 +230,9 @@ class TeamSetupViewModel(
       CreateTeamViewModel.factory(eventId, teamRepository, team = team)
 
   companion object {
+    /** How long the step waits before following the teams again after a lost connection. */
+    const val TEAMS_RETRY_DELAY_MILLIS = 10_000L
+
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.

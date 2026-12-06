@@ -118,7 +118,11 @@ class CreateTeamViewModel(
 
   private val saveMutex = Mutex()
 
-  /** The team edited, as the backend last confirmed it, which a failed save goes back to. */
+  /**
+   * The team edited as last known, which a failed save goes back to: the last value this form
+   * saved, or the newer one [onTeamChanged] took in. Either may hold local writes the server has
+   * not confirmed yet, e.g. offline, since Firestore lists them before it confirms them.
+   */
   private var confirmed: Team? = team
 
   private val _saveFailures = Channel<Unit>(Channel.CONFLATED)
@@ -177,20 +181,42 @@ class CreateTeamViewModel(
    */
   fun saveChanges() {
     if (confirmed == null) return
-    val form = _uiState.value
-    val invalidFields = validate(form).map { it.field }.toSet()
     // Enter before navigation can clear this ViewModel. Once accepted, the write and any
     // preceding writes must finish even if its destination is removed. This never delays Back;
     // offline, pending writes can remain suspended until Firestore acknowledges them.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       withContext(NonCancellable) {
         saveMutex.withLock {
-          // Read under the lock, so each save starts from the one confirmed before it.
+          // Read under the lock, so each save starts from the one confirmed before it, and from
+          // the form as it is then: a field the organizer left alone has followed any newer value
+          // taken in by onTeamChanged while this save waited, and is not written back older.
           val previous = checkNotNull(confirmed)
+          val form = _uiState.value
+          val invalidFields = validate(form).map { it.field }.toSet()
           write(previous, mergeValidFields(previous, form, invalidFields))
         }
       }
     }
+  }
+
+  /**
+   * Takes in [team], the team edited as the backend now holds it, e.g. once it answers after the
+   * cache the form opened on, or after another organizer's save. A field still showing the value
+   * last confirmed follows it; one the organizer changed keeps their text, which the next save
+   * writes. Ignored for a new team, or another one.
+   */
+  fun onTeamChanged(team: Team) {
+    val previous = confirmed ?: return
+    if (team.id != previous.id) return
+    edit { form ->
+      form.copy(
+          name = if (form.name == previous.name) team.name else form.name,
+          icon = if (form.icon == previous.icon) team.icon else form.icon,
+          description =
+              if (form.description == previous.description) team.description else form.description,
+      )
+    }
+    confirmed = team
   }
 
   /**

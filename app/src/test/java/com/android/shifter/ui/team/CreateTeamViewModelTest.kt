@@ -665,6 +665,77 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun onTeamChanged_bringsTheNewerValuesIntoTheFieldsNotChanged() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+
+    viewModel.onTeamChanged(logistics.copy(name = "Stock", description = "Keep the stock"))
+
+    // The name being edited keeps its text; the description and icon follow the backend.
+    assertEquals("Supply", state.name)
+    assertEquals("Keep the stock", state.description)
+    assertEquals("truck", state.icon)
+  }
+
+  @Test
+  fun onTeamChanged_thenSavingTheIconOnly_keepsTheNewerName() = runTest {
+    editLogistics()
+    // Another organizer renamed the team after this form opened on its older values.
+    val renamed = logistics.copy(name = "Stock")
+    teams.teams[0] = renamed
+
+    viewModel.onTeamChanged(renamed)
+    viewModel.onIconChange("wine")
+    save()
+
+    assertEquals(listOf(renamed.copy(icon = "wine")), teams.teams)
+  }
+
+  @Test
+  fun onTeamChanged_whileASaveWaits_keepsTheNewerValueOfTheFieldsNotChanged() = runTest {
+    teams.teams += logistics
+    val release = CompletableDeferred<Unit>()
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun updateTeam(
+              eventId: String,
+              teamId: String,
+              name: String,
+              description: String,
+              icon: String,
+          ) {
+            release.await()
+            teams.updateTeam(eventId, teamId, name, description, icon)
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics)
+    viewModel.onNameChange("Supply")
+    viewModel.saveChanges()
+    runCurrent()
+    // Queued behind the rename, this save only changes the icon.
+    viewModel.onIconChange("wine")
+    viewModel.saveChanges()
+    runCurrent()
+    // Meanwhile, another organizer rewrote the description.
+    val described = logistics.copy(name = "Supply", description = "Keep the stock")
+    viewModel.onTeamChanged(described)
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf(described.copy(icon = "wine")), teams.teams)
+  }
+
+  @Test
+  fun onTeamChanged_forANewTeamOrOfAnotherTeam_changesNothing() = runTest {
+    viewModel.onTeamChanged(logistics)
+    assertEquals("", state.name)
+
+    editLogistics()
+    viewModel.onTeamChanged(logistics.copy(id = "bar", name = "Bar"))
+    assertEquals("Logistics", state.name)
+  }
+
+  @Test
   fun saveChanges_whenTheWriteIsCancelled_reportsNoFailure() = runTest {
     editLogistics()
     val failures = saveFailures()

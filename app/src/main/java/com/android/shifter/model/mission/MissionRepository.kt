@@ -39,8 +39,9 @@ interface MissionRepository {
   /**
    * Follows the missions of the event [eventId], as [getMissionsByEvent] reads them, emitting them
    * again on every change. Offline, they come from the cache, marked [Synced.fromCache], and come
-   * again once the backend confirms them, changed or not. A failure, or a malformed mission, ends
-   * the flow with a [MissionRepositoryException].
+   * again once the backend confirms them, changed or not. A mission written on this phone is
+   * [Mission.pending] until the backend confirms it, then comes again. A failure, or a malformed
+   * mission, ends the flow with a [MissionRepositoryException].
    */
   fun observeMissionsByEvent(eventId: String): Flow<Synced<List<Mission>>>
 
