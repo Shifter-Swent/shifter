@@ -626,24 +626,38 @@ service cloud.firestore {
               && data.position.longitude <= 180;
           }
 
-          // Who reads this one position: the team's members, who see their teammates, its manager
-          // and the event's organizer; and the managers of the event's other teams, for the
-          // manager's own position only, while they take part in the event, as for the admin
-          // channel.
-          // Checked on the team as it is now, so a volunteer taken out of it stops reading at
-          // once, a replaced manager's position is no longer theirs to read, and a manager who is
-          // replaced goes back among the members. The same people as canUseTeamChannel, plus
-          // those other managers, kept apart so the map and the chat can change on their own.
+          // Whether the volunteer whose position this is blocked the person reading it. Blocking
+          // someone is how a volunteer gets away from them, so a map of the team must not hand
+          // that person their every move. exists() ignores the read rule of blockedUsers, which
+          // only its owner may read, so the person blocked is never told.
+          function blockedTheReader() {
+            let reader = request.auth.uid;
+            return exists(/databases/$(database)/documents/users/$(uid)/blockedUsers/$(reader));
+          }
+
+          // Who reads this one position: the team's manager and the event's organizer, who read
+          // every position of the team; its members, who see their teammates unless the teammate
+          // blocked them; and the managers of the event's other teams, for the manager's own
+          // position only, while they take part in the event, as for the admin channel. Checked on
+          // the team as it is now, so a volunteer taken out of it stops reading at once, a
+          // replaced manager's position is no longer theirs to read, and a manager who is replaced
+          // goes back among the members. No longer the same people as canUseTeamChannel, which the
+          // chat keeps to itself.
           //
-          // One team() serves every branch, where the two functions this one replaced read it
-          // twice, which leaves three of the ten document accesses a get() may make spare.
+          // A block never hides a manager's own position, from their team or from those other
+          // managers; hiding it is left to #888 and #889.
+          //
+          // One team() serves every branch, which leaves two of the ten document accesses a get()
+          // may make spare: the event twice (duringEvent and isOrganizer), the team, the block,
+          // and the participants and the managers index, each an exists() and a get().
           function mayReadThePosition() {
             let current = team();
             let reader = request.auth.uid;
             let itsManager = current.get('managerId', null);
             return itsManager == reader
               || isOrganizer(eventId)
-              || reader in current.get('memberIds', [])
+              || (reader in current.get('memberIds', [])
+                  && (itsManager == uid || !blockedTheReader()))
               || (itsManager == uid && isParticipant(eventId) && managesATeam(eventId));
           }
 
@@ -693,7 +707,7 @@ service cloud.firestore {
           }
 
           // Its owner reads it back, even once out of the team; every other reader goes through
-          // mayReadThePosition(), one position at a time.
+          // mayReadThePosition(), one position at a time, which is where a block is refused.
           allow get: if signedIn()
             && duringEvent()
             && (request.auth.uid == uid || mayReadThePosition());
