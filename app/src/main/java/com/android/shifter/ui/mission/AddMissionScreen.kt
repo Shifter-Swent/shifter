@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,6 +80,8 @@ import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
+import com.swent.shifter.ui.map.PlaceOnMap
+import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -112,8 +113,7 @@ object AddMissionScreenTestTags {
   const val CONFLICT_ERROR = "AddMissionConflictError"
   const val ADDRESS_FIELD = "AddMissionAddressField"
   const val ADDRESS_RULE = "AddMissionAddressRule"
-  const val LATITUDE_FIELD = "AddMissionLatitudeField"
-  const val LONGITUDE_FIELD = "AddMissionLongitudeField"
+  const val LOCATION_SUMMARY = "AddMissionLocationSummary"
   const val PICK_ON_MAP_BUTTON = "AddMissionPickOnMapButton"
   const val CLEAR_LOCATION_BUTTON = "AddMissionClearLocationButton"
   const val LOCATION_PICKER_DIALOG = "AddMissionLocationPickerDialog"
@@ -175,8 +175,6 @@ fun AddMissionScreen(
               onStartTimeChange = viewModel::onStartTimeChange,
               onEndTimeChange = viewModel::onEndTimeChange,
               onAddressChange = viewModel::onAddressChange,
-              onLatitudeChange = viewModel::onLatitudeChange,
-              onLongitudeChange = viewModel::onLongitudeChange,
               onPickLocation = viewModel::onPickLocation,
               onLocationDraftChange = viewModel::onLocationDraftChange,
               onConfirmLocation = viewModel::onConfirmLocation,
@@ -202,8 +200,6 @@ data class AddMissionActions(
     val onStartTimeChange: (LocalTime) -> Unit = {},
     val onEndTimeChange: (LocalTime) -> Unit = {},
     val onAddressChange: (String) -> Unit = {},
-    val onLatitudeChange: (String) -> Unit = {},
-    val onLongitudeChange: (String) -> Unit = {},
     val onPickLocation: () -> Unit = {},
     val onLocationDraftChange: (GeoPosition) -> Unit = {},
     val onConfirmLocation: () -> Unit = {},
@@ -682,9 +678,9 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
 }
 
 /**
- * The optional place of the mission: an address, with the coordinates that put it on the map, typed
- * in or picked on a map. Leaving all three empty adds a mission with no location. The fields stay
- * next to the map, which a screen reader cannot use and which is grey offline.
+ * The optional place of the mission: an address, with its point chosen on the map, never typed as
+ * numbers (#747). Leaving both empty adds a mission with no location; once either is given, both
+ * are required, so removing the place empties the address too.
  */
 @Composable
 private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMissionActions) {
@@ -702,56 +698,29 @@ private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMis
         R.string.add_mission_address_rule,
         modifier = Modifier.testTag(AddMissionScreenTestTags.ADDRESS_RULE),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      Box(modifier = Modifier.weight(1f)) {
-        MissionTextField(
-            value = state.latitude,
-            onValueChange = actions.onLatitudeChange,
-            label = R.string.map_field_latitude,
-            error = state.errorFor(MissionFormField.LATITUDE),
-            enabled = enabled,
-            testTag = AddMissionScreenTestTags.LATITUDE_FIELD,
-        )
-      }
-      Box(modifier = Modifier.weight(1f)) {
-        MissionTextField(
-            value = state.longitude,
-            onValueChange = actions.onLongitudeChange,
-            label = R.string.map_field_longitude,
-            error = state.errorFor(MissionFormField.LONGITUDE),
-            enabled = enabled,
-            testTag = AddMissionScreenTestTags.LONGITUDE_FIELD,
-        )
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      // The map opens where the event is, which is only known once it has loaded, not while it
-      // loads nor after it failed to.
-      OutlinedButton(
-          onClick = actions.onPickLocation,
-          enabled = enabled && state.event != null,
-          shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.testTag(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON),
-      ) {
-        Icon(Icons.Outlined.Map, contentDescription = null, modifier = Modifier.size(18.dp))
-        Text(
-            text = stringResource(R.string.map_pick_on_map),
-            modifier = Modifier.padding(start = 8.dp),
-        )
-      }
-      if (state.hasLocation) {
-        TextButton(
-            onClick = actions.onClearLocation,
-            enabled = enabled,
-            modifier = Modifier.testTag(AddMissionScreenTestTags.CLEAR_LOCATION_BUTTON),
-        ) {
-          Text(stringResource(R.string.add_mission_clear_location))
-        }
-      }
-    }
+    PlaceOnMap(
+        hasPlace = state.position != null,
+        address = state.address,
+        onPick = actions.onPickLocation,
+        onRemove = actions.onClearLocation,
+        tags = PLACE_ON_MAP_TAGS,
+        // The map opens where the event is, which is only known once it has loaded, not while it
+        // loads nor after it failed to.
+        canPick = state.event != null,
+        canRemove = state.hasLocation,
+        enabled = enabled,
+    )
+    FieldError(state.errorFor(MissionFormField.POSITION))
     Hint(R.string.add_mission_location_hint)
   }
 }
+
+private val PLACE_ON_MAP_TAGS =
+    PlaceOnMapTestTags(
+        summary = AddMissionScreenTestTags.LOCATION_SUMMARY,
+        pick = AddMissionScreenTestTags.PICK_ON_MAP_BUTTON,
+        remove = AddMissionScreenTestTags.CLEAR_LOCATION_BUTTON,
+    )
 
 /** A read-only field that opens a picker when tapped. */
 @Composable
@@ -987,8 +956,7 @@ private val MissionFormError.message: Int
         MissionFormError.END_NOT_AFTER_START -> R.string.add_mission_error_end_not_after_start
         MissionFormError.OUTSIDE_EVENT -> R.string.add_mission_error_outside_event
         MissionFormError.ADDRESS_MISSING -> R.string.add_mission_error_address_missing
-        MissionFormError.LATITUDE_INVALID -> R.string.add_mission_error_latitude_invalid
-        MissionFormError.LONGITUDE_INVALID -> R.string.add_mission_error_longitude_invalid
+        MissionFormError.POSITION_MISSING -> R.string.add_mission_error_position_missing
       }
 
 @Preview(showBackground = true)

@@ -21,8 +21,6 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.map.LocationPicking
 import com.swent.shifter.ui.map.LocationPickingForm
-import com.swent.shifter.ui.map.formatCoordinate
-import com.swent.shifter.ui.map.parseCoordinate
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -82,8 +80,7 @@ enum class MissionFormField {
   DAY,
   SCHEDULE,
   ADDRESS,
-  LATITUDE,
-  LONGITUDE,
+  POSITION,
 }
 
 /**
@@ -100,8 +97,7 @@ enum class MissionFormError(val field: MissionFormField) {
   END_NOT_AFTER_START(MissionFormField.SCHEDULE),
   OUTSIDE_EVENT(MissionFormField.SCHEDULE),
   ADDRESS_MISSING(MissionFormField.ADDRESS),
-  LATITUDE_INVALID(MissionFormField.LATITUDE),
-  LONGITUDE_INVALID(MissionFormField.LONGITUDE),
+  POSITION_MISSING(MissionFormField.POSITION),
 }
 
 /**
@@ -118,9 +114,9 @@ enum class MissionFormError(val field: MissionFormField) {
  * @property assignees who may be assigned to the mission and who is picked, reloaded and cleared
  *   whenever the team changes. Never more people than [volunteersNeeded].
  * @property address the address of the optional location, as typed. The location is set as soon as
- *   one of [address], [latitude] or [longitude] is filled, and then all three are required.
- * @property latitude the latitude of the optional location, as typed.
- * @property longitude the longitude of the optional location, as typed.
+ *   [address] or [position] is, and then both are required.
+ * @property position the point of the optional location, chosen on the map, never typed as numbers
+ *   (#747).
  * @property eventPosition where the event takes place, if known: the map opens there when the
  *   mission has no point yet.
  * @property isPickingLocation whether the map to pick the location on is open.
@@ -161,8 +157,7 @@ data class AddMissionUiState(
     val startTime: LocalTime? = null,
     val endTime: LocalTime? = null,
     val address: String = "",
-    override val latitude: String = "",
-    override val longitude: String = "",
+    override val position: GeoPosition? = null,
     val eventPosition: GeoPosition? = null,
     override val isPickingLocation: Boolean = false,
     override val locationDraft: GeoPosition? = null,
@@ -210,13 +205,12 @@ data class AddMissionUiState(
 
   /** Whether the user started to give a location, which then has to be complete. */
   val hasLocation: Boolean
-    get() = address.isNotBlank() || latitude.isNotBlank() || longitude.isNotBlank()
+    get() = address.isNotBlank() || position != null
 
   override fun withPicker(isPickingLocation: Boolean, locationDraft: GeoPosition?) =
       copy(isPickingLocation = isPickingLocation, locationDraft = locationDraft)
 
-  override fun withCoordinates(latitude: String, longitude: String) =
-      copy(latitude = latitude, longitude = longitude)
+  override fun withPosition(position: GeoPosition?) = copy(position = position)
 
   companion object {
     /** A mission records a need for at least one person. */
@@ -390,7 +384,6 @@ class AddMissionViewModel(
       }
       val start = LocalDateTime.ofInstant(mission.startAt, clock.zone)
       val end = LocalDateTime.ofInstant(mission.endAt, clock.zone)
-      val location = mission.location.toFields()
       loaded.copy(
           notAllowed = !isOrganizer && teams.none { it.id == mission.teamId },
           title = mission.title,
@@ -401,9 +394,8 @@ class AddMissionViewModel(
           day = start.toLocalDate(),
           startTime = start.toLocalTime(),
           endTime = end.toLocalTime(),
-          address = location.address,
-          latitude = location.latitude,
-          longitude = location.longitude,
+          address = mission.location?.address.orEmpty(),
+          position = mission.location?.position,
           missionCompleted = isCompleted(mission.completed, mission.endAt, clock.instant()),
           // A day and two times hold a slot of less than a day, ending the same day or the next.
           slotNotEditable =
@@ -412,22 +404,6 @@ class AddMissionViewModel(
       )
     }
   }
-
-  /** The address and coordinates of a location as the form shows them, empty for none. */
-  private data class LocationFields(
-      val address: String = "",
-      val latitude: String = "",
-      val longitude: String = "",
-  )
-
-  private fun MissionLocation?.toFields(): LocationFields =
-      if (this == null) LocationFields()
-      else
-          LocationFields(
-              address = address,
-              latitude = formatCoordinate(position.latitude),
-              longitude = formatCoordinate(position.longitude),
-          )
 
   fun onTitleChange(title: String) = edit { it.copy(title = title) }
 
@@ -481,14 +457,9 @@ class AddMissionViewModel(
 
   fun onAddressChange(address: String) = edit { it.copy(address = address) }
 
-  fun onLatitudeChange(latitude: String) = edit { it.copy(latitude = latitude) }
-
-  fun onLongitudeChange(longitude: String) = edit { it.copy(longitude = longitude) }
-
   /**
-   * Opens the map on the point the coordinates give. With no complete point, e.g. a latitude typed
-   * and not the longitude yet, it opens on the event instead, and the point picked replaces both.
-   * Ignored until the event is known, as the map would not know where it takes place.
+   * Opens the map on the mission's point, or on the event when it has none yet. Ignored until the
+   * event is known, as the map would not know where it takes place.
    */
   fun onPickLocation() {
     if (_uiState.value.event == null) return
@@ -498,21 +469,17 @@ class AddMissionViewModel(
   /** Moves the point picked on the open map, without touching the form yet. */
   fun onLocationDraftChange(position: GeoPosition) = picking.moveTo(position)
 
-  /**
-   * Closes the map and fills the coordinates with the point picked. A point left where the map
-   * opened is not written again: the coordinates typed keep their precision, rather than being
-   * rounded to the decimals the map gives.
-   */
+  /** Closes the map and keeps the point picked, if any, as the mission's. */
   fun onConfirmLocation() {
     val confirm = picking.confirmed() ?: return picking.close()
     edit(confirm)
   }
 
-  /** Closes the map and leaves the coordinates as they were. */
+  /** Closes the map and leaves the point as it was. */
   fun onCancelLocationPicker() = picking.close()
 
-  /** Empties the address and the coordinates: the mission is then added with no location. */
-  fun onClearLocation() = edit { it.copy(address = "", latitude = "", longitude = "") }
+  /** Empties the address and the point: the mission is then added with no location. */
+  fun onClearLocation() = edit { it.copy(address = "", position = null) }
 
   /**
    * Validates the form and, when it is valid, creates the mission, or saves the changes of the one
@@ -586,9 +553,15 @@ class AddMissionViewModel(
             volunteersNeeded = form.volunteersNeeded,
             startAt = startAt.atZone(clock.zone).toInstant(),
             endAt = endAt.atZone(clock.zone).toInstant(),
-            // Unchanged fields keep the stored point, not its rounding to the decimals shown.
+            // A location left as it was is kept as stored, spaces around its address included, so
+            // it
+            // is not seen as a change of place that would notify the assignees.
             location =
-                if (form.locationFields() == stored.location.toFields()) stored.location
+                if (
+                    form.address == stored.location?.address.orEmpty() &&
+                        form.position == stored.location?.position
+                )
+                    stored.location
                 else form.toLocation(),
         )
     _uiState.update {
@@ -710,34 +683,18 @@ class AddMissionViewModel(
     }
   }
 
-  /** Adds the errors of the address and coordinates of [form], when it gives a location. */
+  /** Adds the errors of the address and the point of [form], when it gives a location. */
   private fun MutableSet<MissionFormError>.addLocationErrors(form: AddMissionUiState) {
     if (form.hasLocation) {
       if (form.address.isBlank()) add(MissionFormError.ADDRESS_MISSING)
-      if (parseCoordinate(form.latitude, GeoPosition.LATITUDE_RANGE) == null) {
-        add(MissionFormError.LATITUDE_INVALID)
-      }
-      if (parseCoordinate(form.longitude, GeoPosition.LONGITUDE_RANGE) == null) {
-        add(MissionFormError.LONGITUDE_INVALID)
-      }
+      if (form.position == null) add(MissionFormError.POSITION_MISSING)
     }
   }
-
-  /** The address and coordinates typed, to compare with those the form opened with. */
-  private fun AddMissionUiState.locationFields() = LocationFields(address, latitude, longitude)
 
   /** The location of a validated [AddMissionUiState], or null when none was given. */
   private fun AddMissionUiState.toLocation(): MissionLocation? =
       if (!hasLocation) null
-      else
-          MissionLocation(
-              address = address.trim(),
-              position =
-                  GeoPosition(
-                      checkNotNull(parseCoordinate(latitude, GeoPosition.LATITUDE_RANGE)),
-                      checkNotNull(parseCoordinate(longitude, GeoPosition.LONGITUDE_RANGE)),
-                  ),
-          )
+      else MissionLocation(address = address.trim(), position = checkNotNull(position))
 
   private fun EventPeriod.containsSlot(day: LocalDate, start: LocalTime, end: LocalTime): Boolean {
     val (startAt, endAt) = missionSlot(day, start, end)

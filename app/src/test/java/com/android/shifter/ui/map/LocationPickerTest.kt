@@ -25,8 +25,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.maps.android.compose.CameraPositionState
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.theme.ShifterTheme
-import java.util.Locale
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -41,10 +39,6 @@ import org.junit.runner.RunWith
 class LocationPickerTest {
 
   @get:Rule val compose = createComposeRule()
-
-  private val defaultLocale = Locale.getDefault()
-
-  @After fun restoreLocale() = Locale.setDefault(defaultLocale)
 
   /** The markers the picker last gave the map. */
   private var markers: List<MapMarker> = emptyList()
@@ -114,9 +108,7 @@ class LocationPickerTest {
     assertEquals(EPFL, chosen)
     assertEquals(listOf(SELECTION_MARKER_ID), markers.map { it.id })
     assertEquals(EPFL, markers.single().position)
-    compose
-        .onNodeWithTag(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Selected: 46.51910, 6.56680")
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
     compose.onNodeWithTag(LocationPickerTestTags.HINT).assertDoesNotExist()
   }
 
@@ -131,18 +123,14 @@ class LocationPickerTest {
 
     assertEquals(OUCHY, chosen)
     assertEquals(listOf(OUCHY), markers.map { it.position })
-    compose
-        .onNodeWithTag(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Selected: 46.50690, 6.62660")
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
   }
 
   @Test
   fun opening_withASelection_showsItAndOpensTheCameraOnIt() {
     show(initialSelection = OUCHY, initialCenter = EPFL)
 
-    compose
-        .onNodeWithTag(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Selected: 46.50690, 6.62660")
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
     assertEquals(listOf(OUCHY), markers.map { it.position })
     // The selection wins over the centre the caller suggested.
     assertEquals(OUCHY.toLatLng(), camera?.position?.target)
@@ -190,19 +178,7 @@ class LocationPickerTest {
   }
 
   @Test
-  fun selecting_onAFrenchDevice_stillWritesADecimalPoint() {
-    Locale.setDefault(Locale.FRANCE)
-    show()
-
-    compose.onNodeWithTag(TAP_OUCHY).performClick()
-
-    compose
-        .onNodeWithTag(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Selected: 46.50690, 6.62660")
-  }
-
-  @Test
-  fun tappingTheMap_beforeItLoaded_isIgnoredAndAsksForTheCoordinates() {
+  fun tappingTheMap_beforeItLoaded_isIgnoredAndSaysItIsLoading() {
     var chosen: GeoPosition? = null
     show(onSelect = { chosen = it }, map = fakeMap(loads = false))
 
@@ -215,51 +191,21 @@ class LocationPickerTest {
     compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertDoesNotExist()
     compose
         .onNodeWithTag(LocationPickerTestTags.HINT)
-        .assertTextEquals("Loading the map… If it doesn't load, enter coordinates manually.")
+        .assertTextEquals("Loading the map… Without a connection, the place can be chosen later.")
   }
 
   @Test
   fun opening_onAMapThatNeverLoaded_stillShowsTheSelectionItWasGiven() {
     show(initialSelection = OUCHY, map = fakeMap(loads = false))
 
-    // The coordinates the caller already had are not lost, only the taps are dropped.
-    compose
-        .onNodeWithTag(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Selected: 46.50690, 6.62660")
+    // The point the caller already had is not lost, only the taps are dropped.
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
     assertEquals(listOf(OUCHY), markers.map { it.position })
   }
 
-  @Test
-  fun parseCoordinate_acceptsAPointOrACommaWithinTheRange() {
-    assertEquals(46.5, parseCoordinate(" 46.5 ", -90.0..90.0))
-    assertEquals(-6.25, parseCoordinate("-6,25", -90.0..90.0))
-    assertNull(parseCoordinate("", -90.0..90.0))
-    assertNull(parseCoordinate("   ", -90.0..90.0))
-    assertNull(parseCoordinate("abc", -90.0..90.0))
-    assertNull(parseCoordinate("-90.5", -90.0..90.0))
-  }
-
-  @Test
-  fun parseCoordinate_atTheEdgesOfTheRange_acceptsThem() {
-    assertEquals(-90.0, parseCoordinate("-90", -90.0..90.0))
-    assertEquals(90.0, parseCoordinate("90", -90.0..90.0))
-    assertEquals(180.0, parseCoordinate("180", -180.0..180.0))
-  }
-
-  @Test
-  fun parseCoordinate_withAUnitOrAHemisphere_refusesIt() {
-    assertNull(parseCoordinate("46.5N", -90.0..90.0))
-    assertNull(parseCoordinate("46.5°", -90.0..90.0))
-  }
-
-  @Test
-  fun parseCoordinate_withNaNOrInfinity_refusesThem() {
-    // Java's number syntax has words for these; the range is what rejects them.
-    assertNull(parseCoordinate("NaN", -90.0..90.0))
-    assertNull(parseCoordinate("Infinity", -90.0..90.0))
-  }
-
   private companion object {
+    /** What the picker says once a point is chosen: never the point as numbers (#747). */
+    const val CHOSEN = "Place chosen. Tap elsewhere to move it."
     const val TAP_EPFL = "tapEpfl"
     const val TAP_OUCHY = "tapOuchy"
     val EPFL = GeoPosition(46.5191, 6.5668)
