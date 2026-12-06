@@ -17,7 +17,9 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -347,8 +349,8 @@ class LiveLocationRulesTest {
       assertEquals(setOf(volunteer.uid, otherVolunteer.uid), sharedUids())
     }
 
-    // A query is checked on the path, so it cannot leave out one position of the team: a member
-    // is refused it and reads one document at a time (#902).
+    // A query is checked on the path, so it can leave no position out: a member blocked by one
+    // teammate would read either every position or none.
     signIn(volunteer)
     assertDenied { liveLocations().get(Source.SERVER).await() }
   }
@@ -422,6 +424,54 @@ class LiveLocationRulesTest {
     signIn(manager)
     assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
   }
+
+  /**
+   * The read already open, which the one-shot reads cannot stand for: the listener is live and
+   * served by the server, since a position written there reaches it; no position reaches it once
+   * the block is stored; and a fresh read is then refused with `PERMISSION_DENIED`.
+   *
+   * **When** an open listener is refused is not asserted. Firestore bills a rule evaluation "any
+   * time you update the dependent documents in your rules"
+   * (https://firebase.google.com/docs/firestore/pricing), the block being one of them, so the
+   * refusal is expected without a position being written - but silence would not prove it.
+   *
+   * The block and the positions go through the admin API: signing the owner in would take this
+   * listener's own permission away and prove nothing.
+   */
+  @Test
+  fun listen_whenTheOwnerBlocksTheReader_isRefusedAndDeliversNoPosition() =
+      emulatorTest(LISTENER_TEST_TIMEOUT_MILLIS) {
+        shareTeamPositions()
+        signIn(volunteer)
+        val events = Channel<Result<Double?>>(Channel.UNLIMITED)
+        val listener =
+            locationRef(otherVolunteer).addSnapshotListener { snapshot, error ->
+              events.trySend(
+                  if (error != null) Result.failure(error)
+                  else Result.success(snapshot?.getDouble("position.latitude"))
+              )
+            }
+        try {
+          // Live and served by the server, which the cache could not have supplied.
+          moveAsAdmin(otherVolunteer, GENEVA_LATITUDE)
+          assertEquals(GENEVA_LATITUDE, events.next(LAUSANNE_LATITUDE)?.getOrThrow())
+
+          // The block alone, with nothing written to the position.
+          blockAsAdmin(blocker = otherVolunteer, blocked = volunteer)
+          val onTheBlock = events.next(GENEVA_LATITUDE)
+          assertDeniedOrSilent("the block alone", onTheBlock)
+
+          // A refused listener is closed and says nothing more, so it is waited on again only
+          // when the block alone left it open.
+          moveAsAdmin(otherVolunteer, LAUSANNE_LATITUDE)
+          if (onTheBlock == null) {
+            assertDeniedOrSilent("the position after it", events.next(GENEVA_LATITUDE))
+          }
+          assertDenied { locationRef(otherVolunteer).get(Source.SERVER).await() }
+        } finally {
+          listener.remove()
+        }
+      }
 
   @Test
   fun read_byAVolunteerTakenOutOfTheTeam_isDeniedExceptTheirOwnPosition() = emulatorTest {
@@ -675,11 +725,40 @@ class LiveLocationRulesTest {
           "measuredAt" to measuredAt,
       )
 
+  /**
+   * The next event that says something new: a refusal, or a position other than [seen]. A
+   * re-delivery of [seen] is skipped, a listener answering from the cache and then from the server,
+   * as is a snapshot with no position, which a document the cache does not hold is raised with.
+   * Null when nothing else arrives within [LISTENER_WAIT_MILLIS].
+   */
+  private suspend fun Channel<Result<Double?>>.next(seen: Double): Result<Double?>? =
+      withTimeoutOrNull(LISTENER_WAIT_MILLIS) {
+        var event = receive()
+        while (event.isSuccess && event.getOrNull().let { it == null || it == seen }) {
+          event = receive()
+        }
+        event
+      }
+
+  /** Fails unless [event] is a permission denial or nothing at all, never a position. */
+  private fun assertDeniedOrSilent(after: String, event: Result<Double?>?) =
+      assertTrue(
+          "Expected a permission denial or nothing after $after, got $event",
+          event == null || isDenial(event.exceptionOrNull()),
+      )
+
   /** Blocks [blocked] for [blocker], which signs [blocker] in. */
   private suspend fun block(blocker: Account, blocked: Account) {
     signIn(blocker)
     blockRef(blocker, blocked).set(mapOf(BLOCKED_AT to FieldValue.serverTimestamp())).await()
   }
+
+  /** Blocks [blocked] for [blocker] without touching who is signed in. */
+  private suspend fun blockAsAdmin(blocker: Account, blocked: Account) =
+      FirestoreEmulatorAdmin.writeDocument(
+          blockRef(blocker, blocked).path,
+          mapOf(BLOCKED_AT to MEASURED_AT),
+      )
 
   private fun blockRef(blocker: Account, blocked: Account): DocumentReference =
       db.collection(USERS)
@@ -687,6 +766,13 @@ class LiveLocationRulesTest {
           .collection(BLOCKED_USERS)
           .document(blocked.uid)
           .also { paths += it.path }
+
+  /** Moves [user]'s position to [latitude] in place, signing nobody in. */
+  private suspend fun moveAsAdmin(user: Account, latitude: Double) =
+      FirestoreEmulatorAdmin.writeDocument(
+          locationRef(user).path,
+          location(latitude = latitude, measuredAt = LATER_MEASURE),
+      )
 
   /** Signs [user] in and sets the consent in their own profile, the way the settings would. */
   private suspend fun setSharing(user: Account, enabled: Boolean) {
@@ -731,12 +817,12 @@ class LiveLocationRulesTest {
 
   private suspend fun assertDenied(block: suspend () -> Unit) {
     val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "Expected permission denial, got $failure",
-        failure is FirebaseFirestoreException &&
-            failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
+    assertTrue("Expected permission denial, got $failure", isDenial(failure))
   }
+
+  private fun isDenial(failure: Throwable?) =
+      failure is FirebaseFirestoreException &&
+          failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
 
   private data class Account(val uid: String, val credential: AuthCredential)
 
@@ -757,5 +843,11 @@ class LiveLocationRulesTest {
     val MEASURED_AT = Timestamp(1_762_000_000, 0)
     val EARLIER_MEASURE = Timestamp(MEASURED_AT.seconds - 600, 0)
     val LATER_MEASURE = Timestamp(MEASURED_AT.seconds + 600, 0)
+
+    /** How long a listener is given to answer a change, or to be refused one. */
+    const val LISTENER_WAIT_MILLIS = 10_000L
+
+    /** Room for two of those waits, the admin writes and a slow CI emulator. */
+    const val LISTENER_TEST_TIMEOUT_MILLIS = 60_000L
   }
 }
