@@ -597,30 +597,30 @@ class AddMissionViewModel(
         _uiState.update { it.copy(isSaving = false, savedMission = changed) }
       } catch (e: CancellationException) {
         throw e
-      } catch (e: MissionOverlapException) {
-        _uiState.update { it.copy(isSaving = false, conflict = e.toConflict()) }
-      } catch (e: VolunteersBelowAssigneesException) {
-        _uiState.update {
-          it.copy(
-              isSaving = false,
-              belowAssignees = e.assigneeCount,
-              // The need goes back up to the people assigned, the lowest it may be.
-              volunteersNeeded = maxOf(it.volunteersNeeded, e.assigneeCount),
-              assigneeCount = e.assigneeCount,
-          )
-        }
-      } catch (_: MissionRepositoryException.NotFound) {
-        _uiState.update { it.copy(isSaving = false, missionNotFound = true) }
-      } catch (_: MissionCompletedException) {
-        // Completed while the form was open: said as when it opens on a completed mission.
-        _uiState.update { it.copy(isSaving = false, missionCompleted = true) }
-      } catch (_: MissionRepositoryException.Unavailable) {
-        _uiState.update { it.copy(isSaving = false, needsConnection = true) }
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isSaving = false, saveFailed = true) }
+      } catch (e: Exception) {
+        _uiState.update { it.afterFailedEdit(e) }
       }
     }
   }
+
+  /** This state once the save of the changes failed with [e], said as the form shows it. */
+  private fun AddMissionUiState.afterFailedEdit(e: Exception): AddMissionUiState =
+      when (e) {
+        is MissionOverlapException -> copy(isSaving = false, conflict = e.toConflict())
+        is VolunteersBelowAssigneesException ->
+            copy(
+                isSaving = false,
+                belowAssignees = e.assigneeCount,
+                // The need goes back up to the people assigned, the lowest it may be.
+                volunteersNeeded = maxOf(volunteersNeeded, e.assigneeCount),
+                assigneeCount = e.assigneeCount,
+            )
+        is MissionRepositoryException.NotFound -> copy(isSaving = false, missionNotFound = true)
+        // Completed while the form was open: said as when it opens on a completed mission.
+        is MissionCompletedException -> copy(isSaving = false, missionCompleted = true)
+        is MissionRepositoryException.Unavailable -> copy(isSaving = false, needsConnection = true)
+        else -> copy(isSaving = false, saveFailed = true)
+      }
 
   private fun MissionOverlapException.toConflict() =
       MissionConflict(
