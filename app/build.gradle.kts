@@ -117,6 +117,10 @@ android {
 
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 
+  // A type passed to a route without @Keep can lose its serializer in the minified release build
+  // (#969): the CI's lint fails on it rather than only warning.
+  lint { error += "MissingKeepAnnotation" }
+
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
