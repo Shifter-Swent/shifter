@@ -510,10 +510,11 @@ class TeamChatViewModelTest {
 
     viewModel.send()
 
-    // The pending messages are matched to the listed ones by id, so each message needs its own.
+    // A message being sent is told apart by the ids listed before it, each listed message stands
+    // for one of them at most, and the list keys its rows by id: each message needs its own.
     val messages = viewModel.uiState.value.messages
     assertEquals(listOf("OK", "OK"), messages.map { it.text })
-    assertEquals(2, messages.map { it.id }.toSet().size)
+    assertEquals(chat.messages(CHANNEL).first().map { it.id }, messages.map { it.id })
   }
 
   @Test
