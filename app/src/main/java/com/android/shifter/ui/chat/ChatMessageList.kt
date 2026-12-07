@@ -189,9 +189,8 @@ private fun LatestAnnouncement(
       remember(rows, index) {
         rows.take(index.coerceAtLeast(0)).filterIsInstance<ChatRow.Day>().lastOrNull()?.day
       }
-  // Only once it has left the top of the screen: below, it would be newer than what is read.
   val scrolledAbove by
-      remember(index) { derivedStateOf { index in 0 until listState.firstVisibleItemIndex } }
+      remember(rows, index) { derivedStateOf { isScrolledAbove(rows, index, listState) } }
   // The day of the chip pinned in the list: the last one at or above the first row on screen.
   val pinnedDay by
       remember(rows) {
@@ -230,6 +229,24 @@ private fun LatestAnnouncement(
       }
     }
   }
+}
+
+/**
+ * Whether the row at [index] of [rows] is out of sight above: scrolled above the screen, or with
+ * all of it still on screen behind the chip pinned at the top of the list. Never when it is below,
+ * where it would be newer than what is read.
+ */
+private fun isScrolledAbove(rows: List<ChatRow>, index: Int, listState: LazyListState): Boolean {
+  if (index < 0) return false
+  val visible = listState.layoutInfo.visibleItemsInfo
+  val item = visible.firstOrNull { it.index == index }
+  if (item == null) return index < listState.firstVisibleItemIndex
+  // The chip pinned in the list is the only one above the row while the row is at the top.
+  val chipBottom =
+      visible
+          .firstOrNull { it.index < index && rows[it.index] is ChatRow.Day }
+          ?.let { it.offset + it.size } ?: listState.layoutInfo.viewportStartOffset
+  return item.offset + item.size <= chipBottom
 }
 
 /** The middle of the top edge, where the pinned announcement grows from. */
