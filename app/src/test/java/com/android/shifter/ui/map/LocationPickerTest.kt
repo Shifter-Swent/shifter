@@ -48,7 +48,8 @@ class LocationPickerTest {
 
   /**
    * A stand-in map that reports itself loaded when [loads], as the real one does once it has drawn,
-   * and never otherwise, as it does with no network or no Maps key.
+   * and otherwise only once its [LOAD] button is tapped, as it does with no network or no Maps key
+   * until the connection is back.
    */
   private fun fakeMap(loads: Boolean = true): PickerMap =
       { markers, onMapClick, cameraPositionState, onMapLoaded ->
@@ -59,6 +60,7 @@ class LocationPickerTest {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
           Button(onClick = { onMapClick(EPFL) }, Modifier.testTag(TAP_EPFL)) { Text("EPFL") }
           Button(onClick = { onMapClick(OUCHY) }, Modifier.testTag(TAP_OUCHY)) { Text("Ouchy") }
+          Button(onClick = onMapLoaded, Modifier.testTag(LOAD)) { Text("Load") }
         }
       }
 
@@ -198,14 +200,26 @@ class LocationPickerTest {
   fun opening_onAMapThatNeverLoaded_stillShowsTheSelectionItWasGiven() {
     show(initialSelection = OUCHY, map = fakeMap(loads = false))
 
-    // The point the caller already had is not lost, only the taps are dropped.
-    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
+    // The point the caller already had is not lost, only the taps are dropped, and it says so.
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN_LOADING)
     assertEquals(listOf(OUCHY), markers.map { it.position })
+  }
+
+  @Test
+  fun opening_withASelection_movableOnceTheMapLoads() {
+    show(initialSelection = OUCHY, map = fakeMap(loads = false))
+
+    compose.onNodeWithTag(LOAD).performClick()
+
+    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertTextEquals(CHOSEN)
   }
 
   private companion object {
     /** What the picker says once a point is chosen: never the point as numbers (#747). */
     const val CHOSEN = "Place chosen. Tap elsewhere to move it."
+    /** The same, while the map is still loading and cannot move it. */
+    const val CHOSEN_LOADING = "Place chosen. The map is loading: it can be moved once it shows."
+    const val LOAD = "load"
     const val TAP_EPFL = "tapEpfl"
     const val TAP_OUCHY = "tapOuchy"
     val EPFL = GeoPosition(46.5191, 6.5668)

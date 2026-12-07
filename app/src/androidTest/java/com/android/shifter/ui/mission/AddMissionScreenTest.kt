@@ -399,8 +399,8 @@ class AddMissionScreenTest {
     )
 
     node(AddMissionScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    node(LocationPickerTestTags.SELECTED)
-        .assertTextEquals("Place chosen. Tap elsewhere to move it.")
+    // Its end depends on whether the real map loaded, which it may not do on the test device.
+    node(LocationPickerTestTags.SELECTED).assertTextContains("Place chosen.", substring = true)
     node(AddMissionScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsEnabled().performClick()
 
     assertEquals(true, confirmed)

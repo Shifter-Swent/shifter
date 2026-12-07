@@ -567,6 +567,23 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
+    fillValidForm()
+    pick(ouchy)
+    repository.failure = IllegalStateException("offline")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // The map opens on the form's point and is confirmed as it is: nothing changed.
+    viewModel.onPickLocation()
+    viewModel.onConfirmLocation()
+
+    assertTrue(state.saveFailed)
+    assertFalse(state.isPickingLocation)
+    assertEquals(ouchy, state.position)
+  }
+
+  @Test
   fun confirmLocation_withoutAPoint_closesTheMapAndChangesNothing() {
     viewModel.onPickLocation()
 

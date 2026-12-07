@@ -143,6 +143,9 @@ internal fun LocationPicker(
       Text(
           text =
               when {
+                // Taps are ignored until the map shows, so the point cannot be moved yet.
+                selected != null && !isMapLoaded ->
+                    stringResource(R.string.map_picker_selected_loading)
                 selected != null -> stringResource(R.string.map_picker_selected)
                 isMapLoaded -> stringResource(R.string.map_picker_hint)
                 else -> stringResource(R.string.map_picker_loading)

@@ -52,12 +52,13 @@ internal class LocationPicking<S : LocationPickingForm<S>>(private val state: Mu
   }
 
   /**
-   * What confirming the map writes: the point picked, with the map closed. Null when no point was
-   * picked; the caller then just closes the map. Applied by the caller through its own edit, so the
-   * form is revalidated as for any other change.
+   * What confirming the map writes: the point picked, with the map closed. Applied by the caller
+   * through its own edit, so the form is revalidated as for any other change. Null when no point
+   * was picked, or the point picked is the form's already: the caller then just closes the map,
+   * leaving the form and its errors as they are.
    */
   fun confirmed(): ((S) -> S)? {
-    val draft = state.value.locationDraft ?: return null
+    val draft = state.value.locationDraft?.takeIf { it != state.value.position } ?: return null
     return { form ->
       form.withPosition(draft).withPicker(isPickingLocation = false, locationDraft = null)
     }

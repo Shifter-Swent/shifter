@@ -911,6 +911,24 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
+    openForm()
+    fillValidForm()
+    fillLocation("Grand Place, Lille", LILLE)
+    missions.failure = IllegalStateException("offline")
+    viewModel.save()
+    advanceUntilIdle()
+
+    // The map opens on the form's point and is confirmed as it is: nothing changed.
+    viewModel.onPickLocation()
+    viewModel.onConfirmLocation()
+
+    assertTrue(state.saveFailed)
+    assertFalse(state.isPickingLocation)
+    assertEquals(LILLE, state.position)
+  }
+
+  @Test
   fun confirmLocation_withoutAPoint_closesTheMapAndChangesNothing() = runTest {
     openForm()
     viewModel.onPickLocation()
