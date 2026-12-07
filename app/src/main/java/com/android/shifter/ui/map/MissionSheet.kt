@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,6 +59,9 @@ object MissionSheetTestTags {
   const val HANDLE = "MapMissionSheetHandle"
   const val TITLE = "MapMissionTitle"
 }
+
+/** The handle's touch target around its drawn bar, one node for a screen reader. */
+private val HANDLE_TARGET = 48.dp
 
 /** How far the sheet is pulled down before letting go closes it. */
 private val DISMISS_DISTANCE = 96.dp
@@ -148,7 +150,7 @@ private fun SwipeDownSheet(
     // A touch target around the drawn handle, which a screen reader closes the card from.
     Box(
         modifier =
-            Modifier.minimumInteractiveComponentSize()
+            Modifier.size(HANDLE_TARGET)
                 .semantics(mergeDescendants = true) {
                   contentDescription = handleDescription
                   onClick {
