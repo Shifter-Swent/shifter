@@ -17,8 +17,10 @@ import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.team.FirestoreTeamRepository
+import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -89,7 +91,7 @@ class EventSubcollectionRulesTest {
     SUBCOLLECTIONS.forEach { subcollection ->
       val document = newDocument(subcollection)
       document.set(content(subcollection, "created")).await()
-      document.update(textField(subcollection), "updated").await()
+      rename(subcollection, document, "updated")
 
       assertEquals(
           "updated",
@@ -311,6 +313,24 @@ class EventSubcollectionRulesTest {
         "missions" -> "title"
         else -> "name"
       }
+
+  /**
+   * Sets the text field of [document], in [subcollection], to [name]. A team's new name goes with
+   * its public card in the same commit, as the rules require (#474). The card copies the team's
+   * description and icon, which these tests never write, so null.
+   */
+  private suspend fun rename(subcollection: String, document: DocumentReference, name: String) {
+    val batch = db.batch().update(document, textField(subcollection), name)
+    if (subcollection == "teams") {
+      val card = collection(PublicTeamSchema.COLLECTION).document(document.id)
+      paths += card.path
+      batch.set(
+          card,
+          mapOf(TeamSchema.NAME to name, TeamSchema.DESCRIPTION to null, TeamSchema.ICON to null),
+      )
+    }
+    batch.commit().await()
+  }
 
   private fun collection(subcollection: String, eventId: String = this.eventId) =
       db.collection(EventSchema.COLLECTION).document(eventId).collection(subcollection)
