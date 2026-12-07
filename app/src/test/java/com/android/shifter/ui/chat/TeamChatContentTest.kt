@@ -416,6 +416,26 @@ class TeamChatContentTest {
   }
 
   @Test
+  fun stickyAnnouncement_fromAnEarlierDay_showsItsDay() {
+    val yesterday = ANNOUNCEMENT.copy(sentAt = AT.minusSeconds(86_400))
+    setContent(
+        TeamChatUiState(isLoading = false, messages = listOf(yesterday) + numbered(10 until 50))
+    )
+
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Alice · Yesterday, 09:30"))
+  }
+
+  @Test
+  fun stickyAnnouncement_whilePending_showsSending() {
+    val pending = ANNOUNCEMENT.copy(isMine = true, sentAt = null, isPending = true)
+    setContent(
+        TeamChatUiState(isLoading = false, messages = listOf(pending) + numbered(10 until 50))
+    )
+
+    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("You · Sending…"))
+  }
+
+  @Test
   fun stickyAnnouncement_tap_scrollsBackToItAndHides() {
     setContent(
         TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))

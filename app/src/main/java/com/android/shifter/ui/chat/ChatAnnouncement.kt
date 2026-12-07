@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.LocalDate
 import java.time.ZoneId
 
 private val CardShape = RoundedCornerShape(18.dp)
@@ -122,19 +123,24 @@ private fun authorOf(message: ChatMessageItem): String =
 
 /**
  * The latest announcement as a card across the top of the messages, while it is scrolled out of
- * view: the megaphone, its author and time above its text cut to one line, and an arrow up. A tap
+ * view: the megaphone, its author and status above its text cut to one line, and an arrow up. A tap
  * on the card runs [onClick], which scrolls back to it. Read as one button by TalkBack:
- * "Announcement", the author, time and text, then where it leads.
+ * "Announcement", the author, status and text, then where it leads.
+ *
+ * @param day the day of its chip in the list, named before the time when it is not [today], since
+ *   the chip under the card is the one of the messages on screen.
  */
 @Composable
 internal fun StickyAnnouncement(
     message: ChatMessageItem,
     zone: ZoneId,
+    day: LocalDate,
+    today: LocalDate,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
   val colors = MaterialTheme.shifterColors
-  val time = message.sentAt?.formatTime(zone)
+  val status = stickyStatus(message, zone, day, today)
   Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -164,7 +170,7 @@ internal fun StickyAnnouncement(
         modifier = Modifier.weight(1f),
     ) {
       Text(
-          authorOf(message) + time?.let { " · $it" }.orEmpty(),
+          authorOf(message) + status?.let { " · $it" }.orEmpty(),
           color = colors.announcement,
           style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
@@ -189,5 +195,24 @@ internal fun StickyAnnouncement(
                 .background(colors.announcement.copy(alpha = 0.15f), CircleShape)
                 .padding(8.dp),
     )
+  }
+}
+
+/**
+ * The status of [message] on the pinned card: "Sending…" while it is being sent, as on its card in
+ * the list, else its time, after its [day] when that is not [today].
+ */
+@Composable
+private fun stickyStatus(
+    message: ChatMessageItem,
+    zone: ZoneId,
+    day: LocalDate,
+    today: LocalDate,
+): String? {
+  val time = message.sentAt?.formatTime(zone)
+  return when {
+    message.isPending -> stringResource(R.string.chat_sending)
+    time == null || day == today -> time
+    else -> stringResource(R.string.chat_day_at_time, dayLabel(day, today), time)
   }
 }

@@ -184,6 +184,11 @@ private fun LatestAnnouncement(
 ) {
   val index =
       remember(rows) { rows.indexOfLast { it is ChatRow.Message && it.message.isAnnouncement } }
+  // The day of its chip, which the card shows when it is not today.
+  val day =
+      remember(rows, index) {
+        rows.take(index.coerceAtLeast(0)).filterIsInstance<ChatRow.Day>().lastOrNull()?.day
+      }
   // Only once it has left the top of the screen: below, it would be newer than what is read.
   val scrolledAbove by
       remember(index) { derivedStateOf { index in 0 until listState.firstVisibleItemIndex } }
@@ -214,7 +219,7 @@ private fun LatestAnnouncement(
     val announcement =
         (rows.getOrNull(index) as? ChatRow.Message)?.message ?: return@AnimatedVisibility
     Column {
-      StickyAnnouncement(announcement, zone) {
+      StickyAnnouncement(announcement, zone, day ?: today, today) {
         // To the row above it, a chip or a message (the first row is always a chip), so the
         // announcement shows under the chip of its day, not behind it.
         scope.launch { listState.animateScrollToItem(index - 1) }
@@ -246,18 +251,12 @@ private fun DayChip(
     modifier: Modifier = Modifier,
     labelModifier: Modifier = Modifier.semantics { heading() }.testTag(TeamChatTestTags.day(day)),
 ) {
-  val label =
-      when (day) {
-        today -> stringResource(R.string.chat_today)
-        today.minusDays(1) -> stringResource(R.string.chat_yesterday)
-        else -> day.formatDay(withYear = day.year != today.year)
-      }
   Box(
       modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
       contentAlignment = Alignment.Center,
   ) {
     Text(
-        label,
+        dayLabel(day, today),
         color = MaterialTheme.shifterColors.mutedText,
         style = MaterialTheme.typography.labelSmall,
         modifier =
@@ -267,3 +266,15 @@ private fun DayChip(
     )
   }
 }
+
+/**
+ * The name of [day] seen on [today]: "Today", "Yesterday", or the date, with its year if not this
+ * one.
+ */
+@Composable
+internal fun dayLabel(day: LocalDate, today: LocalDate): String =
+    when (day) {
+      today -> stringResource(R.string.chat_today)
+      today.minusDays(1) -> stringResource(R.string.chat_yesterday)
+      else -> day.formatDay(withYear = day.year != today.year)
+    }
