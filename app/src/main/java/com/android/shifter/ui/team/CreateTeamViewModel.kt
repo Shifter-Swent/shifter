@@ -14,12 +14,9 @@ import java.time.Clock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -99,12 +96,16 @@ data class CreateTeamUiState(
  *
  * @param clock source of the current time, used to stamp [Team.createdAt]. Inject a fixed clock in
  *   tests.
+ * @param onSaveFailed called once per failed save of the team edited, with the team kept. It
+ *   outlives the card the form is shown in, so a refusal that arrives once the edit is closed is
+ *   still reported.
  */
 class CreateTeamViewModel(
     private val eventId: String,
     private val teamRepository: TeamRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
     team: Team? = null,
+    private val onSaveFailed: (Team) -> Unit,
 ) : ViewModel() {
 
   private val _uiState =
@@ -119,19 +120,12 @@ class CreateTeamViewModel(
   private val saveMutex = Mutex()
 
   /**
-   * The team edited as last known, which a failed save goes back to: the last value this form
-   * saved, or the newer one [onTeamChanged] took in. Either may hold local writes the server has
-   * not confirmed yet, e.g. offline, since Firestore lists them before it confirms them.
+   * The team edited as last known, which each save starts from: the last value this form saved, the
+   * newer one [onTeamChanged] took in, or the one kept when a save was refused. Any may hold local
+   * writes the server has not confirmed yet, e.g. offline, since Firestore lists them before it
+   * confirms them.
    */
   private var confirmed: Team? = team
-
-  private val _saveFailures = Channel<Unit>(Channel.CONFLATED)
-
-  /**
-   * One element per failed save of the team edited, for the screen to report once. An event rather
-   * than a flag of [uiState], so typing on does not take the report away.
-   */
-  val saveFailures: Flow<Unit> = _saveFailures.receiveAsFlow()
 
   fun onNameChange(name: String) = edit { it.copy(name = name) }
 
@@ -177,7 +171,7 @@ class CreateTeamViewModel(
   /**
    * Saves valid fields independently, keeping the confirmed value of any invalid field. Snapshots
    * are processed in order, so a slow or failed write cannot overwrite a newer confirmed save. Does
-   * nothing for a new team; failures are reported once through [saveFailures].
+   * nothing for a new team; failures are reported once through [onSaveFailed].
    */
   fun saveChanges() {
     if (confirmed == null) return
@@ -240,8 +234,26 @@ class CreateTeamViewModel(
       )
 
   /**
+   * [form] with each field the refused write [next] changed from [previous] back to [previous],
+   * while it still shows the refused value. A field changed again since keeps its text, which the
+   * next save sends.
+   */
+  private fun takeBackRefused(form: CreateTeamUiState, previous: Team, next: Team) =
+      form.copy(
+          name = refusedOr(form.name, previous.name, next.name),
+          icon = form.icon?.let { refusedOr(it, previous.icon, next.icon) },
+          description = refusedOr(form.description, previous.description, next.description),
+      )
+
+  /** [previous] when [shown] is the value [refused] the write changed it to, else [shown]. */
+  private fun refusedOr(shown: String, previous: String, refused: String) =
+      if (refused != previous && shown.trim() == refused) previous else shown
+
+  /**
    * Writes [next] when it differs from [previous] and makes it the confirmed team. A failed write
-   * keeps [previous] and is reported through [saveFailures].
+   * keeps [previous], which a field still showing the refused value goes back to, and is reported
+   * through [onSaveFailed]. A write fails only once refused, as one made offline waits instead:
+   * sending the same value again would be refused too, and the card already shows [previous].
    */
   private suspend fun write(previous: Team, next: Team) {
     if (next == previous) return
@@ -251,7 +263,10 @@ class CreateTeamViewModel(
     } catch (e: CancellationException) {
       throw e
     } catch (_: Exception) {
-      _saveFailures.trySend(Unit)
+      // Unless a newer value came in meanwhile, e.g. the rollback of this very write.
+      if (confirmed == next) confirmed = previous
+      edit { form -> takeBackRefused(form, previous, next) }
+      onSaveFailed(previous)
     }
   }
 
@@ -300,8 +315,9 @@ class CreateTeamViewModel(
         teamRepository: TeamRepository,
         clock: Clock = Clock.systemDefaultZone(),
         team: Team? = null,
+        onSaveFailed: (Team) -> Unit,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateTeamViewModel(eventId, teamRepository, clock, team) }
+      initializer { CreateTeamViewModel(eventId, teamRepository, clock, team, onSaveFailed) }
     }
   }
 }

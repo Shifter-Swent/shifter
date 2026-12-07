@@ -15,11 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -35,6 +32,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateTeamViewModelTest {
+
+  /** Every failed save reported by the ViewModel edited, as the screen is told of them. */
+  private val failures = mutableListOf<Unit>()
 
   private val dispatcher = StandardTestDispatcher()
   private val zone = ZoneId.of("Europe/Zurich")
@@ -55,7 +55,7 @@ class CreateTeamViewModelTest {
   fun setUp() {
     Dispatchers.setMain(dispatcher)
     teams = FakeTeamRepository()
-    viewModel = CreateTeamViewModel(eventId, teams, clock)
+    viewModel = CreateTeamViewModel(eventId, teams, clock, onSaveFailed = {})
   }
 
   @After
@@ -409,7 +409,7 @@ class CreateTeamViewModelTest {
   @Test
   fun factory_createsAViewModelForTheEventWithTheSuppliedDependencies() = runTest {
     viewModel =
-        CreateTeamViewModel.factory(eventId, teams, clock)
+        CreateTeamViewModel.factory(eventId, teams, clock, onSaveFailed = {})
             .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
 
     fillValidForm()
@@ -437,22 +437,13 @@ class CreateTeamViewModelTest {
   /** Edits [logistics], which the backend already holds. */
   private fun editLogistics() {
     teams.teams += logistics
-    viewModel = CreateTeamViewModel(eventId, teams, clock, logistics)
+    viewModel = CreateTeamViewModel(eventId, teams, clock, logistics) { failures += Unit }
   }
 
   /** Saves and lets the write complete. */
   private fun TestScope.save() {
     viewModel.saveChanges()
     advanceUntilIdle()
-  }
-
-  /** Every failed save reported from now on, as the screen collects them. */
-  private fun TestScope.saveFailures(): List<Unit> {
-    val failures = mutableListOf<Unit>()
-    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-      viewModel.saveFailures.toList(failures)
-    }
-    return failures
   }
 
   @Test
@@ -509,7 +500,7 @@ class CreateTeamViewModelTest {
             teams.updateTeam(eventId, teamId, name, description, icon)
           }
         }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics)
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
     val store = ViewModelStore()
     store.put("editor", viewModel)
     viewModel.onNameChange("Supply")
@@ -564,8 +555,7 @@ class CreateTeamViewModelTest {
             teams.updateTeam(eventId, teamId, name, description, icon)
           }
         }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics)
-    val failures = saveFailures()
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
     viewModel.onNameChange("Supply")
     viewModel.saveChanges()
     runCurrent()
@@ -580,11 +570,10 @@ class CreateTeamViewModelTest {
     advanceUntilIdle()
     assertEquals(listOf("Supply", "Bar"), started)
     assertEquals(if (secondFails) "Supply" else "Bar", teams.teams.single().name)
-    assertEquals(if (firstFails || secondFails) listOf(Unit) else emptyList<Unit>(), failures)
-    if (secondFails) {
-      save()
-      assertEquals("Bar", teams.teams.single().name)
-    }
+    // One report per failed write.
+    assertEquals(listOf(firstFails, secondFails).count { it }, failures.size)
+    // A refused name goes back to the one kept, which the backend holds.
+    assertEquals(if (secondFails) "Supply" else "Bar", state.name)
     // A return to an older value must be written, rather than skipped after late confirmation.
     viewModel.onNameChange("Logistics")
     save()
@@ -608,8 +597,6 @@ class CreateTeamViewModelTest {
   fun saveChanges_writesTheTrimmedFieldsAndKeepsTheRest() = runTest {
     editLogistics()
 
-    val failures = saveFailures()
-
     viewModel.onNameChange("  Supply ")
     viewModel.onIconChange("wine")
     save()
@@ -624,7 +611,6 @@ class CreateTeamViewModelTest {
   @Test
   fun saveChanges_withNothingChanged_writesNothing() = runTest {
     editLogistics()
-    val failures = saveFailures()
     teams.failure = IllegalStateException("must not be called")
 
     viewModel.onNameChange("Logistics ")
@@ -647,9 +633,104 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun saveChanges_thatFails_bringsTheFieldsNotChangedSinceBackToTheTeamKept() = runTest {
+    editLogistics()
+    teams.failure = IllegalStateException("denied")
+
+    viewModel.onNameChange("Supply")
+    viewModel.onIconChange("wine")
+    viewModel.onDescriptionChange("Bring the water")
+    save()
+
+    assertEquals(listOf(Unit), failures)
+    assertEquals("Logistics", state.name)
+    assertEquals("truck", state.icon)
+    assertEquals("Move the equipment around the site", state.description)
+  }
+
+  @Test
+  fun saveChanges_thatFails_leavesTheFieldsItDidNotChange() = runTest {
+    editLogistics()
+    teams.failure = IllegalStateException("denied")
+    viewModel.onDescriptionChange("Bring the water")
+    // The name is being typed on, its trailing space not saved.
+    viewModel.onNameChange("Logistics ")
+
+    save()
+
+    assertEquals("Logistics ", state.name)
+  }
+
+  @Test
+  fun saveChanges_sameValueQueuedBehindARefusal_isNotSentAgain() = runTest {
+    teams.teams += logistics
+    val release = CompletableDeferred<Unit>()
+    val sent = mutableListOf<String>()
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun updateTeam(
+              eventId: String,
+              teamId: String,
+              name: String,
+              description: String,
+              icon: String,
+          ) {
+            sent += name
+            release.await()
+            error("denied")
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
+    viewModel.onNameChange("Supply")
+    viewModel.saveChanges()
+    runCurrent()
+    viewModel.saveChanges()
+    runCurrent()
+
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    // The refusal took the name back, so the queued save had nothing left to send.
+    assertEquals(listOf("Supply"), sent)
+    assertEquals(listOf(Unit), failures)
+    assertEquals("Logistics", state.name)
+  }
+
+  @Test
+  fun saveChanges_refusedAfterItsOwnValueCameIn_followsTheBackendAfterwards() = runTest {
+    teams.teams += logistics
+    val release = CompletableDeferred<Unit>()
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun updateTeam(
+              eventId: String,
+              teamId: String,
+              name: String,
+              description: String,
+              icon: String,
+          ) {
+            release.await()
+            error("denied")
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
+    viewModel.onNameChange("Supply")
+    viewModel.saveChanges()
+    runCurrent()
+    // Firestore lists the write before the server refuses it.
+    viewModel.onTeamChanged(logistics.copy(name = "Supply"))
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    // Meanwhile, another organizer renamed the team: the field, back to the team kept, follows.
+    viewModel.onTeamChanged(logistics.copy(name = "Stock"))
+
+    assertEquals("Stock", state.name)
+  }
+
+  @Test
   fun saveChanges_thatFails_isReportedThenTriedAgain() = runTest {
     editLogistics()
-    val failures = saveFailures()
     teams.failure = IllegalStateException("denied")
 
     viewModel.onDescriptionChange("Bring the water")
@@ -708,7 +789,7 @@ class CreateTeamViewModelTest {
             teams.updateTeam(eventId, teamId, name, description, icon)
           }
         }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics)
+    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
     viewModel.onNameChange("Supply")
     viewModel.saveChanges()
     runCurrent()
@@ -738,7 +819,6 @@ class CreateTeamViewModelTest {
   @Test
   fun saveChanges_whenTheWriteIsCancelled_reportsNoFailure() = runTest {
     editLogistics()
-    val failures = saveFailures()
     teams.failure = CancellationException("cancelled")
 
     viewModel.onNameChange("Supply")

@@ -426,6 +426,55 @@ class TeamSetupViewModelTest {
   }
 
   @Test
+  fun saveOfATeamEdited_onFailure_isReportedByTheStepItself() = runTest {
+    val logistics = team("logistics", "Logistics")
+    teams.teams += logistics
+    open()
+    val failures = mutableListOf<Team>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.saveFailures.toList(failures)
+    }
+    val form =
+        viewModel
+            .editTeamFactory(logistics)
+            .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
+
+    teams.failure = IllegalStateException("denied")
+    form.onNameChange("Supply")
+    form.saveChanges()
+    advanceUntilIdle()
+
+    // Reported with the team as kept, whose name the report gives.
+    assertEquals(listOf(logistics), failures)
+  }
+
+  @Test
+  fun saveOfSeveralTeams_failingWhileNoneIsShown_areAllReported() = runTest {
+    val logistics = team("logistics", "Logistics")
+    val bar = team("bar", "Bar")
+    teams.teams += listOf(logistics, bar)
+    open()
+    teams.failure = IllegalStateException("denied")
+    // Both fail while the screen is busy showing an earlier report.
+    for (team in listOf(logistics, bar)) {
+      val form =
+          viewModel
+              .editTeamFactory(team)
+              .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
+      form.onNameChange("Supply")
+      form.saveChanges()
+      advanceUntilIdle()
+    }
+
+    val failures = mutableListOf<Team>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.saveFailures.toList(failures)
+    }
+
+    assertEquals(listOf(logistics, bar), failures)
+  }
+
+  @Test
   fun deleteTeam_onFailure_keepsTheTeamAndReportsIt() = runTest {
     teams.teams += team("logistics", "Logistics")
     open()

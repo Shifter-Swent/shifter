@@ -6,7 +6,6 @@ package com.swent.shifter.ui.team
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -33,21 +28,22 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +55,7 @@ import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.shifterColors
+import kotlinx.coroutines.launch
 
 /** Tags of the team setup step: its states, the teams it lists and the two actions under them. */
 object TeamSetupScreenTestTags {
@@ -72,10 +69,6 @@ object TeamSetupScreenTestTags {
   const val PROCEED_BUTTON = "TeamSetupProceedButton"
 
   fun savedTeam(teamId: String) = "TeamSetupSavedTeam_$teamId"
-
-  fun deleteButton(teamId: String) = "TeamSetupDeleteTeam_$teamId"
-
-  fun deletingIndicator(teamId: String) = "TeamSetupDeletingTeam_$teamId"
 
   /** "Not synced yet", under a team the backend has not confirmed. */
   fun pendingSync(teamId: String) = "TeamSetupPendingSync_$teamId"
@@ -140,6 +133,12 @@ fun TeamSetupScreen(
   LaunchedEffect(state.knowsIfEventHasTeams) {
     if (formShown == null && state.knowsIfEventHasTeams) formShown = state.isEmpty
   }
+  // The one team being edited, if any.
+  var editingTeamId by rememberSaveable { mutableStateOf<String?>(null) }
+  // A team gone from the list, e.g. deleted from another phone, is no longer being edited.
+  LaunchedEffect(state.teams, state.isLoading) {
+    if (!state.isLoading && state.teams.none { it.id == editingTeamId }) editingTeamId = null
+  }
   val snackbarHostState = remember { SnackbarHostState() }
   val focusManager = LocalFocusManager.current
   // Submit the focused field while its ViewModel is still alive, before removing the entry.
@@ -147,10 +146,21 @@ fun TeamSetupScreen(
     focusManager.clearFocus(force = true)
     navigate()
   }
+  // Around the team being edited, which a tap on misses to leave its edit.
+  val editArea = remember { TapOutsideArea() }
   BackHandler { leave(onBack) }
   val deleteFailed = stringResource(R.string.team_setup_delete_failed)
   val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
+  val resources = LocalResources.current
+  val scope = rememberCoroutineScope()
   val retry = stringResource(R.string.team_setup_retry)
+  LaunchedEffect(viewModel) {
+    viewModel.saveFailures.collect { team ->
+      snackbarHostState.showSnackbar(
+          resources.getString(R.string.team_setup_save_failed, team.name)
+      )
+    }
+  }
   LaunchedEffect(viewModel) {
     viewModel.deleteFailures.collect { failure ->
       val result =
@@ -163,42 +173,54 @@ fun TeamSetupScreen(
     }
   }
 
-  TeamSetupContent(
-      state = state,
-      mode = mode,
-      snackbarHostState = snackbarHostState,
-      teamCard = { team, enabled, deleteAction ->
-        EditableTeamCard(
-            team = team,
-            factory = remember(team.id) { viewModel.editTeamFactory(team) },
-            snackbarHostState = snackbarHostState,
-            enabled = enabled,
-            deleteAction = deleteAction,
-        )
-      },
-      onDeleteTeam = viewModel::deleteTeam,
-      onBack = { leave(onBack) },
-      onProceed = { leave(onProceed) },
-      onRetry = viewModel::refresh,
-      onAddAnotherTeam = { formShown = true },
-      form =
-          if (formShown ?: state.mayHaveNoTeam) {
-            {
-              NewTeamForm(
-                  factory = newTeamFactory,
-                  formKey = formKey,
-                  onTeamCreated = { team ->
-                    viewModel.onTeamCreated(team)
-                    formKey++
-                    formShown = false
-                  },
-                  onCancel = { formShown = false },
-              )
-            }
-          } else {
-            null
-          },
-  )
+  Box(Modifier.fillMaxSize().onTapOutside(editArea)) {
+    TeamSetupContent(
+        state = state,
+        mode = mode,
+        snackbarHostState = snackbarHostState,
+        editingTeamId = editingTeamId,
+        onEditTeam = { team -> editingTeamId = team.id },
+        onLeaveEdit = { editArea.onTapOutside() },
+        editCard = { team, enabled ->
+          EditableTeamCard(
+              team = team,
+              factory = remember(team.id) { viewModel.editTeamFactory(team) },
+              enabled = enabled,
+              area = editArea,
+              // The card saved its fields first.
+              onFinish = { editingTeamId = null },
+          )
+        },
+        onDeleteTeam = viewModel::deleteTeam,
+        onBack = { leave(onBack) },
+        onProceed = { leave(onProceed) },
+        onRetry = viewModel::refresh,
+        onAddAnotherTeam = { formShown = true },
+        form =
+            if (formShown ?: state.mayHaveNoTeam) {
+              {
+                NewTeamForm(
+                    factory = newTeamFactory,
+                    formKey = formKey,
+                    onTeamCreated = { team ->
+                      viewModel.onTeamCreated(team)
+                      formKey++
+                      formShown = false
+                      // The form goes away, so the organizer is told what became of it.
+                      scope.launch {
+                        snackbarHostState.showSnackbar(
+                            resources.getString(R.string.team_setup_created, team.name)
+                        )
+                      }
+                    },
+                    onCancel = { formShown = false },
+                )
+              }
+            } else {
+              null
+            },
+    )
+  }
 }
 
 /**
@@ -206,9 +228,14 @@ fun TeamSetupScreen(
  *
  * @param form the creation form to show under the teams, or null while none is open. A slot, so
  *   this stays free of the [CreateTeamViewModel] one needs.
- * @param teamCard draws one of the teams with its delete button, deleteAction. Its fields are
- *   read-only by default and editable in [TeamSetupScreen]; enabled is false while its deletion
- *   runs.
+ * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
+ *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
+ *   being edited.
+ * @param onLeaveEdit tries to end the edit, as a tap around it does, for a click on another team's
+ *   menu that no touch came with, e.g. from TalkBack.
+ * @param editCard draws the team being edited. A slot, like [form], so this stays free of the
+ *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
+ *   from its Snackbar.
  * @param onDeleteTeam called once the organizer has confirmed the deletion of a team.
  */
 @Composable
@@ -216,12 +243,10 @@ fun TeamSetupContent(
     state: TeamSetupUiState,
     mode: TeamSetupMode = TeamSetupMode.CREATION,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    teamCard:
-        @Composable
-        (team: Team, enabled: Boolean, deleteAction: @Composable () -> Unit) -> Unit =
-        { team, _, deleteAction ->
-          SavedTeamCard(team, deleteAction)
-        },
+    editingTeamId: String?,
+    onEditTeam: (Team) -> Unit,
+    onLeaveEdit: () -> Unit,
+    editCard: @Composable (team: Team, enabled: Boolean) -> Unit,
     onDeleteTeam: (Team) -> Unit = {},
     onBack: () -> Unit,
     onProceed: () -> Unit,
@@ -238,7 +263,6 @@ fun TeamSetupContent(
   LaunchedEffect(state.teams, state.isLoading) {
     if (!state.isLoading && state.teams.none { it.id == teamToDelete }) teamToDelete = null
   }
-  val focusManager = LocalFocusManager.current
   Scaffold(
       snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
@@ -280,16 +304,17 @@ fun TeamSetupContent(
           state.teams.forEach { team ->
             key(team.id) {
               val deleting = team.id in state.deletingTeamIds
-              teamCard(team, !deleting) {
-                DeleteTeamAction(
-                    team = team,
-                    deleting = deleting,
-                    onClick = {
-                      // Saves the field being edited before the dialog takes over.
-                      focusManager.clearFocus(force = true)
-                      teamToDelete = team.id
-                    },
-                )
+              SavedTeamFrame(team) {
+                if (team.id == editingTeamId) editCard(team, !deleting)
+                else
+                    TeamCard(
+                        team = team,
+                        canOpenMenu = editingTeamId == null,
+                        onLeaveEdit = onLeaveEdit,
+                        deleting = deleting,
+                        onEdit = { onEditTeam(team) },
+                        onDelete = { teamToDelete = team.id },
+                    )
               }
             }
           }
@@ -336,66 +361,59 @@ private fun SectionHeading() {
 }
 
 /**
- * A team the event already has, in the very card the form draws, with its fields read-only and its
- * [deleteAction]: what [TeamSetupContent] shows when it is not given a way to edit the teams.
- */
-@Composable
-private fun SavedTeamCard(team: Team, deleteAction: @Composable () -> Unit) {
-  SavedTeamFrame(team) {
-    CreateTeamContent(
-        state =
-            CreateTeamUiState(
-                name = team.name,
-                icon = team.icon,
-                description = team.description,
-                createdTeam = team,
-            ),
-        actions = CreateTeamActions(),
-        headerAction = deleteAction,
-    )
-  }
-}
-
-/**
- * A team the event already has, editable in place over a [CreateTeamViewModel] of its own (#226). A
- * field is saved when it loses the focus, which leaving the screen also does, and the icon as soon
- * as it is picked; a failed save is reported in a Snackbar.
+ * The [team], edited in place over the [CreateTeamViewModel] it keeps for as long as the step is
+ * open (#226): every edit of a team goes through the same one, so its saves are written in the
+ * order they were asked for. A field is saved when it loses the focus, which leaving the edit or
+ * the screen also does, and the icon as soon as it is picked; a failed save is reported by the
+ * screen, even once the edit is closed.
  *
  * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
  * its text: its next save then writes all three fields without taking a newer one back.
+ *
+ * @param area where the card is laid out, a tap around which saves its fields and closes the
+ *   keyboard, as Back does.
+ * @param onFinish leaves the edit, on that tap or on Back, once every field is valid: an invalid
+ *   one is never saved, so leaving would drop it without a word. It stays shown with its error
+ *   instead.
  */
 @Composable
 private fun EditableTeamCard(
     team: Team,
     factory: ViewModelProvider.Factory,
-    snackbarHostState: SnackbarHostState,
     enabled: Boolean,
-    deleteAction: @Composable () -> Unit,
+    area: TapOutsideArea,
+    onFinish: () -> Unit,
 ) {
   val form: CreateTeamViewModel =
       viewModel(key = "$EDIT_TEAM_FORM_KEY${team.id}", factory = factory)
   val state by form.uiState.collectAsState()
-  val failure = stringResource(R.string.team_setup_save_failed)
-  LaunchedEffect(form) { form.saveFailures.collect { snackbarHostState.showSnackbar(failure) } }
+  val canFinish = state.errors.isEmpty()
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
-  SavedTeamFrame(team) {
-    CreateTeamContent(
-        state = state,
-        actions =
-            CreateTeamActions(
-                onNameChange = form::onNameChange,
-                onIconChange = {
-                  form.onIconChange(it)
-                  form.saveChanges()
-                },
-                onDescriptionChange = form::onDescriptionChange,
-                onFieldDone = form::saveChanges,
-            ),
-        enabled = enabled,
-        headerAction = deleteAction,
-    )
+  val focusManager = LocalFocusManager.current
+  // Saves the field being edited, whose error then shows if it is invalid, and closes the keyboard.
+  val tryFinish = {
+    focusManager.clearFocus(force = true)
+    if (canFinish) onFinish()
   }
+  SideEffect { area.onTapOutside = tryFinish }
+  // Registered after the screen's, so Back leaves the edit first.
+  BackHandler(onBack = tryFinish)
+  CreateTeamContent(
+      state = state,
+      actions =
+          CreateTeamActions(
+              onNameChange = form::onNameChange,
+              onIconChange = {
+                form.onIconChange(it)
+                form.saveChanges()
+              },
+              onDescriptionChange = form::onDescriptionChange,
+              onFieldDone = form::saveChanges,
+          ),
+      enabled = enabled,
+      modifier = Modifier.tapOutsideArea(area),
+  )
 }
 
 /**
@@ -436,41 +454,6 @@ private fun NewTeamForm(
       onTeamCreated = onTeamCreated,
       onCancel = onCancel,
   )
-}
-
-/**
- * The red bin in the top right corner of a saved team's card, which asks to delete it, or a spinner
- * in its place while the deletion runs. Both fill the corner the card gives them, which stops above
- * the name field.
- */
-@Composable
-private fun DeleteTeamAction(team: Team, deleting: Boolean, onClick: () -> Unit) {
-  Box(
-      contentAlignment = Alignment.Center,
-      modifier =
-          Modifier.fillMaxSize()
-              .then(
-                  if (deleting) Modifier
-                  else
-                      Modifier.clip(MaterialTheme.shapes.small)
-                          .clickable(role = Role.Button, onClick = onClick)
-                          .testTag(TeamSetupScreenTestTags.deleteButton(team.id))
-              ),
-  ) {
-    if (deleting) {
-      CircularProgressIndicator(
-          strokeWidth = 2.dp,
-          modifier =
-              Modifier.size(24.dp).testTag(TeamSetupScreenTestTags.deletingIndicator(team.id)),
-      )
-    } else {
-      Icon(
-          imageVector = Icons.Outlined.Delete,
-          contentDescription = stringResource(R.string.team_setup_delete, team.name),
-          tint = MaterialTheme.colorScheme.error,
-      )
-    }
-  }
 }
 
 /** Why the teams could not be loaded, and the way to ask for them again. */

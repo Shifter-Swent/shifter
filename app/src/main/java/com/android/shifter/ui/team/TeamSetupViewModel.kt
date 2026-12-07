@@ -110,9 +110,18 @@ class TeamSetupViewModel(
   /**
    * One element per failed deletion, with the team that was kept, for the screen to report once and
    * offer to try again. An event rather than a flag of [uiState], like the failed saves of
-   * [CreateTeamViewModel].
+   * [CreateTeamViewModel] reported through [saveFailures].
    */
   val deleteFailures: Flow<TeamDeleteFailure> = _deleteFailures.receiveAsFlow()
+
+  private val _saveFailures = Channel<Team>(Channel.UNLIMITED)
+
+  /**
+   * One element per failed save of a team edited, the team as kept, for the screen to report once.
+   * Reported here rather than by the edit's card, which a tap around it may close before the
+   * refusal arrives.
+   */
+  val saveFailures: Flow<Team> = _saveFailures.receiveAsFlow()
 
   init {
     refresh()
@@ -223,11 +232,17 @@ class TeamSetupViewModel(
    * needs a fresh instance: that ViewModel refuses to create a second one.
    */
   fun newTeamFactory(): ViewModelProvider.Factory =
-      CreateTeamViewModel.factory(eventId, teamRepository)
+      // A new team is created, never saved: there is no failed save to report.
+      CreateTeamViewModel.factory(eventId, teamRepository, onSaveFailed = {})
 
   /** Builds the factory of the [CreateTeamViewModel] that edits [team], one of this event's. */
   fun editTeamFactory(team: Team): ViewModelProvider.Factory =
-      CreateTeamViewModel.factory(eventId, teamRepository, team = team)
+      CreateTeamViewModel.factory(
+          eventId,
+          teamRepository,
+          team = team,
+          onSaveFailed = { _saveFailures.trySend(it) },
+      )
 
   companion object {
     /** How long the step waits before following the teams again after a lost connection. */

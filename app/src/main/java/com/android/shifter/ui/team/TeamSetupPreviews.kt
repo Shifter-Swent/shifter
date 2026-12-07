@@ -25,6 +25,10 @@ private fun PreviewHost(state: TeamSetupUiState, withForm: Boolean = true) {
         onRetry = {},
         onAddAnotherTeam = {},
         form = if (withForm) ({ PreviewForm() }) else null,
+        editingTeamId = null,
+        onEditTeam = {},
+        onLeaveEdit = {},
+        editCard = { _, _ -> },
     )
   }
 }
