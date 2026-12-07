@@ -82,9 +82,10 @@ class MembershipRequestRepositoryFirestore(
             reportingClosedShifts(shifts) {
               db.runTransaction { transaction ->
                     val sent = transaction.get(ref)
-                    val event = transaction.get(event(eventId))
                     sent.takeIf { it.exists() }
                         ?: null.also {
+                          // Read only for a new request, still before any write.
+                          val event = transaction.get(event(eventId))
                           transaction.set(ref, pending.toFirestoreMap())
                           shifts.forEach { transaction.join(it, pending.userId) }
                           applicationNotifications(eventId, event, pending.userId).forEach {
