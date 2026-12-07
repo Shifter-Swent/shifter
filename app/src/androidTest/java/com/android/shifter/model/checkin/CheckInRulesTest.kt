@@ -488,6 +488,8 @@ class CheckInRulesTest {
             mapOf(
                 "teamId" to teamId,
                 "assigneeIds" to listOf(volunteer.uid, otherVolunteer.uid),
+                // Room for one more, whom some tests assign as the organizer (#753).
+                "volunteersNeeded" to 3,
                 "completed" to false,
             ) + listOfNotNull(startAt?.let { "startAt" to Timestamp(it) })
         )

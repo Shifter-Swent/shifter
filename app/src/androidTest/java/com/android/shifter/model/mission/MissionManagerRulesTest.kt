@@ -6,6 +6,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
@@ -47,7 +48,8 @@ import org.junit.runner.RunWith
  * The `firestore.rules` of `events/{eventId}/missions` for a team's manager, run against the
  * Firestore emulator: they write the missions of their team, only add its members as assignees,
  * never more than needed, and cannot move a mission to a team they do not manage. Missions of no
- * team ("General") stay the organizer's.
+ * team ("General") stay the organizer's, whose assignments are checked too (#753): nobody listed
+ * twice, never above the need, and, for anyone, nobody added to a completed mission.
  *
  * Most writes use raw maps, so the rules are checked on their own; the others go through
  * [FirestoreMissionRepository], the way the app writes.
@@ -307,8 +309,8 @@ class MissionManagerRulesTest {
                     description = "Trier les produits collectés.",
                     teamId = TEAM_ID,
                     volunteersNeeded = 1,
-                    startAt = Instant.parse("2026-06-20T12:00:00Z"),
-                    endAt = Instant.parse("2026-06-20T13:30:00Z"),
+                    startAt = Instant.parse("2030-06-20T12:00:00Z"),
+                    endAt = Instant.parse("2030-06-20T13:30:00Z"),
                     createdAt = Instant.parse("2026-05-02T08:15:00Z"),
                 )
             )
@@ -455,6 +457,82 @@ class MissionManagerRulesTest {
 
     assertDenied { mission.update("teamId", OTHER_TEAM_ID).await() }
     assertDenied { mission.update("teamId", null).await() }
+  }
+
+  // ── The organizer's assignments (#753) ──
+
+  @Test
+  fun update_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID, member.uid)
+
+    assertDenied {
+      mission.update("assigneeIds", listOf(member.uid, "volunteer-b", "volunteer-c")).await()
+    }
+  }
+
+  @Test
+  fun update_byTheOrganizerListingSomeoneTwice_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    assertDenied { mission.update("assigneeIds", listOf(member.uid, member.uid)).await() }
+  }
+
+  @Test
+  fun update_addingToAMissionClosedByHand_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+    mission.update("completed", true).await()
+
+    assertDenied { mission.update("assigneeIds", FieldValue.arrayUnion(member.uid)).await() }
+  }
+
+  @Test
+  fun update_addingToAMissionPastItsEnd_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID, endAt = Timestamp(Date(0)))
+
+    assertDenied { mission.update("assigneeIds", FieldValue.arrayUnion(member.uid)).await() }
+    // Nor through the manager's branch.
+    signIn(manager)
+    assertDenied { mission.update("assigneeIds", FieldValue.arrayUnion(member.uid)).await() }
+  }
+
+  @Test
+  fun update_addingWhileClosingIt_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    assertDenied {
+      mission
+          .update(mapOf("completed" to true, "assigneeIds" to FieldValue.arrayUnion(member.uid)))
+          .await()
+    }
+  }
+
+  @Test
+  fun update_byTheOrganizerRemovingFromACompletedMission_isAllowed() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID, member.uid, endAt = Timestamp(Date(0)))
+    mission.update("completed", true).await()
+
+    // As a move to another team takes a volunteer off their missions.
+    mission.update("assigneeIds", FieldValue.arrayRemove(member.uid)).await()
+
+    assertEquals(emptyList<String>(), mission.get(Source.SERVER).await().get("assigneeIds"))
+  }
+
+  @Test
+  fun update_removingFromAMissionAboveItsNeed_isAllowed() = emulatorTest {
+    // Written above its need by an older app or from outside it, as an admin: it can still shrink.
+    val mission = newMission()
+    FirestoreEmulatorAdmin.createDocument(
+        mission.path,
+        mission(TEAM_ID, "volunteer-a", "volunteer-b", "volunteer-c"),
+    )
+    signIn(organizer)
+
+    mission.update("assigneeIds", listOf("volunteer-a", "volunteer-b")).await()
+
+    assertEquals(
+        listOf("volunteer-a", "volunteer-b"),
+        mission.get(Source.SERVER).await().get("assigneeIds"),
+    )
   }
 
   /**

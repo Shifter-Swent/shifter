@@ -1260,6 +1260,33 @@ service cloud.firestore {
             && next.toSet().difference(previous.toSet()).hasOnly(members);
         }
 
+        // Whether the mission in data is completed: closed by hand, or past its end by the
+        // server's clock. A mission with no end, which the app never writes, is not.
+        function isCompleted(data) {
+          let end = data.get('endAt', null);
+          return data.get('completed', false) == true || (end is timestamp && end <= request.time);
+        }
+
+        // The organizer's assignments (#753), as the app checks them: nobody listed twice, and
+        // when someone is added, never more than the mission needs (and, for anyone, never on a
+        // completed mission, see addsNobodyOnceCompleted). Taking someone off, or reordering,
+        // passes even above the need, so such a mission can still be emptied and a volunteer
+        // moved to another team.
+        function organizerAssignees(previous) {
+          let next = request.resource.data.get('assigneeIds', []);
+          return next is list
+            && next.size() == next.toSet().size()
+            && (next.toSet().difference(previous.toSet()).size() == 0
+                || next.size() <= request.resource.data.get('volunteersNeeded', 0));
+        }
+
+        // Nobody is added to a mission completed before or by this write, whoever writes it.
+        function addsNobodyOnceCompleted(previous) {
+          return (!isCompleted(resource.data) && !isCompleted(request.resource.data))
+            || request.resource.data.get('assigneeIds', []).toSet()
+                 .difference(previous.toSet()).size() == 0;
+        }
+
         function teamBefore() {
           return resource.data.get('teamId', null);
         }
@@ -1319,13 +1346,10 @@ service cloud.firestore {
         }
 
         // A completed mission, closed by hand or past its end, keeps its details: its title,
-        // description, schedule, location, volunteers needed and team. Its assignees may still
-        // change, and its volunteers may still be checked in.
+        // description, schedule, location, volunteers needed and team. Its assignees may only
+        // shrink (see addsNobodyOnceCompleted), and its volunteers may still be checked in.
         function keepsDetailsOnceCompleted() {
-          let end = resource.data.get('endAt', null);
-          let completed = resource.data.get('completed', false) == true
-            || (end is timestamp && end <= request.time);
-          return !completed
+          return !isCompleted(resource.data)
             || !request.resource.data.diff(resource.data).affectedKeys().hasAny(
                  ['title', 'description', 'volunteersNeeded', 'startAt', 'endAt', 'location',
                   'teamId']);
@@ -1373,7 +1397,10 @@ service cloud.firestore {
           && keepsDetailsOnceCompleted()
           && isValidMission()
           && (teamAfter() == teamBefore() || !isBeingDeleted(teamAfter()))
-          && (isOrganizer(eventId)
+          && addsNobodyOnceCompleted(resource.data.get('assigneeIds', []))
+          && ((isOrganizer(eventId)
+               && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assigneeIds'])
+                   || organizerAssignees(resource.data.get('assigneeIds', []))))
               || (managesTeam(teamBefore())
                   && managesTeam(teamAfter())
                   && validAssignees(teamAfter(), resource.data.get('assigneeIds', []))));

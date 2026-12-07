@@ -766,8 +766,8 @@ class FirestoreMissionRepositoryTest {
   private fun assignedMission(eventId: String, startHour: Int, vararg assigneeIds: String) =
       richMission(eventId)
           .copy(
-              startAt = Instant.parse("2026-06-20T00:00:00Z").plusSeconds(startHour * 3600L),
-              endAt = Instant.parse("2026-06-20T00:00:00Z").plusSeconds((startHour + 1) * 3600L),
+              startAt = Instant.parse("2030-06-20T00:00:00Z").plusSeconds(startHour * 3600L),
+              endAt = Instant.parse("2030-06-20T00:00:00Z").plusSeconds((startHour + 1) * 3600L),
               assigneeIds = assigneeIds.toList(),
           )
 

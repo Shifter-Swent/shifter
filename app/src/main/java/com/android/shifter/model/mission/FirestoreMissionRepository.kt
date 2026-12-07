@@ -319,14 +319,16 @@ class FirestoreMissionRepository(
   }
 
   /**
-   * A transaction rather than a batch: for the organizer, `firestore.rules` checks neither the
-   * number of assignees nor the completion of a mission, so both are read here, with the titles and
-   * times the notifications list, and the writes go through only if none of them changed meanwhile.
-   * Every read comes before any write, as a transaction requires, and the block keeps nothing
-   * outside itself, since Firestore runs it again when a document changes in between. Like every
-   * transaction, it needs a connection.
+   * A transaction rather than a batch: the number of assignees and the completion of each mission
+   * are read here, with the titles and times the notifications list, and the writes go through only
+   * if none of them changed meanwhile. Every read comes before any write, as a transaction
+   * requires, and the block keeps nothing outside itself, since Firestore runs it again when a
+   * document changes in between. Like every transaction, it needs a connection.
    *
-   * Completion is measured by [clock], the device's: the rules would not refuse it.
+   * Completion is measured by [clock], the device's, so a completed mission is reported as a
+   * [MissionCompletedException]. `firestore.rules` checks the same by the server's clock (#753): on
+   * a device whose clock is behind, a mission the server sees over fails the whole commit with
+   * [MissionRepositoryException.PermissionDenied].
    */
   override suspend fun addAssignees(eventId: String, additions: Map<String, List<String>>) {
     requireValidAdditions(additions)
