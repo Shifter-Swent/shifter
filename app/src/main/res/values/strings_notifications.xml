@@ -31,6 +31,35 @@
     <string name="notification_channel_open_spots_description">Missions starting in the next %1$d h that still have open spots.</string>
 
     <!-- NEW_APPLICATION (#595). Prefix: notification_new_application_ -->
+    <string name="notification_new_application_title_one">New application</string>
+    <!-- The applicant's name, then the title of the event. -->
+    <string name="notification_new_application_one">%1$s applied to %2$s.</string>
+    <!-- The applicant's name is unknown. The title of the event. -->
+    <string name="notification_new_application_one_unnamed">Someone applied to %1$s.</string>
+    <!-- Several applicants: how many, then the title of the event. -->
+    <plurals name="notification_new_application_title">
+        <item quantity="one">%1$d new application at %2$s</item>
+        <item quantity="other">%1$d new applications at %2$s</item>
+    </plurals>
+    <!-- The names of the two applicants. -->
+    <string name="notification_new_application_two">%1$s and %2$s applied.</string>
+    <!-- The names of the three applicants. -->
+    <string name="notification_new_application_three">%1$s, %2$s and %3$s applied.</string>
+    <!-- How many applied, when none of their names is known. -->
+    <plurals name="notification_new_application_unnamed">
+        <item quantity="one">%1$d volunteer applied.</item>
+        <item quantity="other">%1$d volunteers applied.</item>
+    </plurals>
+    <!-- One applicant's name, then how many others applied. -->
+    <plurals name="notification_new_application_one_and_others">
+        <item quantity="one">%1$s and %2$d other applied.</item>
+        <item quantity="other">%1$s and %2$d others applied.</item>
+    </plurals>
+    <!-- Two applicants' names, then how many others applied. -->
+    <plurals name="notification_new_application_two_and_others">
+        <item quantity="one">%1$s, %2$s and %3$d other applied.</item>
+        <item quantity="other">%1$s, %2$s and %3$d others applied.</item>
+    </plurals>
 
     <!-- APPLICATION_DECIDED (#603). Prefix: notification_application_decided_ -->
     <string name="notification_application_decided_accepted_title">You\'re in!</string>
