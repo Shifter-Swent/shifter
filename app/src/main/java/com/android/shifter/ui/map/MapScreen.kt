@@ -31,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -249,8 +248,6 @@ fun MapContent(
       val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
       // The gate's height, so the map's own controls, such as its compass, stay below it.
       var gateHeight by remember { mutableStateOf(0.dp) }
-      // The card's height, so the mission the camera follows stays above it.
-      var sheetHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
       ShifterMap(
@@ -265,7 +262,7 @@ fun MapContent(
           contentPadding =
               PaddingValues(
                   top = if (showGate) gateHeight else 0.dp,
-                  bottom = bottomPadding + sheetHeight,
+                  bottom = bottomPadding,
               ),
           markerContent = { VolunteerLabel(it, personMarkers[it] == true) },
           satelliteZooms = SATELLITE_ZOOMS,
@@ -372,12 +369,9 @@ fun MapContent(
             uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
         AnimatedVisibility(
             visible = selectedMission != null,
-            modifier = Modifier.onSizeChanged { sheetHeight = with(density) { it.height.toDp() } },
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
-          // Gone once it has slid away, which no longer measures it: the map takes its place back.
-          DisposableEffect(Unit) { onDispose { sheetHeight = 0.dp } }
           // Kept while the card slides away, so it leaves with the mission it showed.
           val shown = remember { mutableStateOf(selectedMission) }
           if (selectedMission != null) shown.value = selectedMission
