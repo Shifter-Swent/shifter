@@ -145,9 +145,8 @@ val DarkShifterColors =
         chatTintPurpleStrong = chatTintPurple,
         chatTintTealStrong = chatTintTeal,
         onChatTint = chatInk,
-        // Music, Market and Nature come from the Figma (Mockup, Event cover); the other types
-        // follow
-        // them. Dark text on every accent: white on the Music blue is below 4.5:1.
+        // Music, Market and Nature come from the Figma (Mockup, Event cover), the others follow.
+        // Dark text on every accent: white on the Music blue is below 4.5:1.
         coverMusic = Color(0xFF1A2A4A),
         coverMarket = Color(0xFF33281A),
         coverNature = Color(0xFF142C26),

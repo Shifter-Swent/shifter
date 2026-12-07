@@ -344,6 +344,7 @@ private val EventBadge.labelRes: Int
  * The role a footer names: a pending application was made as a volunteer, and a declined one gives
  * no role.
  */
+@get:StringRes
 private val EventCardFooter.roleRes: Int?
   get() =
       when (this) {
