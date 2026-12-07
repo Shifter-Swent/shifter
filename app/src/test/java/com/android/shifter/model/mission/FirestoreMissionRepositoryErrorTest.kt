@@ -1,19 +1,34 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.mission
 
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.location.GeoPosition
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Error translation with Firestore mocked; the emulator tests cover the real SDK. */
+/**
+ * Error translation and the bound of [FirestoreMissionRepository.createMission] with Firestore
+ * mocked; the emulator tests cover the real SDK.
+ */
 class FirestoreMissionRepositoryErrorTest {
 
   @Test
@@ -47,5 +62,64 @@ class FirestoreMissionRepositoryErrorTest {
 
     assertTrue(thrown is MissionRepositoryException.Unavailable)
     assertEquals(error, thrown!!.cause)
+  }
+
+  /**
+   * When the phone has just lost the network, the overlap check waits for the server too: the
+   * timeout bounds the whole call, not only the write (#181). In real time, as the deadline is, and
+   * failing rather than hanging for a call that would wait for ever.
+   */
+  @Test(timeout = 10_000)
+  fun createMission_whenTheServerNeverAnswers_isPendingWithinOneTimeout() = runBlocking {
+    val document = mockk<DocumentReference>()
+    every { document.id } returns MISSION_ID
+    every { document.set(any()) } returns TaskCompletionSource<Void>().task
+    val teamMissions = mockk<Query>()
+    every { teamMissions.get(Source.DEFAULT) } returns TaskCompletionSource<QuerySnapshot>().task
+    val cached = mockk<QuerySnapshot>()
+    every { cached.documents } returns emptyList()
+    every { teamMissions.get(Source.CACHE) } returns Tasks.forResult(cached)
+    val missions = mockk<CollectionReference>()
+    every { missions.document(MISSION_ID) } returns document
+    every { missions.whereEqualTo(MissionSchema.TEAM_ID, TEAM_ID) } returns teamMissions
+    val firestore = mockk<FirebaseFirestore>()
+    every {
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document(EVENT_ID)
+          .collection(MissionSchema.COLLECTION)
+    } returns missions
+    val repository = FirestoreMissionRepository(firestore, mockk(), writeTimeout = TIMEOUT)
+    val mission = geoTimedMission()
+
+    val start = TimeSource.Monotonic.markNow()
+    val saved = repository.createMission(mission)
+    val elapsed = start.elapsedNow()
+
+    assertTrue("took $elapsed", elapsed < TIMEOUT * 1.5)
+    assertTrue(saved.pending)
+    assertEquals(mission, saved.value)
+    verify { document.set(any()) }
+  }
+
+  private fun geoTimedMission() =
+      Mission(
+          id = MISSION_ID,
+          eventId = EVENT_ID,
+          title = "Set up",
+          description = "",
+          teamId = TEAM_ID,
+          volunteersNeeded = 1,
+          startAt = Instant.parse("2026-06-20T12:00:00Z"),
+          endAt = Instant.parse("2026-06-20T13:00:00Z"),
+          location = MissionLocation("Rue du Lac 1", GeoPosition(46.5, 6.6)),
+          createdAt = Instant.parse("2026-05-01T08:00:00Z"),
+      )
+
+  private companion object {
+    const val EVENT_ID = "event-1"
+    const val TEAM_ID = "team-1"
+    const val MISSION_ID = "mission-1"
+    val TIMEOUT = 2.seconds
   }
 }

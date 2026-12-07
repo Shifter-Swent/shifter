@@ -14,6 +14,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.GeoPosition
 import java.time.Instant
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
@@ -96,8 +97,12 @@ class FirestoreMissionRepositoryTest {
     firestore.disableNetwork().await()
     val saved =
         try {
-          // Waits for the bounded confirmation, then answers instead of hanging (#181).
-          step("create offline") { repository.createMission(mission) }
+          // Waits for the bounded confirmation, then answers instead of hanging (#181). A short
+          // bound, so the test does not wait the default one.
+          step("create offline") {
+            FirestoreMissionRepository(firestore, auth, writeTimeout = 1.seconds)
+                .createMission(mission)
+          }
         } finally {
           firestore.enableNetwork().await()
         }
