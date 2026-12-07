@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -210,6 +211,7 @@ class MembershipRequestsScreenTest {
     compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertDoesNotExist()
   }
 
+  @OptIn(ExperimentalTestApi::class)
   @Test
   fun decidedRow_offersTheRefreshAction() {
     setContent(state(item("bob", status = MembershipRequestStatus.ACCEPTED)))
@@ -221,6 +223,7 @@ class MembershipRequestsScreenTest {
     compose.runOnIdle { assertEquals(1, retries) }
   }
 
+  @OptIn(ExperimentalTestApi::class)
   @Test
   fun noRequestsForTheTeam_offersTheRefreshAction() {
     setContent(state(item("alice")).copy(selectedTeamId = "desk"))
