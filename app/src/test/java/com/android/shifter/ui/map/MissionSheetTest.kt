@@ -93,7 +93,8 @@ class MissionSheetTest {
     show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
 
     compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput {
-      swipeDown(startY = top + 10f, endY = top + 40f, durationMillis = 1_000)
+      // Past the touch slop, so the sheet follows, but well short of the distance that closes it.
+      swipeDown(startY = top + 10f, endY = top + 110f, durationMillis = 1_000)
     }
 
     compose.runOnIdle { assertEquals(0, dismissals) }

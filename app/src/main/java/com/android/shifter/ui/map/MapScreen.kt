@@ -220,17 +220,7 @@ fun MapContent(
           onFocusShown()
         }
       }
-      // The camera follows the card of a tapped pin. A mission opened from elsewhere is already
-      // brought there by the focus. A selection kept while the tab was away comes back before the
-      // map is ready, so it moves the camera, which waits for the map, rather than animating it.
-      val selected = uiState.selected
-      LaunchedEffect(selected?.id) {
-        if (selected == null || uiState.focus != null) return@LaunchedEffect
-        val zoom = maxOf(cameraPositionState.position.zoom, MISSION_ZOOM)
-        val update = CameraUpdateFactory.newLatLngZoom(selected.position.toLatLng(), zoom)
-        if (cameraPositionState.projection == null) cameraPositionState.move(update)
-        else cameraPositionState.animate(update, FOLLOW_MILLIS)
-      }
+      FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
       val resources = LocalResources.current
       // Each person's marker, with whether their position is stale, rebuilt only when the people
       // change. The age is part of the marker, so its drawing is redone when it changes.
@@ -365,20 +355,50 @@ fun MapContent(
                 Text(stringResource(R.string.map_no_missions))
               }
         }
-        val selectedMission =
-            uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
-        AnimatedVisibility(
-            visible = selectedMission != null,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-          // Kept while the card slides away, so it leaves with the mission it showed.
-          val shown = remember { mutableStateOf(selectedMission) }
-          if (selectedMission != null) shown.value = selectedMission
-          shown.value?.let { MissionSheet(it, uiState.now, onCloseCard, zone = zone) }
-        }
+        SelectedMissionSheet(uiState, onCloseCard, zone)
       }
     }
+  }
+}
+
+/**
+ * Moves the camera to each newly [selected] mission, zoomed to at least [MISSION_ZOOM]. A mission
+ * opened from elsewhere, with a [focus], is already brought there by it. A selection kept while the
+ * tab was away comes back before the map is ready, so it moves the camera, which waits for the map,
+ * rather than animating it.
+ */
+@Composable
+private fun FollowSelection(
+    selected: MapMarker?,
+    focus: GeoPosition?,
+    cameraPositionState: CameraPositionState,
+) {
+  LaunchedEffect(selected?.id) {
+    if (selected == null || focus != null) return@LaunchedEffect
+    val zoom = maxOf(cameraPositionState.position.zoom, MISSION_ZOOM)
+    val update = CameraUpdateFactory.newLatLngZoom(selected.position.toLatLng(), zoom)
+    if (cameraPositionState.projection == null) cameraPositionState.move(update)
+    else cameraPositionState.animate(update, FOLLOW_MILLIS)
+  }
+}
+
+/**
+ * The card of [MapUiState.selectedMission], rising from the bottom and sliding away when it is
+ * closed; hidden while the map loads or shows an error.
+ */
+@Composable
+private fun SelectedMissionSheet(uiState: MapUiState, onClose: () -> Unit, zone: ZoneId) {
+  val selectedMission =
+      uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
+  AnimatedVisibility(
+      visible = selectedMission != null,
+      enter = slideInVertically { it } + fadeIn(),
+      exit = slideOutVertically { it } + fadeOut(),
+  ) {
+    // Kept while the card slides away, so it leaves with the mission it showed.
+    val shown = remember { mutableStateOf(selectedMission) }
+    if (selectedMission != null) shown.value = selectedMission
+    shown.value?.let { MissionSheet(it, uiState.now, onClose, zone) }
   }
 }
 

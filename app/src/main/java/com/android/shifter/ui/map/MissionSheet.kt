@@ -84,8 +84,8 @@ fun MissionSheet(
     pin: MissionPin,
     now: Instant,
     onDismiss: () -> Unit,
+    zone: ZoneId,
     modifier: Modifier = Modifier,
-    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   SwipeDownSheet(onDismiss = onDismiss, modifier = modifier.testTag(MissionSheetTestTags.SHEET)) {
     MissionCard(pin, now, zone)
@@ -100,7 +100,7 @@ fun MissionSheet(
 @Composable
 private fun SwipeDownSheet(
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val dismissPx = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
