@@ -54,7 +54,8 @@ class FakeMissionRepository(
 
   /**
    * Whether [createMission] answers the mission as kept on the phone, unconfirmed by the backend,
-   * and stores it [Mission.pending], so the observers see it waiting to be synced.
+   * and stores it [Mission.pending], so the observers see it waiting to be synced. Nothing confirms
+   * it later: a mission stored offline stays pending, even once this is set back to false.
    */
   var offline: Boolean = false
 
