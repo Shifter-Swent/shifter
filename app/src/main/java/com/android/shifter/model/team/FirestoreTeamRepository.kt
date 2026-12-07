@@ -54,9 +54,16 @@ class FirestoreTeamRepository(
 
   private fun teamDocument(eventId: String, teamId: String) = teamsOf(eventId).document(teamId)
 
+  private fun publicCardsOf(eventId: String) =
+      eventDocument(eventId).collection(PublicTeamSchema.COLLECTION)
+
+  /** The public card of the team [teamId], under the same id. */
+  private fun publicCardOf(eventId: String, teamId: String) =
+      publicCardsOf(eventId).document(teamId)
+
   /**
    * Writes [team] under a freshly generated document id in the subcollection of its event, and
-   * indexes its manager, if it has one, in the same commit.
+   * indexes its manager, if it has one, and writes its public card in the same commit.
    *
    * [Team.createdAt] is persisted as the caller supplied it: the repository does not invent time,
    * which keeps writes deterministic and testable.
@@ -70,7 +77,14 @@ class FirestoreTeamRepository(
     return translatingErrors {
       val document = teamsOf(team.eventId).document()
       val persisted = team.copy(id = document.id)
-      val batch = firestore.batch().set(document, persisted.toFirestoreMap())
+      val batch =
+          firestore
+              .batch()
+              .set(document, persisted.toFirestoreMap())
+              .set(
+                  publicCardOf(team.eventId, document.id),
+                  publicCardOf(persisted.name, persisted.description, persisted.icon),
+              )
       persisted.managerId?.let { batch.indexManager(document, it) }
       batch.commit().await()
       persisted
@@ -155,8 +169,9 @@ class FirestoreTeamRepository(
   }
 
   /**
-   * A plain update of the three fields, which Firestore refuses with `NOT_FOUND` when the team is
-   * gone. Offline, it is queued like any write.
+   * An update of the three fields, which Firestore refuses with `NOT_FOUND` when the team is gone,
+   * in one batch with the team's public card, which the rules require with them: a team created
+   * before the cards gets its own this way. Offline, it is queued like any write.
    */
   override suspend fun updateTeam(
       eventId: String,
@@ -165,15 +180,13 @@ class FirestoreTeamRepository(
       description: String,
       icon: String,
   ) {
+    val card = publicCardOf(name, description, icon)
     translatingErrors {
-      teamDocument(eventId, teamId)
-          .update(
-              mapOf(
-                  TeamSchema.NAME to name,
-                  TeamSchema.DESCRIPTION to description,
-                  TeamSchema.ICON to icon,
-              )
-          )
+      firestore
+          .batch()
+          .update(teamDocument(eventId, teamId), card)
+          .set(publicCardOf(eventId, teamId), card)
+          .commit()
           .await()
     }
   }
@@ -262,18 +275,19 @@ class FirestoreTeamRepository(
    *    rules do not stop a request already listing a shift from joining it again meanwhile, nor the
    *    organizer accepting an applicant, who then loses their shifts and makes the final batch fail
    *    until the deletion is run again: both need someone to act in a few round trips.
-   * 5. The team itself last, in one batch with its manager's index entry, the positions its members
-   *    and its manager shared with it and the pending applications to it, all taken from the team
-   *    as it is then: the rules read the team to let the organizer list its messages and to delete
-   *    those applications, so nothing under it could be found once it is gone.
+   * 5. The team itself last, in one batch with its public card, its manager's index entry, the
+   *    positions its members and its manager shared with it and the pending applications to it, all
+   *    taken from the team as it is then: the rules read the team to let the organizer list its
+   *    messages and to delete those applications, so nothing under it could be found once it is
+   *    gone.
    *
    * Everything is read from the server: offline, the cache could miss documents, which would be
    * left behind once the team is gone.
    *
    * Check-ins recorded after a mission's were read are left behind: the window lasts a few round
    * trips and needs someone to act in it, unlike a member's app, which republishes its position on
-   * its own. The final batch holds one write per member and per pending application, plus three, so
-   * a team with more than 497 of them together cannot be deleted. The same for a position of a
+   * its own. The final batch holds one write per member and per pending application, plus four, so
+   * a team with more than 496 of them together cannot be deleted. The same for a position of a
    * former member, who left the team outside these repositories without deleting it: positions are
    * deleted by the uids of the members and the manager, since the rules only let the organizer list
    * them during the event.
@@ -298,7 +312,7 @@ class FirestoreTeamRepository(
       // the team is what it has when it goes. Gone meanwhile: another deletion finished it.
       val current = document.get(Source.SERVER).await()
       if (!current.exists()) return
-      val batch = firestore.batch().delete(document)
+      val batch = firestore.batch().delete(document).delete(publicCardOf(eventId, teamId))
       // In this commit rather than before it: a member's or the manager's app republishes its
       // position every few minutes, which the rules refuse only once the team is gone (#888).
       current.teamManagerId()?.let {
@@ -308,6 +322,35 @@ class FirestoreTeamRepository(
       current.teamMemberIds().forEach { batch.delete(liveLocationOf(document, it)) }
       pendingApplications.documents.forEach { batch.delete(it.reference) }
       batch.commit().await()
+    }
+  }
+
+  /**
+   * Reads the teams and the cards of the event from the server, the cache possibly missing some,
+   * then writes in as few batches as Firestore allows the card of each team whose card is missing
+   * or differs. A team missing its name, description or icon, or holding one that is not a string,
+   * gets none: no card could equal it.
+   */
+  override suspend fun ensurePublicCards(eventId: String) {
+    translatingErrors {
+      val cards =
+          publicCardsOf(eventId).get(Source.SERVER).await().documents.associate { it.id to it.data }
+      val missing =
+          teamsOf(eventId).get(Source.SERVER).await().documents.mapNotNull { team ->
+            val card =
+                publicCardOf(
+                    name = team.get(TeamSchema.NAME) as? String ?: return@mapNotNull null,
+                    description =
+                        team.get(TeamSchema.DESCRIPTION) as? String ?: return@mapNotNull null,
+                    icon = team.get(TeamSchema.ICON) as? String ?: return@mapNotNull null,
+                )
+            (team.id to card).takeIf { cards[team.id] != card }
+          }
+      for (chunk in missing.chunked(MAX_BATCH_WRITES)) {
+        val batch = firestore.batch()
+        chunk.forEach { (teamId, card) -> batch.set(publicCardOf(eventId, teamId), card) }
+        batch.commit().await()
+      }
     }
   }
 

@@ -136,6 +136,26 @@ class TeamSetupViewModelTest {
   }
 
   @Test
+  fun init_writesThePublicCardsOfTheEventOnce() = runTest {
+    open()
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(listOf(eventId), teams.publicCardsEnsured)
+  }
+
+  @Test
+  fun init_whenThePublicCardsFail_stillListsTheTeams() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    teams.publicCardsFailure = TeamRepositoryException.Unavailable()
+
+    open()
+
+    assertFalse(state.loadFailed)
+    assertEquals(listOf("Logistics"), state.teams.map { it.name })
+  }
+
+  @Test
   fun init_saysWhichTeamsWaitToBeSynced() = runTest {
     teams.teams += team("logistics", "Logistics").copy(pending = true)
     teams.teams += team("bar", "Bar")

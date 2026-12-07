@@ -112,4 +112,7 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     teams.removeAll { it.eventId == eventId && it.id == teamId }
     teamsChanged()
   }
+
+  /** The fake holds no cards: Team setup asks for them, and nothing reads them. */
+  override suspend fun ensurePublicCards(eventId: String) = Unit
 }

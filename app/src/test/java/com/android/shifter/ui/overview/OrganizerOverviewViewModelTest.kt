@@ -16,6 +16,7 @@ import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
@@ -206,6 +207,31 @@ class OrganizerOverviewViewModelTest {
         listOf("Logistics", null, "Bar"),
         state.missions.map { state.teamName(it.teamId) },
     )
+  }
+
+  @Test
+  fun init_writesThePublicCardsOfTheEventOnce() = runTest {
+    open()
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(listOf(eventId), teams.publicCardsEnsured)
+  }
+
+  @Test
+  fun init_whenThePublicCardsFail_stillShowsTheTeamsAndMissions() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    teams.publicCardsFailure = TeamRepositoryException.PermissionDenied()
+
+    open()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.loadFailed)
+    assertEquals(
+        listOf(OverviewTeam("logistics", "Logistics"), OverviewTeam("bar", "Bar")),
+        state.teams,
+    )
+    assertEquals(listOf("Set up"), state.missions.map { it.title })
   }
 
   @Test

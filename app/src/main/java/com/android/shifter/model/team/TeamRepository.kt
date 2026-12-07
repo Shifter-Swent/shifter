@@ -67,7 +67,8 @@ interface TeamRepository {
 
   /**
    * Replaces the [name], [description] and [icon] of the team, and only them: its members and its
-   * manager are left as they are, even when they change at the same time.
+   * manager are left as they are, even when they change at the same time. Its public card, which
+   * shows them, changes with them.
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */
@@ -121,4 +122,17 @@ interface TeamRepository {
    * completes the deletion, as that application is no longer pending.
    */
   suspend fun deleteTeam(eventId: String, teamId: String)
+
+  /**
+   * Gives every team of the event [eventId] its public card, what any signed-in user may see of it
+   * (#474): its name, description and icon. [createTeam], [updateTeam] and [deleteTeam] keep the
+   * card of a team equal to it, but a team created before the cards existed has none, so the
+   * organizer's screens call this to write the cards missing, and those that differ from their
+   * team. A card already equal to its team is not written again, so a second call writes nothing.
+   *
+   * Only the event's organizer writes cards: anyone else gets
+   * [TeamRepositoryException.PermissionDenied]. It reads from the server, so offline it fails with
+   * [TeamRepositoryException.Unavailable] without writing anything.
+   */
+  suspend fun ensurePublicCards(eventId: String)
 }

@@ -316,6 +316,16 @@ service cloud.firestore {
         && data.get('announcement', false) is bool;
     }
 
+    // Whether card is the public card of team (#474): its name, description and icon, and
+    // nothing else.
+    function isPublicCardOf(card, team) {
+      return card.keys().hasOnly(['name', 'description', 'icon'])
+        && card.keys().hasAll(['name', 'description', 'icon'])
+        && card.name == team.get('name', null)
+        && card.description == team.get('description', null)
+        && card.icon == team.get('icon', null);
+    }
+
     // The fields of teams and missions are checked when the organizer or a manager writes them: no
     // field outside the schema, and each field that is there with the type the app writes. A field
     // may be absent, as the mappers already fail loudly on a missing required one. These helpers
@@ -507,6 +517,24 @@ service cloud.firestore {
         allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
+      // publicTeams/{teamId}: what any signed-in user may see of a team (#474), its name,
+      // description and icon, under the team's id. Only the organizer writes it, always equal to
+      // the team after the same commit, as publicProfiles is to users, and the app writes it in
+      // the commit of every change of those three fields. A team written before it has none until
+      // the organizer's app writes it. It goes with its team, in the commit that deletes it, or
+      // once the team is gone.
+      match /publicTeams/{teamId} {
+        function team() {
+          return /databases/$(database)/documents/events/$(eventId)/teams/$(teamId);
+        }
+
+        allow read: if signedIn();
+        allow create, update: if isOrganizer(eventId) && isEventOpen(eventId)
+          && existsAfter(team())
+          && isPublicCardOf(request.resource.data, getAfter(team()).data);
+        allow delete: if isOrganizer(eventId) && !existsAfter(team());
+      }
+
       // Rules do not cascade into subcollections, so teams, shifts and missions each need their
       // own block. The organizer builds them; the organizer and the participants read them, except
       // teams and shifts, which candidates read too.
@@ -577,13 +605,24 @@ service cloud.firestore {
             && request.resource.data.deleting == true;
         }
 
+        // A new name, description or icon needs the team's public card (#474) to show it after
+        // the same commit. Only these three: the members, the manager and the rest never touch the
+        // card, so they change as before, the withdrawal included.
+        function keepsPublicCard() {
+          return !request.resource.data.diff(resource.data).affectedKeys()
+                    .hasAny(['name', 'description', 'icon'])
+            || isPublicCardOf(
+                 getAfter(/databases/$(database)/documents/events/$(eventId)/publicTeams/$(teamId)).data,
+                 request.resource.data);
+        }
+
         // A volunteer picks their team before applying, so before being a participant: any
         // signed-in user lists an event's teams. memberIds holds uids only (trade-off of #170).
         allow read: if signedIn();
         allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
           && isValidTeam();
         allow update: if isOrganizer(eventId)
-          && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam())
+          && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam() && keepsPublicCard())
               || (isEventBeingDeleted(eventId) && isMarkedAsBeingDeleted()));
         allow delete: if isOrganizer(eventId);
         allow update: if isWithdrawal() && isEventOpen(eventId);

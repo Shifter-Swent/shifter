@@ -88,6 +88,9 @@ data class TeamDeleteFailure(val team: Team, val needsConnection: Boolean)
  * The event itself is never loaded: the teams hang under its id, so that id is all this ViewModel
  * needs and it stays free of [com.swent.shifter.model.event.EventRepository].
  *
+ * Opening it gives the teams created before the public cards theirs (#474), through
+ * [TeamRepository.ensurePublicCards].
+ *
  * The teams are followed rather than read once, so a team saved on this phone but not confirmed by
  * the backend yet ([Team.pending]) is listed at once, and shown confirmed as soon as it is.
  */
@@ -125,6 +128,14 @@ class TeamSetupViewModel(
 
   init {
     refresh()
+    // Only the organizer sets the teams up, and only they write the cards.
+    viewModelScope.launch {
+      try {
+        teamRepository.ensurePublicCards(eventId)
+      } catch (e: TeamRepositoryException) {
+        // Nothing here reads the cards, and the next opening tries again.
+      }
+    }
   }
 
   /** The following of the teams running, which [refresh] stops before it starts another. */

@@ -43,6 +43,22 @@ internal object TeamSchema {
 }
 
 /**
+ * Names of the public cards of the teams, `/events/{eventId}/publicTeams/{teamId}`: what any
+ * signed-in user may see of a team (#474), under the team's id. A card holds the [TeamSchema.NAME],
+ * [TeamSchema.DESCRIPTION] and [TeamSchema.ICON] of its team and nothing else, always equal to
+ * them, as `firestore.rules` checks.
+ */
+internal object PublicTeamSchema {
+
+  /** The `/events/{eventId}/publicTeams/{teamId}` subcollection. */
+  const val COLLECTION = "publicTeams"
+}
+
+/** The public card of a team with this [name], [description] and [icon]. */
+internal fun publicCardOf(name: String, description: String, icon: String): Map<String, Any> =
+    mapOf(TeamSchema.NAME to name, TeamSchema.DESCRIPTION to description, TeamSchema.ICON to icon)
+
+/**
  * The document body written to `/events/{eventId}/teams/{teamId}`.
  *
  * [Team.managerId] is stored as the `/users` document id alone: copying the manager's profile here

@@ -15,6 +15,7 @@ import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.mission.AssignState
@@ -124,6 +125,9 @@ data class OrganizerOverviewUiState(
  * [eventRepository], for the days the screen offers, and the names of the people assigned from
  * [userRepository].
  *
+ * Opening it gives the teams created before the public cards theirs (#474), through
+ * [TeamRepository.ensurePublicCards].
+ *
  * The teams and missions are followed rather than read once: after the app was in the background,
  * Firestore may be offline for a moment and answer from a cache that misses the teams (#809). The
  * lists are shown at once, and replaced as soon as the backend answers; while they come from the
@@ -157,6 +161,14 @@ class OrganizerOverviewViewModel(
 
   init {
     refresh()
+    // Only the organizer opens this screen, and only they write the cards.
+    viewModelScope.launch {
+      try {
+        teamRepository.ensurePublicCards(eventId)
+      } catch (e: TeamRepositoryException) {
+        // Nothing here reads the cards, and the next opening tries again.
+      }
+    }
   }
 
   /**

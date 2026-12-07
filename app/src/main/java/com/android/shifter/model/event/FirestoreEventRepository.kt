@@ -18,6 +18,7 @@ import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.report.ReportSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.ManagerIndexSchema
+import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
@@ -121,8 +122,8 @@ class FirestoreEventRepository(
    * 1. The event is marked [EventSchema.DELETING], which closes every write under it but those of
    *    its deletion, so nothing arrives once a collection was read. Every collection is read after
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
-   * 2. Each team, through [TeamRepository.deleteTeam], with its missions, check-ins, messages,
-   *    shared positions and pending applications.
+   * 2. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
+   *    messages, shared positions and pending applications, then any card left without its team.
    * 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
    * 4. The shifts: emptied first, since the rules only delete a shift nobody is in before the
    *    commit, then deleted.
@@ -164,6 +165,8 @@ class FirestoreEventRepository(
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
     // as deleteAllOnServer does for the collections it empties.
     deleteTeams(event)
+    // Each went with its team: these are the cards of teams deleted outside the repositories.
+    event.collection(PublicTeamSchema.COLLECTION).deleteAllOnServer()
     deleteMissions(event)
     deleteShifts(event)
     val channels = event.collection(ChatMessageSchema.CHANNELS)
