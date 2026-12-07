@@ -50,7 +50,6 @@ data class EventCardUi(
     val id: String,
     val title: String,
     val dateLabel: String,
-    val locationLabel: String,
     val timeLabel: String,
     val badge: EventBadge,
     val footer: EventCardFooter,

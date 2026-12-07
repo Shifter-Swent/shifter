@@ -351,7 +351,6 @@ private fun EventCardPreview() {
                 id = "city-marathon",
                 title = "City Marathon 2025",
                 dateLabel = "Sat 14 Jun 2025",
-                locationLabel = "Lyon, Place Bellecour",
                 timeLabel = "08:00 – 14:00",
                 badge = EventBadge.CONFIRMED,
                 footer = EventCardFooter.VOLUNTEER,

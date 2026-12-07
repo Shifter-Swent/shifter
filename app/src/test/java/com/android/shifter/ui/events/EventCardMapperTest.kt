@@ -28,7 +28,6 @@ class EventCardMapperTest {
             id = "marathon",
             title = "City Marathon",
             dateLabel = "Sat 14 Jun 2025",
-            locationLabel = "Lyon, Place Bellecour",
             timeLabel = "08:00 – 14:00",
             badge = EventBadge.IN_PREPARATION,
             footer = EventCardFooter.ORGANIZER,

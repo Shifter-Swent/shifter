@@ -33,7 +33,6 @@ class MyEventsViewModelTest {
           id = id,
           title = "Event $id",
           dateLabel = "Sat 14 Jun 2025",
-          locationLabel = "Lyon",
           timeLabel = "08:00 – 14:00",
           badge = badge,
           footer = EventCardFooter.VOLUNTEER,
