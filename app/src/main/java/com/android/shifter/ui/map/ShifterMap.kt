@@ -30,6 +30,7 @@ import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.UrlTileProvider
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
@@ -65,11 +66,11 @@ internal fun GeoPosition.toLatLng() = LatLng(latitude, longitude)
  */
 internal fun LatLng.toGeoPosition() = GeoPosition(latitude, longitude)
 
-/** Keeps a highlighted marker above the others, whose labels may overlap it. */
-private const val HIGHLIGHTED_Z_INDEX = 1f
-
-/** Keeps the user's position above every mission, so it stays visible when they are at one. */
-private const val MY_POSITION_Z_INDEX = 2f
+/**
+ * Keeps the user's position above every marker, the caller's own content included, so it stays
+ * visible when they are at one.
+ */
+private const val MY_POSITION_Z_INDEX = 100f
 
 /**
  * The aerial photos of swisstopo (SWISSIMAGE, open data), as Web Mercator tiles: the zoom, then the
@@ -126,7 +127,7 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * each marker is the default pin, whose title and info pop up when tapped; with it, each marker is
  * drawn by [markerContent], anchored by its bottom centre. Either way, a tap centres the camera on
  * the marker, unless [centerOnMarkerClick] is false, which also keeps the default pin's info from
- * popping up, and a [MapMarker.highlighted] marker is drawn above the others.
+ * popping up.
  *
  * [onMapClick] receives the point tapped anywhere but on a marker, which Maps keeps for
  * [onMarkerClick]; it is how a caller lets the user pick a place, as [LocationPicker] does.
@@ -134,6 +135,9 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * no Maps key, although it keeps taking taps: a caller reading taps waits for it.
  *
  * [myPosition] is the user's position, drawn as a dot above the markers; a tap on it does nothing.
+ *
+ * [content] draws the caller's own markers, such as a `MarkerComposable` per mission, inside the
+ * map. They are drawn by their own z-index, always under the user's dot.
  *
  * With [satelliteZooms], the aerial photos of swisstopo fade in over the plan as the camera zooms
  * across that range, under every marker, and are whole above it; the "© swisstopo" attribution then
@@ -156,6 +160,7 @@ fun ShifterMap(
     centerOnMarkerClick: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(),
     satelliteZooms: ClosedFloatingPointRange<Float>? = null,
+    content: @Composable @GoogleMapComposable () -> Unit = {},
 ) {
   val context = LocalContext.current
   val hasPhotos = satelliteZooms != null
@@ -198,13 +203,11 @@ fun ShifterMap(
         // Keyed so each marker keeps its own state when the list changes.
         key(marker.id) {
           val state = rememberUpdatedMarkerState(marker.position.toLatLng())
-          val zIndex = if (marker.highlighted) HIGHLIGHTED_Z_INDEX else 0f
           if (markerContent == null) {
             Marker(
                 state = state,
                 title = marker.title,
                 snippet = marker.info,
-                zIndex = zIndex,
                 onClick = {
                   onMarkerClick(marker)
                   !centerOnMarkerClick
@@ -217,7 +220,6 @@ fun ShifterMap(
                 marker,
                 style,
                 state = state,
-                zIndex = zIndex,
                 onClick = {
                   onMarkerClick(marker)
                   !centerOnMarkerClick
@@ -228,6 +230,7 @@ fun ShifterMap(
           }
         }
       }
+      content()
       myPosition?.let {
         MarkerComposable(
             style,

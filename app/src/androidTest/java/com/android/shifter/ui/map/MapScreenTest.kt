@@ -3,15 +3,23 @@ package com.swent.shifter.ui.map
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,6 +38,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.theme.shifterColors
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -461,23 +470,149 @@ class MapScreenTest {
   }
 
   // Markers are drawn into bitmaps inside the native map, which Compose tests can't reach, so the
-  // label is checked on its own.
+  // pins are checked on their own.
   @Test
-  fun missionLabel_showsItsCaptionOnlyWhenItHasOne() {
+  fun missionPin_ofEachPhase_isFilledWithItsPhasesColour() {
+    lateinit var expected: Map<MissionPhase, Color>
+    compose.setContent {
+      ShifterTheme {
+        val colors = MaterialTheme.colorScheme
+        expected =
+            mapOf(
+                MissionPhase.LIVE to MaterialTheme.shifterColors.success,
+                MissionPhase.NEXT to colors.primary,
+                MissionPhase.UPCOMING to colors.outline,
+                MissionPhase.PAST to colors.surfaceVariant,
+            )
+        Column { MissionPhase.entries.forEach { MissionPinMarker(pin(it), selected = false) } }
+      }
+    }
+
+    MissionPhase.entries.forEach {
+      val pixels =
+          compose.onNodeWithTag(MapPinTestTags.missionPin(it)).captureToImage().toPixelMap()
+      // The middle of the bubble's top edge: inside its padding, clear of the text and the corners.
+      assertEquals(expected.getValue(it), pixels[pixels.width / 2, 2])
+    }
+  }
+
+  @Test
+  fun missionPin_unselected_showsWhenItStartsWithoutItsTitle() {
     compose.setContent {
       ShifterTheme {
         Column {
-          MissionLabel(WATER.copy(caption = "NEXT MISSION · 10:00", highlighted = true))
-          MissionLabel(WATER.copy(id = "mission-2", title = "Cleanup"))
+          MissionPinMarker(pin(MissionPhase.NEXT), selected = false)
+          MissionPinMarker(pin(MissionPhase.LIVE), selected = false)
         }
       }
     }
 
-    compose.onNodeWithText("NEXT MISSION · 10:00").assertIsDisplayed()
-    compose.onNodeWithText("Water").assertIsDisplayed()
-    compose.onNodeWithText("Cleanup").assertIsDisplayed()
-    compose.onAllNodesWithText("NEXT MISSION", substring = true).assertCountEquals(1)
+    compose
+        .onNode(
+            hasText("10:00") and
+                hasAnyAncestor(hasTestTag(MapPinTestTags.missionPin(MissionPhase.NEXT)))
+        )
+        .assertIsDisplayed()
+    compose
+        .onNode(
+            hasText("Live") and
+                hasAnyAncestor(hasTestTag(MapPinTestTags.missionPin(MissionPhase.LIVE)))
+        )
+        .assertIsDisplayed()
+    compose.onNodeWithTag(MapPinTestTags.PIN_TITLE).assertDoesNotExist()
+    compose.onNodeWithText("Water").assertDoesNotExist()
   }
+
+  @Test
+  fun missionPin_selected_showsItsTitleAndHours() {
+    compose.setContent {
+      ShifterTheme { MissionPinMarker(pin(MissionPhase.UPCOMING), selected = true) }
+    }
+
+    compose.onNodeWithTag(MapPinTestTags.PIN_TITLE).assertTextEquals("Water")
+    compose.onNodeWithText("10:00–11:00").assertIsDisplayed()
+  }
+
+  @Test
+  fun missionPin_ofTheUsersOwnMission_carriesAPerson() {
+    compose.setContent {
+      ShifterTheme {
+        Column {
+          MissionPinMarker(pin(MissionPhase.NEXT), selected = false)
+          MissionPinMarker(pin(MissionPhase.UPCOMING, isAssigned = false), selected = false)
+        }
+      }
+    }
+
+    compose.onAllNodes(hasTestTag(MapPinTestTags.PIN_ASSIGNED)).assertCountEquals(1)
+    compose
+        .onNode(
+            hasTestTag(MapPinTestTags.PIN_ASSIGNED) and
+                hasAnyAncestor(hasTestTag(MapPinTestTags.missionPin(MissionPhase.NEXT)))
+        )
+        .assertExists()
+  }
+
+  @Test
+  fun missionPin_live_carriesAPersonOnlyOnTheUsersOwn() {
+    compose.setContent {
+      ShifterTheme {
+        Column {
+          MissionPinMarker(pin(MissionPhase.LIVE), selected = false)
+          MissionPinMarker(pin(MissionPhase.LIVE, isAssigned = false), selected = false)
+        }
+      }
+    }
+
+    // Both still say they are live; only the user's own carries the person.
+    compose.onAllNodesWithText("Live").assertCountEquals(2)
+    compose.onAllNodes(hasTestTag(MapPinTestTags.PIN_ASSIGNED)).assertCountEquals(1)
+  }
+
+  @Test
+  fun missionPinDescription_readsThePhaseTheHoursAndWhetherItIsTheUsers() {
+    val descriptions = mutableListOf<String>()
+    compose.setContent {
+      ShifterTheme {
+        descriptions.clear()
+        descriptions += missionPinDescription(pin(MissionPhase.LIVE))
+        descriptions += missionPinDescription(pin(MissionPhase.NEXT))
+        descriptions += missionPinDescription(pin(MissionPhase.UPCOMING, isAssigned = false))
+        descriptions += missionPinDescription(pin(MissionPhase.PAST, isAssigned = false))
+      }
+    }
+
+    compose.runOnIdle {
+      assertEquals(
+          listOf(
+              "Water, live until 11:00, your mission",
+              "Water, from 10:00 to 11:00, your mission",
+              "Water, from 10:00 to 11:00",
+              "Water, over",
+          ),
+          descriptions,
+      )
+    }
+  }
+
+  // The pins themselves are drawn inside the native map, out of the tests' reach: this checks the
+  // screen still shows with them and their card.
+  @Test
+  fun loaded_withMissionsOfEachPhase_showsTheMap() {
+    setContent(LOADED.copy(missions = MissionPhase.entries.map { pin(it) }, selected = WATER))
+
+    compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
+    compose.onNodeWithTag(MapScreenTestTags.MISSION_CARD).assertIsDisplayed()
+  }
+
+  private fun pin(phase: MissionPhase, isAssigned: Boolean = true) =
+      MissionPin(
+          marker = WATER.copy(id = "mission-${phase.name}"),
+          phase = phase,
+          startTime = "10:00",
+          endTime = "11:00",
+          isAssigned = isAssigned,
+      )
 
   @Test
   fun selectingAMission_showsItAndClosesIt() {

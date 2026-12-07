@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,7 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.maps.android.compose.CameraPositionState
+import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
@@ -203,14 +205,6 @@ fun MapContent(
           onFocusShown()
         }
       }
-      val current = uiState.current
-      val currentCaption = current?.let {
-        if (it.phase == MissionPhase.LIVE) {
-          stringResource(R.string.map_ongoing_mission, it.endTime)
-        } else {
-          stringResource(R.string.map_next_mission, it.startTime)
-        }
-      }
       val resources = LocalResources.current
       // Each person's marker, with whether their position is stale, rebuilt only when the people
       // change. The age is part of the marker, so its drawing is redone when it changes.
@@ -229,27 +223,44 @@ fun MapContent(
       // The gate's height, so the map's own controls, such as its compass, stay below it.
       var gateHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
+      val style = mapStyle()
       ShifterMap(
-          markers =
-              uiState.markers.map {
-                if (it.id == current?.marker?.id) {
-                  it.copy(caption = currentCaption, highlighted = true)
-                } else {
-                  it
-                }
-              } + personMarkers.keys,
-          onMarkerClick = { if (it !in personMarkers) onMarkerClick(it) },
+          // Only the people: a tap on one centres the map on them and does nothing else.
+          markers = personMarkers.keys.toList(),
+          onMarkerClick = {},
           modifier = Modifier.fillMaxSize(),
           myPosition = myPosition,
           cameraPositionState = cameraPositionState,
           contentPadding =
               PaddingValues(top = if (showGate) gateHeight else 0.dp, bottom = bottomPadding),
-          markerContent = {
-            val isStale = personMarkers[it]
-            if (isStale != null) VolunteerLabel(it, isStale) else MissionLabel(it)
-          },
+          markerContent = { VolunteerLabel(it, personMarkers[it] == true) },
           satelliteZooms = SATELLITE_ZOOMS,
-      )
+      ) {
+        uiState.missions.forEach { pin ->
+          // Keyed so each pin keeps its own state when the missions change phase or order.
+          key(pin.marker.id) {
+            val isSelected = pin.marker.id == uiState.selected?.id
+            // Drawn once into a bitmap, redrawn only when the pin, its selection or the theme
+            // changes.
+            MarkerComposable(
+                pin,
+                isSelected,
+                style,
+                state = rememberUpdatedMarkerState(pin.marker.position.toLatLng()),
+                // Not a title, which Maps would pop up in its own window over the pin.
+                contentDescription = missionPinDescription(pin),
+                zIndex = pin.zIndex(isSelected),
+                onClick = {
+                  onMarkerClick(pin.marker)
+                  // Lets the map centre the camera on the pin.
+                  false
+                },
+            ) {
+              MissionPinMarker(pin, isSelected)
+            }
+          }
+        }
+      }
       if (showGate) {
         LocationPermissionGate(
             status = locationStatus,
@@ -345,62 +356,24 @@ internal fun recenterZoom(camera: CameraPosition, isMoving: Boolean, target: Geo
 }
 
 /**
- * A mission as drawn on the map: a card with its name and hours above a pin. A [MapMarker.caption]
- * is shown above the name, and a [MapMarker.highlighted] marker, such as the next mission, has its
- * card and pin in the accent colour.
+ * Above the people, which a pin would otherwise hide under them, and below the user's own position,
+ * which stays visible once they reach their mission.
  */
-@Composable
-internal fun MissionLabel(marker: MapMarker) {
-  val accent =
-      if (marker.highlighted) MaterialTheme.shifterColors.warning
-      else MaterialTheme.colorScheme.primary
-  Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border =
-            BorderStroke(
-                1.dp,
-                if (marker.highlighted) accent else MaterialTheme.colorScheme.outline,
-            ),
-    ) {
-      Column(
-          modifier = Modifier.widthIn(max = 200.dp).padding(horizontal = 10.dp, vertical = 6.dp)
-      ) {
-        marker.caption?.let {
-          Text(
-              text = it,
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = accent,
-          )
+private const val MISSIONS_Z_INDEX = 1f
+
+/** The selected pin on top, then the live and the next ones, the past ones underneath. */
+private fun MissionPin.zIndex(selected: Boolean): Float =
+    MISSIONS_Z_INDEX +
+        if (selected) {
+          4f
+        } else {
+          when (phase) {
+            MissionPhase.LIVE -> 3f
+            MissionPhase.NEXT -> 2f
+            MissionPhase.UPCOMING -> 1f
+            MissionPhase.PAST -> 0f
+          }
         }
-        Text(
-            text = marker.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        marker.info?.let {
-          Text(
-              text = it,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-          )
-        }
-      }
-    }
-    Icon(
-        Icons.Filled.LocationOn,
-        contentDescription = null,
-        tint = accent,
-        modifier = Modifier.size(32.dp),
-    )
-  }
-}
 
 /**
  * How long ago a volunteer's position was measured, as the map says it: in minutes for the first
