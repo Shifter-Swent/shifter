@@ -111,7 +111,7 @@ class RecruitmentEndToEndTest {
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill(event.id))
-        .assertTextEquals(app.badge(R.string.my_events_badge_pending_approval))
+        .assertTextEquals(app.badge(R.string.my_events_badge_pending))
     app.signOut()
 
     // ── 3. The organizer plans a mission for the team on the event's Overview ──

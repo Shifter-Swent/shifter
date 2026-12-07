@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.events.components.EventCard
@@ -135,6 +137,48 @@ class MyEventsComponentsTest {
       composeTestRule.onNodeWithTag("status_${it.name}").assertTextEquals(BADGE_LABELS.getValue(it))
     }
     composeTestRule.onAllNodesWithText("Manager").assertCountEquals(EventBadge.entries.size)
+  }
+
+  @Test
+  fun statusAndRole_onADeclinedApplication_namesNoRole() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        StatusAndRole(
+            EventBadge.REJECTED,
+            EventCardFooter.DECLINED,
+            modifier = Modifier.testTag("footer"),
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Rejected").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Volunteer").assertDoesNotExist()
+    composeTestRule.onNodeWithText("·").assertDoesNotExist()
+  }
+
+  @Test
+  fun dimsCover_onlyForARejectedApplicationOrAnEventThatIsOver() {
+    assertEquals(
+        setOf(EventBadge.REJECTED, EventBadge.ENDED),
+        EventBadge.entries.filter { it.dimsCover }.toSet(),
+    )
+  }
+
+  @Test
+  fun eventCard_buttonsHaveTheMinimumTouchSize() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        EventCard(
+            card("e1", EventBadge.PENDING_APPROVAL),
+            EventCardAction(EventCardActionType.WITHDRAW) {},
+            onChangeShifts = {},
+        )
+      }
+    }
+
+    listOf(MyEventsTestTags.eventAction("e1"), MyEventsTestTags.changeShifts("e1")).forEach {
+      composeTestRule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp)
+    }
   }
 
   @Test

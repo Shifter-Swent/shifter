@@ -12,7 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -200,18 +202,31 @@ class StaffEventsContentTest {
   }
 
   @Test
-  fun cards_showTheirStatusAndFooter() {
+  fun cards_showTheirStatusAndRole() {
     setContent(MyEventsUiState(upcoming = upcoming))
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("city-marathon"))
         .assertTextEquals("Confirmed")
+    roleOf("city-marathon").assertIsDisplayed()
     scrollToCard("beach-cleanup")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("beach-cleanup"))
         .assertTextEquals("Pending")
         .assertIsDisplayed()
+    roleOf("beach-cleanup").assertIsDisplayed()
+    scrollToCard("summer-festival")
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.statusPill("summer-festival"))
+        .assertTextEquals("Rejected")
+    roleOf("summer-festival").assertDoesNotExist()
   }
+
+  /** The role "Volunteer" on the card [id]. */
+  private fun roleOf(id: String) =
+      composeTestRule.onNode(
+          hasText("Volunteer") and hasAnyAncestor(hasTestTag(MyEventsTestTags.eventCard(id)))
+      )
 
   @Test
   fun lastCard_staysAboveTheFloatingButtons() {
@@ -330,7 +345,6 @@ class StaffEventsContentTest {
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.changeShifts(pendingWithShifts.id))
         .assertIsDisplayed()
-        .assertTextEquals("Shifts")
         .assertContentDescriptionEquals("Change my shifts")
         .performClick()
 

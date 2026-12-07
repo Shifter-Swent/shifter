@@ -10,7 +10,7 @@ enum class EventTab {
 }
 
 /**
- * The status pill shown on an event card.
+ * The status shown on an event card, as a colored dot and its word.
  *
  * Staff cards show the user's participation status ([CONFIRMED], [PENDING_APPROVAL], [REJECTED]),
  * organizer cards show the event lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once
@@ -23,10 +23,20 @@ enum class EventBadge {
   REJECTED,
   IN_PREPARATION,
   ONGOING,
-  ENDED,
+  ENDED;
+
+  /**
+   * Whether the card's cover is dimmed: a rejected application or an event that is over no longer
+   * calls for the user, so the cards that still do stand out.
+   */
+  val dimsCover: Boolean
+    get() = this == REJECTED || this == ENDED
 }
 
-/** The left part of an event card footer: the user's role, or why they have none yet. */
+/**
+ * The user's part in an event, named after the status on its card: their role, the role they
+ * applied for ([AWAITING_APPROVAL]), or none once their application was [DECLINED].
+ */
 enum class EventCardFooter {
   VOLUNTEER,
   MANAGER,

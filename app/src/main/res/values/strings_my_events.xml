@@ -9,7 +9,7 @@
     <string name="my_events_empty_upcoming">No upcoming events</string>
     <string name="my_events_empty_past">No past events</string>
     <string name="my_events_badge_confirmed">Confirmed</string>
-    <string name="my_events_badge_pending_approval">Pending</string>
+    <string name="my_events_badge_pending">Pending</string>
     <string name="my_events_badge_rejected">Rejected</string>
     <string name="my_events_badge_in_preparation">In preparation</string>
     <string name="my_events_badge_ongoing">Ongoing</string>

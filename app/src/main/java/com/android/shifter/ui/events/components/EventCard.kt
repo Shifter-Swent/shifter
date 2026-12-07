@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,8 +48,6 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.components.EventCover
-import com.swent.shifter.ui.components.colors
-import com.swent.shifter.ui.components.coverBackground
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.events.EventBadge
 import com.swent.shifter.ui.events.EventCardFooter
@@ -107,29 +107,16 @@ fun EventCard(
   }
 }
 
-/**
- * The 130 dp cover band, the 120 dp [EventCover] centred in it like in the Figma. A rejected
- * application or an event that is over dims it, so the cards that still matter stand out; its pill
- * stays readable.
- */
+/** The 130 dp [EventCover] of the card, dimmed when its badge [EventBadge.dimsCover]. */
 @Composable
 private fun CardCover(card: EventCardUi) {
-  val dimmed = card.badge == EventBadge.REJECTED || card.badge == EventBadge.ENDED
-  Box(
-      contentAlignment = Alignment.Center,
+  EventCover(
+      type = card.type,
+      pillModifier = Modifier.testTag(MyEventsTestTags.coverType(card.id)),
       modifier =
-          Modifier.fillMaxWidth()
-              .height(130.dp)
-              .background(card.type.colors.coverBackground(dimmed))
-              .testTag(MyEventsTestTags.eventCover(card.id)),
-  ) {
-    EventCover(
-        type = card.type,
-        pillModifier = Modifier.testTag(MyEventsTestTags.coverType(card.id)),
-        modifier = Modifier.fillMaxWidth().height(120.dp),
-        dimmed = dimmed,
-    )
-  }
+          Modifier.fillMaxWidth().height(130.dp).testTag(MyEventsTestTags.eventCover(card.id)),
+      dimmed = card.badge.dimsCover,
+  )
 }
 
 /** The title, the date and time, and the footer of the card, under its cover. */
@@ -144,7 +131,8 @@ private fun CardBody(card: EventCardUi, action: EventCardAction?, onChangeShifts
               start = 16.dp,
               top = 14.dp,
               end = 12.dp,
-              bottom = if (hasButtons) 12.dp else 16.dp,
+              // The buttons' touch area reaches past them, as far below as above.
+              bottom = if (hasButtons) 12.dp - BUTTON_TOUCH_MARGIN else 16.dp,
           ),
   ) {
     Text(
@@ -167,7 +155,10 @@ private fun CardBody(card: EventCardUi, action: EventCardAction?, onChangeShifts
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 34.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(top = if (hasButtons) 10.dp - BUTTON_TOUCH_MARGIN else 10.dp)
+                .heightIn(min = BUTTON_HEIGHT),
     ) {
       StatusAndRole(
           card.badge,
@@ -176,14 +167,12 @@ private fun CardBody(card: EventCardUi, action: EventCardAction?, onChangeShifts
           statusModifier = Modifier.testTag(MyEventsTestTags.statusPill(card.id)),
       )
       if (onChangeShifts != null) {
-        val changeShiftsLabel = stringResource(R.string.my_events_change_shifts)
         CardButton(
             label = stringResource(R.string.my_events_shifts),
             color = colors.primary,
             onClick = onChangeShifts,
-            modifier =
-                Modifier.semantics { contentDescription = changeShiftsLabel }
-                    .testTag(MyEventsTestTags.changeShifts(card.id)),
+            description = stringResource(R.string.my_events_change_shifts),
+            modifier = Modifier.testTag(MyEventsTestTags.changeShifts(card.id)),
         )
       }
       if (action != null) {
@@ -201,9 +190,19 @@ private fun CardBody(card: EventCardUi, action: EventCardAction?, onChangeShifts
   }
 }
 
+/** The height of a card's buttons, as in the Figma. */
+private val BUTTON_HEIGHT = 34.dp
+
+/** How far the 48 dp touch area of a button reaches above and below it. */
+private val BUTTON_TOUCH_MARGIN = (48.dp - BUTTON_HEIGHT) / 2
+
 /**
- * The compact, grey, rounded button of a card footer, 34 dp tall as in the Figma. Compose widens
- * its touch area to the minimum touch target, without growing the footer.
+ * The compact, grey, rounded button of a card footer, [BUTTON_HEIGHT] tall as in the Figma. Its
+ * click, and so its node for screen readers, spans a touch area of the minimum interactive size
+ * around it, while the ripple stays on the pill.
+ *
+ * @param description read instead of [label], when the label alone is too short to say what the
+ *   button does.
  */
 @Composable
 private fun CardButton(
@@ -211,15 +210,33 @@ private fun CardButton(
     color: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    description: String? = null,
 ) {
+  val presses = remember { MutableInteractionSource() }
   Box(
       contentAlignment = Alignment.Center,
       modifier =
           modifier
-              .height(34.dp)
-              .clip(RoundedCornerShape(17.dp))
+              .then(
+                  if (description == null) Modifier
+                  else
+                      Modifier.clearAndSetSemantics {
+                        contentDescription = description
+                        role = Role.Button
+                        onClick(
+                            action = {
+                              onClick()
+                              true
+                            }
+                        )
+                      }
+              )
+              .clickable(presses, indication = null, role = Role.Button, onClick = onClick)
+              .minimumInteractiveComponentSize()
+              .height(BUTTON_HEIGHT)
+              .clip(RoundedCornerShape(BUTTON_HEIGHT / 2))
               .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-              .clickable(role = Role.Button, onClick = onClick)
+              .indication(presses, ripple())
               .padding(horizontal = 14.dp),
   ) {
     Text(text = label, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -253,7 +270,7 @@ private fun Modifier.openedBy(presses: MutableInteractionSource, onOpen: () -> U
 
 /**
  * "● Confirmed · Volunteer": a dot and the word of the [badge] in its color, never the color alone,
- * then the user's role.
+ * then the user's role, if the [footer] names one.
  *
  * @param statusModifier for the dot and the word, read as one text such as "Confirmed".
  */
@@ -286,9 +303,10 @@ fun StatusAndRole(
           overflow = TextOverflow.Ellipsis,
       )
     }
+    val role = footer.roleRes ?: return@Row
     Text(text = "·", color = muted, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics {})
     Text(
-        text = stringResource(footer.roleRes),
+        text = stringResource(role),
         color = muted,
         fontSize = 14.sp,
         maxLines = 1,
@@ -315,21 +333,23 @@ private val EventBadge.labelRes: Int
   get() =
       when (this) {
         EventBadge.CONFIRMED -> R.string.my_events_badge_confirmed
-        EventBadge.PENDING_APPROVAL -> R.string.my_events_badge_pending_approval
+        EventBadge.PENDING_APPROVAL -> R.string.my_events_badge_pending
         EventBadge.REJECTED -> R.string.my_events_badge_rejected
         EventBadge.IN_PREPARATION -> R.string.my_events_badge_in_preparation
         EventBadge.ONGOING -> R.string.my_events_badge_ongoing
         EventBadge.ENDED -> R.string.my_events_badge_ended
       }
 
-/** The role a footer names. An application, pending or declined, was made as a volunteer. */
-@get:StringRes
-private val EventCardFooter.roleRes: Int
+/**
+ * The role a footer names: a pending application was made as a volunteer, and a declined one gives
+ * no role.
+ */
+private val EventCardFooter.roleRes: Int?
   get() =
       when (this) {
         EventCardFooter.VOLUNTEER,
-        EventCardFooter.AWAITING_APPROVAL,
-        EventCardFooter.DECLINED -> R.string.my_events_role_volunteer
+        EventCardFooter.AWAITING_APPROVAL -> R.string.my_events_role_volunteer
+        EventCardFooter.DECLINED -> null
         EventCardFooter.MANAGER -> R.string.my_events_role_manager
         EventCardFooter.ORGANIZER -> R.string.my_events_role_organizer
       }
