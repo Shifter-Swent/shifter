@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 
 /** The colours a person's dot is filled, ringed and written in. */
@@ -66,9 +67,17 @@ private fun shownName(person: MapPerson): String =
  * A person as drawn on the map: a round dot with their initials, in their role's colour, small
  * enough to stay readable next to a mission's pin. The map anchors it by its centre, on their
  * position. A stale position is greyed out.
+ *
+ * Drawn in the dark theme's colours whatever the app's theme, as the Figma's markers are: the same
+ * dot on the light map as on the dark one.
  */
 @Composable
 internal fun PersonDot(person: MapPerson) {
+  ShifterTheme(darkTheme = true) { PersonDotContent(person) }
+}
+
+@Composable
+private fun PersonDotContent(person: MapPerson) {
   val colors = personDotColors(person.role, person.isStale)
   Box(Modifier.testTag(MapScreenTestTags.person(person.userId))) {
     Dot(

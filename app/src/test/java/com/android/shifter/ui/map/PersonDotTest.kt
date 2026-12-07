@@ -32,9 +32,13 @@ class PersonDotTest {
   /** The colours of the theme, read once the content is set. */
   private lateinit var theme: Map<String, Color>
 
-  private fun setDots(vararg people: MapPerson) {
+  /**
+   * Shows the dots of [people] in the app's theme, dark if [appDark], and reads the dark theme's
+   * colours, which the dots keep in both.
+   */
+  private fun setDots(vararg people: MapPerson, appDark: Boolean = false) {
     compose.setContent {
-      ShifterTheme {
+      ShifterTheme(darkTheme = true) {
         val colors = MaterialTheme.colorScheme
         val shifterColors = MaterialTheme.shifterColors
         theme =
@@ -46,8 +50,8 @@ class PersonDotTest {
                 "onSurface" to colors.onSurface,
                 "inverseOnSurface" to colors.inverseOnSurface,
             )
-        Row { people.forEach { PersonDot(it) } }
       }
+      ShifterTheme(darkTheme = appDark) { Row { people.forEach { PersonDot(it) } } }
     }
   }
 
@@ -113,6 +117,14 @@ class PersonDotTest {
         theme.getValue("onSurface") to theme.getValue("inverseOnSurface"),
         dotColors("lea"),
     )
+  }
+
+  /** The other tests show the dots in the light theme: the dark one draws them the same. */
+  @Test
+  fun personDot_inTheDarkTheme_keepsTheSameColours() {
+    setDots(person("maya", "Maya Rossi", PersonRole.VOLUNTEER), appDark = true)
+
+    assertEquals(theme.getValue("success") to theme.getValue("onSurface"), dotColors("maya"))
   }
 
   @Test
