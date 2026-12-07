@@ -595,8 +595,9 @@ private fun ShifterNavGraph(
             repositories,
             currentUserId,
             locationProvider,
-            // A manager follows the volunteers of the teams they manage.
-            audience = MapAudiences.manager(repositories.teamRepository),
+            // A volunteer sees the missions of their teams; a manager also follows the
+            // volunteers of the teams they manage.
+            audience = MapAudiences.staff(repositories.teamRepository),
         )
         chatTab<
             VolunteerTabs.Chat,

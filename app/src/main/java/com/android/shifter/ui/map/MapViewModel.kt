@@ -17,6 +17,7 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserRepository
@@ -152,6 +153,10 @@ data class MapPerson(
  * Loads the event [eventId] and puts its missions on the map. Missions with no location have no
  * place on it and are left out.
  *
+ * With [audience], the map only shows the missions of its [MapAudience.missionTeamIds], the General
+ * missions and the ones the user is assigned to, even in another team. Without it, as on the
+ * organizer's map, it shows every mission of the event.
+ *
  * With [liveLocations] and [audience], it also follows the people of the user's [MapAudience] who
  * share their position, in [people]. Without them, as on the organizer's map for now, it shows
  * nobody.
@@ -250,9 +255,12 @@ class MapViewModel(
           _uiState.update { it.copy(error = MapError.EVENT_NOT_FOUND) }
           return@launch
         }
+        val teamIds = missionTeamIds()
+        val userId = currentUserId()
         placed =
             missionRepository
                 .getMissionsByEvent(eventId)
+                .filter { it.isShown(teamIds, userId) }
                 .sortedWith(compareBy({ it.startAt }, { it.endAt }, { it.id }))
                 .mapNotNull { mission -> mission.toMarker()?.let { mission to it } }
         val markers = placed.map { (_, marker) -> marker }
@@ -273,6 +281,8 @@ class MapViewModel(
         throw e
       } catch (e: EventRepositoryException.Unavailable) {
         _uiState.update { it.copy(error = MapError.OFFLINE) }
+      } catch (e: TeamRepositoryException.Unavailable) {
+        _uiState.update { it.copy(error = MapError.OFFLINE) }
       } catch (e: Exception) {
         _uiState.update { it.copy(error = MapError.UNEXPECTED) }
       } finally {
@@ -280,6 +290,23 @@ class MapViewModel(
       }
     }
   }
+
+  /**
+   * The ids of the teams whose missions the map shows, read from the [audience], or null to show
+   * them all. A map with an audience and nobody signed in shows no team's missions.
+   */
+  private suspend fun missionTeamIds(): Set<String>? {
+    val source = audience ?: return null
+    val userId = currentUserId() ?: return emptySet()
+    return source.of(eventId, userId).missionTeamIds
+  }
+
+  /**
+   * Whether the map shows this mission to [userId], who sees the missions of [teamIds] (all of them
+   * when null), the General ones and the ones they are assigned to.
+   */
+  private fun Mission.isShown(teamIds: Set<String>?, userId: String?): Boolean =
+      teamIds == null || teamId == null || teamId in teamIds || userId in assigneeIds
 
   /**
    * Computes the phases of the missions again each minute while [uiState] is collected, and only
