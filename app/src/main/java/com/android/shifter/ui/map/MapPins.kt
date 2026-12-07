@@ -132,23 +132,54 @@ internal fun MissionPinMarker(pin: MissionPin, selected: Boolean) {
 }
 
 /**
- * What leads a pin's text: a dot while the mission runs, a tick once it is over, else a small
- * person on the user's own missions, and nothing on the others.
+ * What leads a pin's text: a dot while the mission runs, a tick once it is over, and a small person
+ * on the user's own missions, after the dot on a live one, so they can tell theirs among those
+ * running at once.
  */
 @Composable
 private fun PhaseIcon(pin: MissionPin, color: Color, size: Dp) {
-  when {
-    pin.phase == MissionPhase.LIVE -> Box(Modifier.size(8.dp).background(color, CircleShape))
-    pin.phase == MissionPhase.PAST ->
+  when (pin.phase) {
+    MissionPhase.LIVE ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Box(Modifier.size(8.dp).background(color, CircleShape))
+          if (pin.isAssigned) AssignedIcon(color, size)
+        }
+    MissionPhase.PAST ->
         Icon(Icons.Filled.Check, null, tint = color, modifier = Modifier.size(size))
-    pin.isAssigned ->
-        Icon(
-            Icons.Filled.Person,
-            null,
-            tint = color,
-            modifier = Modifier.size(size).testTag(MapPinTestTags.PIN_ASSIGNED),
-        )
+    else -> if (pin.isAssigned) AssignedIcon(color, size)
   }
+}
+
+/** The small person on the pins of the user's own missions. */
+@Composable
+private fun AssignedIcon(color: Color, size: Dp) {
+  Icon(
+      Icons.Filled.Person,
+      null,
+      tint = color,
+      modifier = Modifier.size(size).testTag(MapPinTestTags.PIN_ASSIGNED),
+  )
+}
+
+/**
+ * What TalkBack reads for a pin, which is drawn into a bitmap: its title, its phase and hours, and
+ * whether it is the user's own mission.
+ */
+@Composable
+internal fun missionPinDescription(pin: MissionPin): String {
+  val title = pin.marker.title
+  val description =
+      when (pin.phase) {
+        MissionPhase.LIVE -> stringResource(R.string.map_pin_description_live, title, pin.endTime)
+        MissionPhase.PAST -> stringResource(R.string.map_pin_description_past, title)
+        else ->
+            stringResource(R.string.map_pin_description_upcoming, title, pin.startTime, pin.endTime)
+      }
+  return if (pin.isAssigned) stringResource(R.string.map_pin_description_yours, description)
+  else description
 }
 
 /** The pointer under a pin's bubble, its tip on the place; it tucks under the bubble's edge. */

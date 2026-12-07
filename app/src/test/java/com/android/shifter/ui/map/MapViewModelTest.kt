@@ -584,7 +584,7 @@ class MapViewModelTest {
   @Test
   fun load_withMissionsClosedByHand_givesThemThePastPhase() = runTest {
     // At noon, Lunch was closed before its end, and Briefing before its start, as a manager's phone
-    // ahead of time can: the user's current mission is the one after them.
+    // ahead of time can: the user's next mission is the one after them.
     missions.createMission(
         mission("Lunch", 11, 13, STAND, assignees = listOf(USER)).copy(completed = true)
     )
@@ -603,7 +603,6 @@ class MapViewModelTest {
         ),
         viewModel.phases(),
     )
-    assertEquals("Afternoon", viewModel.uiState.value.current?.marker?.title)
   }
 
   @Test
@@ -654,40 +653,13 @@ class MapViewModelTest {
   }
 
   @Test
-  fun current_isTheNextMissionTheUserIsAssignedTo() = runTest {
-    // At noon: the morning mission is over, the evening one is not theirs.
+  fun load_withoutAUser_hasNoNextMission() = runTest {
     missions.createMission(mission("Morning", 9, 10, STAND, assignees = listOf(USER)))
-    missions.createMission(mission("Evening", 18, 19, TENT, assignees = listOf("someone")))
-    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
-
-    val current = viewModel().uiState.value.current
-
-    assertEquals("mission-3", current?.marker?.id)
-    assertEquals(MissionPhase.NEXT, current?.phase)
-  }
-
-  @Test
-  fun current_withAnotherMissionLive_isTheOneTheUserIsDoing() = runTest {
-    // At noon, the user is in the middle of Lunch, and Gates is someone else's.
-    missions.createMission(mission("Gates", 10, 14, STAND))
-    missions.createMission(mission("Lunch", 11, 13, STAND, assignees = listOf(USER)))
-    missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
-
-    val current = viewModel().uiState.value.current
-
-    assertEquals("mission-2", current?.marker?.id)
-    assertEquals(MissionPhase.LIVE, current?.phase)
-  }
-
-  @Test
-  fun current_isNullWithoutAMissionLeftOrAUser() = runTest {
-    missions.createMission(mission("Morning", 9, 10, STAND, assignees = listOf(USER)))
-    assertNull(viewModel().uiState.value.current)
-
     missions.createMission(mission("Afternoon", 14, 15, TENT, assignees = listOf(USER)))
     userId = null
+
     val state = viewModel().uiState.value
-    assertNull(state.current)
+
     assertEquals(listOf(MissionPhase.UPCOMING, MissionPhase.PAST), state.missions.map { it.phase })
   }
 

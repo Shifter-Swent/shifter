@@ -112,16 +112,7 @@ data class MapUiState(
     val missions: List<MissionPin> = emptyList(),
     val isLoading: Boolean = true,
     val error: MapError? = null,
-) {
-  /**
-   * The signed-in user's current mission: the one they are doing, else their next one; null when
-   * they have none left.
-   */
-  val current: MissionPin?
-    get() =
-        missions.firstOrNull { it.phase == MissionPhase.LIVE && it.isAssigned }
-            ?: missions.firstOrNull { it.phase == MissionPhase.NEXT }
-}
+)
 
 /**
  * A person of the map's audience who shares their position, as the map shows them.

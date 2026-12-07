@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -550,6 +551,48 @@ class MapScreenTest {
                 hasAnyAncestor(hasTestTag(MapPinTestTags.missionPin(MissionPhase.NEXT)))
         )
         .assertExists()
+  }
+
+  @Test
+  fun missionPin_live_carriesAPersonOnlyOnTheUsersOwn() {
+    compose.setContent {
+      ShifterTheme {
+        Column {
+          MissionPinMarker(pin(MissionPhase.LIVE), selected = false)
+          MissionPinMarker(pin(MissionPhase.LIVE, isAssigned = false), selected = false)
+        }
+      }
+    }
+
+    // Both still say they are live; only the user's own carries the person.
+    compose.onAllNodesWithText("Live").assertCountEquals(2)
+    compose.onAllNodes(hasTestTag(MapPinTestTags.PIN_ASSIGNED)).assertCountEquals(1)
+  }
+
+  @Test
+  fun missionPinDescription_readsThePhaseTheHoursAndWhetherItIsTheUsers() {
+    val descriptions = mutableListOf<String>()
+    compose.setContent {
+      ShifterTheme {
+        descriptions.clear()
+        descriptions += missionPinDescription(pin(MissionPhase.LIVE))
+        descriptions += missionPinDescription(pin(MissionPhase.NEXT))
+        descriptions += missionPinDescription(pin(MissionPhase.UPCOMING, isAssigned = false))
+        descriptions += missionPinDescription(pin(MissionPhase.PAST, isAssigned = false))
+      }
+    }
+
+    compose.runOnIdle {
+      assertEquals(
+          listOf(
+              "Water, live until 11:00, your mission",
+              "Water, from 10:00 to 11:00, your mission",
+              "Water, from 10:00 to 11:00",
+              "Water, over",
+          ),
+          descriptions,
+      )
+    }
   }
 
   // The pins themselves are drawn inside the native map, out of the tests' reach: this checks the

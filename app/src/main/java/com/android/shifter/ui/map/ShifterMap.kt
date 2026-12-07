@@ -66,8 +66,11 @@ internal fun GeoPosition.toLatLng() = LatLng(latitude, longitude)
  */
 internal fun LatLng.toGeoPosition() = GeoPosition(latitude, longitude)
 
-/** Keeps the user's position above the [MapMarker]s, so it stays visible when they are at one. */
-internal const val MY_POSITION_Z_INDEX = 2f
+/**
+ * Keeps the user's position above every marker, the caller's own content included, so it stays
+ * visible when they are at one.
+ */
+private const val MY_POSITION_Z_INDEX = 100f
 
 /**
  * The aerial photos of swisstopo (SWISSIMAGE, open data), as Web Mercator tiles: the zoom, then the
@@ -134,7 +137,7 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * [myPosition] is the user's position, drawn as a dot above the markers; a tap on it does nothing.
  *
  * [content] draws the caller's own markers, such as a `MarkerComposable` per mission, inside the
- * map. They are drawn by their own z-index: above [MY_POSITION_Z_INDEX], they cover the user's dot.
+ * map. They are drawn by their own z-index, always under the user's dot.
  *
  * With [satelliteZooms], the aerial photos of swisstopo fade in over the plan as the camera zooms
  * across that range, under every marker, and are whole above it; the "© swisstopo" attribution then

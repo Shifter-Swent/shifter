@@ -13,6 +13,11 @@
     <!-- A mission's pin: "Live" while it runs, its hours once selected. -->
     <string name="map_pin_live">Live</string>
     <string name="map_pin_hours">%1$s–%2$s</string>
+    <!-- What TalkBack reads for a mission's pin. -->
+    <string name="map_pin_description_live">%1$s, live until %2$s</string>
+    <string name="map_pin_description_upcoming">%1$s, from %2$s to %3$s</string>
+    <string name="map_pin_description_past">%1$s, over</string>
+    <string name="map_pin_description_yours">%1$s, your mission</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
     <string name="map_photo_attribution" translatable="false">© swisstopo</string>
     <!-- The location gate over the map: short, so the message fits beside its button. -->

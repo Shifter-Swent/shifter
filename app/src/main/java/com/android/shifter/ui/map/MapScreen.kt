@@ -248,7 +248,7 @@ fun MapContent(
                 style,
                 state = rememberUpdatedMarkerState(pin.marker.position.toLatLng()),
                 // Not a title, which Maps would pop up in its own window over the pin.
-                contentDescription = pin.marker.title,
+                contentDescription = missionPinDescription(pin),
                 zIndex = pin.zIndex(isSelected),
                 onClick = {
                   onMarkerClick(pin.marker)
@@ -355,8 +355,11 @@ internal fun recenterZoom(camera: CameraPosition, isMoving: Boolean, target: Geo
   }
 }
 
-/** Above the user's position and the people, which a pin would otherwise hide under them. */
-private const val MISSIONS_Z_INDEX = MY_POSITION_Z_INDEX + 1
+/**
+ * Above the people, which a pin would otherwise hide under them, and below the user's own position,
+ * which stays visible once they reach their mission.
+ */
+private const val MISSIONS_Z_INDEX = 1f
 
 /** The selected pin on top, then the live and the next ones, the past ones underneath. */
 private fun MissionPin.zIndex(selected: Boolean): Float =
