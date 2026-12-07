@@ -284,6 +284,20 @@ class LocationSharingViewModelTest {
   }
 
   @Test
+  fun loadLabels_forTheStaffChannel_namesTheEventWithoutReadingATeam() {
+    val staff = LiveLocationTarget(EVENT, LiveLocationTarget.STAFF_CHANNEL, NOW, END)
+    viewModel.onSharingStates(mapOf(staff to LiveLocationSharingState.SHARED))
+
+    viewModel.loadLabels()
+
+    assertEquals(
+        mapOf(staff to SharingTargetLabel("City Marathon", null, null)),
+        viewModel.labels.value,
+    )
+    assertEquals(0, teamReads)
+  }
+
+  @Test
   fun loadLabels_forADeletedTeam_keepsNoLabel() {
     val gone = LiveLocationTarget(EVENT, "deleted", NOW, END)
     viewModel.onSharingStates(mapOf(gone to LiveLocationSharingState.REFUSED))
