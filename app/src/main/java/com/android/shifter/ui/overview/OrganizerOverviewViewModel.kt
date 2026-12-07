@@ -26,12 +26,15 @@ import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneeSelection
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Where the deletion of the event stands, from its Overview. A deletion that stopped midway can
@@ -563,10 +566,11 @@ class OrganizerOverviewViewModel(
 
   /**
    * Deletes the event, once confirmed or after a failure that deleted nothing. When it fails, the
-   * event is read again: marked as being deleted, part of it is gone, and the deletion can only be
-   * finished ([EventDeletion.UNFINISHED]); otherwise, or when it cannot be read, nothing was
-   * deleted ([EventDeletion.NOT_DELETED]). Trying again is safe either way, as deleting again
-   * completes an interrupted deletion.
+   * event is read again: not marked as being deleted, nothing was deleted
+   * ([EventDeletion.NOT_DELETED]); marked, part of it is gone, and the deletion can only be
+   * finished ([EventDeletion.UNFINISHED]). When it cannot be read, nothing tells that it was not
+   * marked, so it is taken as marked: the organizer confirmed the deletion, and finishing it is
+   * safe either way, as deleting again completes an interrupted deletion.
    */
   fun deleteEvent() {
     val started =
@@ -576,11 +580,11 @@ class OrganizerOverviewViewModel(
             to = EventDeletion.DELETING,
         )
     if (!started) return
-    viewModelScope.launch {
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       val end =
           when {
             deleted() -> EventDeletion.DELETED
-            readEvent()?.deleting == true -> EventDeletion.UNFINISHED
+            readEvent()?.deleting != false -> EventDeletion.UNFINISHED
             else -> EventDeletion.NOT_DELETED
           }
       _uiState.update { it.copy(deletion = end) }
@@ -596,7 +600,7 @@ class OrganizerOverviewViewModel(
             to = EventDeletion.FINISHING,
         )
     if (!started) return
-    viewModelScope.launch {
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       val end = if (deleted()) EventDeletion.DELETED else EventDeletion.STILL_UNFINISHED
       _uiState.update { it.copy(deletion = end) }
     }
@@ -615,15 +619,21 @@ class OrganizerOverviewViewModel(
     return moved
   }
 
-  /** Deletes the event with everything under it. Whether it is gone. */
+  /**
+   * Deletes the event with everything under it. Whether it is gone.
+   *
+   * It goes on to the end even if this ViewModel is cleared meanwhile: stopped between two of its
+   * writes, it would leave the event partly deleted. Its callers start it undispatched, so it is
+   * running before a navigation can clear the ViewModel, as `TeamSetupViewModel.deleteTeam` does.
+   */
   private suspend fun deleted(): Boolean =
-      try {
-        eventRepository.deleteEvent(eventId)
-        true
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
-        false
+      withContext(NonCancellable) {
+        try {
+          eventRepository.deleteEvent(eventId)
+          true
+        } catch (_: Exception) {
+          false
+        }
       }
 
   companion object {

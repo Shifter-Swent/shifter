@@ -1574,7 +1574,7 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun deleteEvent_whenTheScreenIsLeft_doesNotTakeItForAFailure() = runTest {
+  fun deleteEvent_whenTheScreenIsLeft_stillDeletesTheEvent() = runTest {
     eventReads.deletion = CompletableDeferred()
     val store = ViewModelStore()
     viewModel =
@@ -1595,10 +1595,12 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
 
     store.clear()
+    eventReads.deletion!!.complete(Unit)
     advanceUntilIdle()
 
-    // Cancelled, not failed: it never reads the event again to tell what was deleted.
-    assertEquals(EventDeletion.DELETING, deletion)
+    // Stopped between two of its writes, it would have left the event partly deleted.
+    assertEquals(1, eventReads.deletions)
+    assertTrue(events.events.isEmpty())
   }
 
   @Test
@@ -1664,18 +1666,18 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun deleteEvent_whenTheEventCannotBeReadAgain_saysNothingWasDeleted() = runTest {
+  fun deleteEvent_whenTheEventCannotBeReadAgain_canOnlyBeFinished() = runTest {
     open()
     eventReads.deletionFailure = EventRepositoryException.Unavailable()
-    eventReads.stopsMidway = true
     eventReads.readFailure = EventRepositoryException.Unavailable()
 
     viewModel.askToDelete()
     viewModel.deleteEvent()
     advanceUntilIdle()
 
-    // Trying again from there is safe: it completes what was started.
-    assertEquals(EventDeletion.NOT_DELETED, deletion)
+    // Nothing tells that the event was not marked: saying that nothing was deleted could be wrong,
+    // while finishing the deletion the organizer confirmed is safe either way.
+    assertEquals(EventDeletion.UNFINISHED, deletion)
   }
 
   @Test
