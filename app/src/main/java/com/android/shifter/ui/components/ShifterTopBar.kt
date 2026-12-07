@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -91,13 +93,19 @@ fun ShifterTopBarSpace(modifier: Modifier = Modifier) {
 /**
  * The back button of the [ShifterTopBar] alone, in its bubble, calling [onBack], for a screen that
  * keeps its own title, such as the code step of joining an event. Shows [icon] instead of the
- * chevron when given.
+ * chevron when given. Either sits right on the bubble, which already draws the surface, as in the
+ * Figma, so the two look alike in both themes.
  */
 @Composable
 fun BackBubble(onBack: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
   Bubble(modifier = modifier.size(BubbleHeight)) {
     Box(contentAlignment = Alignment.Center) {
-      if (icon == null) BackButton(onClick = onBack)
+      if (icon == null)
+          BackButton(
+              onClick = onBack,
+              containerColor = Color.Transparent,
+              contentColor = LocalContentColor.current,
+          )
       else
           IconButton(
               onClick = onBack,

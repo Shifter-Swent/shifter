@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -26,11 +27,17 @@ object BackButtonTestTags {
 /**
  * The back button of every screen: a chevron in a circle, placed by the caller's [modifier]. It
  * takes 48 dp in the layout, for its touch target, so its 40 dp circle sits 4 dp inside its edge.
- * Show one per screen: its test tag is fixed, so two would make tests find two nodes.
+ * Show one per screen: its test tag is fixed, so two would make tests find two nodes. Inside a
+ * bubble that already draws a surface, the circle takes the bubble's colors through
+ * [containerColor] and [contentColor].
  */
 @Composable
-fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val colors = MaterialTheme.colorScheme
+fun BackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+) {
   // IconButton keeps the 48 dp touch target itself, with a 40 dp container inside.
   IconButton(
       onClick = onClick,
@@ -38,8 +45,8 @@ fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
       shape = CircleShape,
       colors =
           IconButtonDefaults.iconButtonColors(
-              containerColor = colors.secondaryContainer,
-              contentColor = colors.onSecondaryContainer,
+              containerColor = containerColor,
+              contentColor = contentColor,
           ),
   ) {
     Box(
