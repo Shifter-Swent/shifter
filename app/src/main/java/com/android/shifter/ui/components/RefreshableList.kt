@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,8 +36,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 
-/** How far the pull reloads on release, and so how far the bubble travels. */
+/** How far the pull reloads on release, and so how far the bubble and the list travel. */
 private val PULL_DISTANCE = PullToRefreshDefaults.PositionalThreshold
+/** The share of it the list comes down by, so it stays a little behind the finger. */
+private const val CONTENT_FOLLOW = 0.6f
 private val BUBBLE_SIZE = 40.dp
 private val RING_SIZE = 22.dp
 private val RING_STROKE = 2.5.dp
@@ -48,8 +51,9 @@ private const val BUBBLE_TURN = 45f
 private const val BUBBLE_FADE_IN = 0.4f
 
 /**
- * A list the user reloads by pulling it down, with a floating bubble over the top of [content]. The
- * pull needs a scrollable [content], such as a `LazyColumn`, even when it holds only a message.
+ * A list the user reloads by pulling it down, with a floating bubble over the top of [content],
+ * which follows the pull. The pull needs a scrollable [content], such as a `LazyColumn`, even when
+ * it holds only a message.
  *
  * The bubble's ring spins only for a reload the user asked for, and only over [content] worth
  * keeping: an automatic reload, e.g. on coming back to the screen, stays silent. A screen loading
@@ -91,13 +95,19 @@ fun RefreshableList(
   PullToRefreshBox(
       isRefreshing = spinning,
       onRefresh = refresh,
-      // Clips the bubble while the pull is still bringing it down from above the list.
+      // Clips what the pull pushes past the edges: the bubble above, the end of the list below.
       modifier = modifier.clipToBounds(),
       state = state,
       // A first load with nothing to keep leaves the saying of it to the screen's own spinner.
       indicator = { if (hasContent || !isLoading) PullBubble(state, spinning) },
   ) {
-    CompositionLocalProvider(LocalRefreshAction provides refresh) { content() }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+          translationY = state.distanceFraction * PULL_DISTANCE.toPx() * CONTENT_FOLLOW
+        }
+    ) {
+      CompositionLocalProvider(LocalRefreshAction provides refresh) { content() }
+    }
   }
 }
 
@@ -119,7 +129,7 @@ private fun BoxScope.PullBubble(state: PullToRefreshState, isRefreshing: Boolean
               .graphicsLayer {
                 val pull = state.distanceFraction
                 val shown = pull.coerceAtMost(1f)
-                translationY = pull * PULL_DISTANCE.toPx() - size.height
+                translationY = pull * PULL_DISTANCE.toPx() * CONTENT_FOLLOW - size.height
                 scaleX =
                     BUBBLE_SCALE_IN +
                         (1f - BUBBLE_SCALE_IN) * shown +
