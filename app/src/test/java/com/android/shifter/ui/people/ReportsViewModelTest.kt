@@ -11,6 +11,7 @@ import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.user.DELETED_NAME
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
@@ -159,6 +160,20 @@ class ReportsViewModelTest {
     val state = viewModel.uiState.value
     assertFalse(state.loadFailed)
     assertEquals(listOf(MESSAGE_ID), state.messages.map { it.messageId })
+  }
+
+  @Test
+  fun load_again_readsTheNamesAgain() = runTest {
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    users.deleteAccountData(MAYA)
+    teams.updateTeam(EVENT, BAR.id, name = "Main bar", description = "", icon = "")
+
+    viewModel.load()
+
+    val message = viewModel.uiState.value.messages.single()
+    assertEquals(DELETED_NAME, message.senderName)
+    assertEquals("Main bar", message.teamName)
   }
 
   @Test

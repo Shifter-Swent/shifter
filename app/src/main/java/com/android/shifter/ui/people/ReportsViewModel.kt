@@ -99,8 +99,9 @@ data class ReportsUiState(
  * message reported, with the names of who sent it and who reported it, and dismisses them.
  *
  * Each name and team is read once, the first time it is needed, so the list shows with them; one
- * that could not be read is tried again the next time the reports change. Dismissing is recorded on
- * the phone at once, so the card leaves the list right away, also offline.
+ * that could not be read is tried again the next time the reports change, and all of them are read
+ * again on [load], so a retry shows a name changed or an account deleted since. Dismissing is
+ * recorded on the phone at once, so the card leaves the list right away, also offline.
  */
 class ReportsViewModel(
     private val eventId: String,
@@ -124,9 +125,11 @@ class ReportsViewModel(
     load()
   }
 
-  /** Starts listening to the reports, again after an error. */
+  /** Starts listening to the reports, again after an error, reading every name again. */
   fun load() {
     loading?.cancel()
+    names.clear()
+    teamNames.clear()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
     loading =
         reportRepository
