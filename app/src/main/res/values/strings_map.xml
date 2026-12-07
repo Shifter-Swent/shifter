@@ -23,6 +23,7 @@
     <string name="map_phase_upcoming">Upcoming</string>
     <string name="map_phase_past">Done</string>
     <string name="map_card_ended_at">Ended at %1$s</string>
+    <string name="map_card_completed">Completed</string>
     <string name="map_card_handle_close">Swipe down to close</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
     <string name="map_photo_attribution" translatable="false">© swisstopo</string>

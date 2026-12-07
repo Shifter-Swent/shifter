@@ -41,10 +41,12 @@ import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
+import com.swent.shifter.ui.components.nowcard.NowCardTestTags
 import com.swent.shifter.ui.location.LocationPermissionTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -653,6 +655,54 @@ class MapScreenTest {
   }
 
   @Test
+  fun selectedMission_givesItsHoursInTheMapsZone() {
+    setContent(LOADED.copy(selected = WATER, zone = ZoneId.of("Asia/Tokyo")))
+
+    // 10:00 UTC, as the pins give it in the same zone.
+    compose.onNodeWithTag(NowCardTestTags.HEADLINE).assertTextEquals("At 19:00")
+  }
+
+  @Test
+  fun reselectingTheMissionWhileItsCardSlidesAway_raisesItAtItsPlace() {
+    reselectWhileSliding(WATER)
+
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Water")
+  }
+
+  @Test
+  fun selectingAnotherMissionWhileTheCardSlidesAway_raisesItsCardAtItsPlace() {
+    reselectWhileSliding(CLEANUP)
+
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Cleanup")
+  }
+
+  /**
+   * Swipes the card of [WATER] away, selects [marker] while it slides, and checks its card rises
+   * back to where the first one rested, not left where the swipe let go of it.
+   */
+  private fun reselectWhileSliding(marker: MapMarker) {
+    setContent(
+        LOADED.copy(
+            selected = WATER,
+            markers = listOf(WATER, CLEANUP),
+            missions = listOf(WATER_PIN, CLEANUP_PIN),
+        )
+    )
+    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
+    val rest = sheet.getUnclippedBoundsInRoot().top
+    compose.mainClock.autoAdvance = false
+    sheet.performTouchInput { swipeDown() }
+    // Closed, and partway out.
+    compose.mainClock.advanceTimeBy(100)
+    compose.runOnUiThread { shownState = shownState.copy(selected = marker) }
+    compose.mainClock.autoAdvance = true
+    compose.waitForIdle()
+
+    assertEquals(1, closes)
+    assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
+  }
+
+  @Test
   fun flingingTheCardDown_closesItBeforeItsDistance() {
     setContent(LOADED.copy(selected = WATER))
 
@@ -848,6 +898,9 @@ class MapScreenTest {
             endAt = DAY.plusSeconds(11 * 3600L),
             isAssigned = false,
         )
+    val CLEANUP =
+        MapMarker("mission-2", GeoPosition(46.521, 6.571), "Cleanup", "10:00–11:00 · Gate")
+    val CLEANUP_PIN = WATER_PIN.copy(marker = CLEANUP)
     val LOADED =
         MapUiState(
             venue = "Place Bellecour",

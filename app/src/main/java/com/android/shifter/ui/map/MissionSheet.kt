@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +96,8 @@ fun MissionSheet(
 /**
  * A card rising over the map, under a handle: pulled down past [DISMISS_DISTANCE], or flung down,
  * it closes ([onDismiss]); let go before, it springs back. It fades a little as it is pulled. A
- * screen reader closes it with its dismiss action.
+ * screen reader closes it from the handle, which carries the dismiss action, as Material's bottom
+ * sheets do.
  */
 @Composable
 private fun SwipeDownSheet(
@@ -121,16 +123,15 @@ private fun SwipeDownSheet(
               .fillMaxWidth()
               .offset { IntOffset(0, pull.value.roundToInt()) }
               .graphicsLayer { alpha = 1f - (pull.value / (dismissPx * 3)).coerceIn(0f, MAX_FADE) }
-              .semantics {
-                dismiss {
-                  currentOnDismiss()
-                  true
-                }
-              }
               .draggable(
                   state = drag,
                   orientation = Orientation.Vertical,
-                  onDragStarted = { dragged = 0f },
+                  onDragStarted = {
+                    // Caught while it springs back: the spring stops, and the drag goes on from
+                    // where the card is rather than from its place.
+                    pull.stop()
+                    dragged = pull.value
+                  },
                   onDragStopped = { velocity ->
                     if (dragged > dismissPx || velocity > DISMISS_VELOCITY) {
                       // Left where it is: it slides away from there.
@@ -144,14 +145,30 @@ private fun SwipeDownSheet(
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     val handleDescription = stringResource(R.string.map_card_handle_close)
+    // A touch target around the drawn handle, which a screen reader closes the card from.
     Box(
         modifier =
-            Modifier.padding(bottom = 8.dp)
-                .size(width = 40.dp, height = 5.dp)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
-                .semantics { contentDescription = handleDescription }
-                .testTag(MissionSheetTestTags.HANDLE)
-    )
+            Modifier.minimumInteractiveComponentSize()
+                .semantics(mergeDescendants = true) {
+                  contentDescription = handleDescription
+                  onClick {
+                    currentOnDismiss()
+                    true
+                  }
+                  dismiss {
+                    currentOnDismiss()
+                    true
+                  }
+                }
+                .testTag(MissionSheetTestTags.HANDLE),
+        contentAlignment = Alignment.Center,
+    ) {
+      Box(
+          modifier =
+              Modifier.size(width = 40.dp, height = 5.dp)
+                  .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
+      )
+    }
     content()
   }
 }
@@ -208,21 +225,27 @@ private fun MissionCard(pin: MissionPin, now: Instant, zone: ZoneId) {
           zone = zone,
       )
     } else {
-      TimeBar(state.pin.startAt, state.pin.endAt, state.now, state.pin.phase.tone.accent, zone)
+      // A mission closed before its end shows its bar full, without the time it had left.
+      val barNow =
+          if (state.pin.phase == MissionPhase.PAST) maxOf(state.now, state.pin.endAt) else state.now
+      TimeBar(state.pin.startAt, state.pin.endAt, barNow, state.pin.phase.tone.accent, zone)
     }
   }
 }
 
 /**
  * What the card says first: the time left of a live mission, when a past one ended, and when one to
- * come starts, counted down in its last hour.
+ * come starts, counted down in its last hour. A mission closed before its end only says it is
+ * completed: its end is still to come, and when it was closed is not known.
  */
 @Composable
 private fun headline(pin: MissionPin, now: Instant, zone: ZoneId): String =
     when (pin.phase) {
       MissionPhase.LIVE ->
           stringResource(R.string.now_card_left, formatDuration(minutesLeft(now, pin.endAt)))
-      MissionPhase.PAST -> stringResource(R.string.map_card_ended_at, pin.endAt.formatTime(zone))
+      MissionPhase.PAST ->
+          if (pin.endAt > now) stringResource(R.string.map_card_completed)
+          else stringResource(R.string.map_card_ended_at, pin.endAt.formatTime(zone))
       MissionPhase.NEXT,
       MissionPhase.UPCOMING -> {
         val wait = minutesLeft(now, pin.startAt)

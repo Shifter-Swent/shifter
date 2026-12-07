@@ -110,6 +110,8 @@ data class MissionPin(
  *   are computed again each minute while the screen collects the state.
  * @property now the time [missions] were computed at, which the card of the selected mission counts
  *   from.
+ * @property zone the time zone the hours of the missions are shown in, by their pins and by the
+ *   card of the selected mission alike.
  */
 data class MapUiState(
     val venue: String = "",
@@ -119,6 +121,7 @@ data class MapUiState(
     val focus: GeoPosition? = null,
     val missions: List<MissionPin> = emptyList(),
     val now: Instant = Instant.EPOCH,
+    val zone: ZoneId = ZoneId.systemDefault(),
     val isLoading: Boolean = true,
     val error: MapError? = null,
 ) {
@@ -174,7 +177,7 @@ class MapViewModel(
     private val userRepository: UserRepository? = null,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(MapUiState())
+  private val _uiState = MutableStateFlow(MapUiState(zone = zone))
   val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
   /**

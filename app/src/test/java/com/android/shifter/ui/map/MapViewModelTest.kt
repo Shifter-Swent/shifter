@@ -582,6 +582,8 @@ class MapViewModelTest {
     assertEquals(DAY.plusSeconds(14 * 3600L), state.missions.first().startAt)
     assertEquals(DAY.plusSeconds(15 * 3600L), state.missions.first().endAt)
     assertEquals(NOON, state.now)
+    // The card of a mission gives its hours in the same zone as its pin.
+    assertEquals(UTC, state.zone)
   }
 
   @Test

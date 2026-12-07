@@ -62,7 +62,6 @@ import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
 import com.swent.shifter.ui.theme.shifterColors
-import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 object MapScreenTestTags {
@@ -157,7 +156,6 @@ fun MapScreen(
  * @param cameraPositionState the camera of the map, which tests pass to check where it points.
  * @param contentPadding the space taken by the bars around the screen. The map runs behind the
  *   bottom one, while its controls, its cards and its logo stay above it.
- * @param zone the time zone the card of the selected mission shows its hours in.
  *
  * The card of [MapUiState.selectedMission] rises from the bottom, and the camera follows it. Pulled
  * down, or with a tap on the map away from the markers, it closes through [onCloseCard].
@@ -177,7 +175,6 @@ fun MapContent(
       position = CameraPosition.fromLatLngZoom(DEFAULT_CENTER, DEFAULT_ZOOM)
     },
     contentPadding: PaddingValues = PaddingValues(),
-    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val bottomPadding = contentPadding.calculateBottomPadding()
   Column(
@@ -355,7 +352,7 @@ fun MapContent(
                 Text(stringResource(R.string.map_no_missions))
               }
         }
-        SelectedMissionSheet(uiState, onCloseCard, zone)
+        SelectedMissionSheet(uiState, onCloseCard)
       }
     }
   }
@@ -384,21 +381,27 @@ private fun FollowSelection(
 
 /**
  * The card of [MapUiState.selectedMission], rising from the bottom and sliding away when it is
- * closed; hidden while the map loads or shows an error.
+ * closed; hidden while the map loads or shows an error. Its hours are in [MapUiState.zone], like
+ * the pins'.
  */
 @Composable
-private fun SelectedMissionSheet(uiState: MapUiState, onClose: () -> Unit, zone: ZoneId) {
+private fun SelectedMissionSheet(uiState: MapUiState, onClose: () -> Unit) {
   val selectedMission =
       uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
+  // New with each selection, even of the same mission again while its card slides away, so the
+  // card of each one starts at its place, not pulled down nor faded by the last one's gesture.
+  val selection = remember(selectedMission?.marker?.id) { Any() }
   AnimatedVisibility(
       visible = selectedMission != null,
       enter = slideInVertically { it } + fadeIn(),
       exit = slideOutVertically { it } + fadeOut(),
   ) {
     // Kept while the card slides away, so it leaves with the mission it showed.
-    val shown = remember { mutableStateOf(selectedMission) }
-    if (selectedMission != null) shown.value = selectedMission
-    shown.value?.let { MissionSheet(it, uiState.now, onClose, zone) }
+    val shown = remember { mutableStateOf(selectedMission?.let { it to selection }) }
+    if (selectedMission != null) shown.value = selectedMission to selection
+    shown.value?.let { (pin, opened) ->
+      key(opened) { MissionSheet(pin, uiState.now, onClose, uiState.zone) }
+    }
   }
 }
 
