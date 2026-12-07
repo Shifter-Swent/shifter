@@ -177,6 +177,28 @@ class ReportsViewModelTest {
   }
 
   @Test
+  fun load_whenRefusedWhileListening_clearsTheReports() = runTest {
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    reports.failure = ReportRepositoryException.NotAllowed()
+
+    assertTrue(viewModel.uiState.value.loadFailed)
+    assertTrue(viewModel.uiState.value.messages.isEmpty())
+  }
+
+  @Test
+  fun load_whenUnavailableWhileListening_keepsTheReportsShown() = runTest {
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    reports.failure = ReportRepositoryException.Unavailable()
+
+    assertTrue(viewModel.uiState.value.loadFailed)
+    assertEquals(listOf(IN_BAR), viewModel.uiState.value.messages.map { it.message })
+  }
+
+  @Test
   fun reports_madeWhileTheTabIsOpen_showUpInRealTime() = runTest {
     reports.add(report("r1", IN_BAR, LEA, at = EARLIER))
     val viewModel = viewModel()

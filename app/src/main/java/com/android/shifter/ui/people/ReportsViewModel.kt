@@ -10,6 +10,7 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
+import com.swent.shifter.model.report.ReportRepositoryException
 import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
@@ -84,7 +85,8 @@ data class ReportedMessage(
  * @property messages the messages reported, the one reported last first.
  * @property isLoading whether the reports are being read for the first time, or again after a
  *   failure.
- * @property loadFailed whether the reports could not be read; Retry reads them again.
+ * @property loadFailed whether the reports could not be read; Retry reads them again. Those shown
+ *   before stay, unless the user was refused them.
  * @property dismissFailed whether dismissing a report failed, until the organizer was told.
  */
 data class ReportsUiState(
@@ -139,8 +141,19 @@ class ReportsViewModel(
               readTeamNames(reports)
               _uiState.update { it.copy(messages = group(reports), isLoading = false) }
             }
-            // Lets the cancellation of the listening through, unlike a try/catch.
-            .catch { _uiState.update { it.copy(isLoading = false, loadFailed = true) } }
+            // Lets the cancellation of the listening through, unlike a try/catch. A refusal also
+            // takes the reports away, which the user may no longer read; any other failure keeps
+            // the ones shown.
+            .catch { e ->
+              _uiState.update {
+                it.copy(
+                    messages =
+                        if (e is ReportRepositoryException.NotAllowed) emptyList() else it.messages,
+                    isLoading = false,
+                    loadFailed = true,
+                )
+              }
+            }
             .launchIn(viewModelScope)
   }
 
