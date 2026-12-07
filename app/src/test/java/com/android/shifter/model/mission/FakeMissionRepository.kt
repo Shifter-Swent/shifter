@@ -53,7 +53,8 @@ class FakeMissionRepository(
     }
 
   /**
-   * Whether [createMission] answers the mission as kept on the phone, unconfirmed by the backend.
+   * Whether [createMission] answers the mission as kept on the phone, unconfirmed by the backend,
+   * and stores it [Mission.pending], so the observers see it waiting to be synced.
    */
   var offline: Boolean = false
 
@@ -84,9 +85,11 @@ class FakeMissionRepository(
     missions
         .firstOrNull { it.id != mission.id && mission.conflictsWith(it) }
         ?.let { throw MissionOverlapException(it) }
-    val stored = mission.copy(id = mission.id.ifBlank { "mission-${missions.size + 1}" })
+    val written = mission.copy(id = mission.id.ifBlank { "mission-${missions.size + 1}" })
+    // Stored as a listener sees it, while the answer is what was written, like the real one.
+    val stored = written.copy(pending = offline)
     state.update { all -> all.filterNot { it.id == stored.id } + stored }
-    return Saved(stored, pending = offline)
+    return Saved(written, pending = offline)
   }
 
   override suspend fun getMission(eventId: String, missionId: String): Mission? {

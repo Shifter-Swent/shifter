@@ -564,8 +564,9 @@ class AddMissionViewModelTest {
     viewModel.save()
     advanceUntilIdle()
 
-    // Kept on the phone until the connection is back: saved, not failed.
-    assertEquals(missions.created.single(), state.savedMission)
+    // Kept on the phone until the connection is back: saved, not failed. The listeners see it
+    // pending, while the form has the mission it wrote.
+    assertEquals(missions.created.single().copy(pending = false), state.savedMission)
     assertTrue(state.savedOffline)
     assertFalse(state.saveFailed)
     assertFalse(state.isSaving)
