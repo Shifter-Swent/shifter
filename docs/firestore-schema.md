@@ -571,19 +571,27 @@ volunteer is checked in at most once per mission. A check-in is never changed or
 **Why two times (#341).** Offline, Firestore queues the write and only sends it once the device is
 back online, so `checkedInAt` is the time of the sync: a volunteer who arrived at 18:00 with no
 network and synced at 19:30 would be shown, and counted, as arriving at 19:30. `occurredAt` keeps
-18:00. It comes from the client, so the rules only bound it: not more than 5 minutes in the future
-(a phone whose clock runs a little fast must not lose a queued check-in, refused at sync), and not
-before the check-in window opens, 15 minutes before the mission's `startAt`
-(`CheckInRules.OPENS_BEFORE_START`; no lower bound for a mission without `startAt`). A modified
-client can still choose any `occurredAt` within those bounds: it is the declared arrival, while
+18:00. It comes from the client, so the rules bound it from below only: not before the check-in
+window opens, 15 minutes before the mission's `startAt` (`CheckInRules.OPENS_BEFORE_START`), with 5
+minutes more for a phone whose clock runs slow (no lower bound for a mission without `startAt`).
+There is no upper bound, so a phone whose clock runs fast never has a check-in refused, a queued one
+at sync included: an `occurredAt` after `checkedInAt` is read as `checkedInAt`
+(`CheckInFirestoreMapper`), as a check-in cannot happen after the server got it. A modified client
+can still choose any `occurredAt` from that bound on: it is the declared arrival, while
 `checkedInAt` and `checkedInBy` stay set by the server. It is optional, so the app versions already
 installed, which do not write it, can still check in.
 
-The rules check no upper bound on the time, nor the location. A `SELF` check-in made offline during
-the slot can reach the server after `endAt`, and a manager's tap at the end of the window too: both
-must be accepted. A position would come from the client, so it could be forged. The app checks
-both instead: the eligibility logic (#164) says whether the volunteer is in the slot and the zone,
-and the automatic check-in (#168) only records a `SELF` check-in when they are.
+The rules check no upper bound on the mission's end, nor the location. A `SELF` check-in made
+offline during the slot can reach the server after `endAt`, and a manager's tap at the end of the
+window too: both must be accepted. A position would come from the client, so it could be forged.
+The app checks both instead: the eligibility logic (#164) says whether the volunteer is in the slot
+and the zone, and the automatic check-in (#168) only records a `SELF` check-in when they are.
+
+The lower bound is read at sync: if the organizer moves a mission's `startAt` later while an early
+check-in is still queued offline, the rules refuse it then. A `MANAGER` check-in is reported as
+`NotAllowed`, as its screen waits for the answer. A `SELF` one has stopped waiting: it leaves the
+volunteer's check-ins, and the automatic check-in tries again, at a later time, while they are
+still in the slot and the zone; otherwise it is lost.
 
 `FirestoreCheckInRepository` reads and writes these documents:
 
@@ -700,7 +708,7 @@ every access to it is denied.
 | `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create by the same users, with the same fields as a team's message, an announcement only from the organizer. Update by the organizer only to remove it, as in a team's channel. Delete by the organizer while the event is `deleting` |
 | `channels/admin/messages/{messageId}` | The event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`. Both are checked as they are now, so a manager who is replaced, withdraws or is rejected loses access at once, and a new one gets it. Checked on the path, so the whole channel can be queried | Create by the same users, with the same fields as a team's message, an announcement only from the organizer. Update by the organizer only to remove it, as in a team's channel. Delete by the organizer while the event is `deleting` |
 | `reports/{reportId}` | The event's organizer only, not even the reporter. Checked on the path, so the reports can be queried | Create by a signed-in user who can use the channel of the message, as its messages say (none of a team's message while the team is `deleting`, and none at all while the event is `deleting`), under the id `{messageId}_{reporterId}`, with `reporterId` equal to the signed-in user and every field above: `teamId` only for a team's channel, `details` only when the reporter added some, a known `reason` and `createdAt` equal to the request time. The message must have been sent by someone else, and `senderId`, `text` and `sentAt` must equal the message stored in that channel. No update. Delete by the organizer only, which handles the report, also on a report already gone |
-| `missions/{missionId}/checkIns/{uid}` | The volunteer, the manager of the mission's team, or the organizer. Checked on the path, so a missing check-in can be read | Create only, for a uid in the mission's `assigneeIds` who is still a participant of the event (a volunteer who withdrew or was rejected stays assigned until unassigned), with `userId` equal to the document id, `checkedInBy` equal to the signed-in user, `checkedInAt` equal to the request time and, if given, `occurredAt` a timestamp no more than 5 minutes after the request time and no earlier than 15 minutes before the mission's `startAt`. `SELF` by the volunteer themself; `MANAGER` by the manager of the mission's team or the organizer (only the organizer for a mission of no team). No update. Delete by the organizer, in the commit that deletes the mission |
+| `missions/{missionId}/checkIns/{uid}` | The volunteer, the manager of the mission's team, or the organizer. Checked on the path, so a missing check-in can be read | Create only, for a uid in the mission's `assigneeIds` who is still a participant of the event (a volunteer who withdrew or was rejected stays assigned until unassigned), with `userId` equal to the document id, `checkedInBy` equal to the signed-in user, `checkedInAt` equal to the request time and, if given, `occurredAt` a timestamp no earlier than 20 minutes before the mission's `startAt` (the 15 minutes of the window, plus 5 for a slow clock). `SELF` by the volunteer themself; `MANAGER` by the manager of the mission's team or the organizer (only the organizer for a mission of no team). No update. Delete by the organizer, in the commit that deletes the mission |
 
 A collection-group rule (`/{path=**}/membershipRequests/{uid}`) lets a volunteer list their own
 requests across all events.

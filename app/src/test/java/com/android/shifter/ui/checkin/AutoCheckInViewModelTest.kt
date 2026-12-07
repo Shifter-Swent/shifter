@@ -143,14 +143,15 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
-  fun eligiblePosition_recordsTheTimeOfThePosition() = runTest {
+  fun eligiblePosition_recordsTheTimeItWasJudgedAt() = runTest {
     addMission()
     open()
-    clock = NOW + Duration.ofMinutes(5)
+    // The clock moves on once the position is judged, before the check-in is written.
+    isEligible = { _, _, at -> (at == NEAR).also { clock = NOW + Duration.ofMinutes(5) } }
 
     moveTo(NEAR)
 
-    assertEquals(clock, checkIns.checkIns.single().occurredAt)
+    assertEquals(NOW, checkIns.checkIns.single().occurredAt)
   }
 
   @Test

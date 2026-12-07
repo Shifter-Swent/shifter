@@ -363,7 +363,8 @@ class AutoCheckInViewModel(
 
   /**
    * Checks [mission] against the volunteer's [position] at [time]: checks them in when eligible,
-   * otherwise records why not. A mission already checked in, or tried, is left alone.
+   * recording [time], the moment they were judged so, as when it happened, otherwise records why
+   * not. A mission already checked in, or tried, is left alone.
    */
   private fun CoroutineScope.evaluate(
       mission: Mission,
@@ -382,7 +383,7 @@ class AutoCheckInViewModel(
         report(mission, null)
       }
       tried += mission.key
-      launch { checkIn(mission, userId, known) }
+      launch { checkIn(mission, userId, known, occurredAt = time) }
     } else {
       val outside = result.isTooFar && _uiState.value.locationStatus == LocationStatus.GRANTED
       report(mission, if (outside) NotCheckedIn.OUTSIDE_ZONE else null)
@@ -417,11 +418,22 @@ class AutoCheckInViewModel(
             KnownCheckIns(events, done.toSet())
           }
 
-  private suspend fun checkIn(mission: Mission, userId: String, known: StateFlow<KnownCheckIns>) {
+  private suspend fun checkIn(
+      mission: Mission,
+      userId: String,
+      known: StateFlow<KnownCheckIns>,
+      occurredAt: Instant,
+  ) {
     try {
       // An offline write may never answer (#181): the volunteer must not wait for it forever.
       withTimeout(CHECK_IN_TIMEOUT_MILLIS) {
-        checkInRepository.checkIn(mission.eventId, mission.id, userId, CheckInMethod.SELF, now())
+        checkInRepository.checkIn(
+            mission.eventId,
+            mission.id,
+            userId,
+            CheckInMethod.SELF,
+            occurredAt,
+        )
       }
       report(mission, null)
     } catch (_: CheckInRepositoryException.AlreadyCheckedIn) {

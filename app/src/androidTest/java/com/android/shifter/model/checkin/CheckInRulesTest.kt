@@ -217,16 +217,51 @@ class CheckInRulesTest {
   }
 
   @Test
-  fun create_withOccurredAtInTheFutureOrBeforeTheWindow_isDenied() = emulatorTest {
+  fun create_withOccurredAtAhead_isAllowed() = emulatorTest {
     signIn(volunteer)
-    val valid = checkIn(volunteer, SELF, by = volunteer)
-    for (occurredAt in
-        listOf(
-            Timestamp(Instant.now().plus(Duration.ofMinutes(10))),
-            Timestamp(missionStart.minus(Duration.ofMinutes(16))),
-            "18:00",
-        )) {
-      assertDenied { checkInRef(volunteer).set(valid + ("occurredAt" to occurredAt)).await() }
+    // A phone whose clock runs fast: never refused, the time is read as the server's (#341).
+    val occurredAt = Timestamp(Instant.now().plus(Duration.ofMinutes(10)))
+
+    checkInRef(volunteer)
+        .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
+        .await()
+
+    assertEquals(occurredAt, checkInRef(volunteer).get(Source.SERVER).await().get("occurredAt"))
+  }
+
+  @Test
+  fun create_withOccurredAtInTheClockMargin_isAllowed() = emulatorTest {
+    signIn(volunteer)
+    // Before the window by the server's clock, inside it by a phone whose clock runs slow.
+    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(18)))
+
+    checkInRef(volunteer)
+        .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
+        .await()
+
+    assertEquals(occurredAt, checkInRef(volunteer).get(Source.SERVER).await().get("occurredAt"))
+  }
+
+  @Test
+  fun create_withOccurredAtBeforeTheWindow_isDenied() = emulatorTest {
+    signIn(volunteer)
+    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(21)))
+
+    assertDenied {
+      checkInRef(volunteer)
+          .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
+          .await()
+    }
+  }
+
+  @Test
+  fun create_withOccurredAtNotATimestamp_isDenied() = emulatorTest {
+    signIn(volunteer)
+
+    assertDenied {
+      checkInRef(volunteer)
+          .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to "18:00"))
+          .await()
     }
   }
 

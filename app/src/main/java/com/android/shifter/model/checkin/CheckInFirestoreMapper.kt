@@ -57,7 +57,9 @@ internal fun newCheckInFields(
  * A check-in whose write is still pending has no server time yet: it is read with an estimate of
  * it, as [CheckInRepository.observeMyCheckIns] promises, and marked [CheckIn.pending]. A check-in
  * written without [CheckIn.occurredAt], before the field existed, is read with its
- * [CheckIn.checkedInAt] as that time.
+ * [CheckIn.checkedInAt] as that time. So is one whose declared time is after it: a check-in cannot
+ * have happened after the server got it, and the rules set no upper bound, so a phone whose clock
+ * runs fast is never refused (#341).
  *
  * Throws [IllegalStateException] when a field is missing or has an unexpected type. An unknown
  * method is rejected too rather than read as a default: a check-in is a record of who was present
@@ -87,7 +89,7 @@ internal fun DocumentSnapshot.toCheckIn(): CheckIn {
       occurredAt =
           when (val occurredAt = get(CheckInSchema.OCCURRED_AT)) {
             null -> checkedInAt
-            is Timestamp -> occurredAt.toInstant()
+            is Timestamp -> minOf(occurredAt.toInstant(), checkedInAt)
             else -> invalidField(ENTITY, CheckInSchema.OCCURRED_AT)
           },
   )

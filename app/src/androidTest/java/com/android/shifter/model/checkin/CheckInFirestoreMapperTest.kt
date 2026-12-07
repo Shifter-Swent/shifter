@@ -70,6 +70,16 @@ class CheckInFirestoreMapperTest {
     assertEquals(CHECKED_IN_AT, mapped.checkedInAt)
   }
 
+  /** Declared by a phone whose clock runs fast: it cannot have happened after the server got it. */
+  @Test
+  fun toCheckIn_withOccurredAtAfterTheServerTime_readsTheServerTime() = emulatorTest {
+    val ahead = CHECKED_IN_AT.plusSeconds(600)
+
+    val mapped = storeAndRead(valid() + ("occurredAt" to ahead)).toCheckIn()
+
+    assertEquals(CHECKED_IN_AT, mapped.occurredAt)
+  }
+
   /** A check-in written before #341 has no `occurredAt`: its server time is all there is. */
   @Test
   fun toCheckIn_withoutOccurredAt_readsTheServerTime() = emulatorTest {
