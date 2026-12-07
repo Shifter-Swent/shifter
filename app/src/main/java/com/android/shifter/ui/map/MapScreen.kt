@@ -8,8 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
@@ -40,14 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -61,7 +56,6 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
-import com.swent.shifter.ui.theme.shifterColors
 import kotlinx.coroutines.launch
 
 object MapScreenTestTags {
@@ -73,13 +67,12 @@ object MapScreenTestTags {
   const val NO_MISSIONS = "MapNoMissions"
   const val RECENTER_BUTTON = "MapRecenterButton"
   const val CENTER_ON_ME_BUTTON = "MapCenterOnMeButton"
-  const val VOLUNTEER = "MapVolunteer"
-  const val STALE_VOLUNTEER = "MapStaleVolunteer"
+  const val STALE_PERSON = "MapStalePerson"
   const val LOCATION_GATE = "MapLocationGate"
-}
 
-/** Starts the id of a volunteer's marker, which keeps it apart from the missions' ids. */
-private const val VOLUNTEER_MARKER_PREFIX = "volunteer-"
+  /** The dot of the person [userId]. */
+  fun person(userId: String) = "MapPerson_$userId"
+}
 
 /** Zoom the camera opens at once the event is loaded: close enough to tell missions apart. */
 private const val EVENT_ZOOM = 15f
@@ -145,8 +138,8 @@ fun MapScreen(
  *   shows neither.
  * @param onFocusShown called once the camera was sent to [MapUiState.focus]; the move itself may
  *   wait for the map to be ready.
- * @param people the people of the user's map audience who share their position, drawn apart from
- *   the missions. A tap on one only centres the map on them.
+ * @param people the people of the user's map audience who share their position, each a dot with
+ *   their initials above the missions' pins. A tap on one only centres the map on them.
  * @param locationStatus whether the user's position can be read: until it is
  *   [LocationStatus.GRANTED], a compact [LocationPermissionGate] over the top of the map asks for
  *   it, and the map's own controls move below it. Null, for a map that locates nobody, asks for
@@ -218,28 +211,13 @@ fun MapContent(
         }
       }
       FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
-      val resources = LocalResources.current
-      // Each person's marker, with whether their position is stale, rebuilt only when the people
-      // change. The age is part of the marker, so its drawing is redone when it changes.
-      val personMarkers =
-          remember(people, resources) {
-            people.associate {
-              MapMarker(
-                  id = VOLUNTEER_MARKER_PREFIX + it.userId,
-                  position = it.position,
-                  title = it.name ?: resources.getString(R.string.map_volunteer_unknown),
-                  info = volunteerAge(resources, it.minutesAgo),
-              ) to it.isStale
-            }
-          }
       val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
       // The gate's height, so the map's own controls, such as its compass, stay below it.
       var gateHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
       ShifterMap(
-          // Only the people: a tap on one centres the map on them and does nothing else.
-          markers = personMarkers.keys.toList(),
+          markers = emptyList(),
           onMarkerClick = {},
           modifier = Modifier.fillMaxSize(),
           // A tap away from the markers closes the card.
@@ -247,11 +225,7 @@ fun MapContent(
           myPosition = myPosition,
           cameraPositionState = cameraPositionState,
           contentPadding =
-              PaddingValues(
-                  top = if (showGate) gateHeight else 0.dp,
-                  bottom = bottomPadding,
-              ),
-          markerContent = { VolunteerLabel(it, personMarkers[it] == true) },
+              PaddingValues(top = if (showGate) gateHeight else 0.dp, bottom = bottomPadding),
           satelliteZooms = SATELLITE_ZOOMS,
       ) {
         uiState.missions.forEach { pin ->
@@ -275,6 +249,24 @@ fun MapContent(
                 },
             ) {
               MissionPinMarker(pin, isSelected)
+            }
+          }
+        }
+        people.forEach { person ->
+          key(person.userId) {
+            // Redrawn when the person, their age included, or the theme changes.
+            MarkerComposable(
+                person,
+                style,
+                state = rememberUpdatedMarkerState(person.position.toLatLng()),
+                contentDescription = personDescription(person),
+                // Centred on their position, as the user's own dot is.
+                anchor = Offset(0.5f, 0.5f),
+                zIndex = PEOPLE_Z_INDEX,
+                // A tap only lets the map centre the camera on them.
+                onClick = { false },
+            ) {
+              PersonDot(person)
             }
           }
         }
@@ -424,11 +416,15 @@ internal fun recenterZoom(camera: CameraPosition, isMoving: Boolean, target: Geo
   }
 }
 
-/**
- * Above the people, which a pin would otherwise hide under them, and below the user's own position,
- * which stays visible once they reach their mission.
- */
+/** Below the people, so a pin never hides one. */
 private const val MISSIONS_Z_INDEX = 1f
+
+/**
+ * Above every pin, so a person at their mission stays visible: their dot, centred on the place,
+ * covers only the pin's pointer and the bottom of its bubble, below its text. Below the user's own
+ * position.
+ */
+private const val PEOPLE_Z_INDEX = 10f
 
 /** The selected pin on top, then the live and the next ones, the past ones underneath. */
 private fun MissionPin.zIndex(selected: Boolean): Float =
@@ -462,50 +458,6 @@ internal fun volunteerAge(resources: Resources, minutesAgo: Long): String =
     }
 
 private const val MINUTES_PER_HOUR = 60L
-
-/**
- * A volunteer as drawn on the map: a small dot on their position, with their name and how old the
- * position is in one line above it, smaller than the missions' cards so many volunteers fit. The
- * map anchors it by its bottom centre, so the dot sits on the position. A [isStale] position is
- * greyed out, the dot left hollow, since the volunteer may have moved since.
- */
-@Composable
-internal fun VolunteerLabel(marker: MapMarker, isStale: Boolean) {
-  val accent =
-      if (isStale) MaterialTheme.shifterColors.mutedText else MaterialTheme.shifterColors.success
-  Column(
-      modifier =
-          Modifier.testTag(
-              if (isStale) MapScreenTestTags.STALE_VOLUNTEER else MapScreenTestTags.VOLUNTEER
-          ),
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Surface(
-        shape = MaterialTheme.shapes.extraSmall,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-      Text(
-          text = listOfNotNull(marker.title, marker.info).joinToString(" · "),
-          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).widthIn(max = 140.dp),
-          style = MaterialTheme.typography.labelSmall,
-          fontWeight = FontWeight.SemiBold,
-          color =
-              if (isStale) MaterialTheme.colorScheme.onSurfaceVariant
-              else MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-      )
-    }
-    Box(
-        modifier =
-            Modifier.padding(top = 2.dp)
-                .size(12.dp)
-                .border(2.dp, accent, CircleShape)
-                .then(if (isStale) Modifier else Modifier.background(accent, CircleShape))
-    )
-  }
-}
 
 /**
  * Moves the camera to the user when [onUser], with the "my location" icon; otherwise back to where

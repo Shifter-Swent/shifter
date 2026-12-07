@@ -4,7 +4,6 @@ package com.swent.shifter.ui.map
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -807,37 +806,6 @@ class MapScreenTest {
       abs(latitude - point.latitude) < 1e-4 && abs(longitude - point.longitude) < 1e-4
 
   @Test
-  fun volunteerLabel_showsTheNameAndHowOldThePositionIs() {
-    compose.setContent {
-      ShifterTheme {
-        Column {
-          VolunteerLabel(MapMarker("volunteer-alice", HERE, "Alice", age(3)), false)
-          Text(age(0))
-          Text(age(1))
-        }
-      }
-    }
-
-    compose.onNodeWithTag(MapScreenTestTags.VOLUNTEER).assertIsDisplayed()
-    compose.onNodeWithTag(MapScreenTestTags.STALE_VOLUNTEER).assertDoesNotExist()
-    // The name and the age share one line above the dot.
-    compose.onNodeWithText("Alice · 3 min").assertIsDisplayed()
-    compose.onNodeWithText("now").assertIsDisplayed()
-    compose.onNodeWithText("1 min").assertIsDisplayed()
-  }
-
-  @Test
-  fun volunteerLabel_whenStale_isGreyedOut() {
-    compose.setContent {
-      ShifterTheme { VolunteerLabel(MapMarker("volunteer-carol", HERE, "Carol", age(17)), true) }
-    }
-
-    compose.onNodeWithTag(MapScreenTestTags.STALE_VOLUNTEER).assertIsDisplayed()
-    compose.onNodeWithTag(MapScreenTestTags.VOLUNTEER).assertDoesNotExist()
-    compose.onNodeWithText("Carol · 17 min").assertIsDisplayed()
-  }
-
-  @Test
   fun volunteerAge_fromAnHour_countsWholeHours() {
     assertEquals("59 min", age(59))
     assertEquals("1 h", age(60))
@@ -851,21 +819,23 @@ class MapScreenTest {
           minutesAgo,
       )
 
+  // The dots are drawn into bitmaps inside the native map: this checks the map takes people at a
+  // mission's place, the dots themselves are checked in PersonDotTest.
   @Test
-  fun loaded_withVolunteers_showsTheMapWithoutAnyCard() {
+  fun loaded_withPeopleAtAMission_showsTheMapWithoutAnyCard() {
     setContent(
-        LOADED,
+        LOADED.copy(missions = listOf(pin(MissionPhase.LIVE))),
         people =
             listOf(
                 MapPerson(
                     "alice",
                     PersonRole.VOLUNTEER,
                     "Alice",
-                    HERE,
+                    WATER.position,
                     minutesAgo = 2,
                     isStale = false,
                 ),
-                MapPerson("bob", PersonRole.VOLUNTEER, null, HERE, minutesAgo = 12, isStale = true),
+                MapPerson("bob", PersonRole.MANAGER, null, HERE, minutesAgo = 12, isStale = true),
             ),
     )
 

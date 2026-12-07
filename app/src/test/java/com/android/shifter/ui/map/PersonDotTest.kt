@@ -1,0 +1,159 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.map
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.theme.shifterColors
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
+
+/** The dot a person is drawn as on the map, and the initials it shows. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PersonDotTest {
+
+  @get:Rule val compose = createComposeRule()
+
+  /** The colours of the theme, read once the content is set. */
+  private lateinit var theme: Map<String, Color>
+
+  private fun setDots(vararg people: MapPerson) {
+    compose.setContent {
+      ShifterTheme {
+        val colors = MaterialTheme.colorScheme
+        val shifterColors = MaterialTheme.shifterColors
+        theme =
+            mapOf(
+                "success" to shifterColors.success,
+                "successContainer" to shifterColors.successContainer,
+                "warning" to shifterColors.warning,
+                "mutedText" to shifterColors.mutedText,
+                "onSurface" to colors.onSurface,
+                "inverseOnSurface" to colors.inverseOnSurface,
+            )
+        Row { people.forEach { PersonDot(it) } }
+      }
+    }
+  }
+
+  /** The fill and the ring of [userId]'s dot, read left of the initials on its middle row. */
+  private fun dotColors(userId: String): Pair<Color, Color> {
+    val pixels =
+        compose.onNodeWithTag(MapScreenTestTags.person(userId)).captureToImage().toPixelMap()
+    val middle = pixels.height / 2
+    // The ring is the outer twelfth of the dot: the fill is read just inside it, clear of the text.
+    return pixels[pixels.width / 8, middle] to pixels[pixels.width / 30, middle]
+  }
+
+  @Test
+  fun initials_ofSeveralWords_takeTheFirstAndTheLast() {
+    assertEquals("MR", initials("Maya Rossi"))
+    assertEquals("JS", initials("Jean Paul Sartre"))
+    assertEquals("ÉZ", initials("  émile   zola "))
+  }
+
+  @Test
+  fun initials_ofOneWord_takeItsFirstLetter() {
+    assertEquals("A", initials("alice"))
+  }
+
+  @Test
+  fun initials_ofABlankName_areEmpty() {
+    assertEquals("", initials(""))
+    assertEquals("", initials("   "))
+  }
+
+  @Test
+  fun initials_startingOutsideTheBasicPlane_keepTheWholeLetter() {
+    assertEquals("𝓐B", initials("𝓐lice Bob"))
+  }
+
+  @Test
+  fun personDot_ofEachPerson_showsTheirInitials() {
+    setDots(
+        person("maya", "Maya Rossi", PersonRole.VOLUNTEER),
+        person("ana", "Ana Xavier", PersonRole.MANAGER),
+    )
+
+    compose
+        .onNode(hasText("MR") and hasAnyAncestor(hasTestTag(MapScreenTestTags.person("maya"))))
+        .assertIsDisplayed()
+    compose
+        .onNode(hasText("AX") and hasAnyAncestor(hasTestTag(MapScreenTestTags.person("ana"))))
+        .assertIsDisplayed()
+    compose.onNodeWithTag(MapScreenTestTags.STALE_PERSON).assertDoesNotExist()
+  }
+
+  @Test
+  fun personDot_ofEachRole_isFilledWithItsColour() {
+    setDots(
+        person("maya", "Maya Rossi", PersonRole.VOLUNTEER),
+        person("ana", "Ana Xavier", PersonRole.MANAGER),
+        person("lea", "Léa Bernard", PersonRole.ORGANIZER),
+    )
+
+    assertEquals(theme.getValue("success") to theme.getValue("onSurface"), dotColors("maya"))
+    assertEquals(theme.getValue("warning") to theme.getValue("onSurface"), dotColors("ana"))
+    assertEquals(
+        theme.getValue("onSurface") to theme.getValue("inverseOnSurface"),
+        dotColors("lea"),
+    )
+  }
+
+  @Test
+  fun personDot_whenStale_isGreyedOut() {
+    setDots(person("jonas", "Jonas Dubois", PersonRole.MANAGER, isStale = true))
+
+    compose.onNodeWithTag(MapScreenTestTags.STALE_PERSON).assertIsDisplayed()
+    compose
+        .onNode(hasText("JD") and hasAnyAncestor(hasTestTag(MapScreenTestTags.STALE_PERSON)))
+        .assertIsDisplayed()
+    assertEquals(
+        theme.getValue("successContainer") to theme.getValue("mutedText"),
+        dotColors("jonas"),
+    )
+  }
+
+  @Test
+  fun personDot_withoutAName_showsTheInitialOfTheGenericName() {
+    setDots(person("someone", null, PersonRole.VOLUNTEER))
+
+    compose
+        .onNode(hasText("V") and hasAnyAncestor(hasTestTag(MapScreenTestTags.person("someone"))))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun personDescription_readsTheNameAndHowOldThePositionIs() {
+    val descriptions = mutableListOf<String>()
+    compose.setContent {
+      descriptions += personDescription(person("alice", "Alice", PersonRole.VOLUNTEER, 3))
+      descriptions += personDescription(person("someone", " ", PersonRole.VOLUNTEER, 0))
+    }
+
+    compose.runOnIdle { assertEquals(listOf("Alice, 3 min", "Volunteer, now"), descriptions) }
+  }
+
+  private fun person(
+      userId: String,
+      name: String?,
+      role: PersonRole,
+      minutesAgo: Long = 1,
+      isStale: Boolean = false,
+  ) = MapPerson(userId, role, name, GeoPosition(46.52, 6.57), minutesAgo, isStale)
+}
