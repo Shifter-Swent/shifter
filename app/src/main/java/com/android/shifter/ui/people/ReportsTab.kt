@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -291,15 +290,14 @@ private fun reportedBy(message: ReportedMessage): String {
 /** "Just now", "12 min ago", "2 h ago", or the day for a report older than a day. */
 @Composable
 private fun reportedAgo(at: Instant, zone: ZoneId, now: Instant): String {
-  val resources = LocalContext.current.resources
   val minutes = Duration.between(at, now).toMinutes().coerceAtLeast(0)
   return when {
-    minutes < 1 -> resources.getString(R.string.reports_just_now)
+    minutes < 1 -> stringResource(R.string.reports_just_now)
     minutes < MINUTES_PER_HOUR ->
-        resources.getQuantityString(R.plurals.reports_minutes_ago, minutes.toInt(), minutes.toInt())
+        pluralStringResource(R.plurals.reports_minutes_ago, minutes.toInt(), minutes.toInt())
     minutes < MINUTES_PER_DAY -> {
       val hours = (minutes / MINUTES_PER_HOUR).toInt()
-      resources.getQuantityString(R.plurals.reports_hours_ago, hours, hours)
+      pluralStringResource(R.plurals.reports_hours_ago, hours, hours)
     }
     else -> at.atZone(zone).toLocalDate().formatDay()
   }
