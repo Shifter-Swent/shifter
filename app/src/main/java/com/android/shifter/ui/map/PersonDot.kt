@@ -23,8 +23,9 @@ private data class PersonDotColors(val fill: Color, val ring: Color, val initial
 
 /**
  * The colours of a person's dot: their role's while their position is fresh, the volunteer green
- * for a volunteer, the warning amber for a manager and a light dot for an organizer; greyed once
- * [isStale], whatever the role, since they may have moved since.
+ * for a volunteer, the warning amber for a manager and a light dot for an organizer. Once
+ * [isStale], since they may have moved since, it is muted, with a grey ring, but keeps a dark tint
+ * of the role, so a stale manager still reads as a manager.
  */
 @Composable
 @ReadOnlyComposable
@@ -32,11 +33,10 @@ private fun personDotColors(role: PersonRole, isStale: Boolean): PersonDotColors
   val colors = MaterialTheme.colorScheme
   val shifterColors = MaterialTheme.shifterColors
   if (isStale) {
-    return PersonDotColors(
-        shifterColors.successContainer,
-        shifterColors.mutedText,
-        colors.onSurface,
-    )
+    val fill =
+        if (role == PersonRole.MANAGER) shifterColors.warningContainer
+        else shifterColors.successContainer
+    return PersonDotColors(fill, shifterColors.mutedText, colors.onSurface)
   }
   return when (role) {
     PersonRole.VOLUNTEER ->

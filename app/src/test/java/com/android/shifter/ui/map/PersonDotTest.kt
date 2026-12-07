@@ -46,6 +46,7 @@ class PersonDotTest {
                 "success" to shifterColors.success,
                 "successContainer" to shifterColors.successContainer,
                 "warning" to shifterColors.warning,
+                "warningContainer" to shifterColors.warningContainer,
                 "mutedText" to shifterColors.mutedText,
                 "onSurface" to colors.onSurface,
                 "inverseOnSurface" to colors.inverseOnSurface,
@@ -128,16 +129,25 @@ class PersonDotTest {
   }
 
   @Test
-  fun personDot_whenStale_isGreyedOut() {
-    setDots(person("jonas", "Jonas Dubois", PersonRole.MANAGER, isStale = true))
+  fun personDot_whenStale_isMutedButKeepsItsRole() {
+    setDots(
+        person("jonas", "Jonas Dubois", PersonRole.VOLUNTEER, isStale = true),
+        person("tom", "Tom Martin", PersonRole.MANAGER, isStale = true),
+    )
 
-    compose.onNodeWithTag(MapScreenTestTags.STALE_PERSON).assertIsDisplayed()
     compose
         .onNode(hasText("JD") and hasAnyAncestor(hasTestTag(MapScreenTestTags.STALE_PERSON)))
+        .assertIsDisplayed()
+    compose
+        .onNode(hasText("TM") and hasAnyAncestor(hasTestTag(MapScreenTestTags.STALE_PERSON)))
         .assertIsDisplayed()
     assertEquals(
         theme.getValue("successContainer") to theme.getValue("mutedText"),
         dotColors("jonas"),
+    )
+    assertEquals(
+        theme.getValue("warningContainer") to theme.getValue("mutedText"),
+        dotColors("tom"),
     )
   }
 
