@@ -61,7 +61,7 @@ data class ReportedMessage(
     val reports: List<ReportEntry>,
 ) {
 
-  /** Identifies the card: a message is reported in one channel, under one id. */
+  /** The message's id, unique within its channel only: [message] identifies the card. */
   val messageId: String
     get() = message.messageId
 
@@ -142,14 +142,15 @@ class ReportsViewModel(
   }
 
   /**
-   * Dismisses every report of the message [messageId], which leaves the list: the message stays in
-   * its channel, and nobody is told.
+   * Dismisses every report of [message], which leaves the list: the message stays in its channel,
+   * and nobody is told. The card is found by the whole message, as [group] makes it, since an id is
+   * unique within its channel only.
    */
-  fun dismiss(messageId: String) {
-    val message = _uiState.value.messages.firstOrNull { it.messageId == messageId } ?: return
+  fun dismiss(message: ReportSubject.Message) {
+    val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
     viewModelScope.launch {
       try {
-        reportRepository.handle(eventId, message.reports.map { it.id })
+        reportRepository.handle(eventId, reported.reports.map { it.id })
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

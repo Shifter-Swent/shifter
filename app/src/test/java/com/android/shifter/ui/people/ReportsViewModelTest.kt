@@ -186,10 +186,23 @@ class ReportsViewModelTest {
     reports.add(report("r3", IN_GENERAL, LEA))
     val viewModel = viewModel()
 
-    viewModel.dismiss(MESSAGE_ID)
+    viewModel.dismiss(IN_BAR)
 
     assertEquals(listOf("m1"), viewModel.uiState.value.messages.map { it.messageId })
     assertEquals(listOf("r3"), reportsOf().map { it.id })
+  }
+
+  @Test
+  fun dismiss_ofAMessageWhoseIdIsAlsoUsedInAnotherChannel_leavesTheOther() = runTest {
+    val sameIdInGeneral = IN_GENERAL.copy(messageId = MESSAGE_ID)
+    reports.add(report("r1", IN_BAR, SAM))
+    reports.add(report("r2", sameIdInGeneral, LEA))
+    val viewModel = viewModel()
+
+    viewModel.dismiss(sameIdInGeneral)
+
+    assertEquals(listOf(IN_BAR), viewModel.uiState.value.messages.map { it.message })
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
   }
 
   @Test
@@ -197,7 +210,7 @@ class ReportsViewModelTest {
     reports.add(report("r1", IN_BAR, SAM))
     val viewModel = viewModel()
 
-    viewModel.dismiss("unknown")
+    viewModel.dismiss(IN_BAR.copy(messageId = "unknown"))
 
     assertEquals(listOf("r1"), reportsOf().map { it.id })
     assertFalse(viewModel.uiState.value.dismissFailed)
@@ -210,7 +223,7 @@ class ReportsViewModelTest {
     // The fake fails every call: the list stops too, which the tab shows with Retry.
     reports.failure = ReportRepositoryException.Unknown()
 
-    viewModel.dismiss(MESSAGE_ID)
+    viewModel.dismiss(IN_BAR)
 
     assertTrue(viewModel.uiState.value.dismissFailed)
     assertTrue(viewModel.uiState.value.loadFailed)
