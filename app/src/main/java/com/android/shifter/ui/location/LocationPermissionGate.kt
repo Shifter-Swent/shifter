@@ -109,8 +109,12 @@ fun LocationPermissionGate(
   )
 }
 
-private fun Context.hasApproximateLocation() =
+internal fun Context.hasApproximateLocation() =
     hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+
+/** Whether the approximate location is granted but not the precise one (#850). */
+internal fun Context.hasOnlyApproximateLocation() =
+    hasApproximateLocation() && !hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
 
 /** Whether Android would still show the dialog for the precise location; false without activity. */
 private fun Activity?.preciseRationale() =

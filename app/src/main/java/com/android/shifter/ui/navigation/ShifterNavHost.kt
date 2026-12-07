@@ -182,6 +182,7 @@ fun ShifterNavHost(
           labels = sharingLabels,
           onOpen = locationSharing::loadLabels,
           onOpenSettings = nav::openSettings,
+          onRefreshStatus = locationProvider::refreshStatus,
       )
   // Every top bar reads the sharing from here, rather than each screen passing it on.
   CompositionLocalProvider(LocalLocationSharing provides sharing) {

@@ -2391,6 +2391,42 @@ class ShifterNavHostTest {
   }
 
   /**
+   * The location sharing indicator reads the location status again on resume (#850): a volunteer
+   * who allowed the precise location in the settings sees their position shared on My Events, which
+   * never read the status itself, rather than "Location access is off".
+   */
+  @Test
+  fun locationSharingIndicator_afterTheLocationIsAllowed_refreshesTheStatusOnResume() {
+    consentingVolunteerInOngoingEvent()
+    val locationProvider =
+        FakeLocationProvider(LocationStatus.DENIED).apply {
+          deviceStatus = LocationStatus.GRANTED
+          setPosition(accurate(GENEVA))
+        }
+    try {
+      composeTestRule.setContent {
+        ShifterTheme {
+          ShifterNavHost(
+              isSignedIn = true,
+              repositories = repositories,
+              locationProvider = locationProvider,
+          )
+        }
+      }
+
+      composeTestRule.waitUntil(PUBLISH_TIMEOUT_MILLIS) {
+        composeTestRule
+            .onAllNodesWithContentDescription(SHARED_DESCRIPTION)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+      }
+    } finally {
+      AuthEmulator.auth.signOut()
+      composeTestRule.waitUntil(PUBLISH_TIMEOUT_MILLIS) { locationProvider.activeCollectors == 0 }
+    }
+  }
+
+  /**
    * A volunteer accepted into a team of an event in progress, with sharing turned on, signed in.
    * The rules accept a position only while the volunteer's profile has sharing on, so the profile
    * is created and the consent turned on, as the sign-in and Settings would.

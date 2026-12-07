@@ -35,11 +35,13 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationTarget
@@ -76,6 +79,11 @@ data class LocationSharingUi(
     /** Called when the sheet opens, to read the names of the targets. */
     val onOpen: () -> Unit,
     val onOpenSettings: () -> Unit,
+    /**
+     * Reads the location permission and services again, as the volunteer may have changed them in
+     * the settings: called on each resume, so the states follow the change on any screen.
+     */
+    val onRefreshStatus: () -> Unit,
 )
 
 /** The location sharing shown by the top bars; `null` where it is not provided, showing nothing. */
@@ -85,6 +93,9 @@ val LocalLocationSharing = compositionLocalOf<LocationSharingUi?> { null }
  * The location sharing icon of the top bar, from [LocalLocationSharing]: the most urgent state of
  * the targets (see [LiveLocationSharingState]), and a sheet explaining it when tapped. It draws
  * nothing while no session runs, so the volunteer only sees it during a running event.
+ *
+ * Without location access but with the approximate location granted, it says that only the precise
+ * location is missing, and how to allow it, rather than that the access is off (#850).
  */
 @Composable
 fun LocationSharingIndicator(modifier: Modifier = Modifier) {
@@ -95,9 +106,21 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
   var open by remember { mutableStateOf(false) }
   // Once no session runs, the sheet closes, and does not reopen with the next event.
   LaunchedEffect(state == null) { if (state == null) open = false }
+  // Read again on each resume: allowing the approximate location in the settings leaves the state
+  // without location access, so nothing else would show the change. The location status is read
+  // again too, as only the Overview and the Map did, so that allowing the precise location shows
+  // on any screen rather than "Location access is off".
+  val context = LocalContext.current
+  var approximateOnly by remember { mutableStateOf(context.hasOnlyApproximateLocation()) }
+  val refreshStatus by rememberUpdatedState(sharing?.onRefreshStatus)
+  LifecycleResumeEffect(context) {
+    approximateOnly = context.hasOnlyApproximateLocation()
+    refreshStatus?.invoke()
+    onPauseOrDispose {}
+  }
   if (sharing == null || state == null) return
 
-  val look = state.look()
+  val look = state.look(approximateOnly)
   // 48 dp to touch, like the back button, around a 40 dp circle.
   Box(
       contentAlignment = Alignment.Center,
@@ -127,7 +150,9 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
   if (open) {
     LocationSharingSheet(
         state = state,
+        look = look,
         sharing = sharing,
+        approximateOnly = approximateOnly,
         onDismiss = { open = false },
         onOpenSettings = {
           open = false
@@ -160,11 +185,12 @@ private fun LocationIcon(look: StateLook, contentDescription: String?) {
 @Composable
 private fun LocationSharingSheet(
     state: LiveLocationSharingState,
+    look: StateLook,
     sharing: LocationSharingUi,
+    approximateOnly: Boolean,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-  val look = state.look()
   val colors = MaterialTheme.colorScheme
   ModalBottomSheet(
       onDismissRequest = onDismiss,
@@ -210,7 +236,7 @@ private fun LocationSharingSheet(
           sharing.states.entries
               .sortedWith(compareBy({ it.key.eventId }, { it.key.teamId }))
               .forEach { (target, targetState) ->
-                TargetRow(target, targetState, sharing.labels[target])
+                TargetRow(target, targetState, sharing.labels[target], approximateOnly)
               }
         }
       }
@@ -243,9 +269,10 @@ private fun TargetRow(
     target: LiveLocationTarget,
     state: LiveLocationSharingState,
     label: SharingTargetLabel?,
+    approximateOnly: Boolean,
 ) {
   val colors = MaterialTheme.colorScheme
-  val look = state.look()
+  val look = state.look(approximateOnly)
   Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
@@ -291,6 +318,9 @@ private fun TargetRow(
 /**
  * How a state is shown: the dot of the icon (`null` for the crossed-out pin), the words of the icon
  * and of the sheet, and the label of a target in that state.
+ *
+ * [approximateOnly] says, for [LiveLocationSharingState.NO_LOCATION_ACCESS], that the approximate
+ * location is granted: only the precise one is missing.
  */
 private class StateLook(
     val dot: Color?,
@@ -301,7 +331,7 @@ private class StateLook(
 )
 
 @Composable
-private fun LiveLocationSharingState.look(): StateLook =
+private fun LiveLocationSharingState.look(approximateOnly: Boolean): StateLook =
     when (this) {
       LiveLocationSharingState.SHARED ->
           StateLook(
@@ -327,14 +357,28 @@ private fun LiveLocationSharingState.look(): StateLook =
               body = R.string.location_sharing_refused_body,
               targetLabel = R.string.location_sharing_target_refused,
           )
-      LiveLocationSharingState.NO_LOCATION_ACCESS ->
-          StateLook(
-              dot = null,
-              description = R.string.location_sharing_no_access_description,
-              title = R.string.location_sharing_no_access_title,
-              body = R.string.location_sharing_no_access_body,
-              targetLabel = R.string.location_sharing_target_not_shared,
-          )
+      LiveLocationSharingState.NO_LOCATION_ACCESS -> {
+        val (description, title, body) =
+            if (approximateOnly)
+                Triple(
+                    R.string.location_sharing_approximate_description,
+                    R.string.location_sharing_approximate_title,
+                    R.string.location_sharing_approximate_body,
+                )
+            else
+                Triple(
+                    R.string.location_sharing_no_access_description,
+                    R.string.location_sharing_no_access_title,
+                    R.string.location_sharing_no_access_body,
+                )
+        StateLook(
+            dot = null,
+            description = description,
+            title = title,
+            body = body,
+            targetLabel = R.string.location_sharing_target_not_shared,
+        )
+      }
       LiveLocationSharingState.OFF ->
           StateLook(
               dot = null,
