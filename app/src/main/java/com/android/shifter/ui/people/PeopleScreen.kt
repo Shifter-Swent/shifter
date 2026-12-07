@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
+import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
@@ -57,12 +58,12 @@ enum class PeopleTab {
 /**
  * What the organizer does from the Reports tab.
  *
- * @property onDismiss called with the id of a message whose reports the organizer dismisses.
+ * @property onDismiss called with a message whose reports the organizer dismisses.
  * @property onRetry reads the reports again after they could not be read.
  * @property onDismissErrorShown called once a failed dismissal has been reported.
  */
 data class ReportsCallbacks(
-    val onDismiss: (messageId: String) -> Unit = {},
+    val onDismiss: (message: ReportSubject.Message) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onDismissErrorShown: () -> Unit = {},
 )

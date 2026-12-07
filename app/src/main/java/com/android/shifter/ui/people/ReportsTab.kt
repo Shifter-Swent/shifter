@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.report.ReportReason
+import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.components.LoadErrorRow
@@ -70,7 +71,7 @@ object ReportsTabTestTags {
  * on a card with why and by whom, and Dismiss. Stateless: the caller dismisses them.
  *
  * @param eventTitle the event's name, which the message shown when there is no report names.
- * @param onDismiss called with the id of a message whose reports the organizer dismisses.
+ * @param onDismiss called with a message whose reports the organizer dismisses.
  * @param zone the time zone the times are read in, replaceable in tests.
  * @param now the time "2 h ago" counts from, replaceable in tests.
  */
@@ -78,7 +79,7 @@ object ReportsTabTestTags {
 fun ReportsTab(
     state: ReportsUiState,
     eventTitle: String,
-    onDismiss: (messageId: String) -> Unit,
+    onDismiss: (message: ReportSubject.Message) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
@@ -162,7 +163,7 @@ private fun NoReports(eventTitle: String, modifier: Modifier) {
 @Composable
 private fun ReportCard(
     message: ReportedMessage,
-    onDismiss: (messageId: String) -> Unit,
+    onDismiss: (message: ReportSubject.Message) -> Unit,
     zone: ZoneId,
     now: Instant,
 ) {
@@ -205,7 +206,7 @@ private fun ReportCard(
           lineHeight = 16.sp,
       )
       OutlinedButton(
-          onClick = { onDismiss(message.messageId) },
+          onClick = { onDismiss(message.message) },
           modifier =
               Modifier.fillMaxWidth()
                   // "Dismiss the report of Maya Bernard's message", so TalkBack tells the cards

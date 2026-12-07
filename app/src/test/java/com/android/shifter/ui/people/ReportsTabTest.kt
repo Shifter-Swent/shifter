@@ -29,7 +29,7 @@ class ReportsTabTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
-  private val dismissed = mutableListOf<String>()
+  private val dismissed = mutableListOf<ReportSubject.Message>()
   private var retries = 0
   private var dismissErrorsShown = 0
 
@@ -187,7 +187,7 @@ class ReportsTabTest {
         .assertIsDisplayed()
     tag(ReportsTabTestTags.dismiss(IN_BAR.messageId)).performClick()
 
-    assertEquals(listOf(IN_BAR.messageId), dismissed)
+    assertEquals(listOf(IN_BAR), dismissed)
   }
 
   @Test
@@ -209,7 +209,7 @@ class ReportsTabTest {
     tag(PeopleScreenTestTags.REPORTS_TAB).performClick().assertIsSelected()
     tag(ReportsTabTestTags.dismiss(IN_BAR.messageId)).performClick()
 
-    assertEquals(listOf(IN_BAR.messageId), dismissed)
+    assertEquals(listOf(IN_BAR), dismissed)
   }
 
   @Test
