@@ -37,8 +37,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Where the deletion of the event stands, from its Overview. A deletion that stopped midway can
- * only be finished: the event is already partly gone, and the rules refuse any other write to it.
+ * Where the deletion of the event stands, from its Overview. A deletion that did not finish can
+ * only be finished: the event may already be partly gone, and the rules then refuse any other write
+ * to it.
  */
 enum class EventDeletion {
   /** Not asked for: the Overview as usual. */
@@ -49,9 +50,13 @@ enum class EventDeletion {
   DELETING,
   /** Failed before anything was deleted: the organizer may try again or keep the event. */
   NOT_DELETED,
-  /** Stopped midway, now or before the Overview was opened: it can only be finished. */
+  /**
+   * Did not finish, now or before the Overview was opened: it stopped midway, or failed with the
+   * event unreadable, so that nothing tells whether it started. Either way, it can only be
+   * finished.
+   */
   UNFINISHED,
-  /** Finishing a deletion that stopped midway. */
+  /** Finishing a deletion that did not finish. */
   FINISHING,
   /** Finishing failed again: as [UNFINISHED], and the screen says so. */
   STILL_UNFINISHED,
@@ -106,7 +111,7 @@ data class OverviewMission(
  *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
  *   they stopped being followed after the connection was lost, until they are followed again.
  * @property deletion where the deletion of the event stands, [EventDeletion.NONE] until it is asked
- *   for or the event is read as partly deleted.
+ *   for or the event is read as being deleted.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -591,7 +596,7 @@ class OrganizerOverviewViewModel(
     }
   }
 
-  /** Finishes a deletion that stopped midway. When it fails again, the screen says so. */
+  /** Finishes a deletion that did not finish. When it fails again, the screen says so. */
   fun finishDeletion() {
     val started =
         moveDeletion(
