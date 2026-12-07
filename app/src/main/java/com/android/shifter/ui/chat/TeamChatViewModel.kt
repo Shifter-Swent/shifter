@@ -13,6 +13,7 @@ import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
+import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.report.ReportRules
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -145,6 +147,10 @@ sealed interface ChatNotice {
  *   when it cannot be read, and in the event's channels.
  * @property action what the user is doing with a message they long-pressed, or null.
  * @property notice what to tell the user once, or null.
+ * @property readUpTo how far the user had read the channel when they opened it, the marker of
+ *   [ReadMarkerRepository] read before anything is marked as read; null when they never read it on
+ *   this phone, or when it could not be read. It stays the same while the channel is open, so the
+ *   unread messages keep their place even once marked as read.
  */
 data class TeamChatUiState(
     val messages: List<ChatMessageItem> = emptyList(),
@@ -158,6 +164,7 @@ data class TeamChatUiState(
     val teamName: String? = null,
     val action: MessageAction? = null,
     val notice: ChatNotice? = null,
+    val readUpTo: Instant? = null,
 ) {
   /**
    * Whether [draft] can be sent: not blank, not too long, once the channel is listed and while the
@@ -191,6 +198,13 @@ data class TeamChatUiState(
  * someone else's message opens its actions, from which the user reports it or blocks its sender. A
  * report is recorded on the phone at once, offline too, and reaches the organizer once online.
  *
+ * The channel is marked as read up to its latest confirmed message once it is shown, then on each
+ * new message, but only while the chat is on screen and the bottom of the list is visible: a
+ * message that arrives while the app is in the background, while another screen covers the chat or
+ * while the user has scrolled up is not seen yet, and is marked as read once they see it. A pending
+ * message only has an estimated `sentAt`, so it never moves the marker. Before marking anything,
+ * the marker is read once into [TeamChatUiState.readUpTo], which says where the user had stopped.
+ *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
@@ -203,6 +217,7 @@ class TeamChatViewModel(
     private val teamRepository: TeamRepository,
     private val blockRepository: BlockRepository,
     private val reportRepository: ReportRepository,
+    private val readMarkerRepository: ReadMarkerRepository,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
 
@@ -235,6 +250,27 @@ class TeamChatViewModel(
 
   private var loading: Job? = null
 
+  /** Whether the bottom of the list is visible, as the screen says; until it does, it is. */
+  private var bottomVisible = true
+
+  /** Whether the chat is on screen, as the screen says; until it does, it is. */
+  private var shown = true
+
+  /** The marker last moved by this screen, so the same one is not written again. */
+  private var marked: Instant? = null
+
+  /**
+   * Reads the marker once, before anything is marked as read: afterwards it no longer says where
+   * the user had stopped. A marker that cannot be read is no reason for an error: it is null.
+   */
+  private val markerRead: Job = viewModelScope.launch {
+    val upTo =
+        currentUserId()?.let { me ->
+          readMarkerRepository.lastRead(me, channel).catch { emit(null) }.first()
+        }
+    _uiState.update { it.copy(readUpTo = upTo) }
+  }
+
   init {
     load()
     loadTeam()
@@ -259,6 +295,7 @@ class TeamChatViewModel(
               val listed = listed(currentUserId())
               sending = sending.filterNot { listed[it]?.pending == false }
               show(isLoading = false)
+              markRead()
               loadNames(messages.filter { it.senderId !in ids })
             }
       } catch (e: CancellationException) {
@@ -278,6 +315,47 @@ class TeamChatViewModel(
           show()
         }
         _uiState.update { it.copy(isLoading = false, error = error) }
+      }
+    }
+  }
+
+  /**
+   * Tells whether the bottom of the list is [visible]. Going back to it marks the channel as read,
+   * up to the messages that arrived meanwhile.
+   */
+  fun onBottomVisibleChange(visible: Boolean) {
+    bottomVisible = visible
+    markRead()
+  }
+
+  /**
+   * Tells whether the chat is [shown], false while the app is in the background or another screen
+   * covers it. Coming back to it marks the channel as read, up to the messages that arrived
+   * meanwhile.
+   */
+  fun onShownChange(shown: Boolean) {
+    this.shown = shown
+    markRead()
+  }
+
+  /**
+   * Marks the channel as read up to its latest confirmed message, while the chat is shown and the
+   * bottom of the list is visible. A failure is ignored: the chat goes on, and the next call moves
+   * the marker.
+   */
+  private fun markRead() {
+    val me = currentUserId() ?: return
+    val upTo = received.filterNot { it.pending }.maxOfOrNull { it.sentAt } ?: return
+    if (!shown || !bottomVisible || upTo == marked) return
+    viewModelScope.launch {
+      markerRead.join()
+      try {
+        readMarkerRepository.markRead(me, channel, upTo)
+        marked = upTo
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Ignored: the marker only stays behind until the next call.
       }
     }
   }
@@ -606,6 +684,7 @@ class TeamChatViewModel(
             repositories.teamRepository,
             repositories.blockRepository,
             repositories.reportRepository,
+            repositories.readMarkerRepository,
             currentUserId,
         )
       }
