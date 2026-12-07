@@ -132,7 +132,7 @@ class BlockRulesTest {
     )
     assertTrue(ref.get(Source.SERVER).await().exists())
 
-    // The person blocked is never told, and nobody else learns it either.
+    // Nobody but the owner reads the list: neither the person blocked nor anyone else.
     for (user in listOf(blocked, outsider)) {
       signIn(user)
       assertDenied { ref.get(Source.SERVER).await() }

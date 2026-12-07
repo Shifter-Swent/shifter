@@ -7,12 +7,14 @@ import kotlinx.coroutines.flow.Flow
 /**
  * The people each user blocked. A block holds for the whole app: the chat hides the messages of the
  * people a user blocked in every channel (#693), a blocked teammate no longer reads the user's live
- * position unless the user manages their team, and the person blocked is never told. ViewModels
+ * position unless the user manages their team, and no screen tells the person blocked. ViewModels
  * depend on this interface, never on an implementation.
  *
  * Rules every implementation enforces:
- * - Only a user reads and changes their own list: nobody else learns whom they blocked, nor that
- *   they were blocked.
+ * - Only a user reads and changes their own list: a read of it by anyone else is refused, the
+ *   person blocked included, and no screen shows them the block. They can still infer one from
+ *   Firestore directly: the position a block hides is refused, where a position never shared comes
+ *   back as an absent document (see `docs/firestore-schema.md`).
  * - Nobody blocks themself.
  * - A block is recorded with the backend's time, never the phone's.
  *

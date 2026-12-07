@@ -157,10 +157,11 @@ service cloud.firestore {
       }
 
       // blockedUsers/{blockedId}: the people the user blocked (#692), keyed by their uid, so a rule
-      // can tell in one read whether someone is blocked. Only the owner reads and writes the list:
-      // the person blocked is never told. Nobody blocks themself. Blocking someone again only
-      // renews the date, and unblocking someone who is not blocked deletes nothing, so both can be
-      // repeated, as a write queued offline may be.
+      // can tell in one read whether someone is blocked. Only the owner reads and writes the list,
+      // so no screen tells the person blocked, who can nonetheless infer a block from what the
+      // rules then refuse them (see liveLocations). Nobody blocks themself. Blocking someone again
+      // only renews the date, and unblocking someone who is not blocked deletes nothing, so both
+      // can be repeated, as a write queued offline may be.
       match /blockedUsers/{blockedId} {
         allow read, delete: if isOwner();
         allow create, update: if isOwner()
@@ -628,8 +629,11 @@ service cloud.firestore {
 
           // Whether the volunteer whose position this is blocked the person reading it. Blocking
           // someone is how a volunteer gets away from them, so a map of the team must not hand
-          // that person their every move. exists() ignores the read rule of blockedUsers, which
-          // only its owner may read, so the person blocked is never told.
+          // that person their every move. exists() ignores the read rule of blockedUsers, so the
+          // list can stay its owner's alone to read; the refusal below is nevertheless a block
+          // told apart from a position never shared, which answers with an absent document, so a
+          // blocked teammate reading Firestore directly can infer the block. No screen shows it to
+          // them; see docs/firestore-schema.md.
           function blockedTheReader() {
             let reader = request.auth.uid;
             return exists(/databases/$(database)/documents/users/$(uid)/blockedUsers/$(reader));

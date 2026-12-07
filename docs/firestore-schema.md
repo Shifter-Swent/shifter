@@ -132,13 +132,15 @@ without reading the mission, which may have changed again or be gone.
 
 The people the user blocked (#692): the chat hides their messages from the user in every channel
 (#693), the rules hide the user's live position from them unless the user manages their team
-(see `liveLocations` below), and they are never told. The document id is the uid blocked, so blocking someone twice writes the same
-document and unblocking them deletes it, and a rule can tell in one read whether someone is
-blocked, as the direct messages will (#400). `FirestoreBlockRepository` writes and
-deletes these documents without waiting for the server, so blocking and unblocking work offline and
-show at once; a write the rules refuse is logged, and Firestore undoes it on the phone. Emptying
-the list for an account deletion goes the other way: it reads from the server and waits for every
-delete.
+(see `liveLocations` below), and no screen tells them. The refusal the rules return is nevertheless
+one a raw Firestore client can tell from a position never shared, so the person blocked can infer
+the block; see "A block hides where a volunteer goes next" below. The document id is the uid
+blocked, so blocking someone twice writes the same document and unblocking them deletes it, and a
+rule can tell in one read whether someone is blocked, as the direct messages will (#400).
+`FirestoreBlockRepository` writes and deletes these documents without waiting for the server, so
+blocking and unblocking work offline and show at once; a write the rules refuse is logged, and
+Firestore undoes it on the phone. Emptying the list for an account deletion goes the other way: it
+reads from the server and waits for every delete.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -869,11 +871,16 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
     `LiveLocationRulesTest.listen_whenTheOwnerBlocksTheReader_isRefusedAndDeliversNoPosition` asks
     of the listener only that no position arrive, and asserts the denial on a fresh server read.
 
-  A refusal also tells a block apart from a position never shared, which answers with an absent
-  document instead. A block takes the position away from the person blocked, the opposite way round
-  from the chat, where it is the blocker who stops seeing them, so filtering the blocker's own map
-  is still client-side work; both are #882's, which has to draw a refused teammate as one whose
-  position is unknown rather than as an error. And a block hides nothing from the team's manager or
-  the event's organizer, nor a manager's own position from anyone (#888, #889).
+  **A block is also not a secret from the person blocked.** A refusal tells a block apart from a
+  position never shared, which answers with an absent document instead, so a blocked teammate
+  reading Firestore directly can infer that they were blocked. No screen of the app shows it to
+  them, and the list stays unreadable to everyone but its owner, since `exists()` reads it without
+  opening it, but the guarantee is the app's, not the rules'.
+
+  A block takes the position away from the person blocked, the opposite way round from the chat,
+  where it is the blocker who stops seeing them, so filtering the blocker's own map is still
+  client-side work; both are #882's, which has to draw a refused teammate as one whose position is
+  unknown rather than as an error. And a block hides nothing from the team's manager or the event's
+  organizer, nor a manager's own position from anyone (#888, #889).
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.
