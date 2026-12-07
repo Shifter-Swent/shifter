@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -185,7 +186,7 @@ class AddMissionScreenLifecycleTest {
     }
     composeTestRule.waitForIdle()
     // Saved, whether reported yet or not.
-    assertTrue(viewModel.uiState.value.savedMission != null)
+    assertNotNull(viewModel.uiState.value.savedMission)
   }
 
   /** A lifecycle the tests move by hand, without checking it is on the main thread. */
