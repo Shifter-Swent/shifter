@@ -76,7 +76,9 @@ class FirestoreMissionRepository(
    * Offline, the mission is then [Saved.pending], kept on the phone until the connection is back.
    * When the phone has just lost the network and Firestore has not noticed yet, the overlap check
    * would wait for the server as long again: past the deadline, it reads the cache instead, and the
-   * write is queued without waiting.
+   * write is queued without waiting. This holds online too, when the server is slower than the
+   * deadline: the cache only holds the missions read or followed before, so it can miss a
+   * conflicting one, and the mission is then saved pending without an overlap being reported.
    */
   override suspend fun createMission(mission: Mission): Saved<Mission> = translatingErrors {
     val deadline = TimeSource.Monotonic.markNow() + writeTimeout
