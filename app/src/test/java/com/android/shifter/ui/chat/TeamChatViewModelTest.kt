@@ -501,6 +501,23 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun send_theSameTextTwiceOffline_showsBothMessages() = runTest {
+    chat.confirmation = CompletableDeferred()
+    val viewModel = viewModel()
+    viewModel.onDraftChange("OK")
+    viewModel.send()
+    viewModel.onDraftChange("OK")
+
+    viewModel.send()
+
+    // A message being sent is told apart by the ids listed before it, each listed message stands
+    // for one of them at most, and the list keys its rows by id: each message needs its own.
+    val messages = viewModel.uiState.value.messages
+    assertEquals(listOf("OK", "OK"), messages.map { it.text })
+    assertEquals(chat.messages(CHANNEL).first().map { it.id }, messages.map { it.id })
+  }
+
+  @Test
   fun send_whenItFails_givesTheTextBack() = runTest {
     val viewModel = viewModel()
     chat.failure = ChatRepositoryException.Unknown()
