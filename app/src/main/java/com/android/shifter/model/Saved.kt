@@ -8,7 +8,9 @@ package com.swent.shifter.model
  * failed, and the caller treats it as done while saying it is waiting to synchronize. A write the
  * backend refuses on reconnection is rolled back from the phone's cache by the backend's SDK.
  *
- * @property value what was written, as stored.
+ * @property value what was written, as stored. For a mission, [pending] is the write's own answer,
+ *   given once to the caller that made it, while `Mission.pending` is what a listener sees of the
+ *   same document: true from that write until the backend confirms it, then false.
  * @property pending whether the backend has not confirmed the write yet, e.g. offline: it is kept
  *   on the phone and goes out once the connection is back.
  */

@@ -23,6 +23,9 @@ interface MissionRepository {
    * an id the backend assigns. Offline, it is kept on the phone and returned [Saved.pending], to be
    * sent once the connection is back.
    *
+   * A mission already stored under that id is overwritten whole, its assignees and creation time
+   * included: this is never the way to edit a mission, which [updateMission] does.
+   *
    * @throws MissionOverlapException when [mission] [conflictsWith][Mission.conflictsWith] a mission
    *   of the same event; nothing is written then.
    * @throws IllegalArgumentException when [mission] has no event, does not end after it starts,
