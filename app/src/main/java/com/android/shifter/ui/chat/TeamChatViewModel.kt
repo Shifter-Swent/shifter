@@ -199,8 +199,9 @@ data class TeamChatUiState(
  * report is recorded on the phone at once, offline too, and reaches the organizer once online.
  *
  * The channel is marked as read up to its latest confirmed message once it is shown, then on each
- * new message, but only while the bottom of the list is visible: a message that arrives while the
- * user has scrolled up is not seen yet, and is marked as read once they go back down. A pending
+ * new message, but only while the chat is on screen and the bottom of the list is visible: a
+ * message that arrives while the app is in the background, while another screen covers the chat or
+ * while the user has scrolled up is not seen yet, and is marked as read once they see it. A pending
  * message only has an estimated `sentAt`, so it never moves the marker. Before marking anything,
  * the marker is read once into [TeamChatUiState.readUpTo], which says where the user had stopped.
  *
@@ -251,6 +252,9 @@ class TeamChatViewModel(
 
   /** Whether the bottom of the list is visible, as the screen says; until it does, it is. */
   private var bottomVisible = true
+
+  /** Whether the chat is on screen, as the screen says; until it does, it is. */
+  private var shown = true
 
   /** The marker last moved by this screen, so the same one is not written again. */
   private var marked: Instant? = null
@@ -325,13 +329,24 @@ class TeamChatViewModel(
   }
 
   /**
-   * Marks the channel as read up to its latest confirmed message, while the bottom of the list is
-   * visible. A failure is ignored: the chat goes on, and the next call moves the marker.
+   * Tells whether the chat is [shown], false while the app is in the background or another screen
+   * covers it. Coming back to it marks the channel as read, up to the messages that arrived
+   * meanwhile.
+   */
+  fun onShownChange(shown: Boolean) {
+    this.shown = shown
+    markRead()
+  }
+
+  /**
+   * Marks the channel as read up to its latest confirmed message, while the chat is shown and the
+   * bottom of the list is visible. A failure is ignored: the chat goes on, and the next call moves
+   * the marker.
    */
   private fun markRead() {
     val me = currentUserId() ?: return
     val upTo = received.filterNot { it.pending }.maxOfOrNull { it.sentAt } ?: return
-    if (!bottomVisible || upTo == marked) return
+    if (!shown || !bottomVisible || upTo == marked) return
     viewModelScope.launch {
       markerRead.join()
       try {

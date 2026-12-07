@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.swent.shifter.R
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -57,7 +58,8 @@ object TeamChatTestTags {
 }
 
 /**
- * The channel of a team, loaded and sent to by [viewModel].
+ * The channel of a team, loaded and sent to by [viewModel], which it tells whether the chat is on
+ * screen: from when it starts until it stops, in the background or under another screen.
  *
  * @param channelName the name of the channel, as its bar shows it, quoted with a message whose
  *   actions are open.
@@ -71,6 +73,10 @@ fun TeamChatScreen(
     modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsState()
+  LifecycleStartEffect(viewModel) {
+    viewModel.onShownChange(true)
+    onStopOrDispose { viewModel.onShownChange(false) }
+  }
   TeamChatContent(
       state = uiState,
       onDraftChange = viewModel::onDraftChange,

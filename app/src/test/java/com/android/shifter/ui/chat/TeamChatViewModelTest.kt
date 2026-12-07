@@ -1061,6 +1061,21 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun newMessage_whileTheChatIsNotShown_isMarkedReadOnceItIsShownAgain() = runTest {
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    viewModel.onShownChange(false)
+    receive("2", OTHER, "Gate B moved", sentAt = LATER)
+
+    assertEquals(SENT_AT, storedMarker())
+
+    viewModel.onShownChange(true)
+
+    assertEquals(LATER, storedMarker())
+  }
+
+  @Test
   fun emptyChannel_marksNothing() = runTest {
     viewModel()
 
