@@ -6,9 +6,12 @@ import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Shares the positions of the volunteers of a team with the team and its manager, and the manager's
- * with the team and the event's other managers, on the event day. ViewModels depend on this
- * interface, never on an implementation.
+ * Shares the positions of the volunteers of a team with the team and its manager, the manager's
+ * with the team and the event's other managers, and the organizer's with the event's managers, on
+ * the event day. ViewModels depend on this interface, never on an implementation.
+ *
+ * A team id addresses a team, or the event's [STAFF_CHANNEL][LiveLocationTarget.STAFF_CHANNEL],
+ * where only its organizer shares (#889).
  *
  * The data contract every implementation keeps:
  * - A user has at most one shared position per team, so [shareLocation] replaces the previous one
@@ -23,14 +26,16 @@ import kotlinx.coroutines.flow.Flow
  * the mirror of reading:
  * - **Writing** is the user's own, and only while they are in the team, as a member or as its
  *   manager, have sharing on and the event is running (its period, with an hour of margin).
- *   Removing their own position is the exception: the rules always allow it.
+ *   Removing their own position is the exception: the rules always allow it. In the staff channel,
+ *   the writer must be the event's organizer instead.
  * - **Reading** is the team's manager's and the event's organizer's, who read every position of the
  *   team and alone may query the collection, and its members', who read **one position at a time**
  *   and are refused that of a teammate who blocked them. A block never hides a manager's own
- *   position, which the event's other managers read one document at a time too. Reading is only
- *   while the event is running, and neither the consent nor the membership of the user is checked
- *   there, so a position already shared stays readable once sharing is turned off or the user
- *   leaves the team, until it is deleted or the event's period ends.
+ *   position, which the event's other managers read one document at a time too. The staff channel
+ *   is read, and queried, by the event's managers and its organizer, never by volunteers. Reading
+ *   is only while the event is running, and neither the consent nor the membership of the user is
+ *   checked there, so a position already shared stays readable once sharing is turned off or the
+ *   user leaves the team, until it is deleted or the event's period ends.
  *
  * The in-memory fake used by unit tests checks none of that on purpose, being a test double rather
  * than a second implementation of the policy.
@@ -41,8 +46,9 @@ import kotlinx.coroutines.flow.Flow
  *   `firestore.rules` refuse the write on their own if it tries. Turning it off stops the updates
  *   but the rules do not hide the position already shared:
  *   [UserRepository.setLocationSharing][com.swent.shifter.model.user.UserRepository.setLocationSharing]
- *   deletes it with the setting, the publishing logic calls [removeLocation] for what that missed,
- *   and `docs/firestore-schema.md` records what is still left open.
+ *   deletes it with the setting, the organizer's in the staff channel included, the publishing
+ *   logic calls [removeLocation] for what that missed, and `docs/firestore-schema.md` records what
+ *   is still left open.
  * - **Staleness:** how old a position may be before it is ignored is left to the consumer, which
  *   knows [LiveLocation.measuredAt]. The rules only bound it in the future, so a wrong device clock
  *   cannot make a position look fresh for ever.

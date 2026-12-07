@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.UserRepositoryFirestore.Companion.ACCEPTED_TERMS_VERSION
@@ -583,6 +584,24 @@ class UserRepositoryFirestoreEmulatorTest {
     }
   }
 
+  @Test
+  fun setLocationSharing_off_alsoDeletesThePositionOfAnOrganizerInTheirStaffChannel() =
+      emulatorTest {
+        step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
+        val staff = runningEventOrganized()
+        step("turn on") { repository.setLocationSharing(uid, true, emptyList()) }
+        step("share as the organizer") { shareLocation(staff) }
+        // As the organizer's own screens do: only the events this device has cached are found.
+        step("load organized events") {
+          db.collection("events").whereEqualTo("organizerId", uid).get(Source.SERVER).await()
+        }
+
+        // No team given: the organizer is in none, and their events are found by the repository.
+        step("turn off") { repository.setLocationSharing(uid, false, emptyList()) }
+
+        assertFalse(step("read position") { serverPositionExists(staff) })
+      }
+
   /**
    * Turned off offline, the consent and the deletion are queued together and reach the server
    * together once the device reconnects, so the manager stops seeing the position at that moment.
@@ -955,6 +974,34 @@ class UserRepositoryFirestoreEmulatorTest {
         id = TEAM_ID,
         eventId = eventId,
         name = "Bar",
+        description = "",
+        icon = "",
+        createdAt = now,
+    )
+  }
+
+  /**
+   * An event running now that the signed-in user organizes, as the staff channel where they share
+   * their position (#889): no team document is written there.
+   */
+  private suspend fun runningEventOrganized(): Team {
+    val eventId = "organized-$uid"
+    val now = Instant.now()
+    step("create event") {
+      FirestoreEmulatorAdmin.createDocument(
+          "events/$eventId",
+          mapOf(
+              "organizerId" to uid,
+              "startAt" to now.minus(Duration.ofHours(1)),
+              "endAt" to now.plus(Duration.ofHours(1)),
+          ),
+      )
+    }
+    cleanup += "events/$eventId"
+    return Team(
+        id = LiveLocationTarget.STAFF_CHANNEL,
+        eventId = eventId,
+        name = "Staff",
         description = "",
         icon = "",
         createdAt = now,

@@ -715,8 +715,9 @@ service cloud.firestore {
         allow read: if canReadEventContent(eventId)
           || resource.data.get('managerId', null) == request.auth.uid
           || request.auth.uid in resource.data.get('memberIds', []);
+        // Never under the id of the staff channel (#889), whose positions below are not a team's.
         allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
-          && isValidTeam() && hasPublicCard();
+          && isValidTeam() && hasPublicCard() && teamId != 'staff';
         allow update: if isOrganizer(eventId)
           && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam() && keepsPublicCard())
               || (isEventBeingDeleted(eventId) && isMarkedAsBeingDeleted()));
@@ -725,7 +726,8 @@ service cloud.firestore {
 
         // liveLocations/{uid}: where the user uid is, shared with their team, its manager and the
         // event's organizer while they have location sharing on, as a volunteer of the team or as
-        // its manager, whose position the event's other managers also read (#888). The document
+        // its manager, whose position the event's other managers also read (#888). Under the
+        // staff channel, the organizer's own, which the event's managers read (#889). The document
         // id is their uid, so a user shares one position per team and can never write someone
         // else's.
         match /liveLocations/{uid} {
@@ -845,25 +847,50 @@ service cloud.firestore {
               || request.resource.data.measuredAt >= resource.data.measuredAt;
           }
 
-          // Its owner reads it back, even once out of the team; every other reader goes through
-          // mayReadThePosition(), one position at a time, which is where a block is refused.
+          // teams/staff/liveLocations/{uid} is not a team's (#889): there is no team document,
+          // and the event's organizer, who belongs to no team, shares their position there for the
+          // event's managers to read. Every check on the team below is therefore replaced for it:
+          // a conditional evaluates only the branch it takes, and && only goes on when the left
+          // side holds, so team(), which fails on the missing document, is never read for it.
+          function isStaffChannel() {
+            return teamId == 'staff';
+          }
+
+          // Who reads the staff channel: the event's managers, as for the admin channel and the
+          // managers' own positions, and its organizer. Never a volunteer. Its only position is
+          // the organizer's, so they may query it too: there is no block to ask of a teammate.
+          function mayReadTheStaff() {
+            return isOrganizer(eventId) || (isParticipant(eventId) && managesATeam(eventId));
+          }
+
+          // Who may share in the channel: someone in the team, or the organizer in the staff's.
+          function mayShareInTheChannel() {
+            return isStaffChannel() ? isOrganizer(eventId) : isInTheTeam();
+          }
+
+          // Its owner reads it back, even once out of the team; every other reader of a team's
+          // position goes through mayReadThePosition(), one position at a time, which is where a
+          // block is refused, and the staff channel's through mayReadTheStaff().
           allow get: if signedIn()
             && duringEvent()
-            && (request.auth.uid == uid || mayReadThePosition());
+            && (request.auth.uid == uid
+                || (isStaffChannel() ? mayReadTheStaff() : mayReadThePosition()));
           // Listing the collection is allowed by the path alone: a condition on the documents
           // would make the query fail whenever one of them did not satisfy it, so it can leave no
-          // position out and no block can be asked of it, which is why only the manager and the
-          // organizer may query it. Within the event's period a position therefore stays
+          // position out and no block can be asked of it, which is why only the team's manager and
+          // the organizer may query a team's. Within the event's period a position therefore stays
           // readable to them until it is deleted, even once its volunteer turns sharing off or
           // leaves the team; see docs/firestore-schema.md for what has to delete it.
-          allow list: if signedIn() && duringEvent() && mayListTheTeam();
+          allow list: if signedIn()
+            && duringEvent()
+            && (isStaffChannel() ? mayReadTheStaff() : mayListTheTeam());
           // Nor while the event is being deleted (#799), so a position sent after the deletion of
           // the team read its members does not outlive it.
           allow create, update: if signedIn()
             && isEventOpen(eventId)
             && duringEvent()
             && request.auth.uid == uid
-            && isInTheTeam()
+            && mayShareInTheChannel()
             && sharingEnabled()
             && isValidLocation()
             && isNotOlderThanStored();

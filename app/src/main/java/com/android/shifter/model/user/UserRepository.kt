@@ -80,7 +80,9 @@ interface UserRepository {
    * Turning it off also deletes the position [uid] shared in each team of [sharedIn], **in the same
    * commit**: the rules let the team read a position until it is deleted, whatever the consent
    * says, so the team stops seeing it exactly when the server receives the new setting, and never
-   * sees one without the other. [sharedIn] is ignored when turning it on.
+   * sees one without the other. The position [uid] shared as an organizer, in the staff channel of
+   * each event they organize (#889), is deleted in that commit too: it is in no team. [sharedIn] is
+   * ignored when turning it on.
    *
    * Offline, the change is queued and sent as a whole when the device reconnects, also if the app
    * is closed meanwhile; until then the team still sees the last position. It is visible at once on

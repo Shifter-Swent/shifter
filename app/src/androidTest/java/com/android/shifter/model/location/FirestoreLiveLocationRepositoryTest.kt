@@ -211,6 +211,25 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
+  fun shareLocation_inTheStaffChannel_isFollowedByTheEventsManagers() = emulatorTest {
+    // A manager as the rules know one: taking part in the event, with a team in the index.
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(manager.uid))
+    val entry = "events/$eventId/managers/${manager.uid}"
+    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(TEAM_ID)))
+    paths += entry
+    signIn(organizer)
+    val staff = LiveLocationTarget.STAFF_CHANNEL
+    paths += "events/$eventId/teams/$staff/liveLocations/${organizer.uid}"
+
+    repository.shareLocation(eventId, staff, GENEVA, MEASURED_AT)
+
+    signIn(manager)
+    val shared = repository.observeTeamLocations(eventId, staff).first()
+    assertEquals(listOf(organizer.uid), shared.map { it.userId })
+    assertEquals(GENEVA, shared.single().position)
+  }
+
+  @Test
   fun shareLocation_withoutTheConsent_throwsPermissionDenied() = emulatorTest {
     setSharing(volunteer, false)
 

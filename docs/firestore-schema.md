@@ -43,6 +43,7 @@ joinCodes/{code}
 | `events/{eventId}` | An event created by an organizer | `EventSchema` |
 | `events/{eventId}/teams/{teamId}` | A team of the event | `TeamSchema` |
 | `events/{eventId}/teams/{teamId}/liveLocations/{uid}` | Where a volunteer or the manager of the team is, keyed by their uid | `LiveLocationSchema` |
+| `events/{eventId}/teams/staff/liveLocations/{uid}` | Where the event's organizer is, for its managers (#889): the staff channel, with no team document | `LiveLocationSchema`, `LiveLocationTarget.STAFF_CHANNEL` |
 | `events/{eventId}/publicTeams/{teamId}` | What any signed-in user may see of a team, under the team's id | `PublicTeamSchema` |
 | `events/{eventId}/cover/image` | The cover photo of the event, a JPEG | `EventCoverSchema` |
 | `events/{eventId}/managers/{uid}` | The teams of the event a user manages, keyed by their uid | `ManagerIndexSchema` |
@@ -412,6 +413,14 @@ collection. The team's manager shares theirs there too (#888), under their own u
 event's other managers also read. The document id is the uid, so a user shares one position per
 team, and overwriting it is the only way to update it.
 
+**The staff channel** (#889). The organizer belongs to no team, so they share their position under
+the reserved team id `staff` (`LiveLocationTarget.STAFF_CHANNEL`), with the same fields: at
+`events/{eventId}/teams/staff/liveLocations/{organizerId}`. No team document exists at
+`teams/staff`, and the rules refuse to create one, so no team can ever be read in its place. Only
+the event's organizer writes there, with sharing on and within the event's period like anyone
+else; its managers read it, never its volunteers. The publisher targets it for each running event
+the user organizes (`RepositoryLiveLocationTargets`).
+
 At `endAt` the client stops starting new work: it collects no more GPS and starts no new write,
 without waiting for the coordinator's next eligibility refresh; see `LiveLocationSessions.of`. The
 end of the event changes the publishing lifecycle only, and leaves the read and write margins of
@@ -751,6 +760,7 @@ every access to it is denied.
 | `publicShifts` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a shift that exists after the same commit, with only `startAt` and `endAt`, each equal to the shift's after the same commit. Delete by the organizer only, once the shift is gone after the same commit, so with the shift or after it |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
+| `teams/staff/liveLocations/{uid}` | `get`: the user themself, the event's organizer, and its managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`, as for the admin channel. `list`: the organizer and the managers. Never a volunteer. All only within the event's period | Create and update by the event's organizer only, as themself (`uid` is the document id), within the event's period, with `locationSharingEnabled` on and a valid `position` and `measuredAt`, as for a team. Delete always allowed to the user themself and to the organizer, who are the same person here. No `teams/staff` document: creating a team with that id is refused |
 | `teams/{teamId}/liveLocations/{uid}` | `get`: the user themself, the members (`memberIds`) and the manager of that team, and the event's organizer; a member is refused a teammate's position once that teammate blocked them, which is `users/{uid}/blockedUsers/{reader}` existing. A block never hides the manager's own position, which their team's members read either way (#888, #889). The position of the team's manager (`uid` equal to its `managerId` as it is now) also by the event's managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`, as for the admin channel, and no block narrows that either. `list`: the manager and the organizer only, checked on the team as it is now, so a manager who is replaced stops reading at once, and on the path, so the whole collection can be queried; a member is refused, because a query cannot leave one position out. All only within the event's period (see below) | Create and update by the user themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` or are its `managerId`, and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the user themself, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
 | `teams/{teamId}/messages/{messageId}` | The team's members (`memberIds`), its manager (`managerId`) and the event's organizer, checked on the team as it is now, so someone removed from the team or who withdraws loses access at once. Checked on the path, so the whole channel can be queried | Create by the same users, with only `senderId` equal to the signed-in user, `sentAt` equal to the request time and a trimmed `text` of 1 to 1000 characters, and an optional boolean `announcement`, `true` only from the team's manager, and none while the team is `deleting`. Update by the organizer only to remove it: `removed` set to `true` and `text` deleted, nothing else. Delete by the organizer while the team is `deleting` |
 | `channels/general/messages/{messageId}` | The event's organizer and its participants (`participantIds`), checked on the participants as they are now, so someone who withdraws or is rejected loses access at once. A team's manager is always a participant, since they are appointed among its members. Checked on the path, so the whole channel can be queried | Create by the same users, with the same fields as a team's message, an announcement only from the organizer. Update by the organizer only to remove it, as in a team's channel. Delete by the organizer while the event is `deleting` |
@@ -893,7 +903,8 @@ emulator in `firebase.json` are left from #920 until they are removed.
   - **Sharing turned off:** done in Settings (#404). `UserRepository.setLocationSharing` writes
     the setting and deletes the volunteer's position in each of their teams **in one batch**, so
     the server receives both at once and the team stops seeing the position at that moment.
-    The teams are those the volunteer staffs or manages, in every event they were accepted to.
+    The teams are those the volunteer staffs or manages, in every event they were accepted to,
+    and the batch also deletes their position in the staff channel of every event they organize.
 
     What the team still sees while the change has not reached the server:
 
@@ -926,6 +937,13 @@ emulator in `firebase.json` are left from #920 until they are removed.
     deletes no position: the member it appoints keeps the one they shared, now read as the
     manager's, and the manager it replaces goes back to the members with theirs, which their team
     still reads but the event's other managers no longer do.
+
+    The organizer's position in the staff channel (#889) leaves no team, so none of these paths
+    concerns it. Deleting the event deletes it, by its id, and turning sharing off deletes it in
+    the same batch as the setting, for each event the user organizes that this device has cached:
+    they are read from the cache only, so the batch is queued at once even on a bad connection. An
+    event never loaded on this device is missed, as a team can be, and the publisher removes that
+    position at its next session.
 
     `delete` is therefore allowed to the volunteer **and** to the event's organizer: a removal the
     organizer makes cannot wait for the volunteer's device, which may be offline, killed or

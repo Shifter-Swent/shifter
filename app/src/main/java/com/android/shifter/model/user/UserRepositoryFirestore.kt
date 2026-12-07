@@ -21,6 +21,7 @@ import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireBoolean
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.location.LiveLocationSchema
+import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamSchema
@@ -199,19 +200,39 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
     val batch = db.batch()
     // An update, not a set: the rules refuse it when there is no profile, rather than creating one.
     batch.update(db.collection(USERS_COLLECTION).document(uid), LOCATION_SHARING_ENABLED, enabled)
-    if (!enabled) sharedIn.forEach { batch.delete(liveLocationOf(it, uid)) }
+    if (!enabled) {
+      sharedIn.forEach { batch.delete(liveLocationOf(it.eventId, it.id, uid)) }
+      eventsOrganizedBy(uid).forEach {
+        batch.delete(liveLocationOf(it, LiveLocationTarget.STAFF_CHANNEL, uid))
+      }
+    }
     batch.commit().await()
   }
 
   /**
-   * Where [uid] last shared their position with the manager of [team]. Only the path is taken from
-   * the schemas, as in the team repository: this one does not depend on the live location one.
+   * The ids of the events [uid] organizes, whose staff channel holds their position (#889), read
+   * from the cache only: a read from the server could wait for the network before the batch is even
+   * queued, and the caller's timeout would then drop the change. An event never loaded on this
+   * device is therefore missed: the publisher removes that position at its next session.
    */
-  private fun liveLocationOf(team: Team, uid: String) =
+  private suspend fun eventsOrganizedBy(uid: String): List<String> =
       db.collection(EventSchema.COLLECTION)
-          .document(team.eventId)
+          .whereEqualTo(EventSchema.ORGANIZER_ID, uid)
+          .get(Source.CACHE)
+          .await()
+          .documents
+          .map { it.id }
+
+  /**
+   * Where [uid] last shared their position in the team [teamId] of [eventId], or in its staff
+   * channel. Only the path is taken from the schemas, as in the team repository: this one does not
+   * depend on the live location one.
+   */
+  private fun liveLocationOf(eventId: String, teamId: String, uid: String) =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
           .collection(TeamSchema.COLLECTION)
-          .document(team.id)
+          .document(teamId)
           .collection(LiveLocationSchema.COLLECTION)
           .document(uid)
 
