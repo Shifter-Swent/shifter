@@ -62,8 +62,13 @@ data class Mission(
           teamId != null &&
           teamId == other.teamId &&
           eventId == other.eventId &&
-          startAt < other.endAt &&
-          other.startAt < endAt
+          overlaps(other)
+
+  /**
+   * Whether the time slots of this mission and [other] overlap, whatever their team or place.
+   * Adjacent slots, where one ends exactly when the other starts, do not.
+   */
+  fun overlaps(other: Mission): Boolean = startAt < other.endAt && other.startAt < endAt
 
   /**
    * This mission with the values [MissionRepository.updateMission] saves taken from [edited]: its

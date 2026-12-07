@@ -10,7 +10,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Unit tests for [Mission.conflictsWith], [MissionLocation] and [isCompleted]. */
+/**
+ * Unit tests for [Mission.conflictsWith], [Mission.overlaps], [MissionLocation] and [isCompleted].
+ */
 class MissionTest {
 
   @Test
@@ -67,6 +69,15 @@ class MissionTest {
   @Test
   fun conflictsWith_differentEvents_returnsFalse() {
     assertConflict(false, geoTimed(10, 12), geoTimed(10, 12).copy(eventId = "event-2"))
+  }
+
+  @Test
+  fun overlaps_slotsOfAnyTeamOrPlace_comparesTheTimesOnly() {
+    val general = geoTimed(10, 12).copy(teamId = null, location = null)
+
+    assertTrue(general.overlaps(geoTimed(11, 13)))
+    assertFalse(general.overlaps(geoTimed(12, 13)))
+    assertFalse(geoTimed(12, 13).overlaps(general))
   }
 
   // The coordinate ranges are checked by GeoPosition, see GeoPositionTest.
