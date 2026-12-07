@@ -1,18 +1,25 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.location
 
+import android.Manifest
+import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationSharingState.NO_LOCATION_ACCESS
@@ -28,12 +35,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /** The location sharing icon of the top bars and the sheet it opens (#405). */
 @RunWith(AndroidJUnit4::class)
 class LocationSharingIndicatorTest {
 
   @get:Rule val compose = createComposeRule()
+
+  private val app = ApplicationProvider.getApplicationContext<Application>()
 
   private var opened = 0
   private var settingsOpened = 0
@@ -187,6 +197,71 @@ class LocationSharingIndicatorTest {
     states = mapOf(FINISH to SHARED)
     compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).assertIsDisplayed()
     compose.onNodeWithTag(LocationSharingTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun withOnlyTheApproximateLocation_saysThePreciseOneIsMissing() {
+    shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
+
+    compose
+        .onNodeWithContentDescription("Only your approximate location is allowed")
+        .assertIsDisplayed()
+    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
+    compose
+        .onNodeWithTag(LocationSharingTestTags.SHEET_TITLE)
+        .assertTextEquals("Only your approximate location is allowed")
+    compose.onNodeWithText("“Use precise location”", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Not shared").assertIsDisplayed()
+  }
+
+  @Test
+  fun withoutAnyLocationPermission_saysLocationAccessIsOff() {
+    show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
+
+    compose.onNodeWithContentDescription("Location access is off").assertIsDisplayed()
+    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
+    compose
+        .onNodeWithText("Allow location access for Shifter", substring = true)
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun withThePreciseLocation_andNoAccess_saysLocationAccessIsOff() {
+    // The precise location is granted: without access, the location is off on the phone.
+    shadowOf(app)
+        .grantPermissions(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        )
+    show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
+
+    compose.onNodeWithContentDescription("Location access is off").assertIsDisplayed()
+  }
+
+  @Test
+  fun resume_afterTheApproximateLocationIsAllowed_saysThePreciseOneIsMissing() {
+    val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
+    compose.setContent {
+      ShifterTheme {
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides owner,
+            LocalLocationSharing provides ui(mapOf(HYDRATION to NO_LOCATION_ACCESS)),
+        ) {
+          ShifterTopBar(title = "City Marathon", onBack = {})
+        }
+      }
+    }
+    compose.onNodeWithContentDescription("Location access is off").assertIsDisplayed()
+
+    // The volunteer leaves for the settings and only allows the approximate location there.
+    compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+    shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
+
+    compose
+        .onNodeWithContentDescription("Only your approximate location is allowed")
+        .assertIsDisplayed()
   }
 
   private companion object {

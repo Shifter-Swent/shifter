@@ -27,6 +27,10 @@
     <string name="location_sharing_refused_body">The server refused your position, so your team does not see it. This happens when the event is over or you are no longer in its team.</string>
     <string name="location_sharing_no_access_title">Location access is off</string>
     <string name="location_sharing_no_access_body">Sharing is on, but Shifter cannot read your position. Allow location access for Shifter in your phone\'s settings.</string>
+    <!-- Sharing on with only the approximate location: the location was granted, only its precision is missing (#850). -->
+    <string name="location_sharing_approximate_description">Only your approximate location is allowed</string>
+    <string name="location_sharing_approximate_title">Only your approximate location is allowed</string>
+    <string name="location_sharing_approximate_body">Sharing is on, but your team needs your precise location. Turn on “Use precise location” in Shifter\'s location permission, in your phone\'s settings.</string>
     <string name="location_sharing_off_title">Location sharing is off</string>
     <string name="location_sharing_off_body">Your teammates, your manager and the organizer cannot see where you are during this event.</string>
     <string name="location_sharing_targets_header">Your teams right now</string>
