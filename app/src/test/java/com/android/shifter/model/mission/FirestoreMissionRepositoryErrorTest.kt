@@ -164,7 +164,7 @@ class FirestoreMissionRepositoryErrorTest {
     const val EVENT_ID = "event-1"
     const val TEAM_ID = "team-1"
     const val MISSION_ID = "mission-1"
-    val TIMEOUT = 2.seconds
+    val TIMEOUT = 1.seconds
 
     /**
      * Fails a call that would wait for ever, with room for the first mocks of Firebase classes,
