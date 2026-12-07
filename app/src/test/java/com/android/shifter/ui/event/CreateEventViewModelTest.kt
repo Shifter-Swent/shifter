@@ -12,7 +12,6 @@ import com.swent.shifter.model.location.GeoPosition
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -63,6 +62,13 @@ class CreateEventViewModelTest {
     viewModel.onAddressChange("Route de Saint-Cergue 312, Nyon ")
     viewModel.onStartAtChange("21/07/2027 14:00")
     viewModel.onEndAtChange("26/07/2027 23:30")
+  }
+
+  /** Chooses [position] on the map, as the organizer does: open it, tap the point, confirm. */
+  private fun pick(position: GeoPosition) {
+    viewModel.onPickLocation()
+    viewModel.onLocationDraftChange(position)
+    viewModel.onConfirmLocation()
   }
 
   private val state
@@ -467,134 +473,8 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun createEvent_withValidCoordinates_savesThePoint() = runTest {
+  fun createEvent_withoutAPlace_savesTheAddressAlone() = runTest {
     fillValidForm()
-    viewModel.onLatitudeChange("46.5069")
-    // A decimal comma is accepted as well as a point, as typed on many keyboards.
-    viewModel.onLongitudeChange(" 6,6266 ")
-
-    viewModel.createEvent()
-    dispatcher.scheduler.advanceUntilIdle()
-
-    assertEquals(
-        EventLocation("Route de Saint-Cergue 312, Nyon", GeoPosition(46.5069, 6.6266)),
-        repository.events.single().location,
-    )
-  }
-
-  @Test
-  fun createEvent_withOnlyOneCoordinate_reportsTheOtherInvalid() {
-    fillValidForm()
-    viewModel.onLatitudeChange("46.5069")
-
-    viewModel.createEvent()
-
-    assertEquals(setOf(EventFormError.LONGITUDE_INVALID), state.errors)
-    assertTrue(repository.events.isEmpty())
-  }
-
-  @Test
-  fun createEvent_withOutOfRangeCoordinates_reportsThem() {
-    fillValidForm()
-    viewModel.onLatitudeChange("91")
-    viewModel.onLongitudeChange("200")
-
-    viewModel.createEvent()
-
-    assertEquals(
-        setOf(EventFormError.LATITUDE_INVALID, EventFormError.LONGITUDE_INVALID),
-        state.errors,
-    )
-    assertTrue(repository.events.isEmpty())
-  }
-
-  @Test
-  fun pickLocation_opensOnTheTypedCoordinates() {
-    viewModel.onLatitudeChange("46.5069")
-    viewModel.onLongitudeChange("6.6266")
-
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertEquals(ouchy, state.locationDraft)
-  }
-
-  @Test
-  fun pickLocation_withoutCoordinates_opensWithNoDraft() {
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertNull(state.locationDraft)
-  }
-
-  @Test
-  fun confirmLocation_fillsTheCoordinatesWithADecimalPoint() {
-    val defaultLocale = Locale.getDefault()
-    try {
-      Locale.setDefault(Locale.FRANCE)
-
-      viewModel.onPickLocation()
-      viewModel.onLocationDraftChange(ouchy)
-      viewModel.onConfirmLocation()
-
-      assertFalse(state.isPickingLocation)
-      assertNull(state.locationDraft)
-      assertEquals("46.50690", state.latitude)
-      assertEquals("6.62660", state.longitude)
-    } finally {
-      Locale.setDefault(defaultLocale)
-    }
-  }
-
-  @Test
-  fun confirmLocation_withoutMoving_keepsTheTypedCoordinates() {
-    viewModel.onLatitudeChange("46.5069123")
-    viewModel.onLongitudeChange("6.6266456")
-
-    viewModel.onPickLocation()
-    viewModel.onConfirmLocation()
-
-    // Not rounded to the five decimals the map gives.
-    assertFalse(state.isPickingLocation)
-    assertEquals("46.5069123", state.latitude)
-    assertEquals("6.6266456", state.longitude)
-  }
-
-  @Test
-  fun confirmLocation_withOnlyALatitudeTyped_replacesBothCoordinates() {
-    viewModel.onLatitudeChange("46.5")
-
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(ouchy)
-    viewModel.onConfirmLocation()
-
-    // The map opened with no draft, so the point picked is new and writes both coordinates.
-    assertEquals("46.50690", state.latitude)
-    assertEquals("6.62660", state.longitude)
-  }
-
-  @Test
-  fun confirmLocation_afterASubmitWithAnInvalidLatitude_clearsTheError() {
-    fillValidForm()
-    viewModel.onLatitudeChange("91")
-    viewModel.onLongitudeChange("6.6266")
-    viewModel.createEvent()
-    assertEquals(setOf(EventFormError.LATITUDE_INVALID), state.errors)
-
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(ouchy)
-    viewModel.onConfirmLocation()
-
-    // Confirming goes through the form's own edit, so the errors follow it as for any other change.
-    assertTrue(state.errors.isEmpty())
-    assertEquals("46.50690", state.latitude)
-  }
-
-  @Test
-  fun createEvent_withWhitespaceOnlyCoordinates_savesTheAddressAlone() = runTest {
-    fillValidForm()
-    viewModel.onLatitudeChange("   ")
-    viewModel.onLongitudeChange(" ")
 
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
@@ -604,9 +484,44 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun cancelLocationPicker_keepsTheCoordinates() {
-    viewModel.onLatitudeChange("46.5069")
-    viewModel.onLongitudeChange("6.6266")
+  fun pickLocation_withoutAPlace_opensWithNoDraft() {
+    viewModel.onPickLocation()
+
+    assertTrue(state.isPickingLocation)
+    assertNull(state.locationDraft)
+  }
+
+  @Test
+  fun confirmLocation_keepsThePointPicked() {
+    pick(ouchy)
+
+    assertFalse(state.isPickingLocation)
+    assertNull(state.locationDraft)
+    assertEquals(ouchy, state.position)
+  }
+
+  @Test
+  fun pickLocation_withAPlace_opensOnIt() {
+    pick(ouchy)
+
+    viewModel.onPickLocation()
+
+    assertTrue(state.isPickingLocation)
+    assertEquals(ouchy, state.locationDraft)
+  }
+
+  @Test
+  fun confirmLocation_onAnotherPoint_changesThePlace() {
+    pick(ouchy)
+
+    pick(lausanne)
+
+    assertEquals(lausanne, state.position)
+  }
+
+  @Test
+  fun cancelLocationPicker_keepsThePoint() {
+    pick(ouchy)
     viewModel.onPickLocation()
     viewModel.onLocationDraftChange(lausanne)
 
@@ -614,8 +529,7 @@ class CreateEventViewModelTest {
 
     assertFalse(state.isPickingLocation)
     assertNull(state.locationDraft)
-    assertEquals("46.5069", state.latitude)
-    assertEquals("6.6266", state.longitude)
+    assertEquals(ouchy, state.position)
   }
 
   @Test
@@ -626,47 +540,47 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun clearLocation_emptiesTheCoordinatesButKeepsTheAddress() = runTest {
+  fun clearLocation_removesThePointButKeepsTheAddress() = runTest {
     fillValidForm()
-    viewModel.onLatitudeChange("91")
-    viewModel.createEvent()
-    assertTrue(EventFormError.LATITUDE_INVALID in state.errors)
+    pick(ouchy)
 
     viewModel.onClearLocation()
 
     assertEquals("Route de Saint-Cergue 312, Nyon ", state.address)
-    assertEquals("", state.latitude)
-    assertEquals("", state.longitude)
-    assertTrue(state.errors.isEmpty())
+    assertNull(state.position)
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
     assertNull(repository.events.single().location.position)
   }
 
   @Test
-  fun createEvent_withACoordinateThatIsNotANumber_reportsItRatherThanReadingPartOfIt() {
-    fillValidForm()
-    viewModel.onLatitudeChange("46.5069 N")
-    viewModel.onLongitudeChange("6.6266")
-
-    viewModel.createEvent()
-
-    assertEquals(setOf(EventFormError.LATITUDE_INVALID), state.errors)
-    assertTrue(repository.events.isEmpty())
-  }
-
-  @Test
-  fun pickLocation_afterACancelledPick_opensOnTheTypedCoordinatesAgain() {
-    viewModel.onLatitudeChange("46.5069")
-    viewModel.onLongitudeChange("6.6266")
+  fun pickLocation_afterACancelledPick_opensOnThePlaceAgain() {
+    pick(ouchy)
     viewModel.onPickLocation()
     viewModel.onLocationDraftChange(lausanne)
     viewModel.onCancelLocationPicker()
 
     viewModel.onPickLocation()
 
-    // The point moved to before cancelling is forgotten: the map opens on the typed point again.
+    // The point moved to before cancelling is forgotten: the map opens on the place again.
     assertEquals(ouchy, state.locationDraft)
+  }
+
+  @Test
+  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
+    fillValidForm()
+    pick(ouchy)
+    repository.failure = IllegalStateException("offline")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // The map opens on the form's point and is confirmed as it is: nothing changed.
+    viewModel.onPickLocation()
+    viewModel.onConfirmLocation()
+
+    assertTrue(state.saveFailed)
+    assertFalse(state.isPickingLocation)
+    assertEquals(ouchy, state.position)
   }
 
   @Test
@@ -676,8 +590,7 @@ class CreateEventViewModelTest {
     viewModel.onConfirmLocation()
 
     assertFalse(state.isPickingLocation)
-    assertEquals("", state.latitude)
-    assertEquals("", state.longitude)
+    assertNull(state.position)
   }
 
   @Test

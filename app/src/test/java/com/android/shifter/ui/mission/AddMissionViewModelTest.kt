@@ -20,7 +20,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -773,10 +772,19 @@ class AddMissionViewModelTest {
     assertFalse(state.saveFailed)
   }
 
-  private fun fillLocation(address: String, latitude: String, longitude: String) {
+  /**
+   * Types [address] and chooses [position] on the map, as the user does; the event must be loaded.
+   */
+  private fun fillLocation(address: String, position: GeoPosition) {
     viewModel.onAddressChange(address)
-    viewModel.onLatitudeChange(latitude)
-    viewModel.onLongitudeChange(longitude)
+    pick(position)
+  }
+
+  /** Chooses [position] on the map: open it, tap the point, confirm. */
+  private fun pick(position: GeoPosition) {
+    viewModel.onPickLocation()
+    viewModel.onLocationDraftChange(position)
+    viewModel.onConfirmLocation()
   }
 
   @Test
@@ -794,56 +802,47 @@ class AddMissionViewModelTest {
   fun save_withLocation_createsAGeoTimedMission() = runTest {
     openForm()
     fillValidForm()
-    fillLocation("  Grand Place, Lille ", "50.6366", " 3,0635")
+    fillLocation("  Grand Place, Lille ", LILLE)
 
     viewModel.save()
     advanceUntilIdle()
 
-    assertEquals(
-        MissionLocation("Grand Place, Lille", GeoPosition(50.6366, 3.0635)),
-        missions.created.single().location,
-    )
+    assertEquals(MissionLocation("Grand Place, Lille", LILLE), missions.created.single().location)
   }
 
   @Test
-  fun save_withPartialLocation_reportsEveryMissingPart() = runTest {
+  fun save_withAnAddressAndNoPlace_asksForThePlace() = runTest {
     openForm()
     fillValidForm()
-    viewModel.onLatitudeChange("50.6")
+    viewModel.onAddressChange("Grand Place, Lille")
 
     viewModel.save()
     advanceUntilIdle()
 
-    assertEquals(
-        setOf(MissionFormError.ADDRESS_MISSING, MissionFormError.LONGITUDE_INVALID),
-        state.errors,
-    )
+    assertEquals(setOf(MissionFormError.POSITION_MISSING), state.errors)
     assertTrue(missions.created.isEmpty())
   }
 
   @Test
-  fun save_withInvalidCoordinates_reportsThem() = runTest {
+  fun save_withAPlaceAndNoAddress_asksForTheAddress() = runTest {
     openForm()
     fillValidForm()
-    fillLocation("Grand Place, Lille", "90.1", "north")
+    pick(LILLE)
 
     viewModel.save()
     advanceUntilIdle()
 
-    assertEquals(
-        setOf(MissionFormError.LATITUDE_INVALID, MissionFormError.LONGITUDE_INVALID),
-        state.errors,
-    )
+    assertEquals(setOf(MissionFormError.ADDRESS_MISSING), state.errors)
     assertTrue(missions.created.isEmpty())
   }
 
   @Test
-  fun clearingTheLocation_removesItsErrors() = runTest {
+  fun clearingTheAddress_removesTheMissingPlaceError() = runTest {
     openForm()
     fillValidForm()
     viewModel.onAddressChange("Grand Place, Lille")
     viewModel.save()
-    assertTrue(MissionFormError.LATITUDE_INVALID in state.errors)
+    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
 
     viewModel.onAddressChange(" ")
 
@@ -856,14 +855,14 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun pickLocation_opensOnTheCurrentCoordinates() = runTest {
+  fun pickLocation_withAPlace_opensOnIt() = runTest {
     openForm()
-    fillLocation("Grand Place, Lille", "50.6366", "3,0635")
+    fillLocation("Grand Place, Lille", LILLE)
 
     viewModel.onPickLocation()
 
     assertTrue(state.isPickingLocation)
-    assertEquals(GeoPosition(50.6366, 3.0635), state.locationDraft)
+    assertEquals(LILLE, state.locationDraft)
   }
 
   @Test
@@ -878,7 +877,7 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun pickLocation_withoutCoordinates_opensOnTheEvent() = runTest {
+  fun pickLocation_withoutAPlace_opensOnTheEvent() = runTest {
     eventAt(LILLE)
     openForm()
 
@@ -890,53 +889,54 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun pickLocation_withAnIncompletePoint_opensOnTheEventAndReplacesIt() = runTest {
-    eventAt(LILLE)
+  fun confirmLocation_keepsThePointPicked() = runTest {
     openForm()
-    // A latitude typed, the longitude not yet.
-    viewModel.onLatitudeChange("50.6")
 
-    viewModel.onPickLocation()
-    assertNull(state.locationDraft)
-    viewModel.onLocationDraftChange(OUCHY)
-    viewModel.onConfirmLocation()
+    pick(OUCHY)
 
-    assertEquals("46.50690", state.latitude)
-    assertEquals("6.62660", state.longitude)
-  }
-
-  @Test
-  fun confirmLocation_fillsTheCoordinatesWithADecimalPoint() = runTest {
-    val defaultLocale = Locale.getDefault()
-    try {
-      Locale.setDefault(Locale.FRANCE)
-      openForm()
-
-      viewModel.onPickLocation()
-      viewModel.onLocationDraftChange(OUCHY)
-      viewModel.onConfirmLocation()
-
-      assertFalse(state.isPickingLocation)
-      assertNull(state.locationDraft)
-      assertEquals("46.50690", state.latitude)
-      assertEquals("6.62660", state.longitude)
-    } finally {
-      Locale.setDefault(defaultLocale)
-    }
-  }
-
-  @Test
-  fun confirmLocation_withoutMoving_keepsTheTypedCoordinates() = runTest {
-    openForm()
-    fillLocation("Grand Place, Lille", "50.6366123", "3.0635456")
-
-    viewModel.onPickLocation()
-    viewModel.onConfirmLocation()
-
-    // Not rounded to the five decimals the map gives.
     assertFalse(state.isPickingLocation)
-    assertEquals("50.6366123", state.latitude)
-    assertEquals("3.0635456", state.longitude)
+    assertNull(state.locationDraft)
+    assertEquals(OUCHY, state.position)
+  }
+
+  @Test
+  fun confirmLocation_onAnotherPoint_changesThePlace() = runTest {
+    openForm()
+    fillLocation("Grand Place, Lille", LILLE)
+
+    pick(OUCHY)
+
+    assertEquals(OUCHY, state.position)
+    assertEquals("Grand Place, Lille", state.address)
+  }
+
+  @Test
+  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
+    openForm()
+    fillValidForm()
+    fillLocation("Grand Place, Lille", LILLE)
+    missions.failure = IllegalStateException("offline")
+    viewModel.save()
+    advanceUntilIdle()
+
+    // The map opens on the form's point and is confirmed as it is: nothing changed.
+    viewModel.onPickLocation()
+    viewModel.onConfirmLocation()
+
+    assertTrue(state.saveFailed)
+    assertFalse(state.isPickingLocation)
+    assertEquals(LILLE, state.position)
+  }
+
+  @Test
+  fun confirmLocation_withoutAPoint_closesTheMapAndChangesNothing() = runTest {
+    openForm()
+    viewModel.onPickLocation()
+
+    viewModel.onConfirmLocation()
+
+    assertFalse(state.isPickingLocation)
+    assertNull(state.position)
   }
 
   @Test
@@ -948,8 +948,8 @@ class AddMissionViewModelTest {
     viewModel.onLocationDraftChange(OUCHY)
 
     assertEquals(OUCHY, state.locationDraft)
-    // The form is only filled in once the point is confirmed.
-    assertEquals("", state.latitude)
+    // The form only takes the point once it is confirmed.
+    assertNull(state.position)
   }
 
   @Test
@@ -962,9 +962,9 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun cancelLocationPicker_keepsTheCoordinates() = runTest {
+  fun cancelLocationPicker_keepsThePoint() = runTest {
     openForm()
-    fillLocation("Grand Place, Lille", "50.6366", "3.0635")
+    fillLocation("Grand Place, Lille", LILLE)
     viewModel.onPickLocation()
     viewModel.onLocationDraftChange(OUCHY)
 
@@ -972,21 +972,18 @@ class AddMissionViewModelTest {
 
     assertFalse(state.isPickingLocation)
     assertNull(state.locationDraft)
-    assertEquals("50.6366", state.latitude)
-    assertEquals("3.0635", state.longitude)
+    assertEquals(LILLE, state.position)
   }
 
   @Test
-  fun confirmLocation_afterAFailedSubmit_clearsTheCoordinateErrors() = runTest {
+  fun confirmLocation_afterAFailedSubmit_clearsTheMissingPlaceError() = runTest {
     openForm()
     fillValidForm()
     viewModel.onAddressChange("Ouchy, Lausanne")
     viewModel.save()
-    assertTrue(MissionFormError.LATITUDE_INVALID in state.errors)
+    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
 
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(OUCHY)
-    viewModel.onConfirmLocation()
+    pick(OUCHY)
 
     assertTrue(state.errors.isEmpty())
   }
@@ -995,15 +992,14 @@ class AddMissionViewModelTest {
   fun clearLocation_emptiesTheLocationAndAddsAMissionWithoutOne() = runTest {
     openForm()
     fillValidForm()
-    fillLocation("Grand Place, Lille", "50.6366", "north")
+    viewModel.onAddressChange("Grand Place, Lille")
     viewModel.save()
-    assertTrue(MissionFormError.LONGITUDE_INVALID in state.errors)
+    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
 
     viewModel.onClearLocation()
 
     assertEquals("", state.address)
-    assertEquals("", state.latitude)
-    assertEquals("", state.longitude)
+    assertNull(state.position)
     assertTrue(state.errors.isEmpty())
     viewModel.save()
     advanceUntilIdle()
@@ -1046,7 +1042,7 @@ class AddMissionViewModelTest {
         )
     openForm()
     fillValidForm()
-    fillLocation("Grand Place, Lille", "50.6366", "3.0635")
+    fillLocation("Grand Place, Lille", LILLE)
 
     viewModel.save()
     advanceUntilIdle()
@@ -1400,8 +1396,9 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun edit_untouchedLocation_keepsTheExactCoordinates() = runTest {
-    val precise = MissionLocation("Hall B", GeoPosition(50.636612345, 3.063598765))
+  fun edit_untouchedLocation_keepsItAsStored() = runTest {
+    // Spaces around the stored address are kept too, so the place is not seen as changed.
+    val precise = MissionLocation(" Hall B ", GeoPosition(50.636612345, 3.063598765))
     val stored = changed(storedMission()) { it.copy(location = precise) }
     openEdit(stored.id)
 
@@ -1410,6 +1407,30 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertEquals(precise, missions.created.single().location)
+  }
+
+  @Test
+  fun edit_placeMoved_savesTheNewPoint() = runTest {
+    val stored = storedMission()
+    openEdit(stored.id)
+
+    pick(OUCHY)
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(MissionLocation("Hall B", OUCHY), missions.created.single().location)
+  }
+
+  @Test
+  fun edit_addressChanged_savesItWithTheSamePoint() = runTest {
+    val stored = storedMission()
+    openEdit(stored.id)
+
+    viewModel.onAddressChange(" Hall C ")
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(MissionLocation("Hall C", LILLE), missions.created.single().location)
   }
 
   @Test

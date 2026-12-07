@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -181,9 +183,6 @@ class CreateEventScreenTest {
         )
         .forEach { errorNode(it).performScrollTo().assertIsDisplayed() }
     errorNode(EventFormField.TYPE).performScrollTo().assertIsDisplayed()
-    // The coordinates are optional, so an empty submit shows no error under them.
-    errorNode(EventFormField.LATITUDE).assertDoesNotExist()
-    errorNode(EventFormField.LONGITUDE).assertDoesNotExist()
     assertTrue(repository.created.isEmpty())
   }
 
@@ -662,13 +661,27 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun locationFields_areShown() {
+  fun locationSection_showsNoCoordinateField() {
     setContent(CreateEventUiState())
 
-    node(CreateEventScreenTestTags.LATITUDE_FIELD).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.LONGITUDE_FIELD).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.COORDINATES_RULE).performScrollTo().assertIsDisplayed()
+    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON)
+        .performScrollTo()
+        .assertTextEquals(text(R.string.map_choose_on_map))
+    node(CreateEventScreenTestTags.LOCATION_RULE).performScrollTo().assertIsDisplayed()
+    node(CreateEventScreenTestTags.LOCATION_SUMMARY).assertDoesNotExist()
+    // The place is chosen on the map, never typed as numbers (#747).
+    composeTestRule.onAllNodesWithText("Latitude").assertCountEquals(0)
+    composeTestRule.onAllNodesWithText("Longitude").assertCountEquals(0)
+  }
+
+  @Test
+  fun locationSection_withAPlace_showsItByItsAddress() {
+    setContent(CreateEventUiState(address = "Nyon", position = OUCHY))
+
+    node(CreateEventScreenTestTags.LOCATION_SUMMARY).performScrollTo().assertTextEquals("Nyon")
+    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON)
+        .performScrollTo()
+        .assertTextEquals(text(R.string.map_change_on_map))
   }
 
   @Test
@@ -682,20 +695,19 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun picking_withAPoint_showsItOnTheMap() {
-    setContent(
-        CreateEventUiState(isPickingLocation = true, locationDraft = GeoPosition(46.5069, 6.6266))
-    )
+  fun picking_withAPoint_saysItIsChosenWithoutNumbers() {
+    setContent(CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY))
 
     node(CreateEventScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    node(LocationPickerTestTags.SELECTED).assertTextEquals(selectedLabel("46.50690", "6.62660"))
+    // Its end depends on whether the real map loaded, which it may not do on the test device.
+    node(LocationPickerTestTags.SELECTED).assert(hasText("Place chosen.", substring = true))
   }
 
   @Test
   fun confirmingThePicker_withAPoint_usesIt() {
     var confirmed = false
     setContent(
-        CreateEventUiState(isPickingLocation = true, locationDraft = GeoPosition(46.5069, 6.6266)),
+        CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY),
         CreateEventActions(onConfirmLocation = { confirmed = true }),
     )
 
@@ -716,7 +728,7 @@ class CreateEventScreenTest {
   fun closingThePicker_cancelsIt() {
     var cancelled = false
     setContent(
-        CreateEventUiState(isPickingLocation = true, locationDraft = GeoPosition(46.5069, 6.6266)),
+        CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY),
         CreateEventActions(onCancelLocationPicker = { cancelled = true }),
     )
 
@@ -726,14 +738,13 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun clearCoordinates_isOfferedOnlyWithCoordinates() {
-    var hasCoordinates by mutableStateOf(true)
+  fun removeThePlace_isOfferedOnlyWithAPlace() {
+    var hasPlace by mutableStateOf(true)
     var cleared = false
     composeTestRule.setContent {
       ShifterTheme {
         CreateEventContent(
-            if (hasCoordinates) CreateEventUiState(latitude = "46.5069", longitude = "6.6266")
-            else CreateEventUiState(),
+            CreateEventUiState(address = "Nyon", position = OUCHY.takeIf { hasPlace }),
             CreateEventActions(onClearLocation = { cleared = true }),
         )
       }
@@ -742,74 +753,20 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).performScrollTo().performClick()
     assertTrue(cleared)
 
-    hasCoordinates = false
+    hasPlace = false
     node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).assertDoesNotExist()
+    node(CreateEventScreenTestTags.LOCATION_SUMMARY).assertDoesNotExist()
   }
 
-  /** Fills the address and the coordinates of the screen driven by the real ViewModel. */
-  private fun typeAddressAndCoordinates() {
-    node(CreateEventScreenTestTags.ADDRESS_FIELD).performScrollTo().performTextInput("Nyon")
-    node(CreateEventScreenTestTags.LATITUDE_FIELD).performScrollTo().performTextInput("46.5069")
-    node(CreateEventScreenTestTags.LONGITUDE_FIELD).performScrollTo().performTextInput("6.6266")
-  }
-
-  /**
-   * Through the real ViewModel: the map opens on the typed point, and closing it leaves the
-   * coordinates as they were typed rather than as the map rounds them.
-   */
-  @Test
-  fun closingThePicker_withTypedCoordinates_keepsThemAsTyped() {
-    setScreen(RecordingRepository())
-    typeAddressAndCoordinates()
-
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    node(LocationPickerTestTags.SELECTED).assertTextEquals(selectedLabel("46.50690", "6.62660"))
-    node(CreateEventScreenTestTags.LOCATION_PICKER_CLOSE).performClick()
-
-    node(CreateEventScreenTestTags.LOCATION_PICKER_DIALOG).assertDoesNotExist()
-    assertEquals("46.5069", editableText(CreateEventScreenTestTags.LATITUDE_FIELD))
-    assertEquals("6.6266", editableText(CreateEventScreenTestTags.LONGITUDE_FIELD))
-  }
-
-  /** Through the real ViewModel: the address stays required on its own, so Clear keeps it. */
-  @Test
-  fun clearLocation_emptiesTheCoordinatesAndKeepsTheAddress() {
-    setScreen(RecordingRepository())
-    typeAddressAndCoordinates()
-
-    node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).performScrollTo().performClick()
-
-    assertEquals("", editableText(CreateEventScreenTestTags.LATITUDE_FIELD))
-    assertEquals("", editableText(CreateEventScreenTestTags.LONGITUDE_FIELD))
-    assertEquals("Nyon", editableText(CreateEventScreenTestTags.ADDRESS_FIELD))
-    node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).assertDoesNotExist()
-  }
-
-  /** The line the map shows over its selected point, as the app words it. */
-  private fun selectedLabel(latitude: String, longitude: String): String =
-      InstrumentationRegistry.getInstrumentation()
-          .targetContext
-          .getString(R.string.map_picker_selected, latitude, longitude)
-
-  /** What is typed in the field [tag], without its label. */
-  private fun editableText(tag: String): String =
-      node(tag).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+  /** The string [id] as the app words it. */
+  private fun text(id: Int): String =
+      InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
   @Test
   fun locationEditing_isDisabledWhileSaving() {
-    // With coordinates, so Clear is shown and its own disabled state is checked too.
-    setContent(
-        CreateEventUiState(
-            address = "Nyon",
-            latitude = "46.5069",
-            longitude = "6.6266",
-            isSaving = true,
-        )
-    )
+    // With a place, so Remove is shown and its own disabled state is checked too.
+    setContent(CreateEventUiState(address = "Nyon", position = OUCHY, isSaving = true))
 
-    node(CreateEventScreenTestTags.LATITUDE_FIELD).performScrollTo().assertIsNotEnabled()
-    node(CreateEventScreenTestTags.LONGITUDE_FIELD).performScrollTo().assertIsNotEnabled()
     node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().assertIsNotEnabled()
     node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON)
         .performScrollTo()
@@ -817,19 +774,8 @@ class CreateEventScreenTest {
         .assertIsNotEnabled()
   }
 
-  @Test
-  fun invalidLatitude_showsItsMessageUnderTheField() {
-    setScreen(RecordingRepository())
-    fillValidForm()
-    node(CreateEventScreenTestTags.LATITUDE_FIELD).performScrollTo().performTextInput("91")
-
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
-
-    val message =
-        InstrumentationRegistry.getInstrumentation()
-            .targetContext
-            .getString(R.string.create_event_error_latitude_invalid)
-    errorNode(EventFormField.LATITUDE).performScrollTo().assertTextEquals(message)
+  private companion object {
+    val OUCHY = GeoPosition(46.5069, 6.6266)
   }
 }
 

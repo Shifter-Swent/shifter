@@ -38,14 +38,16 @@
         <item quantity="one">%d h</item>
         <item quantity="other">%d h</item>
     </plurals>
-    <!-- The coordinate fields and the action that opens the picker, in both forms. -->
-    <string name="map_field_latitude">Latitude</string>
-    <string name="map_field_longitude">Longitude</string>
-    <string name="map_pick_on_map">Pick on the map</string>
+    <!-- The place section of the event and the mission forms: chosen on the map, never typed as numbers (#747). -->
+    <string name="map_choose_on_map">Choose on the map</string>
+    <string name="map_change_on_map">Change on the map</string>
+    <string name="map_remove_place">Remove the place</string>
+    <string name="map_place_chosen">Place chosen</string>
     <!-- The location picker: tap the map to place a point. -->
     <string name="map_picker_hint">Tap the map to place the location</string>
-    <string name="map_picker_loading">Loading the map… If it doesn\'t load, enter coordinates manually.</string>
-    <string name="map_picker_selected">Selected: %1$s, %2$s</string>
+    <string name="map_picker_loading">Loading the map… Without a connection, the place can be chosen later.</string>
+    <string name="map_picker_selected">Place chosen. Tap elsewhere to move it.</string>
+    <string name="map_picker_selected_loading">Place chosen. The map is loading: it can be moved once it shows.</string>
     <string name="map_picker_marker">Selected place</string>
     <string name="map_picker_description">Map to pick a place. Tap it to place the location.</string>
     <string name="map_picker_title">Pick the location</string>

@@ -26,7 +26,6 @@ import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
-import java.util.Locale
 
 object LocationPickerTestTags {
   const val PICKER = "LocationPicker"
@@ -71,8 +70,8 @@ internal typealias PickerMap =
  *
  * Give it the whole screen or a dialog rather than a place in a scrolling form, whose vertical
  * scroll would fight the map's own gestures. A map cannot be used with a screen reader, and stays
- * grey with no network or no Maps key while still taking taps, so a form offering it should keep
- * another way to enter a place, such as coordinates typed in. Until the map reports that it has
+ * grey with no network or no Maps key while still taking taps, so a form offering it keeps the
+ * place optional, as the event and the mission forms do (#747). Until the map reports that it has
  * drawn, its taps are dropped rather than read as a place the user meant, and it says so instead of
  * asking for one; a [selected] the caller already had is still shown, and still confirmable.
  */
@@ -144,12 +143,10 @@ internal fun LocationPicker(
       Text(
           text =
               when {
-                selected != null ->
-                    stringResource(
-                        R.string.map_picker_selected,
-                        formatCoordinate(selected.latitude),
-                        formatCoordinate(selected.longitude),
-                    )
+                // Taps are ignored until the map shows, so the point cannot be moved yet.
+                selected != null && !isMapLoaded ->
+                    stringResource(R.string.map_picker_selected_loading)
+                selected != null -> stringResource(R.string.map_picker_selected)
                 isMapLoaded -> stringResource(R.string.map_picker_hint)
                 else -> stringResource(R.string.map_picker_loading)
               },
@@ -165,19 +162,3 @@ internal fun LocationPicker(
     }
   }
 }
-
-/**
- * Five decimals, about a metre, which is as precise as a tap on a phone gets. In [Locale.ROOT], so
- * a French device does not write the decimal point as a comma.
- */
-internal fun formatCoordinate(value: Double): String = String.format(Locale.ROOT, "%.5f", value)
-
-/**
- * The coordinate typed in [text], or null when it is not a number within [range]. A decimal comma
- * is accepted as well as a point, as typed on many keyboards; what is not a number at all, such as
- * a unit or a hemisphere letter, is refused rather than read in part. It is Java's number syntax,
- * so the forms a keyboard does not produce are accepted too, e.g. `1e1`, `6.6d` or a hex float:
- * harmless here, since [range] still has the last word.
- */
-internal fun parseCoordinate(text: String, range: ClosedFloatingPointRange<Double>): Double? =
-    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in range }

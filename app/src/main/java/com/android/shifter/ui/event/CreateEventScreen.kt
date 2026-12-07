@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Park
 import androidx.compose.material.icons.outlined.Restaurant
@@ -44,7 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,6 +85,8 @@ import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
+import com.swent.shifter.ui.map.PlaceOnMap
+import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -97,9 +97,8 @@ object CreateEventScreenTestTags {
   const val TITLE_FIELD = "CreateEventTitleField"
   const val DESCRIPTION_FIELD = "CreateEventDescriptionField"
   const val ADDRESS_FIELD = "CreateEventAddressField"
-  const val LATITUDE_FIELD = "CreateEventLatitudeField"
-  const val LONGITUDE_FIELD = "CreateEventLongitudeField"
-  const val COORDINATES_RULE = "CreateEventCoordinatesRule"
+  const val LOCATION_SUMMARY = "CreateEventLocationSummary"
+  const val LOCATION_RULE = "CreateEventLocationRule"
   const val PICK_ON_MAP_BUTTON = "CreateEventPickOnMapButton"
   const val CLEAR_LOCATION_BUTTON = "CreateEventClearLocationButton"
   const val LOCATION_PICKER_DIALOG = "CreateEventLocationPickerDialog"
@@ -158,8 +157,6 @@ fun CreateEventScreen(
               onDescriptionChange = viewModel::onDescriptionChange,
               onTypeChange = viewModel::onTypeChange,
               onAddressChange = viewModel::onAddressChange,
-              onLatitudeChange = viewModel::onLatitudeChange,
-              onLongitudeChange = viewModel::onLongitudeChange,
               onPickLocation = viewModel::onPickLocation,
               onLocationDraftChange = viewModel::onLocationDraftChange,
               onConfirmLocation = viewModel::onConfirmLocation,
@@ -179,8 +176,6 @@ data class CreateEventActions(
     val onDescriptionChange: (String) -> Unit = {},
     val onTypeChange: (EventType) -> Unit = {},
     val onAddressChange: (String) -> Unit = {},
-    val onLatitudeChange: (String) -> Unit = {},
-    val onLongitudeChange: (String) -> Unit = {},
     val onPickLocation: () -> Unit = {},
     val onLocationDraftChange: (GeoPosition) -> Unit = {},
     val onConfirmLocation: () -> Unit = {},
@@ -335,69 +330,36 @@ fun CreateEventContent(
 }
 
 /**
- * The optional point of the event: latitude and longitude, typed in or picked on a map. The address
- * above stays mandatory, unlike a mission's; these coordinates are optional, but then both are
- * required together, and clearing them keeps the address. The fields sit next to the map, which a
- * screen reader cannot use and which is grey offline, so the coordinates stay the accessible way to
- * enter a point. The map itself is the [LocationPickerDialog] the mission form uses.
+ * The optional point of the event, chosen on the map, never typed as numbers (#747). The address
+ * above stays mandatory, unlike a mission's, and removing the point keeps it. The map is the
+ * [LocationPickerDialog] the mission form uses, and the section the [PlaceOnMap] it shows too.
  */
 @Composable
 private fun LocationSection(state: CreateEventUiState, actions: CreateEventActions) {
-  val enabled = !state.isSaving
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      Box(modifier = Modifier.weight(1f)) {
-        EventTextField(
-            value = state.latitude,
-            onValueChange = actions.onLatitudeChange,
-            label = R.string.map_field_latitude,
-            field = EventFormField.LATITUDE,
-            state = state,
-            testTag = CreateEventScreenTestTags.LATITUDE_FIELD,
-        )
-      }
-      Box(modifier = Modifier.weight(1f)) {
-        EventTextField(
-            value = state.longitude,
-            onValueChange = actions.onLongitudeChange,
-            label = R.string.map_field_longitude,
-            field = EventFormField.LONGITUDE,
-            state = state,
-            testTag = CreateEventScreenTestTags.LONGITUDE_FIELD,
-        )
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedButton(
-          onClick = actions.onPickLocation,
-          enabled = enabled,
-          shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.testTag(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON),
-      ) {
-        Icon(Icons.Outlined.Map, contentDescription = null, modifier = Modifier.size(18.dp))
-        Text(
-            text = stringResource(R.string.map_pick_on_map),
-            modifier = Modifier.padding(start = 8.dp),
-        )
-      }
-      if (state.hasCoordinates) {
-        TextButton(
-            onClick = actions.onClearLocation,
-            enabled = enabled,
-            modifier = Modifier.testTag(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON),
-        ) {
-          Text(stringResource(R.string.create_event_clear_location))
-        }
-      }
-    }
+    PlaceOnMap(
+        hasPlace = state.position != null,
+        address = state.address,
+        onPick = actions.onPickLocation,
+        onRemove = actions.onClearLocation,
+        tags = PLACE_ON_MAP_TAGS,
+        enabled = !state.isSaving,
+    )
     Text(
-        text = stringResource(R.string.create_event_coordinates_rule),
+        text = stringResource(R.string.create_event_location_rule),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.shifterColors.mutedText,
-        modifier = Modifier.testTag(CreateEventScreenTestTags.COORDINATES_RULE),
+        modifier = Modifier.testTag(CreateEventScreenTestTags.LOCATION_RULE),
     )
   }
 }
+
+private val PLACE_ON_MAP_TAGS =
+    PlaceOnMapTestTags(
+        summary = CreateEventScreenTestTags.LOCATION_SUMMARY,
+        pick = CreateEventScreenTestTags.PICK_ON_MAP_BUTTON,
+        remove = CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON,
+    )
 
 /** A [FormTextField] showing the error of [field], disabled while the event is saved. */
 @Composable
@@ -809,8 +771,6 @@ private val EventFormError.message: Int
         EventFormError.DESCRIPTION_TOO_LONG -> R.string.create_event_error_description_too_long
         EventFormError.TYPE_MISSING -> R.string.create_event_error_type_missing
         EventFormError.ADDRESS_EMPTY -> R.string.create_event_error_address_empty
-        EventFormError.LATITUDE_INVALID -> R.string.create_event_error_latitude_invalid
-        EventFormError.LONGITUDE_INVALID -> R.string.create_event_error_longitude_invalid
         EventFormError.START_INVALID,
         EventFormError.END_INVALID -> R.string.create_event_error_date_invalid
         EventFormError.START_IN_PAST -> R.string.create_event_error_start_in_past
