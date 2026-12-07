@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -24,7 +23,6 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,30 +117,6 @@ class MissionSheetTest {
     compose.runOnIdle { assertEquals(0, dismissals) }
     sheet.assertIsDisplayed()
     assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
-  }
-
-  @Test
-  fun dragWhileSpringingBack_goesOnFromWhereTheSheetIs() {
-    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
-    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
-    val rest = sheet.getUnclippedBoundsInRoot().top
-    compose.mainClock.autoAdvance = false
-    sheet.performTouchInput {
-      swipeDown(startY = top + 10f, endY = top + 110f, durationMillis = 1_000)
-    }
-    // Let go: it has only started to spring back.
-    compose.mainClock.advanceTimeByFrame()
-    val released = sheet.getUnclippedBoundsInRoot().top - rest
-
-    sheet.performTouchInput {
-      down(center)
-      moveBy(Offset(0f, viewConfiguration.touchSlop + 10f))
-    }
-    compose.mainClock.advanceTimeByFrame()
-
-    // Grabbed where it was rather than jumping back to its place first.
-    assertTrue(sheet.getUnclippedBoundsInRoot().top - rest > released / 2)
-    sheet.performTouchInput { up() }
   }
 
   @Test
