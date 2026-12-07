@@ -127,15 +127,20 @@ class ShifterTopBarTest {
     var backCalls = 0
     composeTestRule.setContent {
       ShifterTheme {
-        ShifterTopBar(title = "Lakeside", onBack = { backCalls++ }, backIcon = Icons.Filled.Menu)
+        ShifterTopBar(
+            title = "Lakeside",
+            onBack = { backCalls++ },
+            backIcon = Icons.Filled.Menu,
+            backLabel = BACK_TO_EVENTS,
+        )
       }
     }
 
-    // The icon replaces the chevron and its circle, and still reads as the way back.
+    // The icon replaces the chevron and its circle, and says where back leads.
     composeTestRule
         .onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true)
         .assertDoesNotExist()
-    backButton.assertContentDescriptionEquals(BACK)
+    backButton.assertContentDescriptionEquals(BACK_TO_EVENTS)
     backButton.performClick()
 
     assertEquals(1, backCalls)
@@ -165,7 +170,7 @@ class ShifterTopBarTest {
   private companion object {
     const val BAR = "bar"
     const val SPACE = "space"
-    const val BACK = "Back"
+    const val BACK_TO_EVENTS = "Back to events"
     // 48 dp bubbles with 12 dp above and below; the test draws no status bar.
     val BAR_HEIGHT = 72.dp
     val LONG_TITLE = "A very long event title ".repeat(10)

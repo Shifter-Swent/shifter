@@ -1191,6 +1191,7 @@ private fun TabPage(
             eventTitle,
             onBack = { nav.leaveEvent(current.set) },
             backIcon = Icons.AutoMirrored.Outlined.List,
+            backLabel = stringResource(R.string.content_description_back_to_events),
         )
       },
       bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },

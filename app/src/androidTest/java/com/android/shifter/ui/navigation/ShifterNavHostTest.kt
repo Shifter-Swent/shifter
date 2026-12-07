@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -2275,6 +2276,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(eventTitle)
   }
 
+  private val backToEvents
+    get() = composeTestRule.activity.getString(R.string.content_description_back_to_events)
+
   /** From each tab of [event], the on-screen back button leads to the list tagged [listTag]. */
   private fun assertBackButtonLeavesEveryTab(
       nav: NavigationActions,
@@ -2286,7 +2290,11 @@ class ShifterNavHostTest {
       composeTestRule.onNodeWithTag(tab.testTag).performClick()
       assertEventTabSelected(tab, event.eventTitle)
 
-      composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+      // The button shows the list of events, and says so.
+      composeTestRule
+          .onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON)
+          .assertContentDescriptionEquals(backToEvents)
+          .performClick()
 
       composeTestRule.onNodeWithTag(listTag).assertIsDisplayed()
     }

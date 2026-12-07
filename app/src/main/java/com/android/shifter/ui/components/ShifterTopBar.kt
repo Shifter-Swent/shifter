@@ -50,8 +50,9 @@ private val SideRoom = BubbleHeight + 8.dp
  * one around the back button calling [onBack] on the left, a pill holding the [title], centered on
  * the screen and ellipsized when too long, and the [LocationSharingIndicator] on the right. With a
  * [backIcon], the back bubble shows that icon instead of the chevron, such as the list an event's
- * tabs go back to. The bar has no background: a screen keeps its content below it, or draws it over
- * its own layers and keeps their room with a [ShifterTopBarSpace].
+ * tabs go back to, and [backLabel] says where it leads. The bar has no background: a screen keeps
+ * its content below it, or draws it over its own layers and keeps their room with a
+ * [ShifterTopBarSpace].
  */
 @Composable
 fun ShifterTopBar(
@@ -59,9 +60,15 @@ fun ShifterTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     backIcon: ImageVector? = null,
+    backLabel: String = stringResource(R.string.content_description_back),
 ) {
   Box(modifier = modifier.fillMaxWidth().barPadding().height(BubbleHeight)) {
-    BackBubble(onBack = onBack, icon = backIcon, modifier = Modifier.align(Alignment.CenterStart))
+    BackBubble(
+        onBack = onBack,
+        icon = backIcon,
+        label = backLabel,
+        modifier = Modifier.align(Alignment.CenterStart),
+    )
     Bubble(
         modifier =
             Modifier.align(Alignment.Center).padding(horizontal = SideRoom).height(BubbleHeight)
@@ -93,11 +100,16 @@ fun ShifterTopBarSpace(modifier: Modifier = Modifier) {
 /**
  * The back button of the [ShifterTopBar] alone, in its bubble, calling [onBack], for a screen that
  * keeps its own title, such as the code step of joining an event. Shows [icon] instead of the
- * chevron when given. Either sits right on the bubble, which already draws the surface, as in the
- * Figma, so the two look alike in both themes.
+ * chevron when given, read out as [label]. Either sits right on the bubble, which already draws the
+ * surface, as in the Figma, so the two look alike in both themes.
  */
 @Composable
-fun BackBubble(onBack: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+fun BackBubble(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    label: String = stringResource(R.string.content_description_back),
+) {
   Bubble(modifier = modifier.size(BubbleHeight)) {
     Box(contentAlignment = Alignment.Center) {
       if (icon == null)
@@ -111,7 +123,7 @@ fun BackBubble(onBack: () -> Unit, modifier: Modifier = Modifier, icon: ImageVec
               onClick = onBack,
               modifier = Modifier.testTag(NavigationTestTags.GO_BACK_BUTTON),
           ) {
-            Icon(icon, contentDescription = stringResource(R.string.content_description_back))
+            Icon(icon, contentDescription = label)
           }
     }
   }

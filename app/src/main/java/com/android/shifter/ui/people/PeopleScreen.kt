@@ -151,7 +151,14 @@ fun PeopleScreen(
       modifier = modifier,
       containerColor = colors.background,
       // Back leads to the list of events, as from the other tabs of the event.
-      topBar = { ShifterTopBar(eventTitle, onBack, backIcon = Icons.AutoMirrored.Outlined.List) },
+      topBar = {
+        ShifterTopBar(
+            eventTitle,
+            onBack,
+            backIcon = Icons.AutoMirrored.Outlined.List,
+            backLabel = stringResource(R.string.content_description_back_to_events),
+        )
+      },
       bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->
