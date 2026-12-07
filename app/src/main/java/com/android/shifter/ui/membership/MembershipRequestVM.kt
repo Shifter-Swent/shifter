@@ -14,17 +14,17 @@ import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -61,8 +61,8 @@ data class RequestTeam(val id: String, val name: String)
  * @property hasLoaded whether a load has succeeded: until then, a load shows the spinner instead of
  *   the list, or of the message that there is no request.
  * @property hasEnded whether the event has ended: a request can then only be rejected (#409).
- * @property teams the teams of the event, to filter the requests by; empty when they could not be
- *   read.
+ * @property teams the teams of the event, followed with the requests, to filter them by; empty
+ *   until they are read.
  * @property selectedTeamId the team whose requests are shown, or null for all of them.
  */
 data class MembershipRequestUIState(
@@ -130,14 +130,9 @@ class MembershipRequestVM(
     names.clear()
     _uiState.update { it.copy(isLoading = true, errorMsg = null) }
     followJob = viewModelScope.launch {
-      // Read side by side, so neither delays the other.
-      val (hasEnded, teams) =
-          coroutineScope {
-            val ended = async { hasEnded() }
-            val teams = async { readTeams() }
-            ended.await() to teams.await()
-          }
-      showTeams(teams)
+      // Alongside the requests, which never wait for the teams.
+      launch { followTeams() }
+      val hasEnded = hasEnded()
       try {
         membershipRequestRepository
             .observeMembershipRequestsByEId(eventId)
@@ -211,17 +206,25 @@ class MembershipRequestVM(
   }
 
   /**
-   * The teams of the event, read once per load. Teams that cannot be read leave the requests
-   * without their team, and without a filter, rather than without the requests.
+   * Follows the teams of the event, so a team created or renamed after the load names its requests
+   * and joins the filter. Teams that cannot be followed keep the last ones shown, or leave the
+   * requests without their team and without a filter, rather than without the requests; they are
+   * followed again after [RETRY_DELAY_MILLIS], unless access to them is denied.
    */
-  private suspend fun readTeams(): List<RequestTeam> =
-      try {
-        teamRepository.getTeamsByEvent(eventId).map { RequestTeam(it.id, it.name) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
-        emptyList()
-      }
+  private suspend fun followTeams() {
+    teamRepository
+        .observeTeamsByEvent(eventId)
+        .retryWhen { cause, _ ->
+          val retry =
+              cause is TeamRepositoryException && cause !is TeamRepositoryException.PermissionDenied
+          if (retry) delay(RETRY_DELAY_MILLIS)
+          retry
+        }
+        .catch {
+          // Not lifted by following again: the requests stay without their team.
+        }
+        .collect { teams -> showTeams(teams.value.map { RequestTeam(it.id, it.name) }) }
+  }
 
   /** Offers [teams] to the filter, which shows all of them again if its team is gone. */
   private fun showTeams(teams: List<RequestTeam>) {

@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -13,6 +14,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
@@ -58,6 +60,9 @@ class MembershipRequestVMTest {
    */
   private val listener = MutableStateFlow(Result.success(requests))
 
+  /** What the listener of the event's teams emits, as [listener] does for the requests. */
+  private val teamsListener = MutableStateFlow(Result.success(emptyList<Team>()))
+
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
@@ -69,7 +74,8 @@ class MembershipRequestVMTest {
     every { repository.observeMembershipRequestsByEId("event") } returns
         listener.map { it.getOrThrow() }
     coEvery { eventRepository.getEvent("event") } returns null
-    coEvery { teamRepository.getTeamsByEvent("event") } returns emptyList()
+    every { teamRepository.observeTeamsByEvent("event") } returns
+        teamsListener.map { Synced(it.getOrThrow()) }
     coEvery { repository.accept("event", any()) } returns Unit
     coEvery { repository.reject("event", any()) } returns Unit
   }
@@ -549,7 +555,7 @@ class MembershipRequestVMTest {
   @Test
   fun load_namesTheTeamOfEachRequest() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR, DESK)
+        teamsListener.value = Result.success(listOf(BAR, DESK))
         listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
         val vm = vm()
         advanceUntilIdle()
@@ -562,36 +568,78 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun load_readsTheTeamsOncePerLoad() =
+  fun teams_createdOrRenamedAfterTheLoad_nameTheirRequests() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR)
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
         val vm = vm()
         advanceUntilIdle()
-        listener.value = Result.success(listOf(request("alice")))
+        assertEquals(listOf("Bar", null), vm.uiState.value.requests.map { it.teamName })
+
+        teamsListener.value = Result.success(listOf(BAR.copy(name = "Drinks"), DESK))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { teamRepository.getTeamsByEvent("event") }
-        vm.loadRequests()
-        advanceUntilIdle()
-        coVerify(exactly = 2) { teamRepository.getTeamsByEvent("event") }
+        assertEquals(
+            listOf("Drinks", "Welcome desk"),
+            vm.uiState.value.requests.map { it.teamName },
+        )
+        assertEquals(
+            listOf(RequestTeam("bar", "Drinks"), RequestTeam("desk", "Welcome desk")),
+            vm.uiState.value.teams,
+        )
+        verify(exactly = 1) { teamRepository.observeTeamsByEvent("event") }
       }
 
   @Test
-  fun load_withUnreadableTeams_keepsTheRequestsWithoutTheirTeam() =
+  fun teams_failingOnce_areFollowedAgainWithTheNewValue() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } throws IllegalStateException("offline")
+        teamsListener.value = Result.failure(TeamRepositoryException.Unavailable())
+        val vm = vm()
+        runCurrent()
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.teams.isEmpty())
+        assertNull(vm.uiState.value.errorMsg)
+
+        teamsListener.value = Result.success(listOf(BAR))
+        advanceTimeBy(MembershipRequestVM.RETRY_DELAY_MILLIS + 1)
+
+        assertEquals(listOf(RequestTeam("bar", "Bar")), vm.uiState.value.teams)
+        assertEquals(listOf("Bar", "Bar"), vm.uiState.value.requests.map { it.teamName })
+        verify(exactly = 2) { teamRepository.observeTeamsByEvent("event") }
+      }
+
+  @Test
+  fun teams_failingAfterTheLoad_keepTheTeamsShown() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val vm = vm()
+        advanceUntilIdle()
+
+        teamsListener.value = Result.failure(TeamRepositoryException.Unavailable())
+        runCurrent()
+
+        assertEquals(listOf(RequestTeam("bar", "Bar")), vm.uiState.value.teams)
+        assertEquals(listOf("Bar", "Bar"), vm.uiState.value.requests.map { it.teamName })
+        teamsListener.value = Result.success(listOf(BAR))
+      }
+
+  @Test
+  fun teams_withAccessDenied_leaveTheRequestsWithoutTheirTeam() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.failure(TeamRepositoryException.PermissionDenied())
         val vm = vm()
         advanceUntilIdle()
 
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.teams.isEmpty())
         assertNull(vm.uiState.value.errorMsg)
+        verify(exactly = 1) { teamRepository.observeTeamsByEvent("event") }
       }
 
   @Test
   fun load_withATeamGone_leavesOutItsName() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(DESK)
+        teamsListener.value = Result.success(listOf(DESK))
         val vm = vm()
         advanceUntilIdle()
 
@@ -601,7 +649,7 @@ class MembershipRequestVMTest {
   @Test
   fun selectTeam_showsOnlyItsRequestsInBothSections() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR, DESK)
+        teamsListener.value = Result.success(listOf(BAR, DESK))
         listener.value =
             Result.success(
                 listOf(
@@ -628,7 +676,7 @@ class MembershipRequestVMTest {
   @Test
   fun reviewCount_countsThePendingRequestsOfEveryTeam() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR, DESK)
+        teamsListener.value = Result.success(listOf(BAR, DESK))
         listener.value =
             Result.success(
                 listOf(
@@ -646,15 +694,14 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun load_whenThePickedTeamIsGone_showsEveryTeamAgain() =
+  fun teams_whenThePickedTeamIsGone_showEveryTeamAgain() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR, DESK)
+        teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
         vm.selectTeam("desk")
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR)
 
-        vm.loadRequests()
+        teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.selectedTeamId)
@@ -663,7 +710,7 @@ class MembershipRequestVMTest {
   @Test
   fun load_keepsThePickedTeamWhileItExists() =
       runTest(dispatcher) {
-        coEvery { teamRepository.getTeamsByEvent("event") } returns listOf(BAR, DESK)
+        teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
         vm.selectTeam("desk")
