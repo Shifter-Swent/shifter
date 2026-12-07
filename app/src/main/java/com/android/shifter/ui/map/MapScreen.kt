@@ -361,8 +361,9 @@ fun MapContent(
 /**
  * Moves the camera to each newly [selected] mission, zoomed to at least [MISSION_ZOOM]. A mission
  * opened from elsewhere, with a [focus], is already brought there by it. A selection kept while the
- * tab was away comes back before the map is ready, so it moves the camera, which waits for the map,
- * rather than animating it.
+ * tab was away comes back before the map is ready, so it sets the camera's position, which the map
+ * takes once ready, rather than animating it: Maps may not even be initialized then, and a
+ * [CameraUpdateFactory] update would throw.
  */
 @Composable
 private fun FollowSelection(
@@ -373,9 +374,12 @@ private fun FollowSelection(
   LaunchedEffect(selected?.id) {
     if (selected == null || focus != null) return@LaunchedEffect
     val zoom = maxOf(cameraPositionState.position.zoom, MISSION_ZOOM)
-    val update = CameraUpdateFactory.newLatLngZoom(selected.position.toLatLng(), zoom)
-    if (cameraPositionState.projection == null) cameraPositionState.move(update)
-    else cameraPositionState.animate(update, FOLLOW_MILLIS)
+    val target = selected.position.toLatLng()
+    if (cameraPositionState.projection == null) {
+      cameraPositionState.position = CameraPosition.fromLatLngZoom(target, zoom)
+    } else {
+      cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(target, zoom), FOLLOW_MILLIS)
+    }
   }
 }
 
