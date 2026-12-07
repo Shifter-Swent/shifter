@@ -877,6 +877,7 @@ private fun ShifterNavGraph(
                         onRetry = reports::load,
                         onDismissErrorShown = reports::onDismissErrorShown,
                     ),
+                clock = repositories.minuteClock,
                 initialTab = initialTab,
             )
           }

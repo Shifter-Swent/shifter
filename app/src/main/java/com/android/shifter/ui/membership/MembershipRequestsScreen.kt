@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -121,8 +129,9 @@ object MembershipRequestsTestTags {
  * [onRetry].
  *
  * @param onSelectTeam called with the team picked in the filter, or null for all of them.
+ * @param now the time the requests are dated from: "applied 2 h ago". The caller moves it on, e.g.
+ *   with `rememberNow`, so the dates age with the screen open.
  * @param zone the time zone of the days of the shifts and of when the volunteers applied.
- * @param now the time the requests are dated from: "applied 2 h ago".
  */
 @Composable
 fun MembershipRequestsScreen(
@@ -130,10 +139,10 @@ fun MembershipRequestsScreen(
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
     onRetry: () -> Unit,
+    onSelectTeam: (String?) -> Unit,
+    now: Instant,
     modifier: Modifier = Modifier,
-    onSelectTeam: (String?) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
-    now: Instant = Instant.now(),
 ) {
   val colors = MaterialTheme.colorScheme
   // Until a first answer, there is nothing to keep: the spinner takes the place of the list.
@@ -147,15 +156,16 @@ fun MembershipRequestsScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(colors.background),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        // No spacing between items: the rows of the decided group touch, so each other item
+        // brings its own gap.
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (firstLoad) {
-        item { CircularProgressIndicator(color = colors.primary) }
+        spacedItem { CircularProgressIndicator(color = colors.primary) }
       }
-      uiState.errorMsg?.let { message -> item { ErrorMessage(message, uiState, onRetry) } }
+      uiState.errorMsg?.let { message -> spacedItem { ErrorMessage(message, uiState, onRetry) } }
       if (!firstLoad && uiState.errorMsg == null && uiState.requests.isEmpty()) {
-        item { EmptyMessage(stringResource(R.string.membership_requests_empty)) }
+        spacedItem { EmptyMessage(stringResource(R.string.membership_requests_empty)) }
       }
       if (uiState.requests.isNotEmpty()) {
         requestSections(uiState, RequestActions(onAccept, onReject, onSelectTeam), zone, now)
@@ -163,6 +173,13 @@ fun MembershipRequestsScreen(
     }
   }
 }
+
+/** An item followed by the gap between items, which the rows of the decided group go without. */
+private fun LazyListScope.spacedItem(key: Any? = null, content: @Composable () -> Unit) {
+  item(key = key) { Box(Modifier.padding(bottom = ITEM_GAP)) { content() } }
+}
+
+private val ITEM_GAP = 12.dp
 
 /** What the organizer can do from the list: decide a request, by volunteer id, and filter. */
 private class RequestActions(
@@ -189,7 +206,7 @@ private fun LazyListScope.requestSections(
         { RequestsTeamFilter(uiState, actions.onSelectTeam) }
       }
   if (toReview.isNotEmpty()) {
-    item(key = "toReview") {
+    spacedItem(key = "toReview") {
       SectionHeader(
           R.string.membership_requests_to_review,
           toReview.size,
@@ -204,13 +221,14 @@ private fun LazyListScope.requestSections(
           onAccept = { actions.onAccept(item.request.userId) },
           onReject = { actions.onReject(item.request.userId) },
           canAccept = !uiState.hasEnded,
-          zone = zone,
           now = now,
+          modifier = Modifier.padding(bottom = ITEM_GAP),
+          zone = zone,
       )
     }
   }
   if (decided.isNotEmpty()) {
-    item(key = "decided") {
+    spacedItem(key = "decided") {
       SectionHeader(
           R.string.membership_requests_decided,
           decided.size,
@@ -218,10 +236,10 @@ private fun LazyListScope.requestSections(
           filter.takeIf { toReview.isEmpty() },
       )
     }
-    item(key = "decidedList") { DecidedRequests(decided, zone) }
+    decidedRows(decided, zone)
   }
   if (toReview.isEmpty() && decided.isEmpty()) {
-    item(key = "noneForTeam") {
+    spacedItem(key = "noneForTeam") {
       Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
         filter?.invoke()
         EmptyMessage(stringResource(R.string.membership_requests_none_for_team))
@@ -258,7 +276,8 @@ private fun EmptyMessage(text: String) {
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 14.sp,
       textAlign = TextAlign.Center,
-      modifier = Modifier.fillMaxWidth().padding(24.dp),
+      // TalkBack offers the list's Refresh here, as on the name of each request.
+      modifier = Modifier.fillMaxWidth().padding(24.dp).refreshAction(),
   )
 }
 
@@ -318,8 +337,8 @@ fun MembershipRequestCard(
     onReject: () -> Unit,
     modifier: Modifier = Modifier,
     canAccept: Boolean,
+    now: Instant,
     zone: ZoneId = ZoneId.systemDefault(),
-    now: Instant = Instant.now(),
 ) {
   val colors = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(16.dp)
@@ -413,35 +432,82 @@ private fun RequestDecision(
 }
 
 /**
- * The requests accepted or rejected, in one rounded group: per row, who applied, their team and the
- * days of their shifts, and where the request stands.
+ * The requests accepted or rejected, in what looks like one rounded group: each row is an item of
+ * its own, so only those on screen are composed, with the top corners rounded on the first one and
+ * the bottom ones on the last.
  */
-@Composable
-private fun DecidedRequests(decided: List<MembershipRequestItemUIState>, zone: ZoneId) {
-  val colors = MaterialTheme.colorScheme
-  val shape = RoundedCornerShape(16.dp)
-  Column(
-      modifier =
-          Modifier.fillMaxWidth()
-              .clip(shape)
-              .background(colors.surfaceVariant)
-              .border(1.dp, colors.outlineVariant, shape)
-  ) {
-    decided.forEachIndexed { index, item ->
-      if (index > 0) HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
-      DecidedRow(item, zone)
-    }
+private fun LazyListScope.decidedRows(decided: List<MembershipRequestItemUIState>, zone: ZoneId) {
+  itemsIndexed(decided, key = { _, item -> "decided_${item.request.userId}" }) { index, item ->
+    val first = index == 0
+    val last = index == decided.lastIndex
+    DecidedRow(
+        item,
+        zone,
+        decidedRowShape(first, last),
+        last = last,
+        // The group is followed by the gap between items, its rows are not.
+        modifier = Modifier.padding(bottom = if (last) ITEM_GAP else 0.dp),
+    )
   }
 }
 
+/** The corners of a decided row: rounded only where the group starts and ends. */
+private fun decidedRowShape(first: Boolean, last: Boolean): RoundedCornerShape {
+  val top = if (first) GROUP_CORNER else 0.dp
+  val bottom = if (last) GROUP_CORNER else 0.dp
+  return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+private val GROUP_CORNER = 16.dp
+
+private val GROUP_BORDER = 1.dp
+
+/**
+ * The outline of the decided group, drawn row by row in [shape]: a row other than the [last] leaves
+ * out its bottom line, which the top line of the next row draws, so the rows are divided by a
+ * single line.
+ */
+private fun Modifier.groupBorder(shape: Shape, color: Color, last: Boolean): Modifier =
+    drawWithContent {
+      drawContent()
+      val stroke = GROUP_BORDER.toPx()
+      // Drawn as Modifier.border does, inset by half a stroke; extended by a stroke past the
+      // bottom, then cut, so the bottom line falls outside the row.
+      val extra = if (last) 0f else stroke
+      val outline =
+          shape.createOutline(
+              Size(size.width - stroke, size.height - stroke + extra),
+              layoutDirection,
+              this,
+          )
+      clipRect {
+        translate(stroke / 2, stroke / 2) { drawOutline(outline, color, style = Stroke(stroke)) }
+      }
+    }
+
+/**
+ * A request accepted or rejected: who applied, their team and the days of their shifts, and where
+ * the request stands. Drawn as a slice of the decided group, in [shape]; the [last] one closes it.
+ */
 @Composable
-private fun DecidedRow(item: MembershipRequestItemUIState, zone: ZoneId) {
+private fun DecidedRow(
+    item: MembershipRequestItemUIState,
+    zone: ZoneId,
+    shape: RoundedCornerShape,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+) {
+  val colors = MaterialTheme.colorScheme
   val userId = item.request.userId
   Row(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
       modifier =
-          Modifier.fillMaxWidth()
+          modifier
+              .fillMaxWidth()
+              .clip(shape)
+              .background(colors.surfaceVariant)
+              .groupBorder(shape, colors.outlineVariant, last)
               .semantics(mergeDescendants = true) {}
               .padding(horizontal = 16.dp, vertical = 12.dp)
               .testTag(MembershipRequestsTestTags.decided(userId)),
@@ -455,6 +521,8 @@ private fun DecidedRow(item: MembershipRequestItemUIState, zone: ZoneId) {
           fontWeight = FontWeight.SemiBold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
+          // TalkBack focuses the row: it offers the list's Refresh there, as on a card.
+          modifier = Modifier.refreshAction(),
       )
       subtitle(item.teamName, item.shifts.formatDaySpan(zone).ifEmpty { null })?.let {
         Subtitle(it, fontSize = 12.sp)

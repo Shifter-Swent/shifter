@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
@@ -30,18 +31,19 @@ class MembershipRequestsScreenTest {
   @get:Rule val compose = createComposeRule()
 
   private val picked = mutableListOf<String?>()
+  private var retries = 0
 
-  private fun setContent(state: MembershipRequestUIState) {
+  private fun setContent(state: MembershipRequestUIState, now: Instant = NOW) {
     compose.setContent {
       ShifterTheme {
         MembershipRequestsScreen(
             uiState = state,
             onAccept = {},
             onReject = {},
-            onRetry = {},
+            onRetry = { retries++ },
             onSelectTeam = { picked += it },
+            now = now,
             zone = ZoneOffset.UTC,
-            now = NOW,
         )
       }
     }
@@ -110,6 +112,25 @@ class MembershipRequestsScreenTest {
     // 20 hours before Saturday 14:00 is Friday 18:00.
     compose.onNodeWithText("applied yesterday").assertExists()
     compose.onNodeWithText("applied 3 days ago").assertExists()
+  }
+
+  @Test
+  fun pendingCard_appliedEarlierTheSameDay_saysTheHours() {
+    setContent(state(item("alice", team = null, appliedBefore = Duration.ofHours(2))))
+
+    compose.onNodeWithText("applied 2 h ago").assertExists()
+  }
+
+  @Test
+  fun pendingCard_appliedJustBeforeMidnight_saysTheMinutes() {
+    // 23:30 the day before, seen at 00:10: another day, but only 40 minutes ago.
+    val midnight = Instant.parse("2026-06-21T00:00:00Z")
+    setContent(
+        state(item("alice", team = null, appliedAt = midnight.minus(Duration.ofMinutes(30)))),
+        now = midnight.plus(Duration.ofMinutes(10)),
+    )
+
+    compose.onNodeWithText("applied 40 min ago").assertExists()
   }
 
   @Test
@@ -189,6 +210,43 @@ class MembershipRequestsScreenTest {
     compose.onNodeWithTag(MembershipRequestsTestTags.TO_REVIEW).assertDoesNotExist()
   }
 
+  @Test
+  fun decidedRow_offersTheRefreshAction() {
+    setContent(state(item("bob", status = MembershipRequestStatus.ACCEPTED)))
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.decided("bob"))
+        .performCustomAccessibilityActionWithLabel("Refresh")
+
+    compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun noRequestsForTheTeam_offersTheRefreshAction() {
+    setContent(state(item("alice")).copy(selectedTeamId = "desk"))
+
+    compose
+        .onNodeWithText("No requests for this team.")
+        .performCustomAccessibilityActionWithLabel("Refresh")
+
+    compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun decidedRows_showEveryDecidedRequest() {
+    setContent(
+        state(
+            item("bob", status = MembershipRequestStatus.ACCEPTED),
+            item("carol", status = MembershipRequestStatus.REJECTED),
+            item("dan", status = MembershipRequestStatus.ACCEPTED),
+        )
+    )
+
+    for (uid in listOf("bob", "carol", "dan")) {
+      compose.onNodeWithTag(MembershipRequestsTestTags.decided(uid)).assertIsDisplayed()
+    }
+  }
+
   private fun state(vararg items: MembershipRequestItemUIState) =
       MembershipRequestUIState(
           requests = items.toList(),
@@ -203,6 +261,7 @@ class MembershipRequestsScreenTest {
       team: String? = "Bar",
       status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
       appliedBefore: Duration = Duration.ofHours(1),
+      appliedAt: Instant = NOW.minus(appliedBefore),
       withShifts: Boolean = true,
   ): MembershipRequestItemUIState {
     val shifts = if (withShifts) listOf(FRIDAY_EVENING, SATURDAY_NOON) else emptyList()
@@ -216,7 +275,7 @@ class MembershipRequestsScreenTest {
                 availability = listOf(FRIDAY_EVENING),
                 shiftIds = shifts.indices.map { "shift$it" },
                 status = status,
-                createdAt = NOW.minus(appliedBefore),
+                createdAt = appliedAt,
             ),
         displayName = name,
         shifts = shifts,

@@ -1,4 +1,3 @@
-// Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
@@ -40,9 +39,11 @@ private fun MembershipRequestsScreenPreview() {
             isLoading = false,
             teams = listOf(RequestTeam("bar", "Bar")),
         ),
-        {},
-        {},
-        {},
+        onAccept = {},
+        onReject = {},
+        onRetry = {},
+        onSelectTeam = {},
+        now = Instant.EPOCH.plusSeconds(2 * 3600),
     )
   }
 }

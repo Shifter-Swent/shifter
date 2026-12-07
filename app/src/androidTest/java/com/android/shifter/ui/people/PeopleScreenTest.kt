@@ -18,6 +18,7 @@ import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.ui.membership.MembershipRequestCard
 import com.swent.shifter.ui.membership.MembershipRequestItemUIState
 import com.swent.shifter.ui.membership.MembershipRequestUIState
@@ -29,6 +30,7 @@ import com.swent.shifter.ui.navigation.Tab
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +39,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PeopleScreenTest {
   @get:Rule val compose = createComposeRule()
+
+  /** A clock stopped at the start of the test: these tests do not watch the dates age. */
+  private val clock =
+      object : MinuteClock {
+        private val start = Instant.now()
+
+        override fun now(): Instant = start
+
+        override val ticks = flowOf(start)
+      }
   private val item =
       MembershipRequestItemUIState(
           MembershipRequest(
@@ -73,6 +85,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = { destination = it },
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -105,6 +119,8 @@ class PeopleScreenTest {
             onAccept = {},
             onReject = {},
             onRetry = {},
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -131,8 +147,24 @@ class PeopleScreenTest {
     compose.setContent {
       MaterialTheme {
         Column {
-          MembershipRequestCard(chosen, false, {}, {}, canAccept = true, zone = zurich)
-          MembershipRequestCard(withoutShifts, false, {}, {}, canAccept = true, zone = zurich)
+          MembershipRequestCard(
+              chosen,
+              false,
+              {},
+              {},
+              canAccept = true,
+              now = Instant.now(),
+              zone = zurich,
+          )
+          MembershipRequestCard(
+              withoutShifts,
+              false,
+              {},
+              {},
+              canAccept = true,
+              now = Instant.now(),
+              zone = zurich,
+          )
         }
       }
     }
@@ -197,6 +229,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -258,6 +292,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -380,6 +416,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -415,6 +453,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = onFailureShown,
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -581,6 +621,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -624,6 +666,8 @@ class PeopleScreenTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -666,6 +710,8 @@ class PeopleScreenTest {
             onBack = { backs++ },
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
@@ -689,6 +735,8 @@ class PeopleScreenTest {
             {},
             {},
             {},
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -705,6 +753,8 @@ class PeopleScreenTest {
             {},
             {},
             {},
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -721,6 +771,8 @@ class PeopleScreenTest {
             {},
             {},
             onRetry,
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -773,6 +825,8 @@ class PeopleScreenTest {
             {},
             {},
             {},
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -794,6 +848,8 @@ class PeopleScreenTest {
             {},
             {},
             { retried = true },
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -806,7 +862,14 @@ class PeopleScreenTest {
   fun emptyList_showsEmptyMessage() {
     compose.setContent {
       MaterialTheme {
-        MembershipRequestsScreen(MembershipRequestUIState(isLoading = false), {}, {}, {})
+        MembershipRequestsScreen(
+            MembershipRequestUIState(isLoading = false),
+            {},
+            {},
+            {},
+            {},
+            Instant.now(),
+        )
       }
     }
     compose.onNodeWithText("No membership requests yet.").assertIsDisplayed()
@@ -821,6 +884,8 @@ class PeopleScreenTest {
             {},
             {},
             {},
+            onSelectTeam = {},
+            now = Instant.now(),
         )
       }
     }
@@ -847,6 +912,8 @@ class PeopleScreenTest {
             onNavigate = {},
             onManagerChangeFailureShown = {},
             initialTab = PeopleTab.REQUESTS,
+            onSelectTeam = {},
+            clock = clock,
         )
       }
     }
