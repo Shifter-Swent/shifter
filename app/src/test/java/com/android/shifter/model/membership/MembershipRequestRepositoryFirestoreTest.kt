@@ -50,10 +50,16 @@ class MembershipRequestRepositoryFirestoreTest {
   private val eventSnapshot = mockk<DocumentSnapshot>()
   /** Where the volunteer's next notification goes, in their inbox. */
   private val notification = mockk<DocumentReference>()
+  /** Where the organizer's next notification goes, in their inbox. */
+  private val organizerNotification = mockk<DocumentReference>()
   private val publicProfile = mockk<DocumentReference>()
   private val auth =
       mockk<FirebaseAuth> {
-        every { currentUser } returns mockk<FirebaseUser> { every { uid } returns ORGANIZER }
+        every { currentUser } returns
+            mockk<FirebaseUser> {
+              every { uid } returns ORGANIZER
+              every { displayName } returns null
+            }
       }
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val request =
@@ -75,6 +81,7 @@ class MembershipRequestRepositoryFirestoreTest {
     every { events.document("event") } returns event
     // The organizer decides, about an event they named.
     every { eventSnapshot.get("title") } returns EVENT_TITLE
+    every { eventSnapshot.getString("organizerId") } returns ORGANIZER
     every { transaction.get(event) } returns eventSnapshot
     val users = mockk<CollectionReference>()
     val volunteer = mockk<DocumentReference>()
@@ -83,6 +90,11 @@ class MembershipRequestRepositoryFirestoreTest {
     every { users.document(request.userId) } returns volunteer
     every { volunteer.collection("notifications") } returns inbox
     every { inbox.document() } returns notification
+    val organizer = mockk<DocumentReference>()
+    val organizerInbox = mockk<CollectionReference>()
+    every { users.document(ORGANIZER) } returns organizer
+    every { organizer.collection("notifications") } returns organizerInbox
+    every { organizerInbox.document() } returns organizerNotification
     val teams = mockk<CollectionReference>()
     every { event.collection("membershipRequests") } returns requests
     every { event.collection("teams") } returns teams
@@ -142,6 +154,13 @@ class MembershipRequestRepositoryFirestoreTest {
         )
     assertEquals(request.copy(id = request.userId), actual)
     verify { transaction.set(ref, actual.toFirestoreMap()) }
+    // The organizer is told in the same transaction.
+    verify {
+      transaction.set(
+          organizerNotification,
+          match<Map<String, Any>> { it["kind"] == NotificationKind.NEW_APPLICATION.name },
+      )
+    }
   }
 
   @Test
