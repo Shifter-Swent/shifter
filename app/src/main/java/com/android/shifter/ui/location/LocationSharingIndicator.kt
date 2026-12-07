@@ -152,6 +152,7 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
         state = state,
         look = look,
         sharing = sharing,
+        approximateOnly = approximateOnly,
         onDismiss = { open = false },
         onOpenSettings = {
           open = false
@@ -186,6 +187,7 @@ private fun LocationSharingSheet(
     state: LiveLocationSharingState,
     look: StateLook,
     sharing: LocationSharingUi,
+    approximateOnly: Boolean,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -234,7 +236,7 @@ private fun LocationSharingSheet(
           sharing.states.entries
               .sortedWith(compareBy({ it.key.eventId }, { it.key.teamId }))
               .forEach { (target, targetState) ->
-                TargetRow(target, targetState, sharing.labels[target])
+                TargetRow(target, targetState, sharing.labels[target], approximateOnly)
               }
         }
       }
@@ -267,9 +269,10 @@ private fun TargetRow(
     target: LiveLocationTarget,
     state: LiveLocationSharingState,
     label: SharingTargetLabel?,
+    approximateOnly: Boolean,
 ) {
   val colors = MaterialTheme.colorScheme
-  val look = state.look()
+  val look = state.look(approximateOnly)
   Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
@@ -328,7 +331,7 @@ private class StateLook(
 )
 
 @Composable
-private fun LiveLocationSharingState.look(approximateOnly: Boolean = false): StateLook =
+private fun LiveLocationSharingState.look(approximateOnly: Boolean): StateLook =
     when (this) {
       LiveLocationSharingState.SHARED ->
           StateLook(
@@ -354,23 +357,28 @@ private fun LiveLocationSharingState.look(approximateOnly: Boolean = false): Sta
               body = R.string.location_sharing_refused_body,
               targetLabel = R.string.location_sharing_target_refused,
           )
-      LiveLocationSharingState.NO_LOCATION_ACCESS ->
-          if (approximateOnly)
-              StateLook(
-                  dot = null,
-                  description = R.string.location_sharing_approximate_description,
-                  title = R.string.location_sharing_approximate_title,
-                  body = R.string.location_sharing_approximate_body,
-                  targetLabel = R.string.location_sharing_target_not_shared,
-              )
-          else
-              StateLook(
-                  dot = null,
-                  description = R.string.location_sharing_no_access_description,
-                  title = R.string.location_sharing_no_access_title,
-                  body = R.string.location_sharing_no_access_body,
-                  targetLabel = R.string.location_sharing_target_not_shared,
-              )
+      LiveLocationSharingState.NO_LOCATION_ACCESS -> {
+        val (description, title, body) =
+            if (approximateOnly)
+                Triple(
+                    R.string.location_sharing_approximate_description,
+                    R.string.location_sharing_approximate_title,
+                    R.string.location_sharing_approximate_body,
+                )
+            else
+                Triple(
+                    R.string.location_sharing_no_access_description,
+                    R.string.location_sharing_no_access_title,
+                    R.string.location_sharing_no_access_body,
+                )
+        StateLook(
+            dot = null,
+            description = description,
+            title = title,
+            body = body,
+            targetLabel = R.string.location_sharing_target_not_shared,
+        )
+      }
       LiveLocationSharingState.OFF ->
           StateLook(
               dot = null,
