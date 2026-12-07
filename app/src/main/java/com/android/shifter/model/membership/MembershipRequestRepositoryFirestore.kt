@@ -46,7 +46,8 @@ import kotlinx.coroutines.tasks.await
  *
  * A decision that changes a team's members tells its manager in the same commit, sent by the
  * signed-in user that [auth] gives: the organizer who decides, or the volunteer who withdraws. A
- * decision also drops an APPLICATION_DECIDED in the volunteer's inbox in the same commit (#603).
+ * decision also drops an APPLICATION_DECIDED in the volunteer's inbox in the same commit (#603),
+ * and a new application a NEW_APPLICATION in the organizer's (#595).
  */
 class MembershipRequestRepositoryFirestore(
     private val db: FirebaseFirestore,
@@ -58,6 +59,9 @@ class MembershipRequestRepositoryFirestore(
    * volunteers applying to the same shifts at once do not make each other's transaction run again.
    * One closed in between fails the commit, which is then reported as
    * [MembershipRequestRepositoryException.ShiftClosed].
+   *
+   * A new request also drops a NEW_APPLICATION in the organizer's inbox in the same commit (#595),
+   * unless the organizer applies to their own event. A request already sent drops nothing.
    */
   override suspend fun apply(eventId: String, request: MembershipRequest): MembershipRequest =
       translatingErrors {
@@ -77,10 +81,17 @@ class MembershipRequestRepositoryFirestore(
         val existing =
             reportingClosedShifts(shifts) {
               db.runTransaction { transaction ->
-                    transaction.get(ref).takeIf { it.exists() }
+                    val sent = transaction.get(ref)
+                    sent.takeIf { it.exists() }
                         ?: null.also {
+                          // Read only for a new request, still before any write.
+                          val event = transaction.get(event(eventId))
                           transaction.set(ref, pending.toFirestoreMap())
                           shifts.forEach { transaction.join(it, pending.userId) }
+                          applicationNotifications(eventId, event, pending.userId).forEach {
+                              (document, fields) ->
+                            transaction.set(document, fields)
+                          }
                         }
                   }
                   .await()
@@ -785,6 +796,31 @@ class MembershipRequestRepositoryFirestore(
           senderId,
           mapOf(NotificationData.Key.DECISION to decision),
       )
+
+  /**
+   * The NEW_APPLICATION of [applicantId] for the organizer of the event in [event], to write with
+   * the request. None when the organizer applies to their own event, nor for an event with no
+   * organizer or no title. The applicant's name is only a fallback: the organizer's phone shows the
+   * name of their public profile.
+   */
+  private fun applicationNotifications(
+      eventId: String,
+      event: DocumentSnapshot,
+      applicantId: String,
+  ): List<Pair<DocumentReference, Map<String, Any>>> {
+    val organizerId = event.getString(EventSchema.ORGANIZER_ID) ?: return emptyList()
+    val eventTitle = event.eventTitle() ?: return emptyList()
+    val userName = auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
+    return InboxDocs.documents(
+        db,
+        listOf(organizerId),
+        NotificationKind.NEW_APPLICATION,
+        eventId,
+        eventTitle,
+        applicantId,
+        userName?.let { mapOf(NotificationData.Key.USER_NAME to it) }.orEmpty(),
+    )
+  }
 
   /** The signed-in user, who acts and so sends the notifications, read before any request. */
   private fun signedInUserId(): String =

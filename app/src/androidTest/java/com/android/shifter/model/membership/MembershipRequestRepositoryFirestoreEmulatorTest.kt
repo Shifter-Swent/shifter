@@ -127,6 +127,29 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun apply_dropsOneApplicationInTheOrganizersInbox() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    // Applied again: the request already exists, nothing new to tell.
+    apply(eventId, volunteer)
+
+    val received = inboxOf(organizer).single()
+    assertEquals(NotificationKind.NEW_APPLICATION, received.kind)
+    assertEquals(eventId, received.eventId)
+    assertEquals(EVENT_TITLE, received.eventTitle)
+    assertEquals(volunteer.uid, received.senderId)
+  }
+
+  @Test
+  fun apply_byTheOrganizer_dropsNothingInTheirOwnInbox() = emulatorTest {
+    val eventId = event()
+
+    apply(eventId, organizer)
+
+    assertEquals(emptyList<InboxNotification>(), inboxOf(organizer))
+  }
+
+  @Test
   fun decisions_canBeReversedWithoutLosingRequestsOrOtherParticipants() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer)
@@ -856,10 +879,10 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     teamRepository.setManager(eventId, TEAM_ID, manager.uid)
     sharePosition(eventId, TEAM_ID)
     tombstone(volunteer)
-    // The decision of the acceptance is already in the volunteer's inbox: the deletion adds
-    // nothing to any of the three, rather than leaving them all empty.
+    // The application is already in the organizer's inbox and the acceptance in the volunteer's:
+    // the deletion adds nothing to any of the three, rather than leaving them all empty.
     val toldBefore = inboxPathsOf(manager, organizer, volunteer)
-    assertEquals("the acceptance told the volunteer", 1, toldBefore.size)
+    assertEquals("the application and the acceptance were told", 2, toldBefore.size)
 
     signIn(volunteer)
     repository.leaveEveryEvent(volunteer.uid)
@@ -1067,6 +1090,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     signIn(volunteer)
     paths += requestRef(ended, volunteer).path
     assertDenied { repository.apply(ended, request(volunteer)) }
+    // The refused transaction leaves no notification: only the taken request told the organizer.
+    assertEquals(listOf(running), inboxOf(organizer).map { it.eventId })
   }
 
   @Test

@@ -50,10 +50,16 @@ class MembershipRequestRepositoryFirestoreTest {
   private val eventSnapshot = mockk<DocumentSnapshot>()
   /** Where the volunteer's next notification goes, in their inbox. */
   private val notification = mockk<DocumentReference>()
+  /** Where the organizer's next notification goes, in their inbox. */
+  private val organizerNotification = mockk<DocumentReference>()
   private val publicProfile = mockk<DocumentReference>()
   private val auth =
       mockk<FirebaseAuth> {
-        every { currentUser } returns mockk<FirebaseUser> { every { uid } returns ORGANIZER }
+        every { currentUser } returns
+            mockk<FirebaseUser> {
+              every { uid } returns ORGANIZER
+              every { displayName } returns null
+            }
       }
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
   private val request =
@@ -75,6 +81,7 @@ class MembershipRequestRepositoryFirestoreTest {
     every { events.document("event") } returns event
     // The organizer decides, about an event they named.
     every { eventSnapshot.get("title") } returns EVENT_TITLE
+    every { eventSnapshot.getString("organizerId") } returns ORGANIZER
     every { transaction.get(event) } returns eventSnapshot
     val users = mockk<CollectionReference>()
     val volunteer = mockk<DocumentReference>()
@@ -83,6 +90,11 @@ class MembershipRequestRepositoryFirestoreTest {
     every { users.document(request.userId) } returns volunteer
     every { volunteer.collection("notifications") } returns inbox
     every { inbox.document() } returns notification
+    val organizer = mockk<DocumentReference>()
+    val organizerInbox = mockk<CollectionReference>()
+    every { users.document(ORGANIZER) } returns organizer
+    every { organizer.collection("notifications") } returns organizerInbox
+    every { organizerInbox.document() } returns organizerNotification
     val teams = mockk<CollectionReference>()
     every { event.collection("membershipRequests") } returns requests
     every { event.collection("teams") } returns teams
@@ -135,6 +147,12 @@ class MembershipRequestRepositoryFirestoreTest {
     val missing = mockk<DocumentSnapshot>()
     every { missing.exists() } returns false
     every { transaction.get(ref) } returns missing
+    // The volunteer applies, signed in under their own name.
+    every { auth.currentUser } returns
+        mockk<FirebaseUser> {
+          every { uid } returns request.userId
+          every { displayName } returns APPLICANT_NAME
+        }
     val actual =
         repository.apply(
             "event",
@@ -142,6 +160,20 @@ class MembershipRequestRepositoryFirestoreTest {
         )
     assertEquals(request.copy(id = request.userId), actual)
     verify { transaction.set(ref, actual.toFirestoreMap()) }
+    // The organizer is told in the same transaction, with the applicant's name.
+    verify {
+      transaction.set(
+          organizerNotification,
+          mapOf(
+              "kind" to NotificationKind.NEW_APPLICATION.name,
+              "eventId" to "event",
+              "eventTitle" to EVENT_TITLE,
+              "senderId" to request.userId,
+              "data" to mapOf(NotificationData.Key.USER_NAME to APPLICANT_NAME),
+              "createdAt" to FieldValue.serverTimestamp(),
+          ),
+      )
+    }
   }
 
   @Test
@@ -155,6 +187,8 @@ class MembershipRequestRepositoryFirestoreTest {
       )
     }
     verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+    // A repeat application has nobody to tell, so it does not read the event.
+    verify(exactly = 0) { transaction.get(event) }
   }
 
   /** One writer stands for all of them: they share the repository's signed-in user reading. */
@@ -792,5 +826,6 @@ class MembershipRequestRepositoryFirestoreTest {
     const val SHIFT_ID = "1784448000000"
     const val ORGANIZER = "organizer"
     const val EVENT_TITLE = "Summer Festival"
+    const val APPLICANT_NAME = "Alice Martin"
   }
 }

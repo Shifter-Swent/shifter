@@ -35,6 +35,7 @@ class DeviceNotifications(context: Context, repositories: RepositoryProvider) {
                   TeamChangedFormat(),
                   AnnouncementFormat(),
                   ApplicationDecidedFormat(),
+                  NewApplicationFormat(),
               ),
           checks =
               listOf(
