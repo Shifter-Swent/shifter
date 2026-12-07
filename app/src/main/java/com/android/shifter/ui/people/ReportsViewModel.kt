@@ -23,6 +23,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -125,19 +128,17 @@ class ReportsViewModel(
   fun load() {
     loading?.cancel()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
-    loading = viewModelScope.launch {
-      try {
-        reportRepository.openReports(eventId).collect { reports ->
-          readNames(reports)
-          readTeamNames(reports)
-          _uiState.update { it.copy(messages = group(reports), isLoading = false) }
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
-      }
-    }
+    loading =
+        reportRepository
+            .openReports(eventId)
+            .onEach { reports ->
+              readNames(reports)
+              readTeamNames(reports)
+              _uiState.update { it.copy(messages = group(reports), isLoading = false) }
+            }
+            // Lets the cancellation of the listening through, unlike a try/catch.
+            .catch { _uiState.update { it.copy(isLoading = false, loadFailed = true) } }
+            .launchIn(viewModelScope)
   }
 
   /**

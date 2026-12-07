@@ -163,13 +163,19 @@ class ReportsViewModelTest {
 
   @Test
   fun reports_madeWhileTheTabIsOpen_showUpInRealTime() = runTest {
+    reports.add(report("r1", IN_BAR, LEA, at = EARLIER))
     val viewModel = viewModel()
 
     reports.report(IN_BAR, ReportReason.SPAM, "Ads")
 
+    val message = viewModel.uiState.value.messages.single()
+    assertEquals("Bar", message.teamName)
     assertEquals(
-        listOf(ReportEntry(reportsOf().single().id, "Sam Dupont", ReportReason.SPAM, "Ads", LATER)),
-        viewModel.uiState.value.messages.single().reports,
+        listOf(
+            ReportEntry(reportsOf().first().id, "Sam Dupont", ReportReason.SPAM, "Ads", LATER),
+            ReportEntry("r1", "Léa Petit", ReportReason.SPAM, null, EARLIER),
+        ),
+        message.reports,
     )
   }
 
