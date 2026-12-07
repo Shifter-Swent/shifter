@@ -512,6 +512,11 @@ class AddMissionViewModel(
       saveChanges(it, form)
       return
     }
+    create(form)
+  }
+
+  /** Creates the mission of the validated [form]. */
+  private fun create(form: AddMissionUiState) {
     // Validation guarantees the day and both times are set, and a complete location if any.
     val (startAt, endAt) =
         missionSlot(
