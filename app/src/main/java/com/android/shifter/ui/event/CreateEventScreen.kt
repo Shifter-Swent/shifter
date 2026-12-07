@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
@@ -519,6 +520,7 @@ private fun DateCard(
   val fieldError = state.errorFor(field)
   val labelText = stringResource(label)
   val errorText = fieldError?.let { stringResource(it.message) }
+  val displayedValue = value.ifEmpty { stringResource(R.string.create_event_date_time_hint) }
   val colorScheme = MaterialTheme.colorScheme
   val shape = MaterialTheme.shapes.medium
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -542,13 +544,14 @@ private fun DateCard(
                 .padding(12.dp)
                 .testTag(testTag)
                 .semantics {
-                  contentDescription = labelText
+                  contentDescription = "$labelText, $displayedValue"
                   if (errorText != null) error(errorText)
                 },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        // The card already gives the label to TalkBack, so the card's text is only its value.
+        // The card's description gives the label and the value to TalkBack, the label text is only
+        // visual.
         Text(
             text = labelText,
             style = MaterialTheme.typography.labelSmall,
@@ -562,10 +565,9 @@ private fun DateCard(
       }
       if (value.isEmpty()) {
         Text(
-            text = stringResource(R.string.create_event_date_time_hint),
-            style = MaterialTheme.typography.bodySmall,
+            text = displayedValue,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.shifterColors.mutedText,
-            maxLines = 1,
         )
       } else {
         Text(
@@ -573,7 +575,6 @@ private fun DateCard(
             style = MaterialTheme.typography.bodyMedium,
             color = colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
         )
       }
     }

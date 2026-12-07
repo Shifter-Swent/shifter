@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -396,14 +397,16 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun dateFields_exposeTheirLabelAndErrorToAccessibility() {
-    setScreen(RecordingRepository())
+  fun dateFields_exposeTheirLabelValueAndErrorToAccessibility() {
+    val viewModel = setScreen(RecordingRepository())
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val start = context.getString(R.string.create_event_field_start)
     val end = context.getString(R.string.create_event_field_end)
 
-    node(CreateEventScreenTestTags.START_FIELD).assert(hasContentDescription(start))
-    node(CreateEventScreenTestTags.END_FIELD).assert(hasContentDescription(end))
+    val hint = context.getString(R.string.create_event_date_time_hint)
+
+    node(CreateEventScreenTestTags.START_FIELD).assert(hasContentDescription("$start, $hint"))
+    node(CreateEventScreenTestTags.END_FIELD).assert(hasContentDescription("$end, $hint"))
 
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
 
@@ -411,6 +414,10 @@ class CreateEventScreenTest {
     listOf(CreateEventScreenTestTags.START_FIELD, CreateEventScreenTestTags.END_FIELD).forEach {
       node(it).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, dateError))
     }
+
+    viewModel.onStartAtChange("22/07/2027 14:00")
+    node(CreateEventScreenTestTags.START_FIELD)
+        .assert(hasContentDescription("$start, 22/07/2027 14:00"))
   }
 
   @Test
