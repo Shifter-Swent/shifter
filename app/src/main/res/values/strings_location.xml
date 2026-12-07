@@ -20,7 +20,7 @@
     <string name="location_sharing_off_description">Location sharing is off</string>
     <string name="location_sharing_show_details">Show details</string>
     <string name="location_sharing_shared_title">Your position is shared</string>
-    <string name="location_sharing_shared_body">Your teammates, your manager and the organizer can see where you are while the event runs. It is updated as you move.</string>
+    <string name="location_sharing_shared_body">Your teammates, your manager and the organizer can see where you are while the event runs. When you manage the team, its volunteers and the other managers see you too. It is updated as you move.</string>
     <string name="location_sharing_waiting_title">Waiting to share your position</string>
     <string name="location_sharing_waiting_body">Your team does not see your position yet. It will be sent as soon as your phone has both a location and a connection.</string>
     <string name="location_sharing_refused_title">Position not accepted</string>
@@ -32,7 +32,7 @@
     <string name="location_sharing_approximate_title">Only your approximate location is allowed</string>
     <string name="location_sharing_approximate_body">Sharing is on, but your team needs your precise location. Turn on “Use precise location” in Shifter\'s location permission, in your phone\'s settings.</string>
     <string name="location_sharing_off_title">Location sharing is off</string>
-    <string name="location_sharing_off_body">Your teammates, your manager and the organizer cannot see where you are during this event.</string>
+    <string name="location_sharing_off_body">Your teammates, your manager and the organizer cannot see where you are during this event. When you manage the team, neither can its volunteers and the other managers.</string>
     <string name="location_sharing_targets_header">Your teams right now</string>
     <string name="location_sharing_target_team_and_manager">%1$s · Manager: %2$s</string>
     <string name="location_sharing_target_unknown">Event and team not available</string>
