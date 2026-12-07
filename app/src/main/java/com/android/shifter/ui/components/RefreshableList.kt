@@ -23,12 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -91,6 +94,20 @@ fun RefreshableList(
   // Not saved across a rebuild: `pulled` is not either, so a restored pull would leave the bubble
   // over a reload the screen no longer knows about.
   val state = remember { PullToRefreshState() }
+  val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+  // One tick each time the pull crosses the point of reloading, either way, and none while it stays
+  // on one side. Past it strictly, as the reload itself is; and nothing at all while an animation
+  // moves the bubble, so only two readings in a row that the finger made can count as a crossing.
+  LaunchedEffect(state) {
+    var wasPast: Boolean? = null
+    snapshotFlow { if (state.isAnimating) null else state.distanceFraction > 1f }
+        .collect { past ->
+          if (past != null && wasPast != null && past != wasPast) {
+            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+          }
+          wasPast = past
+        }
+  }
   val spinning = pulled && isLoading && hasContent
   PullToRefreshBox(
       isRefreshing = spinning,
