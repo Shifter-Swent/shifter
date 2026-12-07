@@ -114,6 +114,15 @@ class ShifterTopBarTest {
   }
 
   @Test
+  fun shifterTopBar_withALongTitle_staysClearOfTheBackBubble() {
+    setBar(text = LONG_TITLE)
+
+    val bar = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot()
+    // The back bubble takes 48 dp at 16 dp from the left edge.
+    assertTrue(title.getUnclippedBoundsInRoot().left >= bar.left + 64.dp)
+  }
+
+  @Test
   fun shifterTopBar_withALongTitle_doesNotCoverTheIndicatorRoom() {
     setBar(text = LONG_TITLE)
 
