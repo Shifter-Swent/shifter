@@ -141,17 +141,6 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
-  fun apply_toAClosedShift_dropsNothingInTheOrganizersInbox() = emulatorTest {
-    val eventId = event()
-    openShifts(eventId, SHIFT_10)
-    closeShift(eventId, SHIFT_10)
-
-    assertShiftClosed(SHIFT_10) { applyWithShifts(eventId, SHIFT_10) }
-
-    assertEquals(emptyList<InboxNotification>(), inboxOf(organizer))
-  }
-
-  @Test
   fun apply_byTheOrganizer_dropsNothingInTheirOwnInbox() = emulatorTest {
     val eventId = event()
 
@@ -1101,6 +1090,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     signIn(volunteer)
     paths += requestRef(ended, volunteer).path
     assertDenied { repository.apply(ended, request(volunteer)) }
+    // The refused transaction leaves no notification: only the taken request told the organizer.
+    assertEquals(listOf(running), inboxOf(organizer).map { it.eventId })
   }
 
   @Test

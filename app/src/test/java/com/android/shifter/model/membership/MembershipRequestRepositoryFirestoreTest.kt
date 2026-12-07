@@ -147,6 +147,12 @@ class MembershipRequestRepositoryFirestoreTest {
     val missing = mockk<DocumentSnapshot>()
     every { missing.exists() } returns false
     every { transaction.get(ref) } returns missing
+    // The volunteer applies, signed in under their own name.
+    every { auth.currentUser } returns
+        mockk<FirebaseUser> {
+          every { uid } returns request.userId
+          every { displayName } returns APPLICANT_NAME
+        }
     val actual =
         repository.apply(
             "event",
@@ -154,11 +160,18 @@ class MembershipRequestRepositoryFirestoreTest {
         )
     assertEquals(request.copy(id = request.userId), actual)
     verify { transaction.set(ref, actual.toFirestoreMap()) }
-    // The organizer is told in the same transaction.
+    // The organizer is told in the same transaction, with the applicant's name.
     verify {
       transaction.set(
           organizerNotification,
-          match<Map<String, Any>> { it["kind"] == NotificationKind.NEW_APPLICATION.name },
+          mapOf(
+              "kind" to NotificationKind.NEW_APPLICATION.name,
+              "eventId" to "event",
+              "eventTitle" to EVENT_TITLE,
+              "senderId" to request.userId,
+              "data" to mapOf(NotificationData.Key.USER_NAME to APPLICANT_NAME),
+              "createdAt" to FieldValue.serverTimestamp(),
+          ),
       )
     }
   }
@@ -174,6 +187,8 @@ class MembershipRequestRepositoryFirestoreTest {
       )
     }
     verify(exactly = 0) { transaction.set(any<DocumentReference>(), any()) }
+    // A repeat application has nobody to tell, so it does not read the event.
+    verify(exactly = 0) { transaction.get(event) }
   }
 
   /** One writer stands for all of them: they share the repository's signed-in user reading. */
@@ -811,5 +826,6 @@ class MembershipRequestRepositoryFirestoreTest {
     const val SHIFT_ID = "1784448000000"
     const val ORGANIZER = "organizer"
     const val EVENT_TITLE = "Summer Festival"
+    const val APPLICANT_NAME = "Alice Martin"
   }
 }
