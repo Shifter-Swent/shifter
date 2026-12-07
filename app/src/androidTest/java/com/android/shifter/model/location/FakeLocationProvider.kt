@@ -43,7 +43,12 @@ class FakeLocationProvider(initialStatus: LocationStatus = LocationStatus.GRANTE
     position.value = newPosition
   }
 
-  override fun refreshStatus() = Unit
+  /** The status the next [refreshStatus] reads, as the device settings would give it. */
+  var deviceStatus: LocationStatus = initialStatus
+
+  override fun refreshStatus() {
+    mutableStatus.value = deviceStatus
+  }
 
   override fun positions(): Flow<MeasuredPosition> = status.flatMapLatest {
     when {

@@ -35,6 +35,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,11 @@ data class LocationSharingUi(
     /** Called when the sheet opens, to read the names of the targets. */
     val onOpen: () -> Unit,
     val onOpenSettings: () -> Unit,
+    /**
+     * Reads the location permission and services again, as the volunteer may have changed them in
+     * the settings: called on each resume, so the states follow the change on any screen.
+     */
+    val onRefreshStatus: () -> Unit,
 )
 
 /** The location sharing shown by the top bars; `null` where it is not provided, showing nothing. */
@@ -101,11 +107,15 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
   // Once no session runs, the sheet closes, and does not reopen with the next event.
   LaunchedEffect(state == null) { if (state == null) open = false }
   // Read again on each resume: allowing the approximate location in the settings leaves the state
-  // without location access, so nothing else would show the change.
+  // without location access, so nothing else would show the change. The location status is read
+  // again too, as only the Overview and the Map did, so that allowing the precise location shows
+  // on any screen rather than "Location access is off".
   val context = LocalContext.current
   var approximateOnly by remember { mutableStateOf(context.hasOnlyApproximateLocation()) }
+  val refreshStatus by rememberUpdatedState(sharing?.onRefreshStatus)
   LifecycleResumeEffect(context) {
     approximateOnly = context.hasOnlyApproximateLocation()
+    refreshStatus?.invoke()
     onPauseOrDispose {}
   }
   if (sharing == null || state == null) return

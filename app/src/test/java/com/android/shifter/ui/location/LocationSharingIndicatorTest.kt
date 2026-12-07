@@ -47,6 +47,7 @@ class LocationSharingIndicatorTest {
 
   private var opened = 0
   private var settingsOpened = 0
+  private var statusRefreshed = 0
 
   private fun show(states: Map<LiveLocationTarget, LiveLocationSharingState>?) {
     compose.setContent {
@@ -66,6 +67,7 @@ class LocationSharingIndicatorTest {
           labels = mapOf(HYDRATION to SharingTargetLabel("City Marathon", "Hydration", "Alex")),
           onOpen = { opened++ },
           onOpenSettings = { settingsOpened++ },
+          onRefreshStatus = { statusRefreshed++ },
       )
 
   @Test
@@ -262,6 +264,28 @@ class LocationSharingIndicatorTest {
     compose
         .onNodeWithContentDescription("Only your approximate location is allowed")
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun resume_refreshesTheLocationStatus() {
+    val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
+    compose.setContent {
+      ShifterTheme {
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides owner,
+            LocalLocationSharing provides ui(mapOf(HYDRATION to NO_LOCATION_ACCESS)),
+        ) {
+          ShifterTopBar(title = "City Marathon", onBack = {})
+        }
+      }
+    }
+    compose.runOnIdle { assertEquals(1, statusRefreshed) }
+
+    // Back from the settings, where the precise location may have been allowed.
+    compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+    compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
+
+    compose.runOnIdle { assertEquals(2, statusRefreshed) }
   }
 
   private companion object {
