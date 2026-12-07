@@ -180,6 +180,7 @@ fun TeamSetupScreen(
         snackbarHostState = snackbarHostState,
         editingTeamId = editingTeamId,
         onEditTeam = { team -> editingTeamId = team.id },
+        onLeaveEdit = { editArea.onTapOutside() },
         editCard = { team, enabled ->
           EditableTeamCard(
               team = team,
@@ -230,6 +231,8 @@ fun TeamSetupScreen(
  * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
  *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
  *   being edited.
+ * @param onLeaveEdit tries to end the edit, as a tap around it does, for a click on another team's
+ *   menu that no touch came with, e.g. from TalkBack.
  * @param editCard draws the team being edited. A slot, like [form], so this stays free of the
  *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
  *   from its Snackbar.
@@ -242,6 +245,7 @@ fun TeamSetupContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     editingTeamId: String?,
     onEditTeam: (Team) -> Unit,
+    onLeaveEdit: () -> Unit,
     editCard: @Composable (team: Team, enabled: Boolean) -> Unit,
     onDeleteTeam: (Team) -> Unit = {},
     onBack: () -> Unit,
@@ -306,6 +310,7 @@ fun TeamSetupContent(
                     TeamCard(
                         team = team,
                         canOpenMenu = editingTeamId == null,
+                        onLeaveEdit = onLeaveEdit,
                         deleting = deleting,
                         onEdit = { onEditTeam(team) },
                         onDelete = { teamToDelete = team.id },

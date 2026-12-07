@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -123,6 +125,7 @@ class TeamSetupScreenTest {
             form = null,
             editingTeamId = null,
             onEditTeam = {},
+            onLeaveEdit = {},
             editCard = { _, _ -> },
         )
       }
@@ -435,6 +438,34 @@ class TeamSetupScreenTest {
     composeTestRule.onNodeWithTag(TeamCardTestTags.menuButton("team-2")).performClick()
 
     // One edit at a time: opening another would drop the invalid field.
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
+    composeTestRule.onNodeWithTag(TeamCardTestTags.editButton("team-2")).assertDoesNotExist()
+  }
+
+  @Test
+  fun anotherTeamsMenu_clickedWithoutATouch_leavesTheEditAndOpens() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar"))))
+    startEditing("team-1")
+
+    // As TalkBack does: the click action, with no tap around the edit.
+    composeTestRule
+        .onNodeWithTag(TeamCardTestTags.menuButton("team-2"))
+        .performSemanticsAction(SemanticsActions.OnClick)
+
+    composeTestRule.onAllNodesWithTag(CreateTeamFormTestTags.FORM).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(TeamCardTestTags.editButton("team-2")).assertIsDisplayed()
+  }
+
+  @Test
+  fun anotherTeamsMenu_clickedWithoutATouchOnAnInvalidField_staysInTheEdit() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar"))))
+    startEditing("team-1")
+    inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("")
+
+    composeTestRule
+        .onNodeWithTag(TeamCardTestTags.menuButton("team-2"))
+        .performSemanticsAction(SemanticsActions.OnClick)
+
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).assertExists()
     composeTestRule.onNodeWithTag(TeamCardTestTags.editButton("team-2")).assertDoesNotExist()
   }

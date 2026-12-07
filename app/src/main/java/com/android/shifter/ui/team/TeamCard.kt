@@ -64,12 +64,15 @@ object TeamCardTestTags {
  *
  * @param canOpenMenu whether its menu may open: not while another team's edit stays open, e.g. on
  *   an invalid field. A tap on the three dots that closes that edit opens the menu in the same tap.
+ * @param onLeaveEdit tries to end that edit, as a tap around it does: called by a click on the
+ *   three dots while [canOpenMenu] is false, e.g. a TalkBack double tap, which touches nothing.
  * @param deleting whether the team's deletion runs: a spinner then takes the place of its actions.
  */
 @Composable
 fun TeamCard(
     team: Team,
     canOpenMenu: Boolean,
+    onLeaveEdit: () -> Unit,
     deleting: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -115,7 +118,13 @@ fun TeamCard(
             modifier = Modifier.size(24.dp).testTag(TeamCardTestTags.deletingIndicator(team.id)),
         )
       } else {
-        TeamCardMenu(team, canOpen = canOpenMenu, onEdit = onEdit, onDelete = onDelete)
+        TeamCardMenu(
+            team,
+            canOpen = canOpenMenu,
+            onLeaveEdit = onLeaveEdit,
+            onEdit = onEdit,
+            onDelete = onDelete,
+        )
       }
     }
   }
@@ -126,14 +135,24 @@ private val ACTION_SIZE = 48.dp
 
 /** The three dots of a card, and the menu they open: edit the team, or delete it. */
 @Composable
-private fun TeamCardMenu(team: Team, canOpen: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TeamCardMenu(
+    team: Team,
+    canOpen: Boolean,
+    onLeaveEdit: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
   val colorScheme = MaterialTheme.colorScheme
   var expanded by remember { mutableStateOf(false) }
   // Never disabled: a tap around the team being edited closes that edit as the finger lifts, before
-  // this click, so the menu shows once [canOpen] follows. An edit kept open opens nothing.
+  // this click, so the menu shows once [canOpen] follows. A click with no touch, from TalkBack,
+  // ends the edit itself. An edit kept open opens nothing.
   LaunchedEffect(expanded, canOpen) { if (expanded && !canOpen) expanded = false }
   IconButton(
-      onClick = { expanded = true },
+      onClick = {
+        if (!canOpen) onLeaveEdit()
+        expanded = true
+      },
       modifier = Modifier.testTag(TeamCardTestTags.menuButton(team.id)),
   ) {
     Icon(
