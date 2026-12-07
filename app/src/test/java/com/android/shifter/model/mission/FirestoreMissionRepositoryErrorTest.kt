@@ -96,7 +96,9 @@ class FirestoreMissionRepositoryErrorTest {
     val saved = repository.createMission(mission)
     val elapsed = start.elapsedNow()
 
-    assertTrue("took $elapsed", elapsed < TIMEOUT * 1.5)
+    // Without one deadline, the read and the write would each wait the whole timeout: below twice
+    // it, with room for a slow machine.
+    assertTrue("took $elapsed", elapsed < TIMEOUT * 1.95)
     assertTrue(saved.pending)
     assertEquals(mission, saved.value)
     verify { document.set(any()) }
