@@ -11,6 +11,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.mission.MAX_MISSIONS_PER_ADDITION
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionCompletedException
+import com.swent.shifter.model.mission.MissionOverlapException
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
@@ -233,9 +234,10 @@ class AutoScheduleViewModel(
    * too many people picked; with nobody new picked, it just closes.
    *
    * A mission that filled up, completed or was deleted meanwhile refuses the addition: the dialog
-   * closes and the proposal is prepared again, showing what changed. Any other failure keeps it
-   * open with the same people picked, to try again; offline, it says that saving needs a
-   * connection.
+   * closes and the proposal is prepared again, showing what changed. Someone picked who already
+   * holds a mission at the same time (#784) keeps it open, naming that mission, so they can be
+   * unpicked. Any other failure keeps it open with the same people picked, to try again; offline,
+   * it says that saving needs a connection.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
@@ -256,7 +258,8 @@ class AutoScheduleViewModel(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        if (saveErrorOf(e) == ScheduleSaveError.OUTDATED) {
+        // Picked by hand from people who may be busy: a new proposal would not unpick them.
+        if (e !is MissionOverlapException && saveErrorOf(e) == ScheduleSaveError.OUTDATED) {
           closeAssignAndReload(assigning.missionId)
         } else {
           editAssigning(assigning.missionId) { it.failedSaving(e) }
@@ -376,6 +379,8 @@ private fun saveErrorOf(e: Exception): ScheduleSaveError =
     when (e) {
       is IllegalArgumentException,
       is MissionCompletedException,
+      // Someone proposed was booked at the same time meanwhile (#784).
+      is MissionOverlapException,
       is MissionRepositoryException.NotFound -> ScheduleSaveError.OUTDATED
       is MissionRepositoryException.Unavailable -> ScheduleSaveError.NEEDS_CONNECTION
       else -> ScheduleSaveError.RETRY

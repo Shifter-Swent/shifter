@@ -131,6 +131,29 @@ class FirestoreMissionAddAssigneesTest {
   }
 
   @Test
+  fun addAssignees_ofSomeoneOnAnOverlappingMission_writesNothing() = emulatorTest {
+    // Both missions take the same slot; with no place, creating them was not refused.
+    val held = create(day = 20, volunteersNeeded = 2, alice.uid)
+    val other = create(day = 20, volunteersNeeded = 2)
+
+    val failure = failureOf(mapOf(other.id to listOf(alice.uid)))
+
+    assertEquals(held.id, (failure as? MissionOverlapException)?.conflictingMission?.id)
+    assertNothingWritten(other)
+  }
+
+  @Test
+  fun addAssignees_ofSomeoneWhoLeftTheOverlappingMission_savesIt() = emulatorTest {
+    val held = create(day = 20, volunteersNeeded = 2, alice.uid)
+    val other = create(day = 20, volunteersNeeded = 2)
+    repository.updateAssignees(eventId, held.id, emptyList())
+
+    repository.addAssignees(eventId, mapOf(other.id to listOf(alice.uid)))
+
+    assertEquals(listOf(alice.uid), stored(other).assigneeIds)
+  }
+
+  @Test
   fun addAssignees_toAFullMission_writesNothing() = emulatorTest {
     val open = create(day = 20, volunteersNeeded = 2)
     val full = create(day = 21, volunteersNeeded = 1, "kept")

@@ -277,6 +277,24 @@ class AutoScheduleViewModelTest {
   }
 
   @Test
+  fun saveAssignees_ofSomeoneBusy_keepsTheDialogWithTheReason() = runTest {
+    startedBar()
+    viewModel.openAssign("mission-1")
+    viewModel.toggleAssignee("ben")
+    // From the Overview, while the dialog is open: Ben is put on "Gate", at the same time (#784).
+    missions.updateAssignees(eventId, "mission-2", listOf("ben"))
+
+    viewModel.saveAssignees()
+
+    // A new proposal would not unpick him: the dialog stays, naming the mission in the way.
+    val assigning = checkNotNull(state.assigning)
+    assertTrue(assigning.saveFailed)
+    assertEquals("Gate", assigning.busyWith)
+    assertEquals(listOf("ana", "ben"), assigning.selection.selectedIds)
+    assertEquals(listOf("ana"), missions.getMission(eventId, "mission-1")?.assigneeIds)
+  }
+
+  @Test
   fun saveAssignees_offline_saysItNeedsAConnection() = runTest {
     startedBar()
     viewModel.openAssign("mission-1")
@@ -443,6 +461,22 @@ class AutoScheduleViewModelTest {
 
     assertEquals(ScheduleSaveError.OUTDATED, state.saveError)
     assertFalse(state.isSaving)
+    assertEquals(listOf("ana"), missions.getMission(eventId, "mission-1")?.assigneeIds)
+  }
+
+  @Test
+  fun accept_whenBookedDuringTheSave_isOutdated() = runTest {
+    festival()
+    val held = HeldMissionRepository(missions)
+    open(held)
+    viewModel.accept()
+
+    // After Accept checked the proposal again, before the save: Ben, proposed for "Bar" at 10:00,
+    // is put by hand on "Gate", at the same time. The save itself refuses it (#784).
+    missions.updateAssignees(eventId, "mission-2", listOf("ben"))
+    held.save.complete(Unit)
+
+    assertEquals(ScheduleSaveError.OUTDATED, state.saveError)
     assertEquals(listOf("ana"), missions.getMission(eventId, "mission-1")?.assigneeIds)
   }
 

@@ -185,6 +185,28 @@ internal fun Mission.withAdded(userIds: List<String>, now: Instant): Mission? {
 }
 
 /**
+ * Throws [MissionOverlapException] when someone added by [changes], pairs of a stored mission and
+ * its version with the people added, would then hold two missions whose slots
+ * [overlap][Mission.overlaps] (#784): another mission of [changes], or one of [others], the other
+ * missions of the event. Every mission counts, General, without a place, past or completed ones
+ * included, as in `proposeSchedule`, which never books a volunteer twice.
+ *
+ * Only the people really added are checked, so a call repeated after it went through, or one
+ * listing someone already on the mission, refuses nothing.
+ */
+internal fun requireFreeAssignees(changes: List<Pair<Mission, Mission>>, others: List<Mission>) {
+  val ids = changes.map { (_, updated) -> updated.id }.toSet()
+  val held = changes.map { (_, updated) -> updated } + others.filter { it.id !in ids }
+  for ((stored, updated) in changes) {
+    for (userId in updated.assigneeIds - stored.assigneeIds.toSet()) {
+      held
+          .firstOrNull { it.id != updated.id && userId in it.assigneeIds && it.overlaps(updated) }
+          ?.let { throw MissionOverlapException(it) }
+    }
+  }
+}
+
+/**
  * Checks the input of [MissionRepository.updateMission] that needs no stored data: a valid
  * [mission] that was created. Its assignees are not checked, as an update keeps the stored ones.
  */

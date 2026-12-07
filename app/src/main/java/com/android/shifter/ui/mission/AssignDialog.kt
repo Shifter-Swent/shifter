@@ -16,6 +16,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.model.mission.MissionOverlapException
 import com.swent.shifter.model.mission.MissionRepositoryException
 
 /** Test tags of [AssignDialog], the same on every screen that shows it. */
@@ -37,6 +38,8 @@ object AssignDialogTestTags {
  * @property saveNeedsConnection whether that failure came from the backend being out of reach:
  *   saving them reads the mission from the server, so it needs a connection. Read only with
  *   [saveFailed].
+ * @property busyWith the title of the mission someone picked already holds at the same time, when
+ *   that refused the save (#784), or null. Read only with [saveFailed].
  */
 data class AssignState(
     val missionId: String,
@@ -46,6 +49,7 @@ data class AssignState(
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     val saveNeedsConnection: Boolean = false,
+    val busyWith: String? = null,
 ) {
   /**
    * Whether more people are picked than [limit], e.g. after the limit was lowered while they were
@@ -64,6 +68,7 @@ data class AssignState(
           isSaving = false,
           saveFailed = true,
           saveNeedsConnection = cause is MissionRepositoryException.Unavailable,
+          busyWith = (cause as? MissionOverlapException)?.conflictingMission?.title,
       )
 }
 
@@ -118,10 +123,13 @@ internal fun AssignDialog(
           if (assigning.saveFailed) {
             Text(
                 text =
-                    stringResource(
-                        if (assigning.saveNeedsConnection) R.string.assign_dialog_needs_connection
-                        else R.string.assign_dialog_failed
-                    ),
+                    when {
+                      assigning.busyWith != null ->
+                          stringResource(R.string.assign_dialog_busy, assigning.busyWith)
+                      assigning.saveNeedsConnection ->
+                          stringResource(R.string.assign_dialog_needs_connection)
+                      else -> stringResource(R.string.assign_dialog_failed)
+                    },
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(AssignDialogTestTags.ERROR),
