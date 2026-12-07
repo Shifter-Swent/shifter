@@ -62,6 +62,15 @@ class FakeMembershipRequestRepository(
     leaveTeam(eventId, request.teamId, userId)
   }
 
+  override suspend fun undoRejection(eventId: String, userId: String) {
+    decide(
+        eventId,
+        userId,
+        MembershipRequestStatus.PENDING,
+        expected = MembershipRequestStatus.REJECTED,
+    )
+  }
+
   override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) {
     failure?.let { throw it }
     val request = requests[eventId]?.remove(userId)
@@ -175,12 +184,13 @@ class FakeMembershipRequestRepository(
 
   /**
    * Sets the status of an existing request and returns it, failing like the backend when there is
-   * none.
+   * none, or when it is not [expected], if given.
    */
   private fun decide(
       eventId: String,
       userId: String,
       status: MembershipRequestStatus,
+      expected: MembershipRequestStatus? = null,
   ): MembershipRequest {
     failure?.let { throw it }
     val byUser = requests[eventId]
@@ -189,6 +199,9 @@ class FakeMembershipRequestRepository(
             ?: throw MembershipRequestRepositoryException.Unknown(
                 IllegalStateException("No request from '$userId' for event '$eventId'")
             )
+    if (expected != null && request.status != expected) {
+      throw MembershipRequestRepositoryException.Conflict(request.status)
+    }
     return request.copy(status = status).also {
       byUser[userId] = it
       changed()

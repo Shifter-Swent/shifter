@@ -430,6 +430,14 @@ service cloud.firestore {
           return !(endAt is timestamp) || request.time < endAt;
         }
 
+        // Whether the team teamId of the event exists and is not being deleted (#398): a pending
+        // request goes with its team, so none may start pending while the deletion runs. get() of
+        // a missing team denies.
+        function teamNotDeleting(teamId) {
+          return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId))
+            .data.get('deleting', false) != true;
+        }
+
         allow read: if isRequester() || isOrganizer(eventId);
         // While the event is being deleted (#799), nobody applies, changes their shifts, withdraws,
         // is moved, accepted or rejected: only its organizer deletes the requests, with the event.
@@ -445,8 +453,7 @@ service cloud.firestore {
           && request.resource.data.teamId is string
           // Nor to a team being deleted (#398): an application sent after the deletion read the
           // pending ones would outlive the team.
-          && get(/databases/$(database)/documents/events/$(eventId)/teams/$(request.resource.data.teamId))
-               .data.get('deleting', false) != true
+          && teamNotDeleting(request.resource.data.teamId)
           && request.resource.data.availability is list
           && request.resource.data.availability.size() > 0
           // The shifts the volunteer chose, which the app puts them in within the same commit; the
@@ -471,8 +478,7 @@ service cloud.firestore {
           && request.resource.data.availability is list
           && request.resource.data.availability.size() > 0
           && eventRunning()
-          && get(/databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId))
-               .data.get('deleting', false) != true;
+          && teamNotDeleting(resource.data.teamId);
 
         // The organizer moves an accepted volunteer to another team of the event: in the
         // same commit, the volunteer joins the new team and is no longer in the old one, if any,
@@ -508,6 +514,18 @@ service cloud.firestore {
                 && !(uid in getAfter(/databases/$(database)/documents/eventParticipants/$(eventId))
                        .data.participantIds)
                 && !isTeamMemberAfter()));
+        // The organizer undoes a rejection (#200): the request is pending again, as when it was
+        // sent, so only while the event runs and its team is not being deleted. The volunteer
+        // stays out of the participants and the team, and a uid that gave up its identity is left
+        // rejected. An accepted request never goes back to pending.
+        allow update: if isOrganizer(eventId)
+          && isEventOpen(eventId)
+          && resource.data.status == 'REJECTED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'PENDING'
+          && eventRunning()
+          && teamNotDeleting(resource.data.teamId)
+          && !hasDeletionTombstone(uid);
         // A volunteer withdraws by deleting their own pending or accepted request, leaving the
         // participants and their team in the same commit. A rejected request stays, so the
         // rejection cannot be undone by applying again.
@@ -1213,6 +1231,28 @@ service cloud.firestore {
           return /databases/$(database)/documents/events/$(eventId)/publicShifts/$(shiftId);
         }
 
+        // The organizer puts back one volunteer whose rejection they undo or reverse (#200), at the
+        // end as arrayUnion writes, before the slot starts: the volunteer's request is rejected
+        // before the same commit, pending or accepted after it, and still lists this shift. So the
+        // organizer only gives back a shift the volunteer chose, never one they pick for them.
+        function isReversalJoin() {
+          let before = resource.data.get('volunteerIds', []);
+          let after = request.resource.data.volunteerIds;
+          return changesOnlyVolunteers()
+            && after.size() == before.size() + 1
+            && rejoins(before, after, after[after.size() - 1]);
+        }
+
+        function rejoins(before, after, uid) {
+          let application =
+            /databases/$(database)/documents/events/$(eventId)/membershipRequests/$(uid);
+          return after == before.concat([uid])
+            && request.time < resource.data.startAt
+            && get(application).data.status == 'REJECTED'
+            && getAfter(application).data.status in ['PENDING', 'ACCEPTED']
+            && shiftId in getAfter(application).data.get('shiftIds', []);
+        }
+
         // Who chose a shift is the event's organization (#474): its organizer and participants
         // read it, and a volunteer the shifts they are in, so they can query their own with
         // array-contains and leave them. A candidate picks from the public slots instead.
@@ -1224,10 +1264,12 @@ service cloud.firestore {
         allow create: if isOrganizer(eventId) && isEventOpen(eventId) && isNewSlot()
           && isPublicSlotOf(getAfter(publicSlot()).data, request.resource.data);
         allow update: if signedIn() && isEventOpen(eventId) && isOwnChoice();
-        // The organizer takes volunteers out, when they reject them or delete their team, but never
-        // puts one in. A rule cannot check each of several volunteers removed at once, and the
-        // organizer may reject anyone anyway. The order of those left is theirs to change.
+        // The organizer takes volunteers out, when they reject them or delete their team, but only
+        // puts one in by reversing their rejection (see isReversalJoin). A rule cannot check each of
+        // several volunteers removed at once, and the organizer may reject anyone anyway. The order
+        // of those left is theirs to change.
         allow update: if changesOnlyVolunteers() && added().size() == 0 && isOrganizer(eventId);
+        allow update: if isOrganizer(eventId) && isEventOpen(eventId) && isReversalJoin();
         // A slot volunteers chose stays open; an absent one deletes nothing, so closing again
         // succeeds. Its public slot goes in the same commit, or is already gone.
         allow delete: if isOrganizer(eventId)

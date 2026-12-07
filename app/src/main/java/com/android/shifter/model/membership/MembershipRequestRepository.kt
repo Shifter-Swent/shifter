@@ -12,9 +12,10 @@ import kotlinx.coroutines.flow.Flow
  *
  * A Firestore-backed implementation puts the volunteer of a request in the `volunteerIds` of each
  * of its [MembershipRequest.shiftIds] when it applies or changes the shifts, and takes them out
- * when it rejects or withdraws, finding those shifts by their volunteers as well. The rules cannot
- * require both sides to be written together, so another client may leave them apart. A request
- * chooses at most 490 shifts. The in-memory fakes do not model the shifts.
+ * when it rejects or withdraws, finding those shifts by their volunteers as well. A rejection
+ * undone or reversed puts them back in those that have not started (#200). The rules cannot require
+ * both sides to be written together, so another client may leave them apart. A request chooses at
+ * most 490 shifts. The in-memory fakes do not model the shifts.
  *
  * Every method throws a [MembershipRequestRepositoryException] when the operation fails.
  */
@@ -46,7 +47,8 @@ interface MembershipRequestRepository {
    * A Firestore-backed implementation drops an APPLICATION_DECIDED (ACCEPTED) in the volunteer's
    * inbox in the same write, unless the request was accepted already or the event has no title,
    * sent by the signed-in user: without one, it fails with
-   * [MembershipRequestRepositoryException.PermissionDenied] before writing anything.
+   * [MembershipRequestRepositoryException.PermissionDenied] before writing anything. Accepting a
+   * rejected request puts the volunteer back in their shifts, as [undoRejection] does.
    */
   suspend fun accept(eventId: String, userId: String)
 
@@ -68,6 +70,23 @@ interface MembershipRequestRepository {
    * was rejected already, as [accept] does.
    */
   suspend fun reject(eventId: String, userId: String)
+
+  /**
+   * Undoes the rejection of the request from [userId] for [eventId] (#200): it is
+   * [MembershipRequestStatus.PENDING] again, as when it was sent, so the organizer can decide it
+   * anew. The volunteer stays out of the participants and of their team until accepted.
+   *
+   * Only the organizer can undo a rejection, while the event runs and the team of the request
+   * exists and is not being deleted: security rules deny it otherwise with
+   * [MembershipRequestRepositoryException.PermissionDenied]. A request that is no longer rejected
+   * fails with [MembershipRequestRepositoryException.Conflict] and a missing one with
+   * [MembershipRequestRepositoryException.Unknown], writing nothing.
+   *
+   * A Firestore-backed implementation puts the volunteer back, in the same transaction, in the
+   * shifts their request lists that still exist and start in more than five minutes, the margin for
+   * a device clock behind the server's. The in-memory fakes do not model the shifts.
+   */
+  suspend fun undoRejection(eventId: String, userId: String)
 
   /**
    * Withdraws [userId] from [eventId]: deletes their request and removes them from the event

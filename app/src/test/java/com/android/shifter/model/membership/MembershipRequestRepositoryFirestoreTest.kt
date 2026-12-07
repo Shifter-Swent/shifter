@@ -3,6 +3,7 @@
 package com.swent.shifter.model.membership
 
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
@@ -62,6 +63,8 @@ class MembershipRequestRepositoryFirestoreTest {
             }
       }
   private val repository = MembershipRequestRepositoryFirestore(db, auth)
+  /** The repository at [NOW], for the shifts given back with an undone rejection. */
+  private val clocked = MembershipRequestRepositoryFirestore(db, auth) { NOW }
   private val request =
       MembershipRequest(
           userId = "volunteer",
@@ -136,9 +139,10 @@ class MembershipRequestRepositoryFirestoreTest {
     every { group.whereEqualTo("userId", request.userId) } returns query
     every { query.get() } returns Tasks.forResult(result)
     every { ref.update("status", any<String>()) } returns Tasks.forResult(null)
-    every { db.runTransaction(any<Transaction.Function<DocumentSnapshot?>>()) } answers
+    // Any result: a decision returns the request it refuses, an undo the error itself.
+    every { db.runTransaction(any<Transaction.Function<Any?>>()) } answers
         {
-          Tasks.forResult(firstArg<Transaction.Function<DocumentSnapshot?>>().apply(transaction))
+          Tasks.forResult(firstArg<Transaction.Function<Any?>>().apply(transaction))
         }
   }
 
@@ -329,6 +333,108 @@ class MembershipRequestRepositoryFirestoreTest {
     verify { transaction.update(ref, "status", "ACCEPTED") }
     verify { transaction.update(ref, "status", "REJECTED") }
     verify(exactly = 0) { transaction.set(notification, any()) }
+  }
+
+  @Test
+  fun undoRejection_ofARejectedRequest_setsItPendingAndRejoinsItsShifts() = runTest {
+    val shift = shiftStarting("1", NOW.plusSeconds(3600))
+    every { transaction.get(ref) } returns snapshot(rejected(listOf("1")))
+
+    clocked.undoRejection("event", request.userId)
+
+    verify { transaction.update(ref, "status", "PENDING") }
+    verify { transaction.update(shift, "volunteerIds", any()) }
+    // The volunteer stays out of the participants and their team until accepted, and is not told.
+    verify(exactly = 0) { transaction.set(participants, any(), any()) }
+    verify(exactly = 0) { transaction.update(team, any<String>(), any()) }
+    verify(exactly = 0) { transaction.set(notification, any()) }
+  }
+
+  @Test
+  fun undoRejection_withShiftsGoneSoonOrJoined_skipsThem() = runTest {
+    val gone = shiftStarting("1", null)
+    val soon = shiftStarting("2", NOW.plusSeconds(4 * 60))
+    val joined = shiftStarting("3", NOW.plusSeconds(3600), volunteerIds = listOf(request.userId))
+    val later = shiftStarting("4", NOW.plusSeconds(6 * 60))
+    every { transaction.get(ref) } returns snapshot(rejected(listOf("1", "2", "3", "4")))
+
+    clocked.undoRejection("event", request.userId)
+
+    listOf(gone, soon, joined).forEach {
+      verify(exactly = 0) { transaction.update(it, any<String>(), any()) }
+    }
+    verify { transaction.update(later, "volunteerIds", any()) }
+  }
+
+  @Test
+  fun undoRejection_ofANonRejectedRequest_reportsConflictWithoutWriting() = runTest {
+    for (status in listOf(MembershipRequestStatus.PENDING, MembershipRequestStatus.ACCEPTED)) {
+      every { transaction.get(ref) } returns
+          snapshot(request.copy(id = request.userId, status = status))
+
+      val failure = runCatching { clocked.undoRejection("event", request.userId) }.exceptionOrNull()
+
+      assertEquals(status, (failure as MembershipRequestRepositoryException.Conflict).current)
+    }
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun undoRejection_ofAMissingOrMalformedRequest_reportsUnknownWithoutWriting() = runTest {
+    val missing = mockk<DocumentSnapshot> { every { exists() } returns false }
+    val malformed = snapshot(rejected(emptyList()))
+    every { malformed.get("status") } returns "UNDECIDED"
+    for (stored in listOf(missing, malformed)) {
+      every { transaction.get(ref) } returns stored
+
+      val failure = runCatching { clocked.undoRejection("event", request.userId) }.exceptionOrNull()
+
+      assertTrue("got $failure", failure is MembershipRequestRepositoryException.Unknown)
+    }
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun accept_ofARejectedRequest_rejoinsItsShifts() = runTest {
+    val shift = shiftStarting("1", NOW.plusSeconds(3600))
+    every { transaction.get(team) } returns teamSnapshot(exists = true)
+    // A pending request has no shift to get back: its shifts are not even read.
+    every { transaction.get(ref) } returns
+        snapshot(request.copy(id = request.userId, shiftIds = listOf("1")))
+    clocked.accept("event", request.userId)
+    verify(exactly = 0) { transaction.get(shift) }
+
+    every { transaction.get(ref) } returns snapshot(rejected(listOf("1")))
+    clocked.accept("event", request.userId)
+
+    verify { transaction.update(shift, "volunteerIds", any()) }
+  }
+
+  /** The volunteer's request, rejected, having chosen [shiftIds]. */
+  private fun rejected(shiftIds: List<String>): MembershipRequest =
+      request.copy(
+          id = request.userId,
+          status = MembershipRequestStatus.REJECTED,
+          shiftIds = shiftIds,
+      )
+
+  /**
+   * The shift [id] as the transaction reads it: starting at [startAt], or gone when it is null,
+   * with [volunteerIds].
+   */
+  private fun shiftStarting(
+      id: String,
+      startAt: Instant?,
+      volunteerIds: List<String> = emptyList(),
+  ): DocumentReference {
+    val shift = mockk<DocumentReference>()
+    every { shifts.document(id) } returns shift
+    val read = mockk<DocumentSnapshot>()
+    every { read.get("startAt") } returns startAt?.let { Timestamp(it) }
+    every { read.get("volunteerIds") } returns volunteerIds.takeIf { startAt != null }
+    every { read.reference } returns shift
+    every { transaction.get(shift) } returns read
+    return shift
   }
 
   /** Whether these fields are an APPLICATION_DECIDED of [decision], from the organizer. */
@@ -666,6 +772,7 @@ class MembershipRequestRepositoryFirestoreTest {
             { repository.apply("event", request) },
             { repository.accept("event", request.userId) },
             { repository.reject("event", request.userId) },
+            { repository.undoRejection("event", request.userId) },
             { repository.withdraw("event", request.userId) },
             { repository.updateShifts("event", request.userId, emptyList(), request.availability) },
             { repository.getMembershipRequest("event", request.userId) ?: Unit },
@@ -834,5 +941,6 @@ class MembershipRequestRepositoryFirestoreTest {
     const val ORGANIZER = "organizer"
     const val EVENT_TITLE = "Summer Festival"
     const val APPLICANT_NAME = "Alice Martin"
+    val NOW: Instant = Instant.parse("2026-07-01T10:00:00Z")
   }
 }
