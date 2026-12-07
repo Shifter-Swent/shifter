@@ -516,6 +516,46 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun send_severalRefusedAfterGivingUp_givesAllTheTextsBack() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = viewModel()
+    for (text in listOf("A", "B", "C")) {
+      viewModel.onDraftChange(text)
+      viewModel.send()
+    }
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    // Removed from the team while offline: the three are refused once back online.
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
+
+    val state = viewModel.uiState.value
+    assertEquals("A\nB\nC", state.draft)
+    assertTrue(state.sendFailed)
+    assertTrue(state.messages.isEmpty())
+  }
+
+  @Test
+  fun send_refusedWhileDraftingAnAnnouncement_addsItAsAMessage() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = managerViewModel()
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+    viewModel.onAnnouncementChange(true)
+    viewModel.onDraftChange("Gates open at 9:00")
+
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
+
+    val state = viewModel.uiState.value
+    assertEquals("Gates open at 9:00\nOn my way", state.draft)
+    // A normal message is never announced because the draft was.
+    assertFalse(state.asAnnouncement)
+    assertTrue(state.sendFailed)
+  }
+
+  @Test
   fun send_failingOtherwiseAfterGivingUp_givesTheTextBack() = runTest {
     val confirmation = CompletableDeferred<Unit>()
     chat.confirmation = confirmation
@@ -750,7 +790,7 @@ class TeamChatViewModelTest {
   }
 
   @Test
-  fun send_announcementRefusedAfterTypingAnother_keepsTheNewDraft() = runTest {
+  fun send_announcementRefusedAfterTypingAnother_addsItUnderTheNewDraft() = runTest {
     val confirmation = CompletableDeferred<Unit>()
     chat.confirmation = confirmation
     val viewModel = managerViewModel()
@@ -760,9 +800,30 @@ class TeamChatViewModelTest {
     confirmation.completeExceptionally(ChatRepositoryException.NotAllowed())
 
     val state = viewModel.uiState.value
-    assertEquals("On my way", state.draft)
+    assertEquals("On my way\nGates open at 9:00", state.draft)
     assertFalse(state.asAnnouncement)
     assertTrue(state.announcementRefused)
+  }
+
+  @Test
+  fun send_announcementAndMessageRefusedLate_showBothFailures() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = managerViewModel()
+    viewModel.announce("Gates open at 9:00")
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+    confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
+
+    // The manager was replaced while offline: both come back once online.
+    chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
+
+    val state = viewModel.uiState.value
+    assertEquals("Gates open at 9:00\nOn my way", state.draft)
+    // The normal message is never sent as an announcement with it.
+    assertFalse(state.asAnnouncement)
+    assertTrue(state.announcementRefused)
+    assertTrue(state.sendFailed)
   }
 
   @Test

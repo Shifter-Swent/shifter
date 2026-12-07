@@ -136,13 +136,14 @@ sealed interface ChatNotice {
  * What the team channel shows.
  *
  * @property draft the text being typed, not yet sent.
- * @property sendFailed whether the last message could not be sent; its text is back in [draft].
+ * @property sendFailed whether a message could not be sent since the draft last changed; its text
+ *   is back in [draft].
  * @property canAnnounce whether the user may send announcements in the channel: manages the team,
  *   or organizes the event in its general and admin channels. The backend still decides: this only
  *   shows the option.
  * @property asAnnouncement whether [draft] is to be sent as an announcement.
- * @property announcementRefused whether the last announcement was refused; its text is back in
- *   [draft], still as an announcement.
+ * @property announcementRefused whether an announcement was refused since the draft last changed;
+ *   its text is back in [draft], as an announcement when it came back to an empty draft.
  * @property teamName the name of the team, in a team's channel once its team is read; null before,
  *   when it cannot be read, and in the event's channels.
  * @property action what the user is doing with a message they long-pressed, or null.
@@ -192,7 +193,9 @@ data class TeamChatUiState(
  * twice. A message the backend refuses, at once or once back online (#860), such as from someone
  * removed from the team meanwhile, was not sent: its text goes back into the draft, as an
  * announcement if it was one, so a refused announcement is never posted as a normal message without
- * the user seeing it. An answer that comes once the screen is closed is lost with it.
+ * the user seeing it. Under a draft the user already typed, or another text given back, it is added
+ * on a new line, so none is lost, and it never makes the draft an announcement. An answer that
+ * comes once the screen is closed is lost with it.
  *
  * The messages of the people the user blocked are hidden, announcements included. A long press on
  * someone else's message opens its actions, from which the user reports it or blocks its sender. A
@@ -533,19 +536,31 @@ class TeamChatViewModel(
   }
 
   /**
-   * Gives back a [message] that was not sent, as it was, unless the user already typed another one.
+   * Gives back a [message] that was not sent: as the draft, as it was, or under the draft already
+   * there, typed by the user or given back before, on a new line. Several messages refused once
+   * back online come back together, so none is lost (#860). Added under a draft, it keeps the
+   * draft's option only if it was an announcement too, and both failures stay shown.
    *
    * @param refused whether it was an announcement the user may not make.
    */
   private fun giveBack(message: Sending, refused: Boolean) {
     _uiState.update {
-      val withDraft =
-          if (it.draft.isBlank()) {
-            it.copy(draft = message.text, asAnnouncement = message.announcement)
-          } else {
-            it
-          }
-      withDraft.copy(sendFailed = !refused, announcementRefused = refused)
+      if (it.draft.isBlank()) {
+        it.copy(
+            draft = message.text,
+            asAnnouncement = message.announcement,
+            sendFailed = !refused,
+            announcementRefused = refused,
+        )
+      } else {
+        // Not trimmed, so the cursor of a user still typing stays where it was.
+        it.copy(
+            draft = it.draft + "\n" + message.text,
+            asAnnouncement = it.asAnnouncement && message.announcement,
+            sendFailed = it.sendFailed || !refused,
+            announcementRefused = it.announcementRefused || refused,
+        )
+      }
     }
     // In a team's channel, the manager may have been replaced meanwhile: without the right any
     // more, the option goes, so the same announcement is not refused again and again.
