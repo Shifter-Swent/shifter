@@ -1270,8 +1270,8 @@ service cloud.firestore {
         // The organizer's assignments (#753), as the app checks them: nobody listed twice, and
         // when someone is added, never more than the mission needs (and, for anyone, never on a
         // completed mission, see addsNobodyOnceCompleted). Taking someone off, or reordering,
-        // passes even above the need, so such a mission can still be emptied and a volunteer
-        // moved to another team.
+        // passes even above the need, as long as nobody is left listed twice, so such a mission
+        // can still be emptied and a volunteer moved to another team.
         function organizerAssignees(previous) {
           let next = request.resource.data.get('assigneeIds', []);
           return next is list
