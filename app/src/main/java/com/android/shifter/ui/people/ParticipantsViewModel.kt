@@ -145,7 +145,14 @@ class ParticipantsViewModel(
             .retryWhen { cause, _ ->
               val retry = _uiState.value.hasLoaded && cause.isLostConnection()
               if (retry) {
-                showError(ParticipantsError.OFFLINE)
+                // A move failure stays shown, as show() keeps it.
+                _uiState.update {
+                  it.copy(
+                      error =
+                          it.error.takeIf { error -> error == ParticipantsError.MOVE_FAILED }
+                              ?: ParticipantsError.OFFLINE
+                  )
+                }
                 delay(RETRY_DELAY_MILLIS)
               }
               retry
