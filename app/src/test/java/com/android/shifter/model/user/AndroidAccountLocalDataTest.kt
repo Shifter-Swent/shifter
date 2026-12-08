@@ -1,0 +1,94 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+package com.swent.shifter.model.user
+
+import android.content.Context
+import androidx.core.content.edit
+import androidx.test.core.app.ApplicationProvider
+import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.FakeReadMarkerRepository
+import java.io.File
+import java.time.Instant
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** What the phone keeps of one account goes, and nothing of any other account does. */
+@RunWith(RobolectricTestRunner::class)
+class AndroidAccountLocalDataTest {
+
+  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val readMarkers = FakeReadMarkerRepository()
+  private val localData = AndroidAccountLocalData(context, readMarkers) { _, cleanup -> cleanup() }
+
+  @Test
+  fun deletion_isRememberedUntilItIsEnded() {
+    assertTrue(localData.pendingDeletions().isEmpty())
+
+    assertTrue(localData.startDeletion(UID))
+    // Read through another instance, as the next launch does: only what was written counts.
+    assertEquals(setOf(UID), fresh().pendingDeletions())
+
+    assertTrue(localData.endDeletion(UID))
+    assertTrue(fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun deletion_ofOneAccount_neverDiscardsAnother() {
+    localData.startDeletion(UID)
+    localData.startDeletion(OTHER)
+
+    assertEquals(setOf(UID, OTHER), fresh().pendingDeletions())
+
+    localData.endDeletion(UID)
+
+    assertEquals("the other account still owes it", setOf(OTHER), fresh().pendingDeletions())
+  }
+
+  @Test
+  fun clear_removesTheNotificationFilesAndMarkersOfThatAccountAlone() = runTest {
+    val channel = ChatChannelId.General("event-1")
+    readMarkers.markRead(UID, channel, NOON)
+    readMarkers.markRead(OTHER, channel, NOON)
+    NOTIFICATION_FILES.forEach { file ->
+      prefs(file, UID).edit(commit = true) { putString("k", "v") }
+      prefs(file, OTHER).edit(commit = true) { putString("k", "v") }
+    }
+
+    localData.clear(UID)
+
+    assertNull(readMarkers.lastRead(UID, channel).first())
+    assertEquals(NOON, readMarkers.lastRead(OTHER, channel).first())
+    NOTIFICATION_FILES.forEach { file ->
+      // The file itself, not what it reads as: an unreadable one reads as empty.
+      assertFalse(file, prefsFile(file, UID).exists())
+      assertEquals(file, "v", prefs(file, OTHER).getString("k", null))
+    }
+
+    // Again, as an interrupted cleanup is run again: there is nothing left and it still succeeds.
+    localData.clear(UID)
+  }
+
+  /** A store over the same files, as a later launch builds. */
+  private fun fresh() = AndroidAccountLocalData(context, readMarkers) { _, cleanup -> cleanup() }
+
+  private fun prefs(file: String, uid: String) =
+      context.getSharedPreferences("${file}_$uid", Context.MODE_PRIVATE)
+
+  private fun prefsFile(file: String, uid: String) =
+      File(context.dataDir, "shared_prefs/${file}_$uid.xml")
+
+  private companion object {
+    /** The files `DeviceNotificationStores` keeps per account, which the cleanup deletes. */
+    val NOTIFICATION_FILES = listOf("notification_shown_items", "notification_seen")
+
+    const val UID = "uid-1"
+    const val OTHER = "uid-2"
+    val NOON: Instant = Instant.parse("2026-01-01T12:00:00Z")
+  }
+}

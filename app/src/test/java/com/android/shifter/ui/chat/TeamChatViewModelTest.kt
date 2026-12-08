@@ -1339,6 +1339,8 @@ class TeamChatViewModelTest {
       if (markFails) throw IOException("Not written")
       markers.markRead(userId, channel, upTo)
     }
+
+    override suspend fun forget(userId: String) = markers.forget(userId)
   }
 
   private companion object {

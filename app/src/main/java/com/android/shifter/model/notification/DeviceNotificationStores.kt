@@ -73,6 +73,17 @@ private const val SHOWN_ITEMS_FILE = "notification_shown_items"
 private const val SEEN_FILE = "notification_seen"
 
 /**
+ * Deletes the notification files of [userId], and of nobody else, when their account is gone, and
+ * answers whether the phone holds nothing of them any more: it answers true once neither a file nor
+ * its backup is left, which an empty map would not prove, as a file it cannot read reads as empty
+ * too. Mapped before it is reduced, so a file the phone refuses does not stop the other going.
+ */
+internal fun deleteNotificationFiles(context: Context, userId: String): Boolean =
+    listOf(SHOWN_ITEMS_FILE, SEEN_FILE)
+        .map { context.deleteSharedPreferences("${it}_$userId") }
+        .all { it }
+
+/**
  * The preferences [file] of [userId]: each user has their own, so accounts never mix. A Firebase
  * uid holds letters and digits only, so it is safe in a file name.
  */

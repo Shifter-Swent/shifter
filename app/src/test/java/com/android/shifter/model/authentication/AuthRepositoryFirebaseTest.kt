@@ -386,7 +386,7 @@ class AuthRepositoryFirebaseTest {
   }
 
   @Test
-  fun deleteAccount_returnsFirebaseFailure() = runBlocking {
+  fun deleteAccount_whenTheAuthenticationIsTooOld_wrapsTheFailure() = runBlocking {
     val user = signedInUser()
     val failure =
         FirebaseAuthRecentLoginRequiredException(
@@ -398,7 +398,8 @@ class AuthRepositoryFirebaseTest {
 
     val result = repository.deleteAccount(AUTH_USER.uid)
 
-    assertEquals(failure, result.exceptionOrNull())
+    assertTrue(result.exceptionOrNull() is RecentLoginRequiredException)
+    assertEquals(failure, result.exceptionOrNull()?.cause)
   }
 
   @Test

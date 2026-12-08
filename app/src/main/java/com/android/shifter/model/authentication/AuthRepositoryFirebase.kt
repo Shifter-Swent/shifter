@@ -9,6 +9,7 @@ import androidx.credentials.Credential
 import androidx.credentials.CustomCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -121,6 +122,8 @@ class AuthRepositoryFirebase(
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
+    } catch (e: FirebaseAuthRecentLoginRequiredException) {
+      Result.failure(RecentLoginRequiredException(e))
     } catch (e: Exception) {
       Result.failure(e)
     }
