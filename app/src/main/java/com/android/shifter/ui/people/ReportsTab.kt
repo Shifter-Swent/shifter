@@ -85,32 +85,39 @@ fun ReportsTab(
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
 ) {
+  // The reports shown stay while they are read again or could not be, so they can still be handled.
   when {
-    state.loadFailed ->
-        LoadErrorRow(
-            message = stringResource(R.string.reports_load_failed),
-            retryLabel = stringResource(R.string.reports_retry),
-            onRetry = onRetry,
-            messageTag = ReportsTabTestTags.LOAD_FAILED,
-            retryTag = ReportsTabTestTags.RETRY,
-            modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-    state.isLoading ->
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.testTag(ReportsTabTestTags.LOADING))
-        }
-    state.messages.isEmpty() -> NoReports(eventTitle, modifier)
-    else ->
+    state.messages.isNotEmpty() ->
         LazyColumn(
             modifier = modifier.fillMaxSize().testTag(ReportsTabTestTags.LIST),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+          if (state.loadFailed) item { LoadFailed(onRetry) }
           items(state.messages, key = { it.messageId }) { message ->
             ReportCard(message, onDismiss, zone, now)
           }
         }
+    state.loadFailed -> LoadFailed(onRetry, modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    state.isLoading ->
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator(Modifier.testTag(ReportsTabTestTags.LOADING))
+        }
+    else -> NoReports(eventTitle, modifier)
   }
+}
+
+/** Why the reports could not be read, with Retry. */
+@Composable
+private fun LoadFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+  LoadErrorRow(
+      message = stringResource(R.string.reports_load_failed),
+      retryLabel = stringResource(R.string.reports_retry),
+      onRetry = onRetry,
+      messageTag = ReportsTabTestTags.LOAD_FAILED,
+      retryTag = ReportsTabTestTags.RETRY,
+      modifier = modifier,
+  )
 }
 
 /** Figma "No reports": a check mark, and what shows up here. */

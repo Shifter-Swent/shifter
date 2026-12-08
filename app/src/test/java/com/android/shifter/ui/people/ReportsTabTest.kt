@@ -101,6 +101,37 @@ class ReportsTabTest {
   }
 
   @Test
+  fun loadFailed_withReportsShown_keepsThemUnderTheError() {
+    setTab(
+        ReportsUiState(
+            messages = listOf(reported(IN_BAR, entry("r1", "Sam Dupont"))),
+            isLoading = false,
+            loadFailed = true,
+        )
+    )
+
+    tag(ReportsTabTestTags.LOAD_FAILED).assertIsDisplayed()
+    tag(ReportsTabTestTags.dismiss(IN_BAR.messageId)).performClick()
+    tag(ReportsTabTestTags.RETRY).performClick()
+
+    assertEquals(listOf(IN_BAR), dismissed)
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun loading_withReportsShown_keepsThemWithoutTheSpinner() {
+    setTab(
+        ReportsUiState(
+            messages = listOf(reported(IN_BAR, entry("r1", "Sam Dupont"))),
+            isLoading = true,
+        )
+    )
+
+    tag(ReportsTabTestTags.card(IN_BAR.messageId)).assertIsDisplayed()
+    tag(ReportsTabTestTags.LOADING).assertDoesNotExist()
+  }
+
+  @Test
   fun noReports_saysWhatShowsUpHere() {
     setTab(ReportsUiState(isLoading = false))
 
