@@ -23,69 +23,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Where the scrollbar's thumb sits for a viewport of 300 px, and what the modifier draws, read from
- * the pixels of a 100dp box on a white background.
- */
+/** What the scrollbar draws, read from the pixels of a 100dp box on a white background. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VerticalScrollbarTest {
   @get:Rule val compose = createComposeRule()
-
-  private val viewport = 300f
-  private val minHeight = 24f
-
-  private fun thumb(value: Int, max: Int) = scrollbarThumb(viewport, value, max, minHeight)
-
-  @Test
-  fun everythingFits_drawsNoThumb() {
-    assertNull(thumb(value = 0, max = 0))
-  }
-
-  @Test
-  fun emptyViewport_drawsNoThumb() {
-    assertNull(scrollbarThumb(0f, scrollValue = 0, maxScroll = 100, minHeight = minHeight))
-  }
-
-  @Test
-  fun thumb_isAsMuchOfTheTrackAsTheViewportIsOfTheContent() {
-    // 300 px shown out of 600: half the track.
-    assertEquals(ScrollbarThumb(top = 0f, height = 150f), thumb(value = 0, max = 300))
-  }
-
-  @Test
-  fun thumb_followsTheScrollFromTopToBottom() {
-    assertEquals(75f, thumb(value = 150, max = 300)!!.top)
-    assertEquals(150f, thumb(value = 300, max = 300)!!.top)
-  }
-
-  @Test
-  fun longContent_keepsTheThumbBigEnoughToSee() {
-    // 300 px out of 30 300 would be a 3 px thumb.
-    val atEnd = thumb(value = 30_000, max = 30_000)!!
-    assertEquals(minHeight, atEnd.height)
-    assertEquals(viewport - minHeight, atEnd.top)
-  }
-
-  @Test
-  fun scrollPastTheEnd_keepsTheThumbInTheTrack() {
-    assertEquals(150f, thumb(value = 400, max = 300)!!.top)
-    assertEquals(0f, thumb(value = -10, max = 300)!!.top)
-  }
-
-  @Test
-  fun viewportShorterThanTheMinimum_fillsItWithTheThumb() {
-    assertEquals(
-        ScrollbarThumb(top = 0f, height = 10f),
-        scrollbarThumb(10f, scrollValue = 50, maxScroll = 100, minHeight = minHeight),
-    )
-  }
 
   /**
    * A 100dp box scrolling [content] high, with the bar drawn in [THUMB] and [inset] left out at the
@@ -157,6 +104,45 @@ class VerticalScrollbarTest {
 
     assertEquals(Color.White, pixels.at(END_COLUMN, 5.dp))
     assertEquals(THUMB, pixels.at(END_COLUMN, 20.dp))
+  }
+
+  @Test
+  fun atTheMiddle_drawsTheThumbHalfwayDown() {
+    // 100dp out of 200, scrolled by 50dp: the 50dp thumb runs from 25dp to 75dp.
+    val pixels =
+        draw(content = 200.dp, scroll = ScrollState(with(compose.density) { 50.dp.roundToPx() }))
+
+    assertEquals(Color.White, pixels.at(END_COLUMN, 20.dp))
+    assertEquals(THUMB, pixels.at(END_COLUMN, 50.dp))
+    assertEquals(Color.White, pixels.at(END_COLUMN, 80.dp))
+  }
+
+  @Test
+  fun longContent_keepsTheThumbBigEnoughToSee() {
+    // 100dp out of 10 000 would be a 1dp thumb: it stays 24dp high.
+    val pixels = draw(content = 10_000.dp)
+
+    assertEquals(THUMB, pixels.at(END_COLUMN, 20.dp))
+    assertEquals(Color.White, pixels.at(END_COLUMN, 30.dp))
+  }
+
+  @Test
+  fun viewportShorterThanTheMinimum_fillsItWithTheThumb() {
+    // Insets of 45dp leave a 10dp track, from 45dp to 55dp, shorter than the 24dp minimum.
+    val pixels = draw(content = 200.dp, inset = 45.dp)
+
+    assertEquals(Color.White, pixels.at(END_COLUMN, 40.dp))
+    assertEquals(THUMB, pixels.at(END_COLUMN, 50.dp))
+    assertEquals(Color.White, pixels.at(END_COLUMN, 60.dp))
+  }
+
+  @Test
+  fun insetsOverlapping_drawNoBar() {
+    // Insets of 60dp at the top and at the bottom of a 100dp box leave no track.
+    val pixels = draw(content = 200.dp, inset = 60.dp)
+
+    assertEquals(Color.White, pixels.at(END_COLUMN, 0.dp))
+    assertEquals(Color.White, pixels.at(END_COLUMN, 50.dp))
   }
 
   private companion object {

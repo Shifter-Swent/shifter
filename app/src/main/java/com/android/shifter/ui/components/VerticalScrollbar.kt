@@ -22,15 +22,16 @@ private val SCROLLBAR_END_PADDING = 2.dp
  * @property top the offset of the thumb's top edge.
  * @property height the thumb's height.
  */
-internal data class ScrollbarThumb(val top: Float, val height: Float)
+private data class ScrollbarThumb(val top: Float, val height: Float)
 
 /**
  * The thumb of a viewport [viewportHeight] high scrolled to [scrollValue] out of [maxScroll], or
  * null when everything fits and there is nothing to scroll. The thumb is as much of the track as
  * the viewport is of the content, never under [minHeight] unless the viewport itself is shorter,
- * and moves from the top to the bottom of the track as the content scrolls.
+ * and moves from the top to the bottom of the track as the content scrolls. [scrollValue] is taken
+ * in `0..maxScroll`, which [ScrollState] guarantees.
  */
-internal fun scrollbarThumb(
+private fun scrollbarThumb(
     viewportHeight: Float,
     scrollValue: Int,
     maxScroll: Int,
@@ -42,7 +43,7 @@ internal fun scrollbarThumb(
       (viewportHeight * viewportHeight / contentHeight)
           .coerceAtLeast(minHeight)
           .coerceAtMost(viewportHeight)
-  val progress = scrollValue.coerceIn(0, maxScroll).toFloat() / maxScroll
+  val progress = scrollValue.toFloat() / maxScroll
   return ScrollbarThumb(top = progress * (viewportHeight - height), height = height)
 }
 
