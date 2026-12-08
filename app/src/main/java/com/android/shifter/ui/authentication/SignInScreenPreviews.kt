@@ -63,6 +63,8 @@ private object PreviewAuthRepository : AuthRepository {
 
 /** Never reached: the preview never signs in. */
 private object PreviewUserRepository : UserRepository {
+  override suspend fun hasCachedDeletionTombstone(uid: String) = false
+
   override suspend fun getUser(uid: String): User? = null
 
   override suspend fun getOrCreateUser(

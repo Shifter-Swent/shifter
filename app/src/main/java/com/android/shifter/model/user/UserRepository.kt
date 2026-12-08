@@ -173,6 +173,14 @@ interface UserRepository {
   suspend fun hasDeletionTombstone(uid: String): Boolean = getPublicProfile(uid)?.deleted == true
 
   /**
+   * Whether [uid]'s public profile is a tombstone according to what this phone already holds, with
+   * no network call and no waiting, so a slow read can never let the account in. False means *not
+   * known here*, never *not deleted*: the caller reads on before deciding, and there is no default,
+   * which would let a new implementation leave the gate open unnoticed.
+   */
+  suspend fun hasCachedDeletionTombstone(uid: String): Boolean
+
+  /**
    * Starts the deletion of [uid]'s account, who must be the signed-in user: their private profile
    * goes, their public one becomes the tombstone every screen then shows, and the administrative
    * cleanup gets its request. The three are one commit, so none of them lands without the others,

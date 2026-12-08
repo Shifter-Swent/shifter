@@ -164,6 +164,8 @@ class SettingsRouteTest {
       if (!answers) awaitCancellation()
     }
 
+    override suspend fun hasCachedDeletionTombstone(uid: String) = false
+
     override suspend fun getUser(uid: String): User? = null
 
     override suspend fun getOrCreateUser(

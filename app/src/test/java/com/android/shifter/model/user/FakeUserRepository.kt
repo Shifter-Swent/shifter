@@ -159,10 +159,13 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
     emitAll(disabledNotificationsFlow(uid))
   }
 
+  /** What this phone holds, which [failure] never touches: a cache needs no network. */
+  override suspend fun hasCachedDeletionTombstone(uid: String): Boolean = uid in deleted
+
   override suspend fun getPublicProfile(uid: String): PublicProfile? {
     failure?.let { throw it }
+    if (uid in deleted) return PublicProfile(uid, DELETED_NAME, deleted = true)
     return users[uid]?.let { PublicProfile(it.uid, it.displayName) }
-        ?: PublicProfile(uid, DELETED_NAME, deleted = true).takeIf { uid in deleted }
   }
 
   override suspend fun deleteAccountData(uid: String) {
