@@ -157,10 +157,11 @@ service cloud.firestore {
       }
 
       // blockedUsers/{blockedId}: the people the user blocked (#692), keyed by their uid, so a rule
-      // can tell in one read whether someone is blocked. Only the owner reads and writes the list:
-      // the person blocked is never told. Nobody blocks themself. Blocking someone again only
-      // renews the date, and unblocking someone who is not blocked deletes nothing, so both can be
-      // repeated, as a write queued offline may be.
+      // can tell in one read whether someone is blocked. Only the owner reads and writes the list,
+      // so no screen tells the person blocked, who can nonetheless infer a block from what the
+      // rules then refuse them (see liveLocations). Nobody blocks themself. Blocking someone again
+      // only renews the date, and unblocking someone who is not blocked deletes nothing, so both
+      // can be repeated, as a write queued offline may be.
       match /blockedUsers/{blockedId} {
         allow read, delete: if isOwner();
         allow create, update: if isOwner()
@@ -626,34 +627,54 @@ service cloud.firestore {
               && data.position.longitude <= 180;
           }
 
-          // Who sees the team's positions: its members, who see their teammates (#890), its
-          // manager and the event's organizer. Checked on the team as it is now, so a volunteer
-          // taken out of it stops reading at once. A manager who is replaced goes back among the
-          // members, so they keep reading. The same people as canUseTeamChannel, kept apart so
-          // the map and the chat can change on their own.
-          function mayReadTheTeam() {
+          // Whether the volunteer whose position this is blocked the person reading it. Blocking
+          // someone is how a volunteer gets away from them, so a map of the team must not hand
+          // that person their every move. exists() ignores the read rule of blockedUsers, so the
+          // list can stay its owner's alone to read; the refusal below is nevertheless a block
+          // told apart from a position never shared, which answers with an absent document, so a
+          // blocked teammate reading Firestore directly can infer the block. No screen shows it to
+          // them; see docs/firestore-schema.md.
+          function blockedTheReader() {
+            let reader = request.auth.uid;
+            return exists(/databases/$(database)/documents/users/$(uid)/blockedUsers/$(reader));
+          }
+
+          // Who reads this one position: the team's manager and the event's organizer, who read
+          // every position of the team; its members, who see their teammates unless the teammate
+          // blocked them; and the managers of the event's other teams, for the manager's own
+          // position only, while they take part in the event, as for the admin channel. Checked on
+          // the team as it is now, so a volunteer taken out of it stops reading at once, a
+          // replaced manager's position is no longer theirs to read, and a manager who is replaced
+          // goes back among the members. No longer the same people as canUseTeamChannel, which the
+          // chat keeps to itself.
+          //
+          // A block never hides a manager's own position, from their team or from those other
+          // managers; hiding it is left to #888 and #889.
+          //
+          // One team() serves every branch, which leaves two of the ten document accesses a get()
+          // may make spare: the event twice (duringEvent and isOrganizer), the team, the block,
+          // and the participants and the managers index, each an exists() and a get().
+          function mayReadThePosition() {
             let current = team();
-            return request.auth.uid in current.get('memberIds', [])
-              || current.get('managerId', null) == request.auth.uid
-              || isOrganizer(eventId);
+            let reader = request.auth.uid;
+            let itsManager = current.get('managerId', null);
+            return itsManager == reader
+              || isOrganizer(eventId)
+              || (reader in current.get('memberIds', [])
+                  && (itsManager == uid || !blockedTheReader()))
+              || (itsManager == uid && isParticipant(eventId) && managesATeam(eventId));
+          }
+
+          // Who queries the whole collection: the team's manager and the event's organizer only,
+          // for the reason the allow list below gives.
+          function mayListTheTeam() {
+            return team().get('managerId', null) == request.auth.uid || isOrganizer(eventId);
           }
 
           // Whether uid is in the team, as one of its volunteers or as its manager, who is never
           // one of its members.
           function isInTheTeam() {
             return uid in team().get('memberIds', []) || team().get('managerId', null) == uid;
-          }
-
-          // The manager's position is also read by the managers of the event's other teams (#883),
-          // as the team's members already read it with the rest of the team: a manager is someone
-          // the managers index lists, while they take part in the event, as for the admin channel.
-          // Only with get, one document at a time, so they read no volunteer of another team.
-          // Checked on the team as it is now, so a replaced manager's position is no longer theirs
-          // to read.
-          function readsTheManager() {
-            return team().get('managerId', null) == uid
-              && isParticipant(eventId)
-              && managesATeam(eventId);
           }
 
           // Positions are shared on the event day, so both publishing and reading are bounded by
@@ -689,17 +710,18 @@ service cloud.firestore {
               || request.resource.data.measuredAt >= resource.data.measuredAt;
           }
 
-          // Its owner reads it back, even once out of the team; the other positions of the team
-          // need mayReadTheTeam(), and readsTheManager() opens the manager's to the other managers.
+          // Its owner reads it back, even once out of the team; every other reader goes through
+          // mayReadThePosition(), one position at a time, which is where a block is refused.
           allow get: if signedIn()
             && duringEvent()
-            && (request.auth.uid == uid || mayReadTheTeam() || readsTheManager());
+            && (request.auth.uid == uid || mayReadThePosition());
           // Listing the collection is allowed by the path alone: a condition on the documents
-          // would make the query fail whenever one of them did not satisfy it. Within the event's
-          // period a position therefore stays readable until it is deleted, even once its
-          // volunteer turns sharing off or leaves the team; see docs/firestore-schema.md for what
-          // has to delete it.
-          allow list: if signedIn() && duringEvent() && mayReadTheTeam();
+          // would make the query fail whenever one of them did not satisfy it, so it can leave no
+          // position out and no block can be asked of it, which is why only the manager and the
+          // organizer may query it. Within the event's period a position therefore stays
+          // readable to them until it is deleted, even once its volunteer turns sharing off or
+          // leaves the team; see docs/firestore-schema.md for what has to delete it.
+          allow list: if signedIn() && duringEvent() && mayListTheTeam();
           // Nor while the event is being deleted (#799), so a position sent after the deletion of
           // the team read its members does not outlive it.
           allow create, update: if signedIn()

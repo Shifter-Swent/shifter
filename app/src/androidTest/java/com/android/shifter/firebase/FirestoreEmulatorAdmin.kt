@@ -59,25 +59,21 @@ object FirestoreEmulatorAdmin {
   }
 
   /**
+   * Stores [fields] at [path] whatever `firestore.rules` say, without deleting what is there, so a
+   * listener on it sees one update and never an absent document. [createDocument] refuses a path
+   * that is taken; this replaces it.
+   */
+  suspend fun writeDocument(path: String, fields: Map<String, Any?>) =
+      commit(listOf(updateWrite(path, fields)))
+
+  /**
    * Creates the documents of [documents], keyed by path, as [createDocument] does, in a single
    * commit: one round trip however many there are, at most 500.
    */
   suspend fun createDocuments(documents: Map<String, Map<String, Any?>>) =
       commit(
           documents.map { (path, fields) ->
-            JSONObject()
-                .put(
-                    "update",
-                    JSONObject()
-                        .put("name", name(path))
-                        .put(
-                            "fields",
-                            JSONObject().apply {
-                              fields.forEach { (field, value) -> put(field, toValue(value)) }
-                            },
-                        ),
-                )
-                .put("currentDocument", JSONObject().put("exists", false))
+            updateWrite(path, fields).put("currentDocument", JSONObject().put("exists", false))
           }
       )
 
@@ -98,6 +94,21 @@ object FirestoreEmulatorAdmin {
     createDocument(path, mapOf("participantIds" to userIds))
     return path
   }
+
+  /** The write that stores [fields] at [path], which a precondition may then narrow. */
+  private fun updateWrite(path: String, fields: Map<String, Any?>): JSONObject =
+      JSONObject()
+          .put(
+              "update",
+              JSONObject()
+                  .put("name", name(path))
+                  .put(
+                      "fields",
+                      JSONObject().apply {
+                        fields.forEach { (field, value) -> put(field, toValue(value)) }
+                      },
+                  ),
+          )
 
   private suspend fun commit(writes: List<JSONObject>) {
     val body = JSONObject().put("writes", JSONArray(writes)).toString()
