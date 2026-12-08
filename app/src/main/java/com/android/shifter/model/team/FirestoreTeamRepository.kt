@@ -9,11 +9,15 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.chat.ChatMessageSchema
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
@@ -22,6 +26,7 @@ import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -42,10 +47,14 @@ import kotlinx.coroutines.tasks.await
  * A volunteer joining or leaving a team through [addMember] or [removeMember] tells its manager in
  * the same commit, sent by the signed-in user that [auth] gives, the organizer who makes the
  * change. [setManager] changes the members too, but to name a manager, not to move a volunteer.
+ *
+ * [writeTimeout] bounds [createTeam] and [updateTeam], and is injected so tests need not wait for
+ * it.
  */
 class FirestoreTeamRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
 ) : TeamRepository {
 
   /**
@@ -69,20 +78,30 @@ class FirestoreTeamRepository(
       publicCardsOf(eventId).document(teamId)
 
   /**
-   * Writes [team] under a freshly generated document id in the subcollection of its event, and
-   * indexes its manager, if it has one, and writes its public card in the same commit.
+   * Writes [team] in the subcollection of its event, under [Team.id] when it is not blank, or else
+   * under a freshly generated document id, and indexes its manager, if it has one, and writes its
+   * public card in the same commit.
+   *
+   * The id is the caller's so that a retry, e.g. after a write kept on the phone offline, rewrites
+   * the same team instead of creating a second one (#181). Do not use it to edit a team: it
+   * replaces the whole document, members and manager included, and would index the manager again
+   * without taking the previous one out. [updateTeam] and [setManager] do that.
+   *
+   * The commit waits at most [writeTimeout], [WRITE_CONFIRMATION_TIMEOUT] by default: offline, the
+   * team is then [Saved.pending], kept on the phone until the connection is back.
    *
    * [Team.createdAt] is persisted as the caller supplied it: the repository does not invent time,
    * which keeps writes deterministic and testable.
    */
-  override suspend fun createTeam(team: Team): Team {
+  override suspend fun createTeam(team: Team): Saved<Team> {
     // Firestore would also reject an empty id, but with a message that does not say which one.
     require(team.eventId.isNotEmpty()) { "A team must belong to an event" }
     require(team.managerId == null || team.managerId !in team.memberIds) {
       "The manager of a team cannot also be one of its members"
     }
     return translatingErrors {
-      val document = teamsOf(team.eventId).document()
+      val teams = teamsOf(team.eventId)
+      val document = if (team.id.isBlank()) teams.document() else teams.document(team.id)
       val persisted = team.copy(id = document.id)
       val batch =
           firestore
@@ -93,8 +112,7 @@ class FirestoreTeamRepository(
                   publicCardOf(persisted.name, persisted.description, persisted.icon),
               )
       persisted.managerId?.let { batch.indexManager(document, it) }
-      batch.commit().await()
-      persisted
+      Saved(persisted, pending = !batch.commit().confirmedWithin(writeTimeout))
     }
   }
 
@@ -180,25 +198,39 @@ class FirestoreTeamRepository(
   }
 
   /**
-   * An update of the three fields, which Firestore refuses with `NOT_FOUND` when the team is gone,
-   * in one batch with the team's public card, which the rules require with them: a team created
-   * before the cards gets its own this way. Offline, it is queued like any write.
+   * An update of the fields given, and only them, which Firestore refuses with `NOT_FOUND` when the
+   * team is gone, in one batch with the team's public card, which the rules require with them. The
+   * same fields are merged into the card, so it still equals the team after the commit, even when
+   * another organizer changed one of the others meanwhile. A team created before the cards has none
+   * to merge into, and the rules refuse a card missing a field: the organizer's screens write it
+   * first, through [ensurePublicCards].
+   *
+   * The commit waits at most [writeTimeout]: offline, the change is then [Saved.pending], kept on
+   * the phone until the connection is back.
    */
   override suspend fun updateTeam(
       eventId: String,
       teamId: String,
-      name: String,
-      description: String,
-      icon: String,
-  ) {
-    val card = publicCardOf(name, description, icon)
-    translatingErrors {
-      firestore
-          .batch()
-          .update(teamDocument(eventId, teamId), card)
-          .set(publicCardOf(eventId, teamId), card)
-          .commit()
-          .await()
+      name: String?,
+      description: String?,
+      icon: String?,
+  ): Saved<Unit> {
+    val changes =
+        listOfNotNull(
+                name?.let { TeamSchema.NAME to it },
+                description?.let { TeamSchema.DESCRIPTION to it },
+                icon?.let { TeamSchema.ICON to it },
+            )
+            .toMap()
+    if (changes.isEmpty()) return Saved(Unit)
+    return translatingErrors {
+      val commit =
+          firestore
+              .batch()
+              .update(teamDocument(eventId, teamId), changes)
+              .set(publicCardOf(eventId, teamId), changes, SetOptions.merge())
+              .commit()
+      Saved(Unit, pending = !commit.confirmedWithin(writeTimeout))
     }
   }
 

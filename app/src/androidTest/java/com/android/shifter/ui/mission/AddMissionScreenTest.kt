@@ -670,7 +670,7 @@ private fun team(option: TeamOption, eventId: String) =
 
 /** The teams of one event; the screen only reads them, and writes are not expected. */
 private class EventTeams(private val teams: List<Team>) : TeamRepository {
-  override suspend fun createTeam(team: Team): Team = throw UnsupportedOperationException()
+  override suspend fun createTeam(team: Team): Saved<Team> = throw UnsupportedOperationException()
 
   override suspend fun getTeam(eventId: String, teamId: String): Team? = teams.firstOrNull {
     it.eventId == eventId && it.id == teamId
@@ -699,9 +699,9 @@ private class EventTeams(private val teams: List<Team>) : TeamRepository {
   override suspend fun updateTeam(
       eventId: String,
       teamId: String,
-      name: String,
-      description: String,
-      icon: String,
+      name: String?,
+      description: String?,
+      icon: String?,
   ) = throw UnsupportedOperationException()
 
   override suspend fun addMember(eventId: String, teamId: String, userId: String) =

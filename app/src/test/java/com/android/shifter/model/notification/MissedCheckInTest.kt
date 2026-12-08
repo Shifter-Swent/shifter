@@ -110,16 +110,18 @@ class MissedCheckInTest {
       )
 
   private suspend fun createTeam(eventId: String, managerId: String?) =
-      teamRepository.createTeam(
-          Team(
-              eventId = eventId,
-              name = "Bar",
-              description = "",
-              icon = "bar",
-              managerId = managerId,
-              createdAt = now - Duration.ofDays(20),
+      teamRepository
+          .createTeam(
+              Team(
+                  eventId = eventId,
+                  name = "Bar",
+                  description = "",
+                  icon = "bar",
+                  managerId = managerId,
+                  createdAt = now - Duration.ofDays(20),
+              )
           )
-      )
+          .value
 
   /** The manager's request to [eventId], with [status]. */
   private fun accept(

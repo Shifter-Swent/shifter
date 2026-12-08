@@ -295,16 +295,18 @@ class EventSubcollectionRulesTest {
     val teams = FirestoreTeamRepository(db, auth)
     signIn(organizer)
     val team =
-        teams.createTeam(
-            Team(
-                eventId = eventId,
-                name = "Logistics",
-                description = "Move the equipment around the site",
-                icon = "truck",
-                memberIds = listOf(participant.uid),
-                createdAt = Instant.EPOCH,
+        teams
+            .createTeam(
+                Team(
+                    eventId = eventId,
+                    name = "Logistics",
+                    description = "Move the equipment around the site",
+                    icon = "truck",
+                    memberIds = listOf(participant.uid),
+                    createdAt = Instant.EPOCH,
+                )
             )
-        )
+            .value
     paths += "${EventSchema.COLLECTION}/$eventId/teams/${team.id}"
 
     signIn(participant)

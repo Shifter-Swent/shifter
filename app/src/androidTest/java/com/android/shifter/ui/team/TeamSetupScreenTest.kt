@@ -321,31 +321,31 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun teamListedBeforeItsFormReportsIt_keepsTheFormUntilThen() {
+  fun creatingATeamOffline_closesTheFormAndLeavesOneCardNotSyncedYet() {
     val teams = FakeTeams()
-    val answer = CompletableDeferred<Unit>()
-    teams.creationAnswer = answer
+    teams.offline = true
     open(teams)
 
     createTeam("Logistics")
 
-    // Listed as soon as it is written, while the form still waits for the backend.
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule
-          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
-          .fetchSemanticsNodes()
-          .isNotEmpty()
-    }
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertExists()
-
-    answer.complete(Unit)
-
+    // Kept on the phone, the team is done: its form goes, and its card says it waits to sync.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule
           .onAllNodesWithTag(TeamSetupScreenTestTags.ACTIVE_FORM)
           .fetchSemanticsNodes()
           .isEmpty()
     }
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertExists()
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_created_offline, "Logistics"))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_created, "Logistics"))
+        .assertDoesNotExist()
     assertEquals(1, teams.teams.size)
   }
 

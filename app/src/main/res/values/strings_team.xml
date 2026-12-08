@@ -50,6 +50,8 @@
     <string name="team_setup_edit">Edit</string>
     <string name="team_setup_actions">More options for %1$s</string>
     <string name="team_setup_created">%1$s created</string>
+    <!-- A team created offline is kept on the phone until the connection is back (#181). -->
+    <string name="team_setup_created_offline">“%1$s” saved on this phone. It will be sent once you are back online.</string>
     <!-- Deleting a team from its card (#399). -->
     <string name="team_setup_delete">Delete</string>
     <string name="team_setup_delete_title">Delete %1$s?</string>

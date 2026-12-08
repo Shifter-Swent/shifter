@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
@@ -232,7 +234,7 @@ class CreateTeamContentTest {
   /** Once the team exists the card is closed too, until the screen takes it away. */
   @Test
   fun afterCreation_nothingCanBeEdited() {
-    assertNothingCanBeEdited(setEditableCard(FILLED.copy(createdTeam = CREATED_TEAM)))
+    assertNothingCanBeEdited(setEditableCard(FILLED.copy(createdTeam = Saved(CREATED_TEAM))))
   }
 
   /** Nothing goes in through the card: no typing, and the catalogue does not even open. */

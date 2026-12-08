@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
@@ -16,15 +17,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * The teams of the event, in memory: the fakes of the unit tests live in `src/test` and are out of
- * reach here. Ids are assigned in creation order, and [failure] makes every call throw.
+ * reach here. Ids are assigned in creation order, whatever id the team comes with, so a test can
+ * name the cards; [failure] makes every call throw, and [offline] keeps the writes pending.
  *
  * A deletion waits for [deletionAnswer] when one is set, then throws [deletionFailure] if set.
  *
  * [observeTeamsByEvent] follows the fake's own writes and [fromCache], like a Firestore listener. A
- * creation is listed at once, then waits for [creationAnswer] when one is set before it returns, as
- * a write the backend has not confirmed yet. An update is listed at once too, then waits for
- * [beforeUpdate], and is taken back if it fails. A test editing [teams] directly calls
- * [teamsChanged] for the change to reach the followers.
+ * creation is listed at once. An update is listed at once too, then waits for [beforeUpdate], and
+ * is taken back if it fails. A test editing [teams] directly calls [teamsChanged] for the change to
+ * reach the followers.
  */
 internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepository {
   val teams: MutableList<Team> = initialTeams.toMutableList()
@@ -35,7 +36,6 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   val updatedNames = mutableListOf<String>()
   var deletionAnswer: CompletableDeferred<Unit>? = null
   var deletionFailure: Exception? = null
-  var creationAnswer: CompletableDeferred<Unit>? = null
   private var createdCount = 0
 
   /** Bumped by every change of [teams], so their followers read them again. */
@@ -55,13 +55,18 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     version.value++
   }
 
-  override suspend fun createTeam(team: Team): Team {
+  /**
+   * Whether the writes are kept on the phone, unconfirmed by the backend: the team is listed
+   * [Team.pending], and [createTeam] and [updateTeam] answer [Saved.pending].
+   */
+  var offline: Boolean = false
+
+  override suspend fun createTeam(team: Team): Saved<Team> {
     failure?.let { throw it }
     val created = team.copy(id = "team-${++createdCount}")
-    teams += created
+    teams += created.copy(pending = offline)
     teamsChanged()
-    creationAnswer?.await()
-    return created
+    return Saved(created, pending = offline)
   }
 
   override suspend fun getTeamsByEvent(eventId: String): List<Team> {
@@ -87,15 +92,21 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   override suspend fun updateTeam(
       eventId: String,
       teamId: String,
-      name: String,
-      description: String,
-      icon: String,
-  ) {
-    updatedNames += name
+      name: String?,
+      description: String?,
+      icon: String?,
+  ): Saved<Unit> {
     val index = teams.indexOfFirst { it.id == teamId }
     val before = teams[index]
+    updatedNames += name ?: before.name
     // Listed at once, as a write Firestore holds locally, then taken back if refused.
-    teams[index] = before.copy(name = name, description = description, icon = icon)
+    teams[index] =
+        before.copy(
+            name = name ?: before.name,
+            description = description ?: before.description,
+            icon = icon ?: before.icon,
+            pending = before.pending || offline,
+        )
     teamsChanged()
     try {
       beforeUpdate()
@@ -105,6 +116,7 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
       teamsChanged()
       throw e
     }
+    return Saved(Unit, pending = offline)
   }
 
   override suspend fun addMember(eventId: String, teamId: String, userId: String) = Unit

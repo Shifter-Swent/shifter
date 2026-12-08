@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,8 +12,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /**
  * In-memory [TeamRepository] for unit tests.
  *
- * Ids are assigned in creation order, so a test can assert on them. Setting [failure] makes every
- * call throw it, to exercise error handling.
+ * A team without an id gets one assigned in creation order, so a test can assert on it. Setting
+ * [failure] makes every call throw it, to exercise error handling, and [offline] makes the writes
+ * kept on the phone, as pending.
  *
  * [observeTeamsByEvent] follows the fake's own writes, and [failure] or [fromCache] set while it is
  * collected, like a Firestore listener. A test editing [teams] directly calls [teamsChanged] for
@@ -58,12 +60,25 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
   /** Counts creations only, so a seeded team can never take the id of a created one. */
   private var createdCount = 0
 
-  override suspend fun createTeam(team: Team): Team {
+  /**
+   * Whether [createTeam] and [updateTeam] answer their write as kept on the phone, unconfirmed by
+   * the backend, and store the team [Team.pending], so its followers see it waiting to be synced.
+   * Nothing confirms it later: a team written offline stays pending, even once this is set back.
+   */
+  var offline: Boolean = false
+
+  /**
+   * Like the real repository, a team is created under its own id when it has one, which a second
+   * creation overwrites in place, or else under an id assigned in creation order.
+   */
+  override suspend fun createTeam(team: Team): Saved<Team> {
     failure?.let { throw it }
-    val persisted = team.copy(id = "team-${++createdCount}")
-    teams += persisted
+    val persisted = team.copy(id = team.id.ifBlank { "team-${++createdCount}" }, pending = false)
+    val stored = persisted.copy(pending = offline)
+    val index = teams.indexOfFirst { it.eventId == team.eventId && it.id == persisted.id }
+    if (index < 0) teams += stored else teams[index] = stored
     teamsChanged()
-    return persisted
+    return Saved(persisted, pending = offline)
   }
 
   override suspend fun getTeam(eventId: String, teamId: String): Team? {
@@ -116,14 +131,29 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     }
   }
 
+  /** The fields each [updateTeam] was given, in order, null for one left as it is. */
+  val updates = mutableListOf<TeamFieldsUpdate>()
+
+  /** Writes nothing when no field is given, like the real repository. */
   override suspend fun updateTeam(
       eventId: String,
       teamId: String,
-      name: String,
-      description: String,
-      icon: String,
-  ) {
-    update(eventId, teamId) { it.copy(name = name, description = description, icon = icon) }
+      name: String?,
+      description: String?,
+      icon: String?,
+  ): Saved<Unit> {
+    failure?.let { throw it }
+    updates += TeamFieldsUpdate(teamId, name, description, icon)
+    if (name == null && description == null && icon == null) return Saved(Unit)
+    update(eventId, teamId) {
+      it.copy(
+          name = name ?: it.name,
+          description = description ?: it.description,
+          icon = icon ?: it.icon,
+          pending = it.pending || offline,
+      )
+    }
+    return Saved(Unit, pending = offline)
   }
 
   override suspend fun removeMember(eventId: String, teamId: String, userId: String) {
@@ -169,3 +199,11 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     teamsChanged()
   }
 }
+
+/** The fields an [FakeTeamRepository.updateTeam] call was given, null for one left as it is. */
+data class TeamFieldsUpdate(
+    val teamId: String,
+    val name: String?,
+    val description: String?,
+    val icon: String?,
+)

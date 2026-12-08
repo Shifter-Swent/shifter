@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -188,13 +189,16 @@ class TeamSetupViewModel(
   }
 
   /**
-   * Takes in the [team] a [CreateTeamViewModel] has just persisted, then loads the list again.
+   * Takes in the team a [CreateTeamViewModel] has just persisted, [created], then loads the list
+   * again.
    *
    * It joins the list right away rather than only once that load answers, so the organizer can move
-   * on at once and a load that then fails still leaves it listed. A team of another event, or one
-   * already listed, only triggers the load.
+   * on at once and a load that then fails still leaves it listed, [Team.pending] when it is kept on
+   * this phone until the connection is back. A team of another event, or one already listed, only
+   * triggers the load.
    */
-  fun onTeamCreated(team: Team) {
+  fun onTeamCreated(created: Saved<Team>) {
+    val team = created.value.copy(pending = created.pending)
     if (team.eventId == eventId && _uiState.value.teams.none { it.id == team.id }) {
       _uiState.update { it.copy(teams = it.teams + team) }
     }
