@@ -159,8 +159,9 @@ class MembershipRequestVM(
 
   /** Shows [requests] with the names of their applicants, read for those not read yet. */
   private suspend fun show(requests: List<MembershipRequest>, hasEnded: Boolean) {
-    val teamNames = _uiState.value.teams.associate { it.id to it.name }
     names += userRepository.displayNames(requests.map { it.userId }.filter { it !in names })
+    // Read once the names are, so teams followed meanwhile still name the requests.
+    val teamNames = _uiState.value.teams.associate { it.id to it.name }
     val items = requests.map { request ->
       val chosen = request.shiftIds.distinct()
       MembershipRequestItemUIState(
