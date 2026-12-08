@@ -219,6 +219,17 @@ class TeamChatContentTest {
   }
 
   @Test
+  fun nextMinute_startsAGroupWithItsOwnTime() {
+    val later = FROM_ALICE.copy(id = "5", sentAt = AT.plusSeconds(60))
+    setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE, later)))
+
+    tag(TeamChatTestTags.message(FROM_ALICE.id)).assert(hasText("09:30", substring = true))
+    tag(TeamChatTestTags.message(later.id))
+        .assert(hasText("Alice", substring = true))
+        .assert(hasText("09:31", substring = true))
+  }
+
+  @Test
   fun sameName_fromAnotherMember_startsAGroup() {
     val other = FROM_ALICE.copy(id = "5", senderId = "alice2")
     setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE, other)))

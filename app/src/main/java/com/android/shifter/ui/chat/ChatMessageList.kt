@@ -48,6 +48,7 @@ import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
 /** A row of the list of messages. */
@@ -66,7 +67,8 @@ internal sealed interface ChatRow {
 
   /**
    * The [message], the [first][startsGroup] and the [last][endsGroup] of a run of messages from the
-   * same sender: the first shows the name, the last the avatar, the time and the bubble's tail.
+   * same sender in the same minute: the first shows the name, the last the avatar, the time and the
+   * bubble's tail.
    */
   data class Message(
       val message: ChatMessageItem,
@@ -79,8 +81,10 @@ internal sealed interface ChatRow {
 
 /**
  * The rows of [messages]: a chip before the first message of each day in [zone], and each message
- * placed in its run of messages from the same sender that same day. A message still being sent
- * belongs to [today]. An announcement stands alone, so it is never read as part of a conversation.
+ * placed in its run of messages from the same sender in the same minute, so the time shown under a
+ * run is the time of each of its messages. A message without a time yet belongs to [today] and
+ * joins the run above it. An announcement stands alone, so it is never read as part of a
+ * conversation.
  *
  * A message is never placed on a day before the one of the message above it: one dated by the
  * device clock, behind the server's after midnight, would otherwise bring an earlier day back below
@@ -105,7 +109,8 @@ internal fun chatRows(
         !second.isAnnouncement &&
         first.isMine == second.isMine &&
         first.senderId == second.senderId &&
-        days[a] == days[b]
+        days[a] == days[b] &&
+        sameMinute(first, second, zone)
   }
 
   val rows = mutableListOf<ChatRow>()
@@ -119,6 +124,17 @@ internal fun chatRows(
         )
   }
   return rows
+}
+
+/**
+ * Whether [a] and [b] were sent in the same minute in [zone], the precision of the time shown. A
+ * message still being sent, without a time yet, is in the minute of any other.
+ */
+private fun sameMinute(a: ChatMessageItem, b: ChatMessageItem, zone: ZoneId): Boolean {
+  val first = a.sentAt ?: return true
+  val second = b.sentAt ?: return true
+  return first.atZone(zone).truncatedTo(ChronoUnit.MINUTES) ==
+      second.atZone(zone).truncatedTo(ChronoUnit.MINUTES)
 }
 
 /**
