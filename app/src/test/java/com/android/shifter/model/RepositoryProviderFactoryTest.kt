@@ -22,6 +22,7 @@ import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.InboxSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
 import io.mockk.every
 import io.mockk.just
@@ -63,7 +64,8 @@ class RepositoryProviderFactoryTest {
   private val absent = mockk<DocumentSnapshot>()
   private val empty = mockk<QuerySnapshot>()
 
-  private val provider = RepositoryProviderFactory.create(firestore, auth, mockk())
+  private val provider =
+      RepositoryProviderFactory.create(firestore, auth, mockk(), FakeAccountLocalData())
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before

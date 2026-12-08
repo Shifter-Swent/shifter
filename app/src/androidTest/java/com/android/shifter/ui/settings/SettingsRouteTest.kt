@@ -20,6 +20,7 @@ import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.PublicProfile
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
@@ -53,6 +54,7 @@ class SettingsRouteTest {
           FirestoreEmulator.firestore,
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
+          TestAccountLocalData(),
       )
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()

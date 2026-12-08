@@ -71,6 +71,7 @@ import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
@@ -142,6 +143,7 @@ class ShifterNavHostTest {
           FirestoreEmulator.firestore,
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
+          TestAccountLocalData(),
       )
 
   @Before
@@ -1352,6 +1354,7 @@ class ShifterNavHostTest {
             blockRepository = repositories.blockRepository,
             reportRepository = repositories.reportRepository,
             readMarkerRepository = repositories.readMarkerRepository,
+            accountLocalData = repositories.accountLocalData,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1596,6 +1599,7 @@ class ShifterNavHostTest {
             repositories.blockRepository,
             repositories.reportRepository,
             repositories.readMarkerRepository,
+            repositories.accountLocalData,
         )
     )
 

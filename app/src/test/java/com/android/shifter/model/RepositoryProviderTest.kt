@@ -2,6 +2,7 @@
 package com.swent.shifter.model
 
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.UserRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -35,6 +36,7 @@ class RepositoryProviderTest {
             mockk(),
             mockk(),
             mockk(),
+            FakeAccountLocalData(),
         )
 
     assertEquals(
