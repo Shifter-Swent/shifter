@@ -29,6 +29,17 @@ interface ShiftRepository {
   fun observeShifts(eventId: String): Flow<List<Shift>>
 
   /**
+   * Returns the slots of the shifts open in [eventId], sorted by start, or an empty list when none
+   * is: what a candidate sees of them when they pick the shifts they apply to (#474), their start
+   * and end, never who chose them. A single read, like [getShifts].
+   *
+   * Each slot is the public copy of a shift, written with it by [openSlot] and deleted with it by
+   * [closeSlot]. A shift opened before these copies existed has none and is left out: no copy is
+   * written for it afterwards.
+   */
+  suspend fun getShiftSlots(eventId: String): List<ShiftSlot>
+
+  /**
    * Opens [slot] in [eventId] and returns its shift: a slot opened by this call has no volunteers
    * and was created now. The slot is built by [slotOf], since only the zone tells where it ends.
    *

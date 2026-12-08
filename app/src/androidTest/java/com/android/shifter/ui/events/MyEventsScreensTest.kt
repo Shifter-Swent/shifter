@@ -234,6 +234,8 @@ class MyEventsScreensTest : TestCase() {
 
             override fun observeShifts(eventId: String) = flowOf(listOf(SHIFT))
 
+            override suspend fun getShiftSlots(eventId: String) = listOf(SHIFT.slot)
+
             override suspend fun openSlot(eventId: String, slot: ShiftSlot) = SHIFT
 
             override suspend fun closeSlot(eventId: String, shiftId: String) = Unit

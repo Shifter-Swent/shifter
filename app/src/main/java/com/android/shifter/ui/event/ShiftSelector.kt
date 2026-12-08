@@ -19,8 +19,7 @@ import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.shift.availabilityOf
 import com.swent.shifter.model.shift.formatShiftHours
 import com.swent.shifter.ui.components.days.eventDays
-import com.swent.shifter.ui.components.shifts.ShiftGrid
-import com.swent.shifter.ui.components.shifts.ShiftGridMode
+import com.swent.shifter.ui.components.shifts.ShiftPickGrid
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -74,10 +73,9 @@ internal fun ShiftSelector(
           fontSize = 14.sp,
           modifier = Modifier.testTag(JoinEventScreenTestTags.SHIFTS_HELP),
       )
-      ShiftGrid(
+      ShiftPickGrid(
           days = days,
-          shifts = shifts,
-          mode = ShiftGridMode.PICK,
+          slots = shifts,
           zone = zone,
           pickedShiftIds = shiftPicking.pickedShiftIds,
           onSlot = { onShiftPicked(it.shiftId) },

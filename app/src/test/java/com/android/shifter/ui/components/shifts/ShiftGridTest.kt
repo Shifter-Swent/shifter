@@ -51,10 +51,9 @@ class ShiftGridTest {
       mode: ShiftGridMode,
       days: List<LocalDate> = weekend,
       shifts: List<Shift> = emptyList(),
-      picked: Set<String> = emptySet(),
       period: ClosedRange<Instant>? = null,
       saving: Set<String> = emptySet(),
-  ) = showChanging(days, { mode }, { shifts }, { picked }, period, saving)
+  ) = showChanging(days, { mode }, { shifts }, { emptySet() }, period, saving)
 
   /**
    * Shows the grid reading its inputs through lambdas, so a test can change one afterwards and
@@ -189,9 +188,25 @@ class ShiftGridTest {
 
   // ---------------------------------------------------------------- Pick
 
+  /** Shows the candidate's grid, drawn from the public [slots] of the shifts (#474). */
+  private fun showPicking(slots: List<ShiftSlot>, picked: () -> Set<String> = { emptySet() }) {
+    compose.setContent {
+      ShifterTheme {
+        ShiftPickGrid(
+            days = weekend,
+            slots = slots,
+            zone = ZONE,
+            modifier = Modifier.requiredWidth(GRID_WIDTH),
+            pickedShiftIds = picked(),
+            onSlot = { tapped += it },
+        )
+      }
+    }
+  }
+
   @Test
   fun pick_anOpenSlot_reportsThePick() {
-    show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10)))
+    showPicking(listOf(slotOf(sat, 10, ZONE)))
 
     cell(sat, 10).assertIsOff()
     cell(sat, 10).performClick()
@@ -201,19 +216,19 @@ class ShiftGridTest {
 
   @Test
   fun pick_aPickedSlot_showsItsCheckAndCanBeLetGo() {
-    val shift = shiftOf(sat, 10)
-    show(ShiftGridMode.PICK, shifts = listOf(shift), picked = setOf(shift.id))
+    val slot = slotOf(sat, 10, ZONE)
+    showPicking(listOf(slot)) { setOf(slot.shiftId) }
 
     cell(sat, 10).assertIsOn()
     mark(ShiftGridTestTags.PICK_CHECK, sat, 10).assertExists()
     cell(sat, 10).performClick()
 
-    assertEquals(listOf(slotOf(sat, 10, ZONE)), tapped)
+    assertEquals(listOf(slot), tapped)
   }
 
   @Test
   fun pick_aClosedSlot_cannotBePicked() {
-    show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10)))
+    showPicking(listOf(slotOf(sat, 10, ZONE)))
 
     cell(sun, 10).assertHasNoClickAction()
     mark(ShiftGridTestTags.PICK_CHECK, sun, 10).assertDoesNotExist()
@@ -224,11 +239,31 @@ class ShiftGridTest {
 
   @Test
   fun pick_showsOnlyTheRowsFromTheFirstToTheLastOpenSlot() {
-    show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10), shiftOf(sun, 14)))
+    showPicking(listOf(slotOf(sat, 10, ZONE), slotOf(sun, 14, ZONE)))
 
     cell(sat, 8).assertDoesNotExist()
     cell(sat, 16).assertDoesNotExist()
     listOf(10, 12, 14).forEach { cell(sat, it).assertExists() }
+  }
+
+  @Test
+  fun pick_anOpenSlot_readsOutNoVolunteerCount() {
+    showPicking(listOf(slotOf(sat, 10, ZONE)))
+
+    cell(sat, 10).assert(hasContentDescription(OPEN, substring = true))
+    cell(sat, 10).assert(!hasContentDescription(VOLUNTEER, substring = true))
+    compose.onNodeWithText("0").assertDoesNotExist()
+  }
+
+  @Test
+  fun pick_ofShiftsVolunteersChose_showsNoVolunteerCount() {
+    // The grid of shifts in Pick mode hides them too: a candidate never learns who chose a slot.
+    show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10, volunteers = 3)))
+
+    cell(sat, 10).assert(hasContentDescription(OPEN, substring = true))
+    cell(sat, 10).assert(!hasContentDescription(VOLUNTEER, substring = true))
+    compose.onNodeWithText("3", useUnmergedTree = true).assertDoesNotExist()
+    mark(ShiftGridTestTags.LOCK, sat, 10).assertDoesNotExist()
   }
 
   // ---------------------------------------------------------------- View
@@ -416,16 +451,12 @@ class ShiftGridTest {
 
   @Test
   fun pickedShiftIds_whenTheyChange_theTicksFollow() {
-    val shift = shiftOf(sat, 10)
+    val slot = slotOf(sat, 10, ZONE)
     var picked by mutableStateOf(emptySet<String>())
-    showChanging(
-        mode = { ShiftGridMode.PICK },
-        shifts = { listOf(shift) },
-        picked = { picked },
-    )
+    showPicking(listOf(slot)) { picked }
     cell(sat, 10).assertIsOff()
 
-    picked = setOf(shift.id)
+    picked = setOf(slot.shiftId)
 
     cell(sat, 10).assertIsOn()
     mark(ShiftGridTestTags.PICK_CHECK, sat, 10).assertExists()
@@ -493,5 +524,6 @@ class ShiftGridTest {
     const val CLOSED = ", closed"
     const val OPEN_WITH_THREE = "open, 3 volunteers"
     const val LOCKED_WITH_THREE = "open, locked, 3 volunteers"
+    const val VOLUNTEER = "volunteer"
   }
 }

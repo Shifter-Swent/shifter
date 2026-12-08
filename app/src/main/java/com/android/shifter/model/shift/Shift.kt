@@ -42,4 +42,8 @@ data class Shift(
 
   /** Whether this shift has started at [now], so a volunteer can no longer pick it. */
   fun hasStarted(now: Instant): Boolean = !now.isBefore(startAt)
+
+  /** The slot this shift opened, which is all its public slot shows (#474). */
+  val slot: ShiftSlot
+    get() = ShiftSlot(startAt, endAt)
 }

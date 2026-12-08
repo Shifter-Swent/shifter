@@ -39,7 +39,7 @@ import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.JoinCode
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
@@ -378,7 +378,7 @@ class JoinEventScreenTest {
 
     tapSlot(FRIDAY, 18)
 
-    assertEquals(listOf(shiftAt(FRIDAY, 18).id), picked)
+    assertEquals(listOf(shiftAt(FRIDAY, 18).shiftId), picked)
   }
 
   @Test
@@ -396,7 +396,7 @@ class JoinEventScreenTest {
   @Test
   fun pickedShifts_areSummedUpAndEnableApply() {
     composeTestRule.setContent {
-      Content(uiState = shiftsState(picked = SHIFTS.map(Shift::id).toSet()))
+      Content(uiState = shiftsState(picked = SHIFTS.map(ShiftSlot::shiftId).toSet()))
     }
 
     composeTestRule
@@ -422,7 +422,7 @@ class JoinEventScreenTest {
     composeTestRule.setContent {
       Content(
           uiState =
-              shiftsState(picked = setOf(shiftAt(FRIDAY, 18).id))
+              shiftsState(picked = setOf(shiftAt(FRIDAY, 18).shiftId))
                   .copy(requestStatus = MembershipRequestStatus.PENDING)
       )
     }
@@ -537,15 +537,8 @@ class JoinEventScreenTest {
     val FRIDAY: LocalDate = LocalDate.parse("2026-06-19")
     val SATURDAY: LocalDate = FRIDAY.plusDays(1)
 
-    fun shiftAt(day: LocalDate, hour: Int): Shift {
-      val slot = slotOf(day, hour, ZONE)
-      return Shift(
-          eventId = "event-1",
-          startAt = slot.startAt,
-          endAt = slot.endAt,
-          createdAt = Instant.ofEpochSecond(500),
-      )
-    }
+    /** The public slot of the shift of [day] at [hour], as a candidate reads it (#474). */
+    fun shiftAt(day: LocalDate, hour: Int): ShiftSlot = slotOf(day, hour, ZONE)
 
     /** Friday 18–20, then Saturday 10–12 and 12–14, back to back. */
     val SHIFTS = listOf(shiftAt(FRIDAY, 18), shiftAt(SATURDAY, 10), shiftAt(SATURDAY, 12))

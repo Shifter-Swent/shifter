@@ -266,7 +266,10 @@ class EndToEndDriver(
             ids.take(index + 1).toSet()
       }
     }
-    ids.forEach { createdPaths.add(0, "events/$eventId/shifts/$it") }
+    ids.forEach {
+      createdPaths.add(0, "events/$eventId/shifts/$it")
+      createdPaths.add(0, "events/$eventId/publicShifts/$it")
+    }
     click(ShiftsScreenTestTags.DONE)
     backTo(OrganizerOverviewScreenTestTags.SCREEN)
     return ids

@@ -12,8 +12,8 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.availabilityOf
 import com.swent.shifter.ui.event.ShiftPicking
 import java.time.Instant
@@ -81,6 +81,9 @@ data class ChangeShiftsUiState(
  * those can be let go, but a shift that has started can no longer be picked, as the security rules
  * refuse it.
  *
+ * The shifts are read from their public slots (#474), as a candidate sees them, never who chose
+ * them; the picks the sheet opens with are the request's `shiftIds`.
+ *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  * @param now tells the shifts that have started; replaceable in tests.
  */
@@ -129,7 +132,7 @@ class ChangeShiftsViewModel(
     if (event.hasEnded()) {
       return ChangeShiftsUiState(eventId = eventId, error = ChangeShiftsError.EVENT_ENDED)
     }
-    val shifts = shiftRepository.getShifts(eventId)
+    val shifts = shiftRepository.getShiftSlots(eventId)
     if (shifts.isEmpty()) {
       // Offline, shifts never cached come back empty: a request that names some was not read.
       val error =
@@ -157,12 +160,12 @@ class ChangeShiftsViewModel(
     open(eventId)
   }
 
-  private fun pickingOf(shifts: List<Shift>, picked: Set<String>): ShiftPicking {
+  private fun pickingOf(shifts: List<ShiftSlot>, picked: Set<String>): ShiftPicking {
     val at = now()
-    val offered = shifts.filter { !it.hasStarted(at) || it.id in requestShiftIds }
+    val offered = shifts.filter { !it.hasStarted(at) || it.shiftId in requestShiftIds }
     return ShiftPicking(
         shifts = offered,
-        pickedShiftIds = picked.intersect(offered.map(Shift::id).toSet()),
+        pickedShiftIds = picked.intersect(offered.map(ShiftSlot::shiftId).toSet()),
         pickableFrom = at,
         eventHasShifts = shifts.isNotEmpty(),
     )
@@ -177,7 +180,7 @@ class ChangeShiftsViewModel(
     val state = _uiState.value
     if (state.event == null || state.isSaving || state.error?.isFinal == true) return
     val picking = state.shiftPicking
-    val shift = picking.shifts.find { it.id == shiftId } ?: return
+    val shift = picking.shifts.find { it.shiftId == shiftId } ?: return
     val isPicked = shiftId in picking.pickedShiftIds
     if (!isPicked && shiftId !in requestShiftIds && shift.hasStarted(now())) return
     val picked =
@@ -201,7 +204,7 @@ class ChangeShiftsViewModel(
     if (!state.canSave) return
     if (event.hasEnded()) return _uiState.update { it.copy(error = ChangeShiftsError.EVENT_ENDED) }
     val at = now()
-    if (state.shiftPicking.picked.any { it.id !in requestShiftIds && it.hasStarted(at) }) {
+    if (state.shiftPicking.picked.any { it.shiftId !in requestShiftIds && it.hasStarted(at) }) {
       return dropStartedShifts()
     }
     val userId = currentUserId()
@@ -213,7 +216,7 @@ class ChangeShiftsViewModel(
         membershipRequestRepository.updateShifts(
             eventId,
             userId,
-            picked.map(Shift::id),
+            picked.map(ShiftSlot::shiftId),
             availabilityOf(picked),
         )
         _uiState.value = ChangeShiftsUiState()
@@ -271,11 +274,11 @@ class ChangeShiftsViewModel(
   private suspend fun untickClosedShift(eventId: String, closedShiftId: String) {
     val picking = _uiState.value.shiftPicking
     val shifts =
-        attempt({ shiftRepository.getShifts(eventId) }) { e ->
+        attempt({ shiftRepository.getShiftSlots(eventId) }) { e ->
           Log.e(TAG, "Could not read the shifts of $eventId again", e)
           picking.shifts
         }
-    val open = shifts.filterNot { it.id == closedShiftId }
+    val open = shifts.filterNot { it.shiftId == closedShiftId }
     _uiState.update {
       it.copy(
           shiftPicking = pickingOf(open, picking.pickedShiftIds - closedShiftId),

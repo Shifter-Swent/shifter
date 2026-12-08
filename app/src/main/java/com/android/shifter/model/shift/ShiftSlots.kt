@@ -39,6 +39,9 @@ private val ONE_HOUR = Duration.ofHours(1)
  * One slot of a day, opened or not: what an organizer opens as a [Shift]. Built by [slotOf], it
  * always lasts 1 to 3 whole hours ([isSlotDuration]): any other stretch is refused with
  * [IllegalArgumentException].
+ *
+ * It is also what a candidate sees of an open shift (#474), read from the shift's public slot by
+ * `ShiftRepository.getShiftSlots`: its time, never who chose it.
  */
 data class ShiftSlot(val startAt: Instant, val endAt: Instant) {
   init {
@@ -50,6 +53,9 @@ data class ShiftSlot(val startAt: Instant, val endAt: Instant) {
   /** The id of the shift this slot opens, see [shiftIdOf]. */
   val shiftId: String
     get() = shiftIdOf(startAt)
+
+  /** Whether this slot has started at [now], so a volunteer can no longer pick its shift. */
+  fun hasStarted(now: Instant): Boolean = !now.isBefore(startAt)
 }
 
 /**

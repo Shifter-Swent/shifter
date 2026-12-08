@@ -142,6 +142,10 @@ private val CHIP_JOINED_CORNER = 3.dp
  * show only the rows from the first to the last open slot of the event, and no row when none is
  * open.
  *
+ * [ShiftGridMode.PICK] never tells how many volunteers chose a slot, since a candidate cannot know
+ * it (#474): a candidate's screen reads the shifts' public slots and draws them with
+ * [ShiftPickGrid].
+ *
  * @param days the days of the event, in order, as `eventDays` gives them.
  * @param shifts the open shifts of the event, with the volunteers who chose them. One whose slot is
  *   not a slot of [days] is simply not drawn.
@@ -171,9 +175,85 @@ fun ShiftGrid(
     pickedShiftIds: Set<String> = emptySet(),
     onSlot: (ShiftSlot) -> Unit = {},
 ) {
-  val openShifts = remember(shifts) { shifts.associateBy { it.id } }
-  val hours = remember(days, openShifts, mode, zone) { rowsOf(days, openShifts, mode, zone) }
-  val shiftAt = { day: LocalDate, hour: Int -> openShifts[slotOf(day, hour, zone).shiftId] }
+  val openSlots =
+      remember(shifts, mode) {
+        shifts.associate {
+          // A candidate picking a slot never learns who chose it (#474).
+          val volunteers = if (mode == ShiftGridMode.PICK) 0 else it.volunteerIds.size
+          it.id to OpenSlot(it.slot, volunteers)
+        }
+      }
+  SlotGrid(
+      days,
+      openSlots,
+      mode,
+      zone,
+      modifier,
+      period,
+      savingShiftIds,
+      pickedShiftIds,
+      onSlot,
+  )
+}
+
+/**
+ * The week grid in [ShiftGridMode.PICK] for a candidate, drawn from the public slots of the event's
+ * shifts (#474): the same grid as [ShiftGrid], showing which slots are open and which the candidate
+ * picked, never how many volunteers chose each.
+ *
+ * @param days the days of the event, in order, as `eventDays` gives them.
+ * @param slots the slots of the open shifts of the event. One that is not a slot of [days] is
+ *   simply not drawn.
+ * @param zone the zone the event's days are read in, the one `eventDays` already used.
+ * @param pickedShiftIds the ids of the shifts the candidate has picked: the caller owns them, the
+ *   grid only shows them.
+ * @param onSlot the open slot whose cell was tapped, to pick or to let go. Never called for a
+ *   closed slot.
+ */
+@Composable
+fun ShiftPickGrid(
+    days: List<LocalDate>,
+    slots: List<ShiftSlot>,
+    zone: ZoneId,
+    modifier: Modifier = Modifier,
+    pickedShiftIds: Set<String> = emptySet(),
+    onSlot: (ShiftSlot) -> Unit = {},
+) {
+  val openSlots = remember(slots) { slots.associate { it.shiftId to OpenSlot(it, volunteers = 0) } }
+  SlotGrid(
+      days,
+      openSlots,
+      ShiftGridMode.PICK,
+      zone,
+      modifier,
+      period = null,
+      savingShiftIds = emptySet(),
+      pickedShiftIds = pickedShiftIds,
+      onSlot = onSlot,
+  )
+}
+
+/**
+ * A slot open as a shift, with how many volunteers the reader may see chose it: none in
+ * [ShiftGridMode.PICK].
+ */
+private data class OpenSlot(val slot: ShiftSlot, val volunteers: Int)
+
+/** The grid of [ShiftGrid] and [ShiftPickGrid], drawing [openSlots] by the id of their shift. */
+@Composable
+private fun SlotGrid(
+    days: List<LocalDate>,
+    openSlots: Map<String, OpenSlot>,
+    mode: ShiftGridMode,
+    zone: ZoneId,
+    modifier: Modifier,
+    period: ClosedRange<Instant>?,
+    savingShiftIds: Set<String>,
+    pickedShiftIds: Set<String>,
+    onSlot: (ShiftSlot) -> Unit,
+) {
+  val hours = remember(days, openSlots, mode, zone) { rowsOf(days, openSlots, mode, zone) }
+  val shiftAt = { day: LocalDate, hour: Int -> openSlots[slotOf(day, hour, zone).shiftId] }
   // Blocks are drawn for an organizer, never for a volunteer picking one slot at a time.
   val joinsBlocks = mode != ShiftGridMode.PICK
 
@@ -184,7 +264,7 @@ fun ShiftGrid(
     Column {
       // A volunteer picks slots; the hours opened are the organizer's own tally.
       val openHours =
-          if (mode == ShiftGridMode.PICK) null else days.map { openHoursOf(it, openShifts, zone) }
+          if (mode == ShiftGridMode.PICK) null else days.map { openHoursOf(it, openSlots, zone) }
       DaysHeader(days, openHours, columnWidth, scroll)
       hours.forEachIndexed { row, hour ->
         Row(horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP)) {
@@ -201,7 +281,7 @@ fun ShiftGrid(
           ) {
             days.forEach { day ->
               val slot = slotOf(day, hour, zone)
-              val shift = openShifts[slot.shiftId]
+              val shift = openSlots[slot.shiftId]
               // Only two open cells join: a closed one, and the first and last row, close a block.
               val joins = joinsBlocks && shift != null
               SlotCell(
@@ -234,14 +314,14 @@ fun ShiftGrid(
  */
 private fun rowsOf(
     days: List<LocalDate>,
-    openShifts: Map<String, Shift>,
+    openSlots: Map<String, OpenSlot>,
     mode: ShiftGridMode,
     zone: ZoneId,
 ): List<Int> {
   if (days.isEmpty()) return emptyList()
   if (mode == ShiftGridMode.EDIT) return SLOT_START_HOURS
   val open = SLOT_START_HOURS.filter { hour ->
-    days.any { openShifts.containsKey(slotOf(it, hour, zone).shiftId) }
+    days.any { openSlots.containsKey(slotOf(it, hour, zone).shiftId) }
   }
   if (open.isEmpty()) return emptyList()
   return SLOT_START_HOURS.filter { it in open.first()..open.last() }
@@ -251,10 +331,10 @@ private fun rowsOf(
  * The whole hours [day] has open, read from each shift's start and end: on a day the clocks change
  * a slot lasts 1 h or 3 h, so a day holds 23 or 25 h rather than 24.
  */
-private fun openHoursOf(day: LocalDate, openShifts: Map<String, Shift>, zone: ZoneId): Long =
+private fun openHoursOf(day: LocalDate, openSlots: Map<String, OpenSlot>, zone: ZoneId): Long =
     SLOT_START_HOURS.sumOf { hour ->
-      openShifts[slotOf(day, hour, zone).shiftId]?.let {
-        Duration.between(it.startAt, it.endAt).toHours()
+      openSlots[slotOf(day, hour, zone).shiftId]?.let {
+        Duration.between(it.slot.startAt, it.slot.endAt).toHours()
       } ?: 0L
     }
 
@@ -365,7 +445,7 @@ private fun SlotCell(
     day: LocalDate,
     hour: Int,
     slot: ShiftSlot,
-    shift: Shift?,
+    shift: OpenSlot?,
     mode: ShiftGridMode,
     picked: Boolean,
     outside: Boolean,
@@ -376,7 +456,7 @@ private fun SlotCell(
     zone: ZoneId,
     onSlot: (ShiftSlot) -> Unit,
 ) {
-  val volunteers = shift?.volunteerIds?.size ?: 0
+  val volunteers = shift?.volunteers ?: 0
   val locked = mode == ShiftGridMode.EDIT && volunteers > 0
   val description = slotDescription(day, slot, shift, mode, picked, outside, zone)
   val action =
@@ -582,13 +662,13 @@ private fun VolunteerCount(count: Int, color: Color, modifier: Modifier = Modifi
 private fun slotDescription(
     day: LocalDate,
     slot: ShiftSlot,
-    shift: Shift?,
+    shift: OpenSlot?,
     mode: ShiftGridMode,
     picked: Boolean,
     outside: Boolean,
     zone: ZoneId,
 ): String {
-  val volunteers = shift?.volunteerIds?.size ?: 0
+  val volunteers = shift?.volunteers ?: 0
   val state =
       when {
         outside -> stringResource(R.string.shift_grid_slot_outside_event)

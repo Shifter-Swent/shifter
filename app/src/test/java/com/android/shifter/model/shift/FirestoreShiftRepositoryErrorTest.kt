@@ -15,6 +15,7 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.toFirestoreTimestamp
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -34,16 +35,21 @@ class FirestoreShiftRepositoryErrorTest {
   private val firestore = mockk<FirebaseFirestore>()
   private val shiftsByStart = mockk<Query>()
   private val shiftDocument = mockk<DocumentReference>()
+  private val slotsByStart = mockk<Query>()
 
   init {
     val events = mockk<CollectionReference>()
     val event = mockk<DocumentReference>()
     val shifts = mockk<CollectionReference>()
+    val publicSlots = mockk<CollectionReference>()
     every { firestore.collection(EventSchema.COLLECTION) } returns events
     every { events.document(EVENT_ID) } returns event
     every { event.collection(ShiftSchema.COLLECTION) } returns shifts
+    every { event.collection(PublicShiftSchema.COLLECTION) } returns publicSlots
     every { shifts.orderBy(ShiftSchema.START_AT) } returns shiftsByStart
     every { shifts.document(SLOT.shiftId) } returns shiftDocument
+    every { publicSlots.orderBy(ShiftSchema.START_AT) } returns slotsByStart
+    every { publicSlots.document(SLOT.shiftId) } returns mockk<DocumentReference>()
     // The transaction itself is the emulator tests' concern: here it always succeeds.
     every { firestore.runTransaction(any<Transaction.Function<Any?>>()) } returns
         Tasks.forResult(null)
@@ -80,6 +86,70 @@ class FirestoreShiftRepositoryErrorTest {
     val thrown = runCatching { repository.getShifts(EVENT_ID) }.exceptionOrNull()
 
     assertTrue("expected Unknown, but was: $thrown", thrown is ShiftRepositoryException.Unknown)
+  }
+
+  @Test
+  fun getShiftSlots_onFirestoreError_throwsTheDomainError() = runTest {
+    val error = FirebaseFirestoreException("denied", Code.PERMISSION_DENIED)
+    every { slotsByStart.get() } returns Tasks.forException(error)
+
+    val thrown = runCatching { repository.getShiftSlots(EVENT_ID) }.exceptionOrNull()
+
+    assertTrue(thrown is ShiftRepositoryException.PermissionDenied)
+    assertEquals(error, thrown!!.cause)
+  }
+
+  @Test
+  fun getShiftSlots_withAMalformedSlot_throwsUnknown() = runTest {
+    every { slotsByStart.get() } returns Tasks.forResult(snapshotOf(malformedShift()))
+
+    val thrown = runCatching { repository.getShiftSlots(EVENT_ID) }.exceptionOrNull()
+
+    assertTrue("expected Unknown, but was: $thrown", thrown is ShiftRepositoryException.Unknown)
+  }
+
+  @Test
+  fun getShiftSlots_withASlotNotKeyedByItsStart_throwsUnknown() = runTest {
+    val slot =
+        mockk<DocumentSnapshot>().also {
+          every { it.id } returns "shift-1"
+          every { it.get(ShiftSchema.START_AT) } returns SLOT.startAt.toFirestoreTimestamp()
+          every { it.get(ShiftSchema.END_AT) } returns SLOT.endAt.toFirestoreTimestamp()
+        }
+    every { slotsByStart.get() } returns Tasks.forResult(snapshotOf(slot))
+
+    val thrown = runCatching { repository.getShiftSlots(EVENT_ID) }.exceptionOrNull()
+
+    assertTrue("expected Unknown, but was: $thrown", thrown is ShiftRepositoryException.Unknown)
+  }
+
+  @Test
+  fun getShiftSlots_withASlotOfAnotherLength_throwsUnknown() = runTest {
+    val slot =
+        mockk<DocumentSnapshot>().also {
+          every { it.id } returns SLOT.shiftId
+          every { it.get(ShiftSchema.START_AT) } returns SLOT.startAt.toFirestoreTimestamp()
+          every { it.get(ShiftSchema.END_AT) } returns
+              SLOT.startAt.plusSeconds(1_800).toFirestoreTimestamp()
+        }
+    every { slotsByStart.get() } returns Tasks.forResult(snapshotOf(slot))
+
+    val thrown = runCatching { repository.getShiftSlots(EVENT_ID) }.exceptionOrNull()
+
+    assertTrue("expected Unknown, but was: $thrown", thrown is ShiftRepositoryException.Unknown)
+  }
+
+  @Test
+  fun getShiftSlots_mapsEachSlot() = runTest {
+    val slot =
+        mockk<DocumentSnapshot>().also {
+          every { it.id } returns SLOT.shiftId
+          every { it.get(ShiftSchema.START_AT) } returns SLOT.startAt.toFirestoreTimestamp()
+          every { it.get(ShiftSchema.END_AT) } returns SLOT.endAt.toFirestoreTimestamp()
+        }
+    every { slotsByStart.get() } returns Tasks.forResult(snapshotOf(slot))
+
+    assertEquals(listOf(SLOT), repository.getShiftSlots(EVENT_ID))
   }
 
   @Test

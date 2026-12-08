@@ -13,7 +13,10 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
+import com.swent.shifter.firebase.deleteShift
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicSlot
+import com.swent.shifter.firebase.setShift
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
@@ -122,10 +125,11 @@ class ShiftRulesTest {
   fun openAndClose_byTheOrganizer_areAllowed() = emulatorTest {
     val shift = open(slot(10))
 
-    shift.delete().await()
+    shift.deleteShift()
 
     assertFalse(shift.get(Source.SERVER).await().exists())
     // Closing again deletes nothing and succeeds, as after a lost answer.
+    shift.deleteShift()
     shift.delete().await()
   }
 
@@ -135,8 +139,8 @@ class ShiftRulesTest {
 
     for (user in listOf(volunteer, manager, stranger)) {
       signIn(user)
-      assertDenied { document(slot(12)).set(fields(slot(12))).await() }
-      assertDenied { shift.delete().await() }
+      assertDenied { document(slot(12)).setShift(fields(slot(12))) }
+      assertDenied { shift.deleteShift() }
     }
   }
 
@@ -187,7 +191,7 @@ class ShiftRulesTest {
       )
     }
 
-    assertDenied { document(slot).delete().await() }
+    assertDenied { document(slot).deleteShift() }
   }
 
   @Test
@@ -210,15 +214,15 @@ class ShiftRulesTest {
   @Test
   fun open_ofASlotOutsideTheEvent_isDenied() = emulatorTest {
     // 06–08 ends before the event starts, and 00–02 the next day starts after it ends.
-    assertDenied { document(slot(6)).set(fields(slot(6))).await() }
+    assertDenied { document(slot(6)).setShift(fields(slot(6))) }
     // 07–09 ends just as it starts, so it does not run during it: `overlaps` refuses it too.
     val touching = ShiftSlot(at(7), at(9))
-    assertDenied { document(touching).set(fields(touching)).await() }
+    assertDenied { document(touching).setShift(fields(touching)) }
     // 23–01 starts just as it ends, the same edge on the other side.
     val afterTheEnd = ShiftSlot(at(23), at(25))
-    assertDenied { document(afterTheEnd).set(fields(afterTheEnd)).await() }
+    assertDenied { document(afterTheEnd).setShift(fields(afterTheEnd)) }
     val nextDay = ShiftSlot(at(24), at(26))
-    assertDenied { document(nextDay).set(fields(nextDay)).await() }
+    assertDenied { document(nextDay).setShift(fields(nextDay)) }
   }
 
   @Test
@@ -229,7 +233,7 @@ class ShiftRulesTest {
     val endingBeforeItStarts = slot(10) to at(8)
 
     for ((slot, endAt) in listOf(fourHours, twoAndAHalf, noLength, endingBeforeItStarts)) {
-      assertDenied { document(slot).set(fields(slot) + (ShiftSchema.END_AT to endAt.ts())).await() }
+      assertDenied { document(slot).setShift(fields(slot) + (ShiftSchema.END_AT to endAt.ts())) }
     }
   }
 
@@ -242,25 +246,23 @@ class ShiftRulesTest {
 
     assertDenied {
       db.document(shiftPath(shiftIdOf(offTheMinute)))
-          .set(
+          .setShift(
               fields(slot(10)) +
                   mapOf(
                       ShiftSchema.START_AT to offTheMinute.ts(),
                       ShiftSchema.END_AT to offTheMinute.plus(TWO_HOURS).ts(),
                   )
           )
-          .await()
     }
     assertDenied {
       document(slot(10))
-          .set(
+          .setShift(
               fields(slot(10)) +
                   mapOf(
                       ShiftSchema.START_AT to withNanos,
                       ShiftSchema.END_AT to Timestamp(at(12).epochSecond, 400_000),
                   )
           )
-          .await()
     }
   }
 
@@ -269,24 +271,22 @@ class ShiftRulesTest {
     val slot = slot(10)
 
     // An id that is not the start would let the same slot exist twice.
-    assertDenied { db.document(shiftPath("shift-1")).set(fields(slot)).await() }
+    assertDenied { db.document(shiftPath("shift-1")).setShift(fields(slot)) }
     assertDenied {
-      document(slot)
-          .set(fields(slot) + (ShiftSchema.VOLUNTEER_IDS to listOf(volunteer.uid)))
-          .await()
+      document(slot).setShift(fields(slot) + (ShiftSchema.VOLUNTEER_IDS to listOf(volunteer.uid)))
     }
     assertDenied {
-      document(slot).set(fields(slot) + (ShiftSchema.CREATED_AT to EVENT_START.ts())).await()
+      document(slot).setShift(fields(slot) + (ShiftSchema.CREATED_AT to EVENT_START.ts()))
     }
-    assertDenied { document(slot).set(fields(slot) + ("teamId" to "team-bar")).await() }
+    assertDenied { document(slot).setShift(fields(slot) + ("teamId" to "team-bar")) }
     assertDenied {
-      document(slot).set(fields(slot) + (ShiftSchema.START_AT to "2036-07-18T10:00:00Z")).await()
+      document(slot).setShift(fields(slot) + (ShiftSchema.START_AT to "2036-07-18T10:00:00Z"))
     }
     assertDenied {
-      document(slot).set(fields(slot) + (ShiftSchema.END_AT to "2036-07-18T12:00:00Z")).await()
+      document(slot).setShift(fields(slot) + (ShiftSchema.END_AT to "2036-07-18T12:00:00Z"))
     }
-    assertDenied { document(slot).set(fields(slot) + (ShiftSchema.VOLUNTEER_IDS to "")).await() }
-    assertDenied { document(slot).set(fields(slot) - ShiftSchema.VOLUNTEER_IDS).await() }
+    assertDenied { document(slot).setShift(fields(slot) + (ShiftSchema.VOLUNTEER_IDS to "")) }
+    assertDenied { document(slot).setShift(fields(slot) - ShiftSchema.VOLUNTEER_IDS) }
   }
 
   @Test
@@ -299,15 +299,19 @@ class ShiftRulesTest {
             .collection(ShiftSchema.COLLECTION)
             .document(slot(10).shiftId)
 
-    assertDenied { orphan.set(fields(slot(10))).await() }
+    assertDenied { orphan.setShift(fields(slot(10))) }
   }
 
-  /** Opens [slot] as the organizer, who stays signed in, and remembers it for cleanup. */
+  /**
+   * Opens [slot] as the organizer, who stays signed in, with its public slot (#474), and remembers
+   * both for cleanup.
+   */
   private suspend fun open(slot: ShiftSlot): DocumentReference {
     signIn(organizer)
     return document(slot).also {
       paths.add(0, it.path)
-      it.set(fields(slot)).await()
+      paths.add(0, it.publicSlot().path)
+      it.setShift(fields(slot))
     }
   }
 

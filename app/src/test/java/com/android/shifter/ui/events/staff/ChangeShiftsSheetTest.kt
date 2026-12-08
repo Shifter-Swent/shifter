@@ -75,7 +75,10 @@ class ChangeShiftsSheetTest {
           eventId = EVENT.id,
           event = EVENT,
           shiftPicking =
-              ShiftPicking(listOf(friday18, saturday10), pickedShifts.map(Shift::id).toSet()),
+              ShiftPicking(
+                  listOf(friday18.slot, saturday10.slot),
+                  pickedShifts.map(Shift::id).toSet(),
+              ),
       )
 
   @Test

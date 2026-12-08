@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -60,7 +61,10 @@ class FirestoreShiftRepositoryTest {
   fun tearDown() = emulatorTest {
     // Children first, then the event: once it is gone, the rules refuse to delete them.
     step("cleanup") {
-      SLOTS.forEach { FirestoreEmulatorAdmin.deleteDocument(shiftPath(it)) }
+      SLOTS.forEach {
+        FirestoreEmulatorAdmin.deleteDocument(shiftPath(it))
+        FirestoreEmulatorAdmin.deleteDocument(publicSlotPath(it))
+      }
       FirestoreEmulatorAdmin.deleteDocument(event.path)
     }
     auth.currentUser?.takeUnless { it.isAnonymous }?.delete()?.await()
@@ -138,12 +142,43 @@ class FirestoreShiftRepositoryTest {
   }
 
   @Test
-  fun closeSlot_deletesTheShift() = emulatorTest {
+  fun openSlot_writesItsPublicSlot() = emulatorTest {
+    repository.openSlot(eventId, TEN)
+
+    assertEquals(listOf(TEN), repository.getShiftSlots(eventId))
+  }
+
+  @Test
+  fun getShiftSlots_bySomeoneElse_readsTheSlotsSortedByStart() = emulatorTest {
+    listOf(FOURTEEN, TEN).forEach { repository.openSlot(eventId, it) }
+    // Chosen by a volunteer: the slot shows its time, never who chose it.
+    writeChosenSlot(TWELVE, listOf("user-volunteer"))
+    FirestoreEmulatorAdmin.createDocument(
+        publicSlotPath(TWELVE),
+        mapOf(ShiftSchema.START_AT to TWELVE.startAt, ShiftSchema.END_AT to TWELVE.endAt),
+    )
+    signInAsSomeoneElse()
+
+    assertEquals(listOf(TEN, TWELVE, FOURTEEN), repository.getShiftSlots(eventId))
+  }
+
+  @Test
+  fun getShiftSlots_ofAShiftOpenedWithoutItsSlot_leavesItOut() = emulatorTest {
+    // Opened before the public slots existed: none is written for it.
+    writeChosenSlot(TEN, emptyList())
+
+    assertEquals(emptyList<ShiftSlot>(), repository.getShiftSlots(eventId))
+  }
+
+  @Test
+  fun closeSlot_deletesTheShiftWithItsPublicSlot() = emulatorTest {
     repository.openSlot(eventId, TEN)
 
     repository.closeSlot(eventId, TEN.shiftId)
 
     assertEquals(emptyList<Shift>(), repository.getShifts(eventId))
+    assertEquals(emptyList<ShiftSlot>(), repository.getShiftSlots(eventId))
+    assertFalse(FirestoreEmulatorAdmin.documentExists(publicSlotPath(TEN)))
   }
 
   @Test
@@ -219,6 +254,9 @@ class FirestoreShiftRepositoryTest {
 
   private fun shiftPath(slot: ShiftSlot) =
       "${EventSchema.COLLECTION}/$eventId/${ShiftSchema.COLLECTION}/${slot.shiftId}"
+
+  private fun publicSlotPath(slot: ShiftSlot) =
+      "${EventSchema.COLLECTION}/$eventId/${PublicShiftSchema.COLLECTION}/${slot.shiftId}"
 
   /** Receives emissions until one matches [predicate], the listener may skip or merge some. */
   private suspend fun ReceiveChannel<List<Shift>>.receiveUntil(
