@@ -10,6 +10,8 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import kotlinx.coroutines.tasks.await
@@ -53,13 +55,13 @@ class SubcollectionValidationRulesTest {
 
   @Test
   fun writeTeam_checksItsFields() = emulatorTest {
-    newDocument("teams").set(TEAM).await()
-    newDocument("teams").set(TEAM + ("managerId" to null) + ("volunteersNeeded" to null)).await()
+    newTeam().setTeam(TEAM)
+    newTeam().setTeam(TEAM + ("managerId" to null) + ("volunteersNeeded" to null))
 
-    assertDenied { newDocument("teams").set(TEAM + ("poles" to listOf("bar"))).await() }
-    assertDenied { newDocument("teams").set(TEAM + ("name" to 42)).await() }
-    assertDenied { newDocument("teams").set(TEAM + ("memberIds" to "user-1")).await() }
-    assertDenied { newDocument("teams").set(TEAM + ("volunteersNeeded" to 2.5)).await() }
+    assertDenied { newTeam().setTeam(TEAM + ("poles" to listOf("bar"))) }
+    assertDenied { newTeam().setTeam(TEAM + ("name" to 42)) }
+    assertDenied { newTeam().setTeam(TEAM + ("memberIds" to "user-1")) }
+    assertDenied { newTeam().setTeam(TEAM + ("volunteersNeeded" to 2.5)) }
   }
 
   @Test
@@ -71,8 +73,8 @@ class SubcollectionValidationRulesTest {
     assertDenied { legacy.update("checkInZone", mapOf("radiusMeters" to 500.0)).await() }
     legacy.update("checkInZone", FieldValue.delete()).await()
 
-    assertDenied { newDocument("teams").set(TEAM + ("checkInZone" to ZONE)).await() }
-    val team = newDocument("teams").also { it.set(TEAM).await() }
+    assertDenied { newTeam().setTeam(TEAM + ("checkInZone" to ZONE)) }
+    val team = newTeam().also { it.setTeam(TEAM) }
     assertDenied { team.update("checkInZone", ZONE).await() }
   }
 
@@ -118,6 +120,10 @@ class SubcollectionValidationRulesTest {
 
   private fun newDocument(subcollection: String): DocumentReference =
       event.collection(subcollection).document().also { paths += it.path }
+
+  /** A new team, whose public card the rules require with it (#474), remembered for cleanup. */
+  private fun newTeam(): DocumentReference =
+      newDocument("teams").also { paths += it.publicCard().path }
 
   private suspend fun assertDenied(block: suspend () -> Unit) {
     val failure = runCatching { block() }.exceptionOrNull()

@@ -13,6 +13,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -272,21 +274,19 @@ class TeamLocationCleanupTest {
    */
   private suspend fun createTeam(teamId: String, eventId: String = this.eventId) {
     val team = db.collection(EVENTS).document(eventId).collection(TEAMS).document(teamId)
-    paths += team.path
+    paths += listOf(team.path, team.publicCard().path)
     step("write team") {
-      team
-          .set(
-              Team(
-                      eventId = eventId,
-                      name = teamId,
-                      description = "The $teamId team",
-                      icon = "wine",
-                      managerId = manager.uid,
-                      createdAt = Instant.EPOCH,
-                  )
-                  .toFirestoreMap()
-          )
-          .await()
+      team.setTeam(
+          Team(
+                  eventId = eventId,
+                  name = teamId,
+                  description = "The $teamId team",
+                  icon = "wine",
+                  managerId = manager.uid,
+                  createdAt = Instant.EPOCH,
+              )
+              .toFirestoreMap()
+      )
     }
   }
 

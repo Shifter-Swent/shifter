@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -350,9 +351,9 @@ class EventDeletionRulesTest {
         step("appoint") { teams.setManager(eventId, teamId, volunteer.uid) }
         // Led by the volunteer but not indexed yet, so indexing it would be a valid change.
         val otherTeam = eventRef().collection(TEAMS).document()
-        paths += otherTeam.path
+        paths += listOf(otherTeam.path, otherTeam.publicCard().path)
         step("write other team") {
-          otherTeam.set(mapOf("name" to "Gate", "managerId" to volunteer.uid)).await()
+          otherTeam.setTeam(mapOf("name" to "Gate", "managerId" to volunteer.uid))
         }
         markAsBeingDeleted()
 

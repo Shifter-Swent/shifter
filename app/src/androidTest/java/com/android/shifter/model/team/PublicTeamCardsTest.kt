@@ -153,7 +153,9 @@ class PublicTeamCardsTest {
       assertEquals(BAR, card(teamId).get(Source.SERVER).await().data)
     }
     // Nothing is left to write, so even someone who may write no card can call it again, from a
-    // new session, as this repository reads nothing more once it succeeded.
+    // new session, as this repository reads nothing more once it succeeded: a participant, who
+    // reads the teams (#474) but writes no card.
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(stranger.uid))
     signIn(stranger)
     FirestoreTeamRepository(db, auth).ensurePublicCards(eventId)
   }

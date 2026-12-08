@@ -13,6 +13,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
@@ -691,8 +693,8 @@ class LiveLocationRulesTest {
       eventId: String,
   ) {
     val ref = teamRef(teamId, eventId)
-    paths += ref.path
-    ref.set(mapOf("managerId" to manager.uid, "memberIds" to memberIds)).await()
+    paths += listOf(ref.path, ref.publicCard().path)
+    ref.setTeam(mapOf("managerId" to manager.uid, "memberIds" to memberIds))
   }
 
   /** Shares a position for both members of [TEAM_ID], each signed in as themself. */
