@@ -212,8 +212,8 @@ class ParticipantsViewModel(
   /**
    * Writes [managerId] as the manager of the team [teamId], waiting at most
    * [MANAGER_CHANGE_TIMEOUT_MILLIS] for the backend. A failure is reported through
-   * [ParticipantsUiState.managerChangeFailure], and the list is loaded again too, so a volunteer
-   * who left or a deleted team disappears from it.
+   * [ParticipantsUiState.managerChangeFailure]. The list followed shows the change, as it shows a
+   * volunteer who left or a deleted team.
    */
   private fun changeManager(teamId: String, managerId: String?) {
     if (_uiState.value.isUpdating) return
