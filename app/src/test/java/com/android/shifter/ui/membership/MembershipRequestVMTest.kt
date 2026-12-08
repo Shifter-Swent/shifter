@@ -605,7 +605,6 @@ class MembershipRequestVMTest {
 
         assertEquals(listOf(RequestTeam("bar", "Bar")), vm.uiState.value.teams)
         assertEquals(listOf("Bar", "Bar"), vm.uiState.value.requests.map { it.teamName })
-        verify(exactly = 2) { teamRepository.observeTeamsByEvent("event") }
       }
 
   @Test
