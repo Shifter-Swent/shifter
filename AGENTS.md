@@ -110,7 +110,7 @@ Agreed by the team in #334.
 
 - Read every color from the theme: `MaterialTheme.colorScheme.x` for Material's roles, `MaterialTheme.shifterColors.x` for ours (`ui/theme/ShifterColors.kt`), so it follows the dark and light themes. Never a hard-coded `Color(0x…)` or `Color.White` in a screen.
 - A new color is added to `ShifterColors` with a value for each theme, under the name of its variable in the Figma's "Shifter colors" collection.
-- Only what never follows the theme stays a constant: the QR code (`shifter_qrDark` / `shifter_qrLight`), and what is drawn over the camera (the viewfinder, its scrim and its hint, in `ui/scan/ScanViewfinder.kt`), which keeps the dark colors.
+- Only what never follows the theme stays a constant: the QR code (`shifter_qrDark` / `shifter_qrLight`), what is drawn over the camera (the viewfinder, its scrim and its hint, in `ui/scan/ScanViewfinder.kt`), which keeps the dark colors, and the people's dots on the map (`ui/map/PersonDot.kt`), drawn in the dark theme's colors as in the Figma.
 
 ## Packages names
 
