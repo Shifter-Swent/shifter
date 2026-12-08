@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -15,6 +16,7 @@ import com.swent.shifter.model.user.UserRepository
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -37,7 +39,7 @@ class StartScreenTest {
   private var termsChangedFor: UserMode? = null
 
   private fun showStartScreen(users: UserRepository) {
-    val viewModel = StartViewModel(session, users)
+    val viewModel = StartViewModel(session, users, FakeAccountLocalData(), Dispatchers.Unconfined)
     composeTestRule.setContent {
       StartScreen(
           viewModel,

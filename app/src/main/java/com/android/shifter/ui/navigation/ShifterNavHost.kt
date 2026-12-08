@@ -122,6 +122,7 @@ import com.swent.shifter.ui.team.TeamSetupMode
 import com.swent.shifter.ui.team.TeamSetupScreen
 import com.swent.shifter.ui.team.TeamSetupViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 
 /**
@@ -277,7 +278,15 @@ private fun ShifterNavGraph(
       composable<Starting.Loading> {
         StartScreen(
             viewModel =
-                viewModel(factory = StartViewModel.factory(auth, repositories.userRepository)),
+                viewModel(
+                    factory =
+                        StartViewModel.factory(
+                            auth,
+                            repositories.userRepository,
+                            repositories.accountLocalData,
+                            Dispatchers.IO,
+                        )
+                ),
             onModeRead = { mode -> enterAppOrTarget(mode) },
             onNoProfile = { nav.enterApp(AcceptingTerms(mode = null)) },
             onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },

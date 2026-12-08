@@ -32,6 +32,7 @@ fun StartScreen(
     onModeRead: (UserMode) -> Unit,
     onNoProfile: () -> Unit = {},
     onTermsChanged: (UserMode) -> Unit,
+    onDeleting: () -> Unit = {},
 ) {
   val state by viewModel.state.collectAsState()
   LaunchedEffect(state) {
@@ -39,6 +40,7 @@ fun StartScreen(
       StartState.Reading -> Unit
       is StartState.Enter -> onModeRead(read.mode)
       StartState.NoProfile -> onNoProfile()
+      StartState.Deleting -> onDeleting()
       is StartState.AcceptTerms -> onTermsChanged(read.mode)
     }
   }
