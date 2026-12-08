@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.shift
 
+import com.swent.shifter.model.Saved
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -57,10 +58,15 @@ interface ShiftRepository {
    * Closes the slot of [shiftId] in [eventId] by deleting its shift. A slot already closed does
    * nothing, so a retry after a lost answer succeeds.
    *
+   * It waits a bounded time for the backend (#181): offline, the close is [Saved.pending], kept on
+   * the phone and sent once the connection is back, and [observeShifts] already leaves the slot
+   * out. A close the rules refuse then, because a volunteer chose the slot meanwhile, is rolled
+   * back and the slot is listed again.
+   *
    * A slot that volunteers chose stays open: it is refused with
    * [ShiftRepositoryException.PermissionDenied], as the security rules answer. A screen following
    * [observeShifts] then already shows who chose it; one that read [getShifts] reloads. Only the
    * organizer can close a slot.
    */
-  suspend fun closeSlot(eventId: String, shiftId: String)
+  suspend fun closeSlot(eventId: String, shiftId: String): Saved<Unit>
 }

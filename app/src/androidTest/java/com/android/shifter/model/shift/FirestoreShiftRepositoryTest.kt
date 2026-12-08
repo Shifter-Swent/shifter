@@ -13,6 +13,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
 import java.time.Instant
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.produceIn
@@ -182,11 +183,33 @@ class FirestoreShiftRepositoryTest {
   fun closeSlot_deletesTheShiftWithItsPublicSlot() = emulatorTest {
     repository.openSlot(eventId, TEN)
 
-    repository.closeSlot(eventId, TEN.shiftId)
+    val saved = repository.closeSlot(eventId, TEN.shiftId)
 
+    assertFalse("online, the backend confirms the close", saved.pending)
     assertEquals(emptyList<Shift>(), repository.getShifts(eventId))
     assertEquals(emptyList<ShiftSlot>(), repository.getShiftSlots(eventId))
     assertFalse(FirestoreEmulatorAdmin.documentExists(publicSlotPath(TEN)))
+  }
+
+  @Test
+  fun closeSlot_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    repository.openSlot(eventId, TEN)
+    firestore.disableNetwork().await()
+    val saved =
+        try {
+          // Waits for the bounded confirmation, then answers instead of hanging (#181). A short
+          // bound, so the test does not wait the default one.
+          step("close offline") {
+            FirestoreShiftRepository(firestore, writeTimeout = 1.seconds)
+                .closeSlot(eventId, TEN.shiftId)
+          }
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the close is kept on the phone", saved.pending)
+    step("sync") { firestore.waitForPendingWrites().await() }
+    assertFalse(FirestoreEmulatorAdmin.documentExists(shiftPath(TEN)))
   }
 
   @Test

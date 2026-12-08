@@ -200,10 +200,12 @@ interface MissionRepository {
    * Closes the mission identified by [missionId] in the event [eventId] before its end, which
    * cannot be undone.
    *
-   * Throws [MissionRepositoryException.NotFound] when the mission does not exist. Offline, it only
-   * returns once the device reconnects and the backend accepts the write. A caller may show the
-   * mission as completed while waiting, and restore its state if the write is refused. Cancelling
-   * the wait does not cancel a queued write and must not be reported as a refused completion.
+   * Throws [MissionRepositoryException.NotFound] when the backend answers that the mission does not
+   * exist. It waits a bounded time for the backend (#181): offline, the completion is
+   * [Saved.pending], kept on the phone and sent once the connection is back, and
+   * [observeMissionsByEvent] shows the mission completed and [Mission.pending] meanwhile. A
+   * completion the backend refuses then is rolled back from the phone's cache, and the listener
+   * shows the mission open again.
    */
-  suspend fun markCompleted(eventId: String, missionId: String)
+  suspend fun markCompleted(eventId: String, missionId: String): Saved<Unit>
 }

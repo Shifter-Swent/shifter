@@ -58,5 +58,6 @@
     <!-- The one-off messages of a failure -->
     <string name="shifts_error_load">The shifts could not be read.</string>
     <string name="shifts_error_save">The slot could not be saved.</string>
+    <string name="shifts_closed_offline">Slot closed on this phone. It will be sent once you are back online.</string>
     <string name="shifts_error_offline">You are offline. Open a slot once you are back online.</string>
 </resources>

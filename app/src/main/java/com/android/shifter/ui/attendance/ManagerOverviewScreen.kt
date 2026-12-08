@@ -68,6 +68,7 @@ import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.OfflineNotice
+import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
@@ -130,6 +131,9 @@ object ManagerOverviewTestTags {
   const val SNACKBAR = "managerOverviewSnackbar"
 
   fun markCompleted(missionId: String) = "managerOverviewMarkCompleted_$missionId"
+
+  /** Shown on a mission while this phone holds a change to it the backend has not confirmed. */
+  fun pendingSync(missionId: String) = "managerOverviewPendingSync_$missionId"
 
   /** The pencil of a mission card, which opens its edit form. */
   fun edit(missionId: String) = "managerOverviewEdit_$missionId"
@@ -722,6 +726,11 @@ private fun MissionCard(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.shifterColors.mutedText,
         )
+        if (mission.pending) {
+          PendingSyncLabel(
+              modifier = Modifier.testTag(ManagerOverviewTestTags.pendingSync(mission.id))
+          )
+        }
       }
       // A button of its own, so tapping it opens the form without expanding the card.
       if (onEdit != null) {

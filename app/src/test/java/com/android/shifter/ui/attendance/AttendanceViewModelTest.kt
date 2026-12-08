@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
@@ -1155,7 +1156,26 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun markCompleted_whileOffline_staysCompletedAcrossRefreshThenConfirms() = runTest {
+  fun markCompleted_offline_releasesTheButtonAndShowsTheMissionPending() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    open("manager")
+    missions.offline = true
+
+    viewModel.markCompleted(mission.id)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(
+        "the wait is bounded, so the button is released",
+        state.markingCompletedIds.isEmpty(),
+    )
+    assertTrue(state.missions.single().completed)
+    assertTrue(state.missions.single().pending)
+    assertNull("a completion kept on the phone is not a failure", state.completionFailedMissionId)
+  }
+
+  @Test
+  fun markCompleted_whileTheBackendAnswers_staysCompletedAcrossRefreshThenConfirms() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     val pending = PendingCompletion()
     viewModel = AttendanceViewModel("event-1", "manager", events, pending, teams, users, checkIns)
@@ -1184,7 +1204,7 @@ class AttendanceViewModelTest {
   }
 
   @Test
-  fun markCompleted_refusedAfterReconnection_restoresMissionAndReportsFailure() = runTest {
+  fun markCompleted_refusedByTheBackend_restoresMissionAndReportsFailure() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     val pending = PendingCompletion()
     viewModel = AttendanceViewModel("event-1", "manager", events, pending, teams, users, checkIns)
@@ -1202,15 +1222,15 @@ class AttendanceViewModelTest {
     assertTrue(viewModel.uiState.value.markingCompletedIds.isEmpty())
   }
 
-  /** A write awaiting the backend, which may accept or refuse it after reconnection. */
+  /** A write waiting for the backend's answer, which may accept or refuse it. */
   private inner class PendingCompletion : MissionRepository by missions {
     val confirmation = CompletableDeferred<Unit>()
     var calls = 0
 
-    override suspend fun markCompleted(eventId: String, missionId: String) {
+    override suspend fun markCompleted(eventId: String, missionId: String): Saved<Unit> {
       calls++
       confirmation.await()
-      missions.markCompleted(eventId, missionId)
+      return missions.markCompleted(eventId, missionId)
     }
   }
 

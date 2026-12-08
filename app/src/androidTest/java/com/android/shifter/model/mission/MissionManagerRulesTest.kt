@@ -33,6 +33,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -210,10 +211,33 @@ class MissionManagerRulesTest {
     val mission = missionByOrganizer(TEAM_ID, member.uid)
     signIn(manager)
 
-    missions.markCompleted(eventId, mission.id)
+    val saved = missions.markCompleted(eventId, mission.id)
 
+    assertFalse("online, the backend confirms the completion", saved.pending)
     assertEquals(true, mission.get(Source.SERVER).await().getBoolean("completed"))
     assertDenied { mission.update("completed", false).await() }
+  }
+
+  @Test
+  fun markCompleted_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID, member.uid)
+    signIn(manager)
+    db.disableNetwork().await()
+    val saved =
+        try {
+          // Waits for the bounded confirmation, then answers instead of hanging (#181). A short
+          // bound, so the test does not wait the default one.
+          step("complete offline") {
+            FirestoreMissionRepository(db, auth, writeTimeout = 1.seconds)
+                .markCompleted(eventId, mission.id)
+          }
+        } finally {
+          db.enableNetwork().await()
+        }
+
+    assertTrue("offline, the completion is kept on the phone", saved.pending)
+    step("sync") { db.waitForPendingWrites().await() }
+    assertEquals(true, mission.get(Source.SERVER).await().getBoolean("completed"))
   }
 
   @Test

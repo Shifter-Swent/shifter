@@ -99,6 +99,8 @@ data class ManualCheckInFailure(val reason: ManualCheckInError, val displayName:
  * @property attendanceFailed whether the check-ins of this mission could not be observed, which
  *   leaves it listed with its attendance not [known][attendanceKnown] rather than dropping it.
  * @property completed whether the mission was closed by hand before its end.
+ * @property pending whether this phone holds a change to the mission the backend has not confirmed
+ *   yet, e.g. its completion made offline (#181).
  */
 data class AttendanceMission(
     val id: String,
@@ -113,6 +115,7 @@ data class AttendanceMission(
     val attendanceKnown: Boolean = false,
     val attendanceFailed: Boolean = false,
     val completed: Boolean = false,
+    val pending: Boolean = false,
 ) {
   /** Whether the mission is completed at [now], by the same rule as a stored mission. */
   fun isCompleted(now: Instant): Boolean = isCompleted(completed, endAt, now)
@@ -419,12 +422,15 @@ class AttendanceViewModel(
           assignees = assigneeIds.map { AttendanceVolunteer(it, names[it]) },
           address = location?.address,
           completed = completed,
+          pending = pending,
       )
 
   /**
-   * Shows [missionId] as completed immediately while the repository waits for confirmation.
-   * Offline, the write stays queued and the wait continues without blocking the screen. A refusal
-   * restores the previous state and sets [AttendanceUiState.completionFailedMissionId].
+   * Shows [missionId] as completed immediately while the repository waits for confirmation, a
+   * bounded time (#181): offline, the write stays queued, the button is released and the mission
+   * shows [AttendanceMission.pending]. A refusal restores the previous state and sets
+   * [AttendanceUiState.completionFailedMissionId]; one that comes once back online is rolled back
+   * by the backend's SDK, and the listener shows the mission open again.
    */
   fun markCompleted(missionId: String) {
     if (missionId in _uiState.value.markingCompletedIds) return
@@ -439,7 +445,6 @@ class AttendanceViewModel(
     }
     viewModelScope.launch {
       try {
-        // Keep listening so even a refusal after reconnection rolls the optimistic state back.
         missionRepository.markCompleted(eventId, missionId)
         _uiState.update { state ->
           state.copy(

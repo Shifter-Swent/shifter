@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.shift
 
+import com.swent.shifter.model.Saved
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +15,8 @@ import kotlinx.coroutines.flow.update
  * In-memory [ShiftRepository] for unit tests.
  *
  * Setting [failure] makes every call throw it, and every flow of [observeShifts] end with it, to
- * exercise error handling.
+ * exercise error handling. Setting [offline] makes [closeSlot] answer its close as kept on the
+ * phone, like Firestore offline.
  *
  * It does not record the shifts volunteers choose: applying with the fake
  * `MembershipRequestRepository` leaves [Shift.volunteerIds] alone, as that link is the backend's
@@ -35,6 +37,9 @@ class FakeShiftRepository(
     get() = state.value
 
   var failure: Exception? = null
+
+  /** Whether [closeSlot] answers [Saved.pending], the close unconfirmed by the backend. */
+  var offline: Boolean = false
 
   /**
    * Stores [shift] as is, replacing the one of the same slot, to set up a test or to stand for a
@@ -74,11 +79,14 @@ class FakeShiftRepository(
   }
 
   /** Like the security rules, a slot volunteers chose is refused. */
-  override suspend fun closeSlot(eventId: String, shiftId: String) {
+  override suspend fun closeSlot(eventId: String, shiftId: String): Saved<Unit> {
     failure?.let { throw it }
-    val shift = shifts.firstOrNull { it.eventId == eventId && it.id == shiftId } ?: return
-    if (shift.volunteerIds.isNotEmpty()) throw ShiftRepositoryException.PermissionDenied()
-    state.update { it - shift }
+    val shift = shifts.firstOrNull { it.eventId == eventId && it.id == shiftId }
+    if (shift != null) {
+      if (shift.volunteerIds.isNotEmpty()) throw ShiftRepositoryException.PermissionDenied()
+      state.update { it - shift }
+    }
+    return Saved(Unit, pending = offline)
   }
 
   /** The shifts of [eventId], sorted by start, as the repository returns them. */

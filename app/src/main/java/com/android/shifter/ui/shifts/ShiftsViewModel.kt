@@ -63,6 +63,8 @@ data class KeptSlot(val startAt: Instant, val volunteers: Int)
  *   as pending; a further tap on one does nothing until it is answered.
  * @property error the last load or save that failed, until the screen has shown it.
  * @property keptSlot the last slot that could not be closed, until the screen has shown it.
+ * @property closedOffline whether the last close is kept on this phone, waiting for the backend,
+ *   e.g. offline, until the screen has said so: the slot is already gone from [shifts].
  */
 data class ShiftsUiState(
     val isLoading: Boolean = true,
@@ -74,6 +76,7 @@ data class ShiftsUiState(
     val savingShiftIds: Set<String> = emptySet(),
     val error: ShiftsError? = null,
     val keptSlot: KeptSlot? = null,
+    val closedOffline: Boolean = false,
 ) {
   /** Whether the event is known to have no slot open: only once a read has answered with none. */
   val isEmpty: Boolean
@@ -157,12 +160,15 @@ class ShiftsViewModel(
 
   /**
    * Opens [slot], or closes it when [open] is the shift it already holds, and takes it out of
-   * [ShiftsUiState.savingShiftIds] once the backend has answered, failed or been cancelled.
+   * [ShiftsUiState.savingShiftIds] once the backend has answered, failed or been cancelled, or the
+   * close is kept on this phone (#181), which [ShiftsUiState.closedOffline] then says.
    */
   private suspend fun saveSlot(slot: ShiftSlot, open: Shift?) {
     try {
       if (open == null) shiftRepository.openSlot(eventId, slot)
-      else shiftRepository.closeSlot(eventId, slot.shiftId)
+      else if (shiftRepository.closeSlot(eventId, slot.shiftId).pending) {
+        _uiState.update { it.copy(closedOffline = true) }
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: ShiftRepositoryException.PermissionDenied) {
@@ -184,9 +190,9 @@ class ShiftsViewModel(
     _uiState.update { it.copy(mode = mode) }
   }
 
-  /** Drops the error and the kept slot, once the screen has shown them. */
+  /** Drops the error, the kept slot and the offline close, once the screen has shown them. */
   fun messageShown() {
-    _uiState.update { it.copy(error = null, keptSlot = null) }
+    _uiState.update { it.copy(error = null, keptSlot = null, closedOffline = false) }
   }
 
   /** Reads when the event runs, then widens the days to it. Its failure leaves the grid alone. */

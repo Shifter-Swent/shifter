@@ -692,6 +692,14 @@ class ManagerOverviewContentTest {
   }
 
   @Test
+  fun pendingMission_saysItIsNotSyncedYet() {
+    show(loaded.copy(missions = listOf(setUp.copy(completed = true, pending = true), drinks)))
+
+    scrollTo(ManagerOverviewTestTags.pendingSync("m1")).assertTextEquals("Not synced yet")
+    compose.onNodeWithTag(ManagerOverviewTestTags.pendingSync("m2")).assertDoesNotExist()
+  }
+
+  @Test
   fun failedCompletion_showsASnackbarWhoseRetryClosesTheMissionAgain() {
     val marked = mutableListOf<String>()
     var shown = 0

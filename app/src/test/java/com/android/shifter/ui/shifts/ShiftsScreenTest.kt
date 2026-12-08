@@ -63,6 +63,7 @@ class ShiftsScreenTest {
       error: ShiftsError? = null,
       keptSlot: KeptSlot? = null,
       savingShiftIds: Set<String> = emptySet(),
+      closedOffline: Boolean = false,
   ) =
       ShiftsUiState(
           isLoading = false,
@@ -73,6 +74,7 @@ class ShiftsScreenTest {
           savingShiftIds = savingShiftIds,
           error = error,
           keptSlot = keptSlot,
+          closedOffline = closedOffline,
       )
 
   private fun shift(day: LocalDate, hour: Int, volunteers: Int = 0): Shift {
@@ -266,6 +268,14 @@ class ShiftsScreenTest {
   }
 
   @Test
+  fun closedOffline_saysTheCloseWaitsForTheConnection_thenIsShown() {
+    show(loaded(closedOffline = true))
+
+    compose.onNodeWithText(CLOSED_OFFLINE).assertIsDisplayed()
+    compose.waitUntil(SNACKBAR_MILLIS) { messagesShown == 1 }
+  }
+
+  @Test
   fun error_whenASaveFails_saysTheSlotCouldNotBeSaved() {
     show(loaded(error = ShiftsError.SAVE_FAILED))
 
@@ -362,6 +372,8 @@ class ShiftsScreenTest {
 
     const val OFFLINE = "You are offline. Open a slot once you are back online."
     const val SAVE_FAILED = "The slot could not be saved."
+    const val CLOSED_OFFLINE =
+        "Slot closed on this phone. It will be sent once you are back online."
     const val LOAD_FAILED = "The shifts could not be read."
 
     val ZONE: ZoneId = ZoneId.of("Europe/Zurich")
