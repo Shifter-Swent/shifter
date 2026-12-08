@@ -35,7 +35,7 @@ interface CheckInRepository {
    * backend sets [CheckIn.checkedInAt] and [CheckIn.checkedInBy] to the time it receives the
    * check-in and to the signed-in user, so a caller cannot record it in someone else's name.
    * [occurredAt] is kept as [CheckIn.occurredAt], so a check-in made offline keeps its time once
-   * synced; it cannot be in the future nor before the mission's check-in window opens.
+   * synced; it cannot be before the mission's check-in window opens.
    *
    * @throws CheckInRepositoryException.AlreadyCheckedIn if [userId] is already checked in to the
    *   mission; the existing check-in is left unchanged.

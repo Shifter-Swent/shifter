@@ -1283,8 +1283,9 @@ service cloud.firestore {
           // occurredAt is when the check-in happened on the device that recorded it, which stays
           // right when the write syncs later, offline (#341). Declared by the client, so it is
           // bounded from below: not before the check-in window opens, 15 minutes before the
-          // mission (CheckInRules.OPENS_BEFORE_START), with 5 minutes more for a phone whose clock
-          // runs slow. Not from above: a phone whose clock runs fast would have its check-ins
+          // mission (CheckInRules.OPENS_BEFORE_START). The app only writes it inside that window,
+          // with the very reading of its clock that was checked, so a clock that runs slow never
+          // goes below. Not from above: a phone whose clock runs fast would have its check-ins
           // refused, offline ones lost at sync, and a time after checkedInAt, when the server got
           // it, is read as checkedInAt instead (CheckInFirestoreMapper). A mission without startAt
           // has no lower bound. Optional, so the app versions already installed, which do not
@@ -1294,7 +1295,7 @@ service cloud.firestore {
             let startAt = mission().get('startAt', null);
             return !('occurredAt' in data)
               || (data.occurredAt is timestamp
-                  && (startAt == null || data.occurredAt >= startAt - duration.value(20, 'm')));
+                  && (startAt == null || data.occurredAt >= startAt - duration.value(15, 'm')));
           }
 
           // Checks the path, not the document, so a missing check-in can be read too.

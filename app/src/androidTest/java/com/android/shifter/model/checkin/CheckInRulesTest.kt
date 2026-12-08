@@ -206,8 +206,8 @@ class CheckInRulesTest {
   @Test
   fun create_withOccurredAtInTheWindow_storesIt() = emulatorTest {
     signIn(volunteer)
-    // Just after the window opened, long before the check-in reaches the server.
-    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(14)))
+    // As the window opens, long before the check-in reaches the server.
+    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(15)))
 
     checkInRef(volunteer)
         .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
@@ -230,22 +230,9 @@ class CheckInRulesTest {
   }
 
   @Test
-  fun create_withOccurredAtInTheClockMargin_isAllowed() = emulatorTest {
-    signIn(volunteer)
-    // Before the window by the server's clock, inside it by a phone whose clock runs slow.
-    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(18)))
-
-    checkInRef(volunteer)
-        .set(checkIn(volunteer, SELF, by = volunteer) + ("occurredAt" to occurredAt))
-        .await()
-
-    assertEquals(occurredAt, checkInRef(volunteer).get(Source.SERVER).await().get("occurredAt"))
-  }
-
-  @Test
   fun create_withOccurredAtBeforeTheWindow_isDenied() = emulatorTest {
     signIn(volunteer)
-    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(21)))
+    val occurredAt = Timestamp(missionStart.minus(Duration.ofMinutes(16)))
 
     assertDenied {
       checkInRef(volunteer)

@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.optionalInstant
 import com.swent.shifter.model.firestore.requireString
 import java.time.Instant
 
@@ -87,10 +88,7 @@ internal fun DocumentSnapshot.toCheckIn(): CheckIn {
       checkedInBy = requireString(ENTITY, CheckInSchema.CHECKED_IN_BY),
       pending = metadata.hasPendingWrites(),
       occurredAt =
-          when (val occurredAt = get(CheckInSchema.OCCURRED_AT)) {
-            null -> checkedInAt
-            is Timestamp -> minOf(occurredAt.toInstant(), checkedInAt)
-            else -> invalidField(ENTITY, CheckInSchema.OCCURRED_AT)
-          },
+          optionalInstant(ENTITY, CheckInSchema.OCCURRED_AT)?.let { minOf(it, checkedInAt) }
+              ?: checkedInAt,
   )
 }

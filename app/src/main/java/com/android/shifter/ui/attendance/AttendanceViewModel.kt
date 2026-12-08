@@ -550,13 +550,15 @@ class AttendanceViewModel(
     // Closed by its manager: its attendance is history, and the screen no longer offers the tap.
     if (mission.completed) return
     val volunteer = mission.missingAssignees.firstOrNull { it.userId == userId } ?: return
-    if (now() !in checkInWindow(mission.startAt, mission.endAt)) {
+    // One reading: the time recorded is the one judged inside the window.
+    val at = now()
+    if (at !in checkInWindow(mission.startAt, mission.endAt)) {
       fail(ManualCheckInError.OUTSIDE_WINDOW, volunteer.displayName)
       return
     }
     // One undo at a time: the previous check-in is no longer the one the action would undo.
     sendUndoableCheckIn()
-    undoable = LocalCheckIn(missionId, userId, volunteer.displayName, now())
+    undoable = LocalCheckIn(missionId, userId, volunteer.displayName, at)
     // A failure not shown yet is left for the screen to show: it is about another check-in.
     _uiState.update {
       it.copy(undoableCheckIn = UndoableCheckIn(missionId, userId, volunteer.displayName))
