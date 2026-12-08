@@ -27,6 +27,7 @@ import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.permission.NOTIFICATION_PERMISSION_ASKED
 import com.swent.shifter.ui.permission.NOTIFICATION_PERMISSION_PREFERENCES
+import com.swent.shifter.ui.settings.FinishDeletionTestTags
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -120,6 +121,20 @@ class MainActivitySignedInTest {
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
+  }
+
+  @Test
+  fun recreated_afterTheDeletionStarted_opensTheScreenThatFinishesIt() {
+    waitForNode(MyEventsTestTags.STAFF_SCREEN)
+    // The state a deletion the process died in the middle of leaves: the account's data is gone and
+    // its public profile is a tombstone, while the account itself can still be signed in.
+    val uid = checkNotNull(AuthEmulator.auth.currentUser).uid
+    runBlocking { UserRepositoryFirestore(FirestoreEmulator.firestore).deleteAccountData(uid) }
+
+    composeTestRule.activityRule.scenario.recreate()
+
+    // The restored back stack reopens My Events, which the gate in the graph must then leave.
+    waitForNode(FinishDeletionTestTags.SCREEN)
   }
 
   /** Sends the intent of a tap on a notification opening [target], as Android would. */
