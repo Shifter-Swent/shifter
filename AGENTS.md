@@ -13,45 +13,45 @@ Writing them down also helps the human team agree on how we build.
 ## Architecture rules
 
 - Keep the **MVVM** separation. **ViewModels never import Firebase** or a repository implementation; they depend on repository interfaces. Firebase lives only in the `model/` repositories.
-- Repositories are built only in `RepositoryProvider`. A ViewModel gets them through the `factory(...)` of its companion, so tests can pass fakes.
-- A ViewModel exposes one immutable `StateFlow` of UI state (loading, content, empty, error) and never holds a `Context`.
+- Production repositories are built only in `RepositoryProviderFactory`; `RepositoryProvider` holds their interfaces, without Firebase. A ViewModel gets them through the `factory(...)` of its companion, so tests can pass fakes.
+- A ViewModel exposes read-only state (e.g. a `StateFlow`, not its `MutableStateFlow`) and never holds a `Context`. Several flows are fine when their lifecycles differ, as in `MapViewModel`.
 - **Device Sensors:** GPS/Location services and Camera/Barcode APIs must be abstracted behind interfaces to allow headless unit/UI testing.
 - **UI Decoupling:** Compose views must be stateless where possible, accept state as values, and emit user interactions via callbacks or events to ViewModels. Business rules never live in a composable.
-- A change to the data model updates `docs/firestore-schema.md` and `firestore.rules` in the same PR.
+- A change to the Firestore schema updates `docs/firestore-schema.md`, and `firestore.rules` where the rules depend on it, in the same PR.
 
 ## Offline and sync
 
 - Essential data (personal schedule, mission address, role/briefing, volunteer QR code, and offline QR scans) must leverage local persistence.
 - Offline check-ins collected by Managers must be stored locally first and queued for automatic sync to Firestore upon reconnection.
-- A write the user can make offline uses `set`, `update` or a `WriteBatch`, never `runTransaction`, which fails offline.
-- Key documents by their natural id (e.g. `checkIns/{uid}`) and update fields or use `arrayUnion`/`arrayRemove`, so a replayed write lands in the same place.
+- A transaction needs connectivity: a write that must work offline uses `set`, `update` or a `WriteBatch`. Keep a transaction where atomicity matters more than offline support, as in `MembershipRequestRepositoryFirestore`.
+- A write that must be idempotent keys its document by a natural id (e.g. `checkIns/{uid}`) and updates fields or uses `arrayUnion`/`arrayRemove`, so a replayed write lands in the same place. Other documents, such as inbox notifications, may use generated ids.
 - Show writes that haven't synced as pending, from `metadata.hasPendingWrites()`. Every screen defines what it shows offline: never an endless spinner or an unexplained error.
 
 ## Robustness and security
 
 - Validate every input in the ViewModel (trim, refuse empty values, cap lengths, check dates and ranges) and show the reason next to the field.
-- Turn every repository failure into an error state with a retry. Never swallow an exception, and no `!!` without a comment.
+- Handle every repository failure in a way that fits it: an error state, with a retry where one can succeed, or a recovery of its own, such as the automatic retries of `MapViewModel`. Never swallow an exception silently, always rethrow a `CancellationException`, and no `!!` without a comment.
 - Disable a button while its action runs, to prevent double submits.
 - `firestore.rules` gives each role the least access it needs. A risk the rules cannot close goes into "Known gaps" of `docs/firestore-schema.md`.
 - Never commit secrets, and never log personal data or locations.
 
 ## User experience
 
-- Use the theme (see "Colors") and `ui/components`; don't hardcode colors, sizes or fonts.
+- Use the theme's colors (see "Colors") rather than hardcoded ones, and reuse `ui/components` before writing a new one.
 - Every action shows its loading, success or error, and an empty state says what to do next.
-- Strings come from resources (see "Strings"), icons have a `contentDescription`, and touch targets are at least 48 dp.
+- Strings come from resources (see "Strings"), a meaningful icon has a `contentDescription` while a decorative one has `contentDescription = null`, and touch targets are at least 48 dp.
 
 ## Code quality
 
-- Keep functions short, under Sonar's cognitive complexity limit of 15. Fix Sonar issues instead of suppressing them.
+- Keep functions short, under the cognitive complexity limit Sonar applies to them (`kotlin:S3776`). Fix Sonar issues instead of suppressing them; a real false positive follows the policy of #744 (see "Definition of done").
 - Reuse an existing helper, component or repository method before writing one. No dead code, debug logs or `TODO` without an issue number.
 - KDoc every public class and every non-obvious function: what it does and why.
-- `@Preview` composables go in a `<Screen>Previews.kt` file.
+- New `@Preview` composables go in a `*Previews.kt` file (e.g. `NowCardContainerPreviews.kt`), which Sonar leaves out of the coverage.
 
 ## Definition of done
 
 - The feature works and matches its acceptance criteria and user story requirements.
-- **All new code comes with tests** (goal: 95 % line coverage on `main`):
+- **All new code comes with tests:**
   - Unit tests for ViewModels and logic helpers (`test/`), including edge cases and failures (repository error, offline). Never test a fake on its own: what the code relies on in a fake is tested through the ViewModels that use it, and a fake has no test file (#347).
   - Compose UI tests for screens and navigation flows (`androidTest/`), using their `TestTags`.
   - Instrumented repository tests running against Firebase/Firestore emulators, including what the security rules allow and refuse.
