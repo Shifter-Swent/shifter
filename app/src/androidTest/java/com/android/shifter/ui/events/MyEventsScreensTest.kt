@@ -88,11 +88,19 @@ class MyEventsScreensTest : TestCase() {
         staffScreen { assertIsDisplayed() }
         upcomingTab { assertIsSelected() }
         card("city-marathon").assertIsDisplayed()
-        card("beach-cleanup").assertIsDisplayed()
         card("tech-summit").assertIsDisplayed()
+        // The covers make the cards taller: the third one may be below the fold.
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+            .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("beach-cleanup")))
+        card("beach-cleanup").assertIsDisplayed()
         scanQrButton { assertIsDisplayed() }
       }
       step("Withdraw goes through the ViewModel and removes the card") {
+        // The list was scrolled down to the third card: bring the first one's button back.
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+            .performScrollToNode(hasTestTag(MyEventsTestTags.eventAction("city-marathon")))
         action("city-marathon").performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf("city-marathon"), withdrawn)
@@ -103,7 +111,7 @@ class MyEventsScreensTest : TestCase() {
         composeTestRule
             .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
             .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard("summer-festival")))
-        pill("summer-festival").assertTextEquals("● Rejected")
+        pill("summer-festival").assertTextEquals("Rejected")
         action("summer-festival").assertDoesNotExist()
       }
       step("Past only shows ended events") {

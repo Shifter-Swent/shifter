@@ -24,6 +24,10 @@ object MyEventsTestTags {
 
   fun statusPill(id: String) = "eventStatus_$id"
 
+  fun eventCover(id: String) = "eventCover_$id"
+
+  fun coverType(id: String) = "eventCoverType_$id"
+
   fun eventAction(id: String) = "eventAction_$id"
 
   fun changeShifts(id: String) = "changeShifts_$id"

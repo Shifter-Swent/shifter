@@ -6,18 +6,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -176,6 +180,13 @@ class StaffEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(upcoming.first().id)).assertExists()
   }
 
+  /** Scrolls the list to the card [id], which the taller cards with a cover may push off screen. */
+  private fun scrollToCard(id: String) {
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+        .performScrollToNode(hasTestTag(MyEventsTestTags.eventCard(id)))
+  }
+
   @Test
   fun opening_showsTheHeaderAndTheUpcomingCards() {
     setContent(MyEventsUiState(upcoming = upcoming, past = past))
@@ -184,24 +195,38 @@ class StaffEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.SUBTITLE).assertDoesNotExist()
     composeTestRule.onNodeWithTag(MyEventsTestTags.UPCOMING_TAB).assertIsSelected()
     upcoming.forEach {
+      scrollToCard(it.id)
       composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(it.id)).assertExists()
     }
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(past.first().id)).assertDoesNotExist()
   }
 
   @Test
-  fun cards_showTheirStatusAndFooter() {
+  fun cards_showTheirStatusAndRole() {
     setContent(MyEventsUiState(upcoming = upcoming))
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("city-marathon"))
-        .assertTextEquals("● Confirmed")
+        .assertTextEquals("Confirmed")
+    roleOf("city-marathon").assertIsDisplayed()
+    scrollToCard("beach-cleanup")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("beach-cleanup"))
-        .assertTextEquals("● Pending approval")
-    composeTestRule.onAllNodesWithText("Role: Volunteer").assertCountEquals(2)
-    composeTestRule.onNodeWithText("Awaiting organizer approval").assertIsDisplayed()
+        .assertTextEquals("Pending")
+        .assertIsDisplayed()
+    roleOf("beach-cleanup").assertIsDisplayed()
+    scrollToCard("summer-festival")
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.statusPill("summer-festival"))
+        .assertTextEquals("Rejected")
+    roleOf("summer-festival").assertDoesNotExist()
   }
+
+  /** The role "Volunteer" on the card [id]. */
+  private fun roleOf(id: String) =
+      composeTestRule.onNode(
+          hasText("Volunteer") and hasAnyAncestor(hasTestTag(MyEventsTestTags.eventCard(id)))
+      )
 
   @Test
   fun lastCard_staysAboveTheFloatingButtons() {
@@ -261,11 +286,11 @@ class StaffEventsContentTest {
   @Test
   fun card_ofARejectedApplication_showsItsBadgeWithoutWithdrawNorOpening() {
     setContent(MyEventsUiState(upcoming = upcoming))
+    scrollToCard("summer-festival")
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.statusPill("summer-festival"))
-        .assertTextEquals("● Rejected")
-    composeTestRule.onNodeWithText("The organizer declined your application").assertExists()
+        .assertTextEquals("Rejected")
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.eventAction("summer-festival"))
         .assertDoesNotExist()
@@ -282,7 +307,7 @@ class StaffEventsContentTest {
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).assertIsSelected()
     val ended = past.first().id
-    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill(ended)).assertTextEquals("● Ended")
+    composeTestRule.onNodeWithTag(MyEventsTestTags.statusPill(ended)).assertTextEquals("Ended")
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(ended)).assertDoesNotExist()
   }
 
@@ -320,7 +345,7 @@ class StaffEventsContentTest {
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.changeShifts(pendingWithShifts.id))
         .assertIsDisplayed()
-        .assertTextEquals("Change my shifts")
+        .assertContentDescriptionEquals("Change my shifts")
         .performClick()
 
     composeTestRule.runOnIdle {

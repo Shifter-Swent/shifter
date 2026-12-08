@@ -69,6 +69,24 @@ data class ShifterColors(
     val chatTintTealStrong: Color,
     /** The initial on a chat tint, in an avatar. */
     val onChatTint: Color,
+    // The default covers of the event types: a container behind each cover, and an accent for its
+    // icon, its rings and its pill, carrying [onCoverAccent].
+    val coverMusic: Color,
+    val coverMarket: Color,
+    val coverNature: Color,
+    val coverFood: Color,
+    val coverSport: Color,
+    val coverParty: Color,
+    val coverOther: Color,
+    val coverMusicAccent: Color,
+    val coverMarketAccent: Color,
+    val coverNatureAccent: Color,
+    val coverFoodAccent: Color,
+    val coverSportAccent: Color,
+    val coverPartyAccent: Color,
+    val coverOtherAccent: Color,
+    /** The name of the type in a cover's pill, on every cover accent. */
+    val onCoverAccent: Color,
 )
 
 private val chatTintPink = Color(0xFFF4B4B4)
@@ -127,6 +145,23 @@ val DarkShifterColors =
         chatTintPurpleStrong = chatTintPurple,
         chatTintTealStrong = chatTintTeal,
         onChatTint = chatInk,
+        // Music, Market and Nature come from the Figma (Mockup, Event cover), the others follow.
+        // Dark text on every accent: white on the Music blue is below 4.5:1.
+        coverMusic = Color(0xFF1A2A4A),
+        coverMarket = Color(0xFF33281A),
+        coverNature = Color(0xFF142C26),
+        coverFood = Color(0xFF3A201F),
+        coverSport = Color(0xFF10303A),
+        coverParty = Color(0xFF2E1F3D),
+        coverOther = Color(0xFF283A52),
+        coverMusicAccent = Color(0xFF2F80FF),
+        coverMarketAccent = Color(0xFFE8A33D),
+        coverNatureAccent = Color(0xFF4CC38A),
+        coverFoodAccent = Color(0xFFF07A6A),
+        coverSportAccent = Color(0xFF38C2D9),
+        coverPartyAccent = Color(0xFFB78AF0),
+        coverOtherAccent = Color(0xFF95A4BB),
+        onCoverAccent = md_theme_dark_surface,
     )
 
 /** The amber of warnings in light, darker so it reads on a light surface and on its containers. */
@@ -177,6 +212,22 @@ val LightShifterColors =
         chatTintPurpleStrong = Color(0xFF7246BF),
         chatTintTealStrong = Color(0xFF0F7570),
         onChatTint = chatInk,
+        // A pale container and a darker accent that carries white text.
+        coverMusic = Color(0xFFDCE8FF),
+        coverMarket = Color(0xFFFFF1D6),
+        coverNature = Color(0xFFDDF5EA),
+        coverFood = Color(0xFFFCE4E1),
+        coverSport = Color(0xFFD9F3F7),
+        coverParty = Color(0xFFEEE4FB),
+        coverOther = Color(0xFFD3DCE7),
+        coverMusicAccent = Color(0xFF1F6FE0),
+        coverMarketAccent = Color(0xFF985800),
+        coverNatureAccent = Color(0xFF097651),
+        coverFoodAccent = Color(0xFFB5402F),
+        coverSportAccent = Color(0xFF0F7570),
+        coverPartyAccent = Color(0xFF7246BF),
+        coverOtherAccent = Color(0xFF4F5F75),
+        onCoverAccent = Color(0xFFFFFFFF),
     )
 
 /** The [ShifterColors] of the theme around, dark outside a [ShifterTheme]. */

@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.event.EventType
+
 /** The two tabs of a My Events screen. */
 enum class EventTab {
   UPCOMING,
@@ -8,7 +10,7 @@ enum class EventTab {
 }
 
 /**
- * The status pill shown on an event card.
+ * The status shown on an event card, as a colored dot and its word.
  *
  * Staff cards show the user's participation status ([CONFIRMED], [PENDING_APPROVAL], [REJECTED]),
  * organizer cards show the event lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once
@@ -21,10 +23,20 @@ enum class EventBadge {
   REJECTED,
   IN_PREPARATION,
   ONGOING,
-  ENDED,
+  ENDED;
+
+  /**
+   * Whether the card's cover is dimmed: a rejected application or an event that is over no longer
+   * calls for the user, so the cards that still do stand out.
+   */
+  val dimsCover: Boolean
+    get() = this == REJECTED || this == ENDED
 }
 
-/** The left part of an event card footer: the user's role, or why they have none yet. */
+/**
+ * The user's part in an event, named after the status on its card: their role, the role they
+ * applied for ([AWAITING_APPROVAL]), or none once their application was [DECLINED].
+ */
 enum class EventCardFooter {
   VOLUNTEER,
   MANAGER,
@@ -38,8 +50,9 @@ enum class EventCardFooter {
  *
  * This model belongs to the UI layer and never references the domain `Event`, so the screens can be
  * built and tested independently of the repositories. Texts that come from a fixed set ([badge],
- * [footer]) are enums, so the components can read them from the string resources.
+ * [footer], [type]) are enums, so the components can read them from the string resources.
  *
+ * @property type the kind of event, which gives the card its default cover.
  * @property canChangeShifts whether the user can still change the shifts they applied for: only on
  *   a pending application to an event with shifts (#601).
  */
@@ -47,10 +60,10 @@ data class EventCardUi(
     val id: String,
     val title: String,
     val dateLabel: String,
-    val locationLabel: String,
     val timeLabel: String,
     val badge: EventBadge,
     val footer: EventCardFooter,
+    val type: EventType = EventType.OTHER,
     val canChangeShifts: Boolean = false,
 )
 

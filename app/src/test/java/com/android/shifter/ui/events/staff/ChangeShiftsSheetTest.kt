@@ -252,7 +252,6 @@ class ChangeShiftsSheetTest {
             id = EVENT.id,
             title = EVENT.title,
             dateLabel = "Fri 19 Jun 2026",
-            locationLabel = "Lakeside Park",
             timeLabel = "17:00 – 13:00",
             badge = EventBadge.PENDING_APPROVAL,
             footer = EventCardFooter.AWAITING_APPROVAL,

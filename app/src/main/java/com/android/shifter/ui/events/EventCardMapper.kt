@@ -86,9 +86,9 @@ private fun Event.toCard(badge: EventBadge, footer: EventCardFooter, zone: ZoneI
       id = id,
       title = title,
       dateLabel = dateLabel,
-      locationLabel = location.address,
       timeLabel = "${startAt.formatTime(zone)} – ${endAt.formatTime(zone)}",
       badge = badge,
       footer = footer,
+      type = type,
   )
 }

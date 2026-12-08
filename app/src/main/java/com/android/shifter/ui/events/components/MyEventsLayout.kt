@@ -118,7 +118,7 @@ fun MyEventsLayout(
                           end = 16.dp,
                           bottom = innerPadding.calculateBottomPadding() + 16.dp,
                       ),
-                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(16.dp),
                   modifier = Modifier.fillMaxSize().testTag(MyEventsTestTags.EVENT_LIST),
               ) {
                 items(state.visibleEvents, key = { it.id }) { card ->

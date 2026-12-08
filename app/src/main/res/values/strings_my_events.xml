@@ -8,18 +8,17 @@
     <string name="my_events_tab_past">Past</string>
     <string name="my_events_empty_upcoming">No upcoming events</string>
     <string name="my_events_empty_past">No past events</string>
-    <string name="my_events_status_pill">● %1$s</string>
     <string name="my_events_badge_confirmed">Confirmed</string>
-    <string name="my_events_badge_pending_approval">Pending approval</string>
+    <string name="my_events_badge_pending">Pending</string>
     <string name="my_events_badge_rejected">Rejected</string>
     <string name="my_events_badge_in_preparation">In preparation</string>
     <string name="my_events_badge_ongoing">Ongoing</string>
     <string name="my_events_badge_ended">Ended</string>
-    <string name="my_events_footer_volunteer">Role: Volunteer</string>
-    <string name="my_events_footer_manager">Role: Manager</string>
-    <string name="my_events_footer_organizer">Role: Organizer</string>
-    <string name="my_events_footer_awaiting_approval">Awaiting organizer approval</string>
-    <string name="my_events_footer_declined">The organizer declined your application</string>
+    <string name="my_events_role_volunteer">Volunteer</string>
+    <string name="my_events_role_manager">Manager</string>
+    <string name="my_events_role_organizer">Organizer</string>
+    <!-- The date, then the hours of the event, e.g. "Sat 14 Jun 2025, 08:00 – 14:00". -->
+    <string name="my_events_date_and_time">%1$s, %2$s</string>
     <string name="my_events_action_withdraw">Withdraw</string>
     <string name="my_events_organizer_view">Organizer View</string>
     <string name="my_events_scan_invitation">Scan an event invitation</string>
@@ -28,6 +27,7 @@
     <string name="my_events_withdraw_error">Could not withdraw from the event. Please try again.</string>
     <!-- Change my shifts (#601) -->
     <string name="my_events_change_shifts">Change my shifts</string>
+    <string name="my_events_shifts">Shifts</string>
     <string name="change_shifts_title_loading">Your shifts</string>
     <string name="change_shifts_title">Your shifts at %1$s</string>
     <string name="change_shifts_subtitle">You can change them until the organizer answers.</string>
