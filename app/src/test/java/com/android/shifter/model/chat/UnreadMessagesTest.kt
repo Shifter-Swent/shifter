@@ -55,6 +55,14 @@ class UnreadMessagesTest {
     assertEquals(1, countUnread(messages, ME, lastRead = NOON, blockedIds = setOf(BOB)))
   }
 
+  /** A removed message only says a message was deleted: there is nothing left to read (#694). */
+  @Test
+  fun countUnread_ignoresARemovedMessage() {
+    val messages = listOf(message(BOB, 10).copy(text = "", removed = true), message(BOB, 20))
+
+    assertEquals(1, countUnread(messages, ME, lastRead = NOON, blockedIds = emptySet()))
+  }
+
   @Test
   fun countUnread_withNoMessages_isZero() {
     assertEquals(0, countUnread(emptyList(), ME, lastRead = null, blockedIds = emptySet()))
