@@ -17,6 +17,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -28,6 +29,8 @@ import io.mockk.mockk
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,7 +47,9 @@ class SignInViewModelTest {
   private val credentialManager = mockk<CredentialManager>()
   private val repository = FakeAuthRepository()
   private val userRepository = FakeUserRepository()
-  private val viewModel = SignInViewModel(repository, userRepository)
+  private val localData = FakeAccountLocalData()
+  private val viewModel =
+      SignInViewModel(repository, userRepository, localData, Dispatchers.Unconfined)
 
   // Set up the mock context to return a default web client ID for testing
   init {
@@ -256,7 +261,7 @@ class SignInViewModelTest {
     repository.signInResult = Result.success(user)
     stubCredentialManager(credential)
     val built =
-        SignInViewModel.factory(repository, userRepository)
+        SignInViewModel.factory(repository, userRepository, localData, Dispatchers.Unconfined)
             .create(SignInViewModel::class.java, CreationExtras.Empty)
 
     built.signIn(context, credentialManager)
@@ -414,6 +419,92 @@ class SignInViewModelTest {
           mode = mode,
           acceptedTermsVersion = terms,
       )
+
+  @Test
+  fun signIn_withATombstonedAccount_offersToFinishTheDeletionInsteadOfOnboarding() {
+    val user = AuthUser(uid = "uid-1", email = "ada@example.com", displayName = "Ada")
+    repository.signInResult = Result.success(user)
+    runBlocking {
+      userRepository.getOrCreateUser("uid-1", "Ada", "ada@example.com", CURRENT_TERMS_VERSION)
+      userRepository.deleteAccountData("uid-1")
+    }
+    stubCredentialManager(mockk<Credential>())
+
+    viewModel.signIn(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertTrue(viewModel.uiState.value.deleting)
+    assertFalse("a tombstone is never a new account", viewModel.uiState.value.noProfile)
+  }
+
+  @Test
+  fun signIn_whenTheProfileReadReportsADeletion_offersToFinishItInsteadOfSigningOut() {
+    val user = AuthUser(uid = "uid-1", email = "ada@example.com", displayName = "Ada")
+    repository.signInResult = Result.success(user)
+    runBlocking {
+      userRepository.getOrCreateUser("uid-1", "Ada", "ada@example.com", CURRENT_TERMS_VERSION)
+    }
+    // The gate saw no tombstone, and getOrCreateUser is the one that finds it.
+    userRepository.getOrCreateFailure = UserRepositoryException.DeletionInProgress()
+    stubCredentialManager(mockk<Credential>())
+
+    viewModel.signIn(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertTrue(viewModel.uiState.value.deleting)
+    assertEquals(0, repository.signOutCalls)
+  }
+
+  @Test
+  fun signIn_whenAPhoneOwesACleanupAndNobodyIsSignedIn_clearsIt() {
+    val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
+    // Only an account this phone already holds a tombstone for is cleared.
+    runBlocking {
+      userRepository.getOrCreateUser("uid-gone", "Gone", "gone@x.ch", CURRENT_TERMS_VERSION)
+      userRepository.deleteAccountData("uid-gone")
+    }
+
+    SignInViewModel(FakeAuthRepository(), userRepository, owed, Dispatchers.Unconfined)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertEquals(listOf("uid-gone"), owed.cleared)
+    // Nothing here proves the account is gone, so the mark stays and the gate keeps working.
+    assertEquals(setOf("uid-gone"), owed.pendingDeletions())
+  }
+
+  @Test
+  fun signIn_whenThePhoneCannotBeCleared_keepsTheMarkAndSignsInAnyway() {
+    val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
+    owed.clearFailure = IllegalStateException("The file is locked")
+    runBlocking {
+      userRepository.getOrCreateUser("uid-gone", "Gone", "gone@x.ch", CURRENT_TERMS_VERSION)
+      userRepository.deleteAccountData("uid-gone")
+    }
+
+    val model = SignInViewModel(repository, userRepository, owed, Dispatchers.Unconfined)
+    signInAda(model)
+
+    // A cleanup that fails is logged, never fatal: the mark brings it back at a later launch.
+    assertEquals(setOf("uid-gone"), owed.pendingDeletions())
+    assertTrue(model.uiState.value.noProfile)
+  }
+
+  @Test
+  fun signIn_whenAnotherAccountIsSignedIn_leavesTheOwedCleanupAlone() {
+    val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
+    val other = AuthUser(uid = "uid-other", email = null, displayName = null)
+
+    SignInViewModel(
+        FakeAuthRepository(signedInUser = other),
+        userRepository,
+        owed,
+        Dispatchers.Unconfined,
+    )
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertTrue("another account's data is never cleared", owed.cleared.isEmpty())
+    assertEquals(setOf("uid-gone"), owed.pendingDeletions())
+  }
 
   // Helper method to stub the CredentialManager to return a specific credential
   private fun stubCredentialManager(credential: Credential) {

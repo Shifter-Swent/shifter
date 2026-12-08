@@ -24,6 +24,7 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.authentication.DefaultGoogleSignInHelper
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -57,7 +58,7 @@ class SignInScreenTest {
   private val authRepository =
       AuthRepositoryFirebase(AuthEmulator.auth, DefaultGoogleSignInHelper())
 
-  private val viewModel = SignInViewModel(authRepository, userRepository)
+  private val viewModel = SignInViewModel(authRepository, userRepository, TestAccountLocalData())
 
   private var signedInCalls = 0
 

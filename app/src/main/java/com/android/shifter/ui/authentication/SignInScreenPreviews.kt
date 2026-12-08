@@ -13,11 +13,13 @@ import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.ui.theme.ShifterTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -36,6 +38,8 @@ fun SignInScreenPreview() {
                     SignInViewModel.factory(
                         PreviewAuthRepository,
                         PreviewUserRepository,
+                        PreviewAccountLocalData,
+                        Dispatchers.IO,
                     )
             ),
         onTermsChanged = {},
@@ -59,6 +63,17 @@ private object PreviewAuthRepository : AuthRepository {
       Result.failure(UnsupportedOperationException("Preview"))
 
   override fun signOut(): Result<Unit> = Result.success(Unit)
+}
+
+/** The phone keeps nothing for the preview, which never signs in. */
+private object PreviewAccountLocalData : AccountLocalData {
+  override fun pendingDeletions(): Set<String> = emptySet()
+
+  override fun startDeletion(uid: String) = true
+
+  override suspend fun clear(uid: String) = Unit
+
+  override fun endDeletion(uid: String) = true
 }
 
 /** Never reached: the preview never signs in. */

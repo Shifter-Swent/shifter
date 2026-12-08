@@ -265,7 +265,15 @@ private fun ShifterNavGraph(
       composable<SignedOut.SignIn> {
         SignInScreen(
             authViewModel =
-                viewModel(factory = SignInViewModel.factory(auth, repositories.userRepository)),
+                viewModel(
+                    factory =
+                        SignInViewModel.factory(
+                            auth,
+                            repositories.userRepository,
+                            repositories.accountLocalData,
+                            Dispatchers.IO,
+                        )
+                ),
             credentialManager = credentialManager,
             onSignedIn = { saved -> enterAppOrTarget(saved) },
             onNewAccount = { nav.enterApp(AcceptingTerms(mode = null)) },

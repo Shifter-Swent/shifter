@@ -61,6 +61,7 @@ fun SignInScreen(
     onSignedIn: (UserMode) -> Unit = {},
     onNewAccount: () -> Unit = {},
     onTermsChanged: (UserMode) -> Unit,
+    onDeleting: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val colors = MaterialTheme.colorScheme
@@ -78,10 +79,12 @@ fun SignInScreen(
   // terms and the mode without a profile.
   LaunchedEffect(uiState.signedIn) {
     if (!uiState.signedIn) return@LaunchedEffect
-    Toast.makeText(context, R.string.sign_in_success, Toast.LENGTH_SHORT).show()
+    if (!uiState.deleting)
+        Toast.makeText(context, R.string.sign_in_success, Toast.LENGTH_SHORT).show()
     val mode = uiState.signedInAs
     val termsChangedFor = uiState.termsChangedFor
     when {
+      uiState.deleting -> onDeleting()
       mode != null -> onSignedIn(mode)
       termsChangedFor != null -> onTermsChanged(termsChangedFor)
       else -> onNewAccount()

@@ -31,6 +31,9 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
 
   var failure: Exception? = null
 
+  /** When set, only [getOrCreateUser] fails with it, as the one call that reads the tombstone. */
+  var getOrCreateFailure: Exception? = null
+
   /** When set, [observeLocationSharing] fails with it, to test the fail-safe. */
   var observeFailure: UserRepositoryException? = null
 
@@ -53,6 +56,7 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
       mode: UserMode?,
   ): User {
     failure?.let { throw it }
+    getOrCreateFailure?.let { throw it }
     if (uid in deleted) throw UserRepositoryException.DeletionInProgress()
     // Like the rules, which refuse a new profile without the terms accepted.
     if (uid !in users && acceptedTermsVersion == null) {
