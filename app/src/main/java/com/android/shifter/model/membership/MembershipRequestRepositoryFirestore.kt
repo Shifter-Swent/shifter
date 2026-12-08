@@ -356,18 +356,27 @@ class MembershipRequestRepositoryFirestore(
   }
 
   /**
-   * The teams of [eventId] that [userId] is in or manages, read from the server: any signed-in user
-   * reads an event's teams, so the deletion finds the ones its request does not name.
+   * The teams of [eventId] that [userId] is in or manages, read from the server, so the deletion
+   * finds the ones its request does not name. Only these two queries, never the whole collection: a
+   * user reads a team only as the organizer, a participant, its manager or one of its members
+   * (#474), so a pending applicant would be refused the listing.
    */
   private suspend fun teamsOf(eventId: String, userId: String): List<DocumentReference> =
-      db.collection(EventSchema.COLLECTION)
-          .document(eventId)
-          .collection(TeamSchema.COLLECTION)
-          .get(Source.SERVER)
-          .await()
-          .documents
-          .filter { it.hasMember(userId) || it.getString(TeamSchema.MANAGER_ID) == userId }
-          .map { it.reference }
+      coroutineScope {
+        val teams =
+            db.collection(EventSchema.COLLECTION)
+                .document(eventId)
+                .collection(TeamSchema.COLLECTION)
+        listOf(
+                teams.whereArrayContains(TeamSchema.MEMBER_IDS, userId),
+                teams.whereEqualTo(TeamSchema.MANAGER_ID, userId),
+            )
+            .map { query -> async { query.get(Source.SERVER).await().documents } }
+            .awaitAll()
+            .flatten()
+            .map { it.reference }
+            .distinctBy { it.path }
+      }
 
   private fun managerIndexEntry(eventId: String, userId: String): DocumentReference =
       db.collection(EventSchema.COLLECTION)
