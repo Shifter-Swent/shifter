@@ -8,6 +8,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import java.time.Duration
@@ -488,10 +490,10 @@ class FirestoreChatRepositoryTest {
     paths += ref.path
     ref.set(mapOf("organizerId" to organizer.uid, "title" to "Summer Festival")).await()
     val team = ref.collection("teams").document(TEAM_ID)
-    paths += team.path
-    team
-        .set(mapOf("name" to "Bar", "managerId" to manager.uid, "memberIds" to listOf(member.uid)))
-        .await()
+    paths += listOf(team.path, team.publicCard().path)
+    team.setTeam(
+        mapOf("name" to "Bar", "managerId" to manager.uid, "memberIds" to listOf(member.uid))
+    )
     paths += FirestoreEmulatorAdmin.createParticipants(ref.id, listOf(manager.uid, member.uid))
     val entry = "events/${ref.id}/managers/${manager.uid}"
     paths += entry

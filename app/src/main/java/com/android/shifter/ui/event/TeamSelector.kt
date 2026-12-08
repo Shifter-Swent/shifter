@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
-import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 
 /**
  * The teams of the event, of which the volunteer picks the single one they apply to. Only names and
@@ -36,7 +36,7 @@ import com.swent.shifter.model.team.Team
  */
 @Composable
 internal fun TeamSelector(
-    teams: List<Team>,
+    teams: List<TeamChoice>,
     selectedTeamId: String?,
     enabled: Boolean,
     onTeamSelected: (String) -> Unit,
@@ -69,7 +69,7 @@ internal fun TeamSelector(
 }
 
 @Composable
-private fun TeamOption(team: Team, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun TeamOption(team: TeamChoice, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   val shape = RoundedCornerShape(16.dp)
   Row(

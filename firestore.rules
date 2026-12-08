@@ -533,9 +533,10 @@ service cloud.firestore {
       // publicTeams/{teamId}: what any signed-in user may see of a team (#474), its name,
       // description and icon, under the team's id. Only the organizer writes it, always equal to
       // the team after the same commit, as publicProfiles is to users, and the app writes it in
-      // the commit of every change of those three fields. A team written before it has none until
-      // the organizer's app writes it. It goes with its team, in the commit that deletes it, or
-      // once the team is gone.
+      // the commit of every change of those three fields. The rules require it when a team is
+      // created and gone when it is deleted; a team written before them has none until the
+      // organizer's app writes it. It goes with its team, in the commit that deletes it, or once
+      // the team is gone.
       match /publicTeams/{teamId} {
         function team() {
           return /databases/$(database)/documents/events/$(eventId)/teams/$(teamId);
@@ -550,8 +551,9 @@ service cloud.firestore {
 
       // Rules do not cascade into subcollections, so teams, shifts and missions each need their
       // own block. The organizer builds them; the organizer and the participants read them, except
-      // teams and shifts, which candidates read too.
-      // Reads do not depend on the documents' content, so whole-subcollection queries are allowed.
+      // shifts, which candidates read too, and teams, which their manager and members read too.
+      // Apart from the teams, reads do not depend on the documents' content, so whole-subcollection
+      // queries are allowed.
       match /teams/{teamId} {
         // A volunteer who withdraws leaves their team on their own, deleting their request in the
         // same commit: a member removes only themself from memberIds, and the manager, who is not
@@ -629,15 +631,32 @@ service cloud.firestore {
                  request.resource.data);
         }
 
-        // A volunteer picks their team before applying, so before being a participant: any
-        // signed-in user lists an event's teams. memberIds holds uids only (trade-off of #170).
-        allow read: if signedIn();
+        // A team is created with its public card, equal to it after the same commit, and deleted
+        // with it, so a candidate always has the card of each team to pick from.
+        function hasPublicCard() {
+          return isPublicCardOf(
+            getAfter(/databases/$(database)/documents/events/$(eventId)/publicTeams/$(teamId)).data,
+            request.resource.data);
+        }
+
+        function leavesNoPublicCard() {
+          return !existsAfter(
+            /databases/$(database)/documents/events/$(eventId)/publicTeams/$(teamId));
+        }
+
+        // Who is in a team and who leads it is for the event's organizer and participants (#474).
+        // A candidate picks their team from the public cards instead. Its manager and its members
+        // read it too, which the queries on managerId and memberIds rely on: a query is allowed
+        // only when every team it could return is, and these clauses hold for each of them.
+        allow read: if canReadEventContent(eventId)
+          || resource.data.get('managerId', null) == request.auth.uid
+          || request.auth.uid in resource.data.get('memberIds', []);
         allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
-          && isValidTeam();
+          && isValidTeam() && hasPublicCard();
         allow update: if isOrganizer(eventId)
           && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam() && keepsPublicCard())
               || (isEventBeingDeleted(eventId) && isMarkedAsBeingDeleted()));
-        allow delete: if isOrganizer(eventId);
+        allow delete: if isOrganizer(eventId) && leavesNoPublicCard();
         allow update: if isWithdrawal() && isEventOpen(eventId);
 
         // liveLocations/{uid}: where the user uid is, shared with their team, its manager and the

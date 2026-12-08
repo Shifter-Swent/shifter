@@ -32,8 +32,18 @@ interface TeamRepository {
    */
   suspend fun getTeam(eventId: String, teamId: String): Team?
 
-  /** Returns every team of the event [eventId], or an empty list when there is none. */
+  /**
+   * Returns every team of the event [eventId], or an empty list when there is none. Only the
+   * event's organizer and participants may read them all; a candidate reads [getTeamChoices].
+   */
   suspend fun getTeamsByEvent(eventId: String): List<Team>
+
+  /**
+   * Returns what any signed-in user may see of the teams of the event [eventId], from their public
+   * cards (#474): what a candidate picks a team from, before applying. An empty list when there is
+   * none.
+   */
+  suspend fun getTeamChoices(eventId: String): List<TeamChoice>
 
   /**
    * Follows the teams of the event [eventId], as [getTeamsByEvent] reads them, emitting them again

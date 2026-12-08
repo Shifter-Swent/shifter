@@ -5,7 +5,9 @@ package com.swent.shifter.ui.team
 
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.toChoice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +68,9 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
     failure?.let { throw it }
     return teams.filter { it.eventId == eventId }
   }
+
+  override suspend fun getTeamChoices(eventId: String): List<TeamChoice> =
+      getTeamsByEvent(eventId).map(Team::toChoice)
 
   override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
       combine(version, cacheOnly) { _, cached -> Synced(getTeamsByEvent(eventId), cached) }

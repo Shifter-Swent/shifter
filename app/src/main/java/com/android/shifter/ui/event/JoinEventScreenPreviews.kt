@@ -7,7 +7,7 @@ import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 
@@ -73,20 +73,16 @@ private val PREVIEW_EVENT =
 
 private val PREVIEW_TEAMS =
     listOf(
-        Team(
+        TeamChoice(
             id = "welcome",
-            eventId = "event",
             name = "Welcome desk",
             description = "Greet donors and explain where each donation goes.",
             icon = "handshake",
-            createdAt = Instant.EPOCH,
         ),
-        Team(
+        TeamChoice(
             id = "sorting",
-            eventId = "event",
             name = "Sorting",
             description = "Sort the collected items by category.",
             icon = "box",
-            createdAt = Instant.EPOCH,
         ),
     )

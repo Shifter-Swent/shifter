@@ -76,6 +76,10 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     return teams.filter { it.eventId == eventId }
   }
 
+  /** The teams of the event, as their cards show them: every team has one, as in the backend. */
+  override suspend fun getTeamChoices(eventId: String): List<TeamChoice> =
+      getTeamsByEvent(eventId).map(Team::toChoice)
+
   override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
       combine(version, failures, cacheOnly) { _, failure, cached ->
             failure?.let { throw it }

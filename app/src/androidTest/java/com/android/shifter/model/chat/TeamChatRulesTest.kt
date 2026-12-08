@@ -12,6 +12,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -391,8 +393,8 @@ class TeamChatRulesTest {
   ) {
     signIn(organizer)
     val ref = teamRef(eventId, teamId)
-    paths += ref.path
-    ref.set(mapOf("managerId" to manager?.uid, "memberIds" to members.map { it.uid })).await()
+    paths += listOf(ref.path, ref.publicCard().path)
+    ref.setTeam(mapOf("managerId" to manager?.uid, "memberIds" to members.map { it.uid }))
   }
 
   private fun teamRef(eventId: String, teamId: String) =

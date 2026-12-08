@@ -20,7 +20,7 @@ import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.model.shift.availabilityOf
-import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -97,7 +97,7 @@ data class ShiftPicking(
 data class JoinEventUiState(
     val joinCode: String = "",
     val event: Event? = null,
-    val teams: List<Team> = emptyList(),
+    val teams: List<TeamChoice> = emptyList(),
     val selectedTeamId: String? = null,
     val shiftPicking: ShiftPicking = ShiftPicking(),
     val isLoading: Boolean = false,
@@ -171,7 +171,7 @@ class JoinEventViewModel(
       val request =
           if (event == null || userId == null) null
           else membershipRequestRepository.getMembershipRequest(event.id, userId)
-      val teams = event?.let { teamRepository.getTeamsByEvent(it.id).sortedBy(Team::name) }
+      val teams = event?.let { teamRepository.getTeamChoices(it.id).sortedBy(TeamChoice::name) }
       val shifts = event?.let { shiftRepository.getShifts(it.id) }.orEmpty()
       _uiState.update {
         it.copy(

@@ -19,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
@@ -72,6 +73,8 @@ class CreateTeamFormTest {
     override suspend fun getTeam(eventId: String, teamId: String): Team? = null
 
     override suspend fun getTeamsByEvent(eventId: String): List<Team> = emptyList()
+
+    override suspend fun getTeamChoices(eventId: String): List<TeamChoice> = emptyList()
 
     override fun observeTeamsByEvent(eventId: String): Flow<Synced<List<Team>>> =
         flowOf(Synced(emptyList()))

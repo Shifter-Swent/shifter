@@ -14,6 +14,9 @@ import com.swent.shifter.model.firestore.toFirestoreTimestamp
 /** Names this entity in the failure a malformed document raises. */
 private const val ENTITY = "Team"
 
+/** Names a team's public card in the failure a malformed card raises. */
+private const val CARD = "Public team card"
+
 /**
  * Names of the teams subcollection and of every field of a team document.
  *
@@ -57,6 +60,19 @@ internal object PublicTeamSchema {
 /** The public card of a team with this [name], [description] and [icon]. */
 internal fun publicCardOf(name: String, description: String, icon: String): Map<String, Any> =
     mapOf(TeamSchema.NAME to name, TeamSchema.DESCRIPTION to description, TeamSchema.ICON to icon)
+
+/**
+ * Rebuilds the [TeamChoice] this public card shows, taking [TeamChoice.id] from the document id,
+ * which is the team's. Like [toTeam], throws [IllegalStateException] when a field is missing or has
+ * an unexpected type.
+ */
+internal fun DocumentSnapshot.toTeamChoice(): TeamChoice =
+    TeamChoice(
+        id = id,
+        name = requireString(CARD, TeamSchema.NAME),
+        description = requireString(CARD, TeamSchema.DESCRIPTION),
+        icon = requireString(CARD, TeamSchema.ICON),
+    )
 
 /**
  * The document body written to `/events/{eventId}/teams/{teamId}`.

@@ -13,6 +13,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
@@ -574,8 +576,9 @@ class LiveLocationRulesTest {
     db.collection(EVENTS).document(eventId).update("deleting", true).await()
     db.collection(EVENTS).document(eventId).delete().await()
     // Deleting a document leaves its subcollections behind, so the team and the position are both
-    // still stored under an event that is gone.
-    assertTrue(teamRef(TEAM_ID).get(Source.SERVER).await().exists())
+    // still stored under an event that is gone. Read as an admin: with the event gone, nobody is
+    // its organizer any more, so nobody reads the team (#474).
+    assertTrue(FirestoreEmulatorAdmin.documentExists(teamRef(TEAM_ID).path))
 
     // Neither the manager nor a member of that team reads the position or the collection any more.
     for (user in listOf(manager, otherVolunteer)) {
@@ -691,8 +694,8 @@ class LiveLocationRulesTest {
       eventId: String,
   ) {
     val ref = teamRef(teamId, eventId)
-    paths += ref.path
-    ref.set(mapOf("managerId" to manager.uid, "memberIds" to memberIds)).await()
+    paths += listOf(ref.path, ref.publicCard().path)
+    ref.setTeam(mapOf("managerId" to manager.uid, "memberIds" to memberIds))
   }
 
   /** Shares a position for both members of [TEAM_ID], each signed in as themself. */

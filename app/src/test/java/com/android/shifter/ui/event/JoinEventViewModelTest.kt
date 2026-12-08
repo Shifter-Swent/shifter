@@ -16,6 +16,7 @@ import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -211,7 +212,10 @@ class JoinEventViewModelTest {
 
     loadEvent(team = null)
 
-    assertEquals(listOf("Bar", "Welcome"), viewModel.uiState.value.teams.map { it.name })
+    assertEquals(
+        listOf(TeamChoice("team-b", "Bar", "", "star"), TeamChoice(TEAM_ID, "Welcome", "", "star")),
+        viewModel.uiState.value.teams,
+    )
     assertNull(viewModel.uiState.value.selectedTeamId)
   }
 
@@ -270,7 +274,7 @@ class JoinEventViewModelTest {
     viewModel.changeCode()
 
     assertNull(viewModel.uiState.value.event)
-    assertEquals(emptyList<Team>(), viewModel.uiState.value.teams)
+    assertEquals(emptyList<TeamChoice>(), viewModel.uiState.value.teams)
     assertNull(viewModel.uiState.value.selectedTeamId)
     assertEquals("ABC234", viewModel.uiState.value.joinCode)
   }

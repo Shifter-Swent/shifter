@@ -121,13 +121,14 @@ class CheckInFirestoreMapperTest {
 
   @Test
   fun toCheckIn_rejectsADocumentNotNestedUnderAMissionOfAnEvent() = emulatorTest {
-    // Neither needs to exist: the path is checked before any field is read.
+    // Neither needs to exist: the path is checked before any field is read. A team's public card,
+    // which any signed-in user may read, unlike the team (#474).
     val topLevel = firestore.collection("publicProfiles").document(uid).get(Source.SERVER).await()
     val underAnEventOnly =
         firestore
             .collection("events")
             .document(eventId)
-            .collection("teams")
+            .collection("publicTeams")
             .document("team")
             .get(Source.SERVER)
             .await()

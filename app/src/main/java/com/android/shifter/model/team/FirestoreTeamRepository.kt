@@ -104,6 +104,10 @@ class FirestoreTeamRepository(
 
   override suspend fun getTeamsByEvent(eventId: String): List<Team> = teamsOf(eventId).fetch()
 
+  override suspend fun getTeamChoices(eventId: String): List<TeamChoice> = translatingErrors {
+    publicCardsOf(eventId).get().await().documents.map { it.toTeamChoice() }
+  }
+
   /**
    * Listens with the metadata changes, so the backend confirming teams first read from the cache is
    * delivered even when they did not change: otherwise [Synced.fromCache] would stay true. The same

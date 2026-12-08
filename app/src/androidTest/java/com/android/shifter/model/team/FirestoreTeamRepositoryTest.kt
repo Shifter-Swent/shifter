@@ -7,7 +7,9 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
+import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
@@ -49,8 +51,13 @@ class FirestoreTeamRepositoryTest {
 
   @After
   fun tearDown() = emulatorTest {
-    // Children first: once its event is gone, the rules refuse to delete them.
-    step("cleanup") { createdDocuments.asReversed().forEach { ScratchEvents.delete(it) } }
+    // Children first: once its event is gone, the rules refuse to delete them. A team goes with
+    // its public card, in one batch, as the rules require (#474).
+    step("cleanup") {
+      createdDocuments.asReversed().forEach {
+        if (it.parent.id == TeamSchema.COLLECTION) it.deleteTeam() else ScratchEvents.delete(it)
+      }
+    }
     createdDocuments.clear()
     auth.signOut()
   }
@@ -178,8 +185,13 @@ class FirestoreTeamRepositoryTest {
         val team = richTeam(eventId).copy(id = document.id, managerId = null)
         firestore.disableNetwork().await()
         try {
-          // Queued, as a write made offline: never acknowledged while the network is off.
-          document.set(team.toFirestoreMap())
+          // Queued, as a write made offline: never acknowledged while the network is off. With
+          // its public card, which the rules require (#474).
+          firestore
+              .batch()
+              .set(document, team.toFirestoreMap())
+              .set(document.publicCard(), publicCardOf(team.name, team.description, team.icon))
+              .commit()
           val pending = mutableListOf<List<Team>>()
           val confirmed =
               repository
@@ -455,14 +467,12 @@ class FirestoreTeamRepositoryTest {
   }
 
   /**
-   * Creates [team] through the repository and remembers it, its public card and its manager's
-   * index, for cleanup. The card is remembered first, so it is deleted after its team, as the rules
-   * require.
+   * Creates [team] through the repository and remembers it, with its manager's index, for cleanup,
+   * which deletes its public card with it.
    */
   private suspend fun create(team: Team): Team =
       step("create") { repository.createTeam(team) }
           .also {
-            createdDocuments += cardDocument(it)
             createdDocuments += teamDocument(it.eventId, it.id)
             it.managerId?.let { managerId -> index(it.eventId, managerId) }
           }
