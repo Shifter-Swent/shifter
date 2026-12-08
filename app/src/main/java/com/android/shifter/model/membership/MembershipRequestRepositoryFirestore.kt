@@ -128,17 +128,14 @@ class MembershipRequestRepositoryFirestore(
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
                 val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
-                val acceptedAlready =
-                    snapshot.get(MembershipRequestSchema.STATUS) ==
-                        MembershipRequestStatus.ACCEPTED.name
+                val status = snapshot.get(MembershipRequestSchema.STATUS)
+                val acceptedAlready = status == MembershipRequestStatus.ACCEPTED.name
                 // Every read before any write, as a transaction requires.
                 val eventTitle =
                     if (acceptedAlready) null else transaction.get(event(eventId)).eventTitle()
                 val team = team(eventId, teamId)
                 val teamSnapshot = transaction.get(team)
-                val rejected =
-                    snapshot.get(MembershipRequestSchema.STATUS) ==
-                        MembershipRequestStatus.REJECTED.name
+                val rejected = status == MembershipRequestStatus.REJECTED.name
                 val shifts =
                     if (rejected) transaction.shiftsToRejoin(eventId, snapshot, userId)
                     else emptyList()
