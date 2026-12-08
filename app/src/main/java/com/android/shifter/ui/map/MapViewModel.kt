@@ -255,8 +255,8 @@ class MapViewModel(
           _uiState.update { it.copy(error = MapError.EVENT_NOT_FOUND) }
           return@launch
         }
-        val teamIds = missionTeamIds()
         val userId = currentUserId()
+        val teamIds = missionTeamIds(userId)
         placed =
             missionRepository
                 .getMissionsByEvent(eventId)
@@ -292,12 +292,12 @@ class MapViewModel(
   }
 
   /**
-   * The ids of the teams whose missions the map shows, read from the [audience], or null to show
-   * them all. A map with an audience and nobody signed in shows no team's missions.
+   * The ids of the teams whose missions the map shows to [userId], read from the [audience], or
+   * null to show them all. A map with an audience and nobody signed in shows no team's missions.
    */
-  private suspend fun missionTeamIds(): Set<String>? {
+  private suspend fun missionTeamIds(userId: String?): Set<String>? {
     val source = audience ?: return null
-    val userId = currentUserId() ?: return emptySet()
+    if (userId == null) return emptySet()
     return source.of(eventId, userId).missionTeamIds
   }
 
@@ -429,9 +429,10 @@ class MapViewModel(
   private fun peoplePins(): Flow<List<MapPerson>> {
     val repository = liveLocations ?: return flowOf(emptyList())
     val source = audience ?: return flowOf(emptyList())
-    // The audience is read again every minute, and its positions observed again only when it
-    // changed, such as a volunteer who joined or left, or a team the user started or stopped
-    // managing.
+    // The audience is read again every minute, and its positions observed again only when the
+    // people or the channels changed, such as a volunteer who joined or left, or a team the user
+    // started or stopped managing: a change in the teams whose missions are shown alone does not
+    // restart the listeners.
     val locations = flow {
       val userId = currentUserId()
       // An open listener is only refused on the next change of a channel's positions, which may
@@ -445,7 +446,9 @@ class MapViewModel(
               }
           )
     }
-        .distinctUntilChanged()
+        .distinctUntilChanged { old, new ->
+          old.people == new.people && old.channels == new.channels
+        }
         .flatMapLatest { followed -> latestLocations(repository, followed) }
         // Offline or any other failure: no position comes meanwhile, so the last ones stay on
         // the map and keep ageing until they are greyed out, then left out, while the read is

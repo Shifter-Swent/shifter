@@ -1129,6 +1129,20 @@ class MapViewModelTest {
   }
 
   @Test
+  fun people_whenTheUserJoinsATeamTheyDoNotManage_keepTheirListeners() = runTest {
+    val counting = CountsObservations(liveLocations)
+    open(volunteerMap(counting))
+    assertEquals(2, counting.observations)
+
+    // Only the teams whose missions are shown change: the people and channels stay the same.
+    teams.addMember(EVENT.id, "parking", USER)
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertEquals(2, counting.observations)
+  }
+
+  @Test
   fun people_ofATeamAssignedWhileTheMapIsOpen_showUpAfterTheNextRefresh() = runTest {
     share("dave", "parking", STAND.position)
     val viewModel = open(volunteerMap())
