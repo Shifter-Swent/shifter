@@ -576,8 +576,9 @@ class LiveLocationRulesTest {
     db.collection(EVENTS).document(eventId).update("deleting", true).await()
     db.collection(EVENTS).document(eventId).delete().await()
     // Deleting a document leaves its subcollections behind, so the team and the position are both
-    // still stored under an event that is gone.
-    assertTrue(teamRef(TEAM_ID).get(Source.SERVER).await().exists())
+    // still stored under an event that is gone. Read as an admin: with the event gone, nobody is
+    // its organizer any more, so nobody reads the team (#474).
+    assertTrue(FirestoreEmulatorAdmin.documentExists(teamRef(TEAM_ID).path))
 
     // Neither the manager nor a member of that team reads the position or the collection any more.
     for (user in listOf(manager, otherVolunteer)) {
