@@ -13,6 +13,10 @@ import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventCoverTestUsers.Companion.download
 import com.swent.shifter.model.event.EventCoverTestUsers.Companion.image
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -99,6 +103,29 @@ class FirebaseEventCoverRepositoryTest {
   }
 
   @Test
+  fun upload_whenTheCallerIsCancelled_cancelsTheUpload() = emulatorTest {
+    val organizerId = users.signUp()
+    val eventId = newEventId()
+    // Unreachable, so the upload keeps retrying, for longer than the test's timeout.
+    val offline = FirebaseEventCoverRepository(unreachableStorage, auth, retryMillis = 60_000)
+
+    val task = coroutineScope {
+      val caller =
+          launch(start = CoroutineStart.UNDISPATCHED) { offline.upload(eventId, image(seed = 3)) }
+      val task =
+          unreachableStorage.reference
+              .child("eventCovers/$organizerId/$eventId.jpg")
+              .activeUploadTasks
+              .single()
+      caller.cancelAndJoin()
+      task
+    }
+
+    step("cancel") { runCatching { task.await() } }
+    assertTrue(task.isCanceled)
+  }
+
+  @Test
   fun upload_withABlankEventId_isRefusedBeforeReachingStorage() = emulatorTest {
     users.signUp()
 
@@ -150,6 +177,18 @@ class FirebaseEventCoverRepositoryTest {
     assertTrue(
         "expected PermissionDenied, got $failure",
         failure is EventCoverRepositoryException.PermissionDenied,
+    )
+  }
+
+  @Test
+  fun delete_withABlankEventId_isRefusedBeforeReachingStorage() = emulatorTest {
+    val organizerId = users.signUp()
+
+    val failure = runCatching { repository.delete(" ", organizerId) }.exceptionOrNull()
+
+    assertTrue(
+        "expected IllegalArgumentException, got $failure",
+        failure is IllegalArgumentException,
     )
   }
 
