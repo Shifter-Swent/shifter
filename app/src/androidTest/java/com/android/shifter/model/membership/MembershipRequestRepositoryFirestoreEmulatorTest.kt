@@ -1023,7 +1023,13 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     val attended = mission(eventId, TEAM_ID, volunteer)
     val checkIn = db.document(attended).collection("checkIns").document(volunteer.uid)
     paths += checkIn.path
-    checkInRepository.checkIn(eventId, attended.substringAfterLast('/'), volunteer.uid, MANAGER)
+    checkInRepository.checkIn(
+        eventId,
+        attended.substringAfterLast('/'),
+        volunteer.uid,
+        MANAGER,
+        Instant.now(),
+    )
     tombstone(volunteer)
 
     signIn(volunteer)
@@ -1047,6 +1053,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
               completed.substringAfterLast('/'),
               volunteer.uid,
               MANAGER,
+              Instant.now(),
           )
         }
             .isFailure

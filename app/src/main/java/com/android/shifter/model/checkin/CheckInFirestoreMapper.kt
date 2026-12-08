@@ -6,7 +6,9 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.optionalInstant
 import com.swent.shifter.model.firestore.requireString
+import java.time.Instant
 
 /** Names this entity in the failure a malformed document raises. */
 private const val ENTITY = "CheckIn"
@@ -27,22 +29,26 @@ internal object CheckInSchema {
   const val METHOD = "method"
   const val CHECKED_IN_AT = "checkedInAt"
   const val CHECKED_IN_BY = "checkedInBy"
+  const val OCCURRED_AT = "occurredAt"
 }
 
 /**
- * The document body of a new check-in of [userId], recorded by [checkedInBy]. [CheckIn.checkedInAt]
- * is a server timestamp: `firestore.rules` require it to be the request time.
+ * The document body of a new check-in of [userId], recorded by [checkedInBy] at [occurredAt] on
+ * this device. [CheckIn.checkedInAt] is a server timestamp: `firestore.rules` require it to be the
+ * request time.
  */
 internal fun newCheckInFields(
     userId: String,
     method: CheckInMethod,
     checkedInBy: String,
+    occurredAt: Instant,
 ): Map<String, Any> =
     mapOf(
         CheckInSchema.USER_ID to userId,
         CheckInSchema.METHOD to method.name,
         CheckInSchema.CHECKED_IN_AT to FieldValue.serverTimestamp(),
         CheckInSchema.CHECKED_IN_BY to checkedInBy,
+        CheckInSchema.OCCURRED_AT to Timestamp(occurredAt),
     )
 
 /**
@@ -50,7 +56,11 @@ internal fun newCheckInFields(
  * [CheckIn.missionId] and [CheckIn.eventId] from the documents it is nested under.
  *
  * A check-in whose write is still pending has no server time yet: it is read with an estimate of
- * it, as [CheckInRepository.observeMyCheckIns] promises, and marked [CheckIn.pending].
+ * it, as [CheckInRepository.observeMyCheckIns] promises, and marked [CheckIn.pending]. A check-in
+ * written without [CheckIn.occurredAt], before the field existed, is read with its
+ * [CheckIn.checkedInAt] as that time. So is one whose declared time is after it: a check-in cannot
+ * have happened after the server got it, and the rules set no upper bound, so a phone whose clock
+ * runs fast is never refused (#341).
  *
  * Throws [IllegalStateException] when a field is missing or has an unexpected type. An unknown
  * method is rejected too rather than read as a default: a check-in is a record of who was present
@@ -64,17 +74,21 @@ internal fun DocumentSnapshot.toCheckIn(): CheckIn {
       mission.parent.parent
           ?: throw IllegalStateException("$ENTITY document '$id' is not nested under an event")
   val method = requireString(ENTITY, CheckInSchema.METHOD)
+  val checkedInAt =
+      (get(CheckInSchema.CHECKED_IN_AT, ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+          ?.toInstant() ?: invalidField(ENTITY, CheckInSchema.CHECKED_IN_AT)
   return CheckIn(
       eventId = event.id,
       missionId = mission.id,
       userId = id,
-      checkedInAt =
-          (get(CheckInSchema.CHECKED_IN_AT, ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-              ?.toInstant() ?: invalidField(ENTITY, CheckInSchema.CHECKED_IN_AT),
+      checkedInAt = checkedInAt,
       method =
           CheckInMethod.entries.firstOrNull { it.name == method }
               ?: invalidField(ENTITY, CheckInSchema.METHOD),
       checkedInBy = requireString(ENTITY, CheckInSchema.CHECKED_IN_BY),
       pending = metadata.hasPendingWrites(),
+      occurredAt =
+          optionalInstant(ENTITY, CheckInSchema.OCCURRED_AT)?.let { minOf(it, checkedInAt) }
+              ?: checkedInAt,
   )
 }

@@ -63,6 +63,39 @@ class CheckInFirestoreMapperTest {
   }
 
   @Test
+  fun toCheckIn_readsWhenItHappenedApartFromTheServerTime() = emulatorTest {
+    val mapped = storeAndRead(valid() + ("occurredAt" to OCCURRED_AT)).toCheckIn()
+
+    assertEquals(OCCURRED_AT, mapped.occurredAt)
+    assertEquals(CHECKED_IN_AT, mapped.checkedInAt)
+  }
+
+  /** Declared by a phone whose clock runs fast: it cannot have happened after the server got it. */
+  @Test
+  fun toCheckIn_withOccurredAtAfterTheServerTime_readsTheServerTime() = emulatorTest {
+    val ahead = CHECKED_IN_AT.plusSeconds(600)
+
+    val mapped = storeAndRead(valid() + ("occurredAt" to ahead)).toCheckIn()
+
+    assertEquals(CHECKED_IN_AT, mapped.occurredAt)
+  }
+
+  /** A check-in written before #341 has no `occurredAt`: its server time is all there is. */
+  @Test
+  fun toCheckIn_withoutOccurredAt_readsTheServerTime() = emulatorTest {
+    val mapped = storeAndRead(valid()).toCheckIn()
+
+    assertEquals(CHECKED_IN_AT, mapped.occurredAt)
+  }
+
+  @Test
+  fun toCheckIn_rejectsAnOccurredAtThatIsNotATimestamp() = emulatorTest {
+    val stored = storeAndRead(valid() + ("occurredAt" to "18:00"))
+
+    assertFailsNaming(stored, "'occurredAt'")
+  }
+
+  @Test
   fun toCheckIn_rejectsAnUnknownMethod() = emulatorTest {
     val stored = storeAndRead(valid() + ("method" to "GPS"))
 
@@ -137,5 +170,7 @@ class CheckInFirestoreMapperTest {
     const val MISSION_ID = "mission-bar"
     const val MANAGER_ID = "manager-1"
     val CHECKED_IN_AT: Instant = Instant.parse("2026-07-04T18:30:00Z")
+    /** Before [CHECKED_IN_AT], as for a check-in made offline and synced later. */
+    val OCCURRED_AT: Instant = Instant.parse("2026-07-04T17:02:00Z")
   }
 }

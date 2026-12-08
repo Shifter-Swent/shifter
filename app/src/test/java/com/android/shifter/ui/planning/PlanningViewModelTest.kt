@@ -193,13 +193,30 @@ class PlanningViewModelTest {
     assertEquals(CHECKED_IN_AT, viewModel.uiState.value.missions.single().checkedInAt)
   }
 
-  /** Checks the volunteer in to [mission], pending until [confirmation] completes. */
+  /**
+   * Checks the volunteer in to [mission] at [START] on their device, pending until [confirmation]
+   * completes.
+   */
   private fun TestScope.checkInOffline(mission: Mission, confirmation: CompletableDeferred<Unit>) {
     checkIns.confirmation = confirmation
     backgroundScope.launch {
-      runCatching { checkIns.checkIn(mission.eventId, mission.id, USER, CheckInMethod.SELF) }
+      runCatching { checkIns.checkIn(mission.eventId, mission.id, USER, CheckInMethod.SELF, START) }
     }
     runCurrent()
+  }
+
+  @Test
+  fun checkIn_confirmedOnceBackOnline_keepsWhenItHappened() = runTest {
+    val mission = create("Hand out water")
+    val viewModel = viewModel()
+    val confirmation = CompletableDeferred<Unit>()
+    checkInOffline(mission, confirmation)
+
+    backendTime = START + Duration.ofMinutes(90)
+    confirmation.complete(Unit)
+    runCurrent()
+
+    assertEquals(START, viewModel.uiState.value.missions.single().checkedInAt)
   }
 
   @Test

@@ -39,11 +39,12 @@ import kotlinx.coroutines.launch
 /**
  * Someone assigned to a mission, with their public name or null when it cannot be read.
  *
- * @property checkedInAt when they checked in, or null while they have not. It stays null until the
- *   check-ins of their mission have arrived, which [AttendanceMission.attendanceKnown] tells apart
- *   from nobody being there.
+ * @property checkedInAt when they checked in, as the device that recorded it says, so a check-in
+ *   synced late keeps its time; null while they have not. It stays null until the check-ins of
+ *   their mission have arrived, which [AttendanceMission.attendanceKnown] tells apart from nobody
+ *   being there.
  * @property checkInPending whether their check-in is not confirmed by the backend yet: still in its
- *   undo window, waiting for the network, or not acknowledged. [checkedInAt] is then an estimate.
+ *   undo window, waiting for the network, or not acknowledged.
  * @property checkedInManually whether a manager or the organizer checked them in, rather than the
  *   automatic check-in of their own phone.
  */
@@ -549,13 +550,15 @@ class AttendanceViewModel(
     // Closed by its manager: its attendance is history, and the screen no longer offers the tap.
     if (mission.completed) return
     val volunteer = mission.missingAssignees.firstOrNull { it.userId == userId } ?: return
-    if (now() !in checkInWindow(mission.startAt, mission.endAt)) {
+    // One reading: the time recorded is the one judged inside the window.
+    val at = now()
+    if (at !in checkInWindow(mission.startAt, mission.endAt)) {
       fail(ManualCheckInError.OUTSIDE_WINDOW, volunteer.displayName)
       return
     }
     // One undo at a time: the previous check-in is no longer the one the action would undo.
     sendUndoableCheckIn()
-    undoable = LocalCheckIn(missionId, userId, volunteer.displayName, now())
+    undoable = LocalCheckIn(missionId, userId, volunteer.displayName, at)
     // A failure not shown yet is left for the screen to show: it is about another check-in.
     _uiState.update {
       it.copy(undoableCheckIn = UndoableCheckIn(missionId, userId, volunteer.displayName))
@@ -603,7 +606,14 @@ class AttendanceViewModel(
     try {
       // Offline, this only returns once the device is back online: the check-in stays pending
       // until then, from the check-ins observed.
-      checkInRepository.checkIn(eventId, checkIn.missionId, checkIn.userId, CheckInMethod.MANAGER)
+      // At the time of the tap, not of the send after the undo window: when they were seen there.
+      checkInRepository.checkIn(
+          eventId,
+          checkIn.missionId,
+          checkIn.userId,
+          CheckInMethod.MANAGER,
+          checkIn.at,
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (_: CheckInRepositoryException.AlreadyCheckedIn) {
@@ -661,7 +671,7 @@ class AttendanceViewModel(
       // What the backend, or Firestore's cache of it, holds wins over what this screen did.
       arrival != null ->
           copy(
-              checkedInAt = arrival.checkedInAt,
+              checkedInAt = arrival.occurredAt,
               checkInPending = arrival.pending,
               checkedInManually = arrival.method == CheckInMethod.MANAGER,
           )

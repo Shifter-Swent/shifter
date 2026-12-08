@@ -341,7 +341,7 @@ class PlanningViewModel(
   }
 
   private fun show(missions: List<Mission>, checkIns: List<CheckIn>) {
-    val checkedInAt = checkIns.associate { it.missionId to it.checkedInAt }
+    val checkedInAt = checkIns.associate { it.missionId to it.occurredAt }
     checkInsWrittenAt.keys.retainAll(checkedInAt.keys)
     checkIns
         .filter { it.pending && it.method == CheckInMethod.SELF }

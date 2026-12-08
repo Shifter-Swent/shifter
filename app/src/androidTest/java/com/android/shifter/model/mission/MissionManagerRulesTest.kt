@@ -27,6 +27,7 @@ import com.swent.shifter.model.notification.toInboxNotification
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.toFirestoreMap
+import java.time.Duration
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -362,12 +363,13 @@ class MissionManagerRulesTest {
 
   @Test
   fun updateMission_withVolunteersAlreadyCheckedIn_isAllowedAndKeepsTheirCheckIns() = emulatorTest {
-    val created = missionThroughRepository()
+    // Going on, so the manager can check the member in now.
+    val created = missionThroughRepository(startAt = Instant.now())
     val checkIn = "${EventSchema.COLLECTION}/$eventId/missions/${created.id}/checkIns/${member.uid}"
     paths += checkIn
     signIn(manager)
     FirestoreCheckInRepository(db, auth)
-        .checkIn(eventId, created.id, member.uid, CheckInMethod.MANAGER)
+        .checkIn(eventId, created.id, member.uid, CheckInMethod.MANAGER, Instant.now())
 
     missions.updateMission(created.copy(title = "Renamed after the check-in"))
 
@@ -510,10 +512,11 @@ class MissionManagerRulesTest {
 
   /**
    * A complete mission of [TEAM_ID], created by the organizer, assigned to [assigneeIds], [member]
-   * by default.
+   * by default, starting at [startAt], in 2030 by default.
    */
   private suspend fun missionThroughRepository(
-      assigneeIds: List<String> = listOf(member.uid)
+      assigneeIds: List<String> = listOf(member.uid),
+      startAt: Instant = Instant.parse("2030-06-20T12:00:00Z"),
   ): Mission {
     signIn(organizer)
     return missions
@@ -524,8 +527,8 @@ class MissionManagerRulesTest {
                 description = "Trier les produits collectés.",
                 teamId = TEAM_ID,
                 volunteersNeeded = 2,
-                startAt = Instant.parse("2030-06-20T12:00:00Z"),
-                endAt = Instant.parse("2030-06-20T13:30:00Z"),
+                startAt = startAt,
+                endAt = startAt.plus(Duration.ofMinutes(90)),
                 assigneeIds = assigneeIds,
                 createdAt = Instant.parse("2030-05-02T08:15:00Z"),
             )

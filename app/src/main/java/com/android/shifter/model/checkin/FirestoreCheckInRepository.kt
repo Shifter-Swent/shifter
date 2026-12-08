@@ -11,6 +11,7 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.mission.MissionSchema
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -52,11 +53,12 @@ class FirestoreCheckInRepository(
       missionId: String,
       userId: String,
       method: CheckInMethod,
+      occurredAt: Instant,
   ) {
     val checkedInBy = auth.currentUser?.uid ?: throw CheckInRepositoryException.NotAllowed()
     val document = checkInsOf(eventId, missionId).document(userId)
     try {
-      document.set(newCheckInFields(userId, method, checkedInBy)).await()
+      document.set(newCheckInFields(userId, method, checkedInBy, occurredAt)).await()
     } catch (e: FirebaseFirestoreException) {
       if (e.code != Code.PERMISSION_DENIED) throw toRepositoryException(e)
       // The cache may still hold the refused write: only the server knows what is stored.

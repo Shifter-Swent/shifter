@@ -80,11 +80,12 @@ import kotlinx.coroutines.launch
  * models and can be shown with sample data.
  *
  * @property address where the mission takes place, or null for a mission with no fixed place.
- * @property checkedInAt when the user checked in to the mission, or null if they have not yet.
+ * @property checkedInAt when the user checked in to the mission, as their device recorded it, or
+ *   null if they have not yet.
  * @property description what the mission is about, shown once its row is expanded.
  * @property checkedInOnceBackOnline whether the check-in was made on this device offline, then
- *   confirmed by the backend while the Planning was open: [checkedInAt] is then when the device was
- *   back online.
+ *   confirmed by the backend while the Planning was open: [checkedInAt] is still when it was made,
+ *   not when the device was back online.
  */
 data class PlanningMission(
     val id: String,

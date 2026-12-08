@@ -1280,6 +1280,24 @@ service cloud.firestore {
             return isOrganizer(eventId) || isTeamManager();
           }
 
+          // occurredAt is when the check-in happened on the device that recorded it, which stays
+          // right when the write syncs later, offline (#341). Declared by the client, so it is
+          // bounded from below: not before the check-in window opens, 15 minutes before the
+          // mission (CheckInRules.OPENS_BEFORE_START). The app only writes it inside that window,
+          // with the very reading of its clock that was checked, so a clock that runs slow never
+          // goes below. Not from above: a phone whose clock runs fast would have its check-ins
+          // refused, offline ones lost at sync, and a time after checkedInAt, when the server got
+          // it, is read as checkedInAt instead (CheckInFirestoreMapper). A mission without startAt
+          // has no lower bound. Optional, so the app versions already installed, which do not
+          // write it, can still check in.
+          function hasValidOccurredAt() {
+            let data = request.resource.data;
+            let startAt = mission().get('startAt', null);
+            return !('occurredAt' in data)
+              || (data.occurredAt is timestamp
+                  && (startAt == null || data.occurredAt >= startAt - duration.value(15, 'm')));
+          }
+
           // Checks the path, not the document, so a missing check-in can be read too.
           allow read: if signedIn() && (request.auth.uid == uid || canManage());
           // checkedInAt and checkedInBy must equal the server's time and the signed-in user, so
@@ -1289,10 +1307,12 @@ service cloud.firestore {
           // a check-in recorded after the deletion read those of its mission would outlive it.
           allow create: if signedIn()
             && isEventOpen(eventId)
-            && request.resource.data.keys().hasOnly(['userId', 'method', 'checkedInAt', 'checkedInBy'])
+            && request.resource.data.keys()
+                 .hasOnly(['userId', 'method', 'checkedInAt', 'checkedInBy', 'occurredAt'])
             && request.resource.data.userId == uid
             && request.resource.data.checkedInBy == request.auth.uid
             && request.resource.data.checkedInAt == request.time
+            && hasValidOccurredAt()
             && uid in mission().get('assigneeIds', [])
             && hasJoined(eventId, uid)
             && ((request.resource.data.method == 'SELF' && request.auth.uid == uid)

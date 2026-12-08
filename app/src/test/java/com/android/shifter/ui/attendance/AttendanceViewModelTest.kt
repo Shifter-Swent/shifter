@@ -155,6 +155,9 @@ class AttendanceViewModelTest {
   /** When a manual check-in is made in the tests below, as the screen's clock reads it. */
   private val tapTime = start.plus(Duration.ofMinutes(65))
 
+  /** What the screen's clock reads, [tapTime] unless a test moves it on. */
+  private var screenTime = tapTime
+
   private fun TestScope.open(userId: String) {
     viewModel =
         AttendanceViewModel(
@@ -165,7 +168,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             checkIns,
-            now = { tapTime },
+            now = { screenTime },
         )
     advanceUntilIdle()
   }
@@ -664,6 +667,42 @@ class AttendanceViewModelTest {
 
     assertEquals(listOf("ann"), checkIns.checkIns.map { it.userId })
     assertNull(viewModel.uiState.value.undoableCheckIn)
+  }
+
+  @Test
+  fun checkIn_sentAfterTheUndoWindow_recordsTheTimeOfTheTap() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    checkIns.currentUserId = "manager"
+    open("manager")
+
+    viewModel.checkIn(setUp.id, "ann")
+    runCurrent()
+    screenTime = tapTime.plus(Duration.ofMinutes(1))
+    waitForTheUndoWindow()
+
+    assertEquals(tapTime, checkIns.checkIns.single().occurredAt)
+    assertEquals(tapTime, assignee("ann").checkedInAt)
+  }
+
+  @Test
+  fun checkIns_syncedLate_showWhenTheyHappened() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    val arrivedAt = start.plus(Duration.ofMinutes(55))
+    checkIns.add(
+        CheckIn(
+            eventId = "event-1",
+            missionId = setUp.id,
+            userId = "ann",
+            checkedInAt = arrivedAt.plus(Duration.ofMinutes(90)),
+            method = CheckInMethod.SELF,
+            checkedInBy = "ann",
+            occurredAt = arrivedAt,
+        )
+    )
+
+    open("manager")
+
+    assertEquals(arrivedAt, assignee("ann").checkedInAt)
   }
 
   @Test

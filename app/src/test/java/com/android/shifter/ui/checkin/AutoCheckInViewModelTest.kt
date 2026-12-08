@@ -145,6 +145,18 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
+  fun eligiblePosition_recordsTheTimeItWasJudgedAt() = runTest {
+    addMission()
+    open()
+    // The clock moves on once the position is judged, before the check-in is written.
+    isEligible = { _, _, at -> (at == NEAR).also { clock = NOW + Duration.ofMinutes(5) } }
+
+    moveTo(NEAR)
+
+    assertEquals(NOW, checkIns.checkIns.single().occurredAt)
+  }
+
+  @Test
   fun severalEligiblePositions_checkInOnce() = runTest {
     addMission()
     val counting = CountsCalls(checkIns)
@@ -1141,9 +1153,10 @@ class AutoCheckInViewModelTest {
         missionId: String,
         userId: String,
         method: CheckInMethod,
+        occurredAt: Instant,
     ) {
       calls++
-      checkIns.checkIn(eventId, missionId, userId, method)
+      checkIns.checkIn(eventId, missionId, userId, method, occurredAt)
     }
   }
 
@@ -1157,9 +1170,10 @@ class AutoCheckInViewModelTest {
         missionId: String,
         userId: String,
         method: CheckInMethod,
+        occurredAt: Instant,
     ) {
       if (missionId == this.missionId) throw CheckInRepositoryException.NotAllowed()
-      delegate.checkIn(eventId, missionId, userId, method)
+      delegate.checkIn(eventId, missionId, userId, method, occurredAt)
     }
   }
 
@@ -1197,6 +1211,7 @@ class AutoCheckInViewModelTest {
         missionId: String,
         userId: String,
         method: CheckInMethod,
+        occurredAt: Instant,
     ): Unit {
       calls++
       awaitCancellation()
