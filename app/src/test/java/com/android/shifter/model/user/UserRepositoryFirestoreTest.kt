@@ -33,12 +33,15 @@ import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -424,6 +427,42 @@ class UserRepositoryFirestoreTest {
     verifyOrder {
       db.waitForPendingWrites()
       publicRef.get(Source.SERVER)
+    }
+  }
+
+  @Test
+  fun hasCachedDeletionTombstone_readsOnlyWhatThePhoneHolds() = runTest {
+    every { publicRef.get(Source.CACHE) } returns Tasks.forResult(publicSnapshot)
+    every { publicSnapshot.getBoolean(DELETED) } returns true
+
+    assertTrue(repository.hasCachedDeletionTombstone(UID))
+
+    every { publicSnapshot.getBoolean(DELETED) } returns null
+    assertFalse(repository.hasCachedDeletionTombstone(UID))
+
+    // Source.CACHE and nothing else: the gate asks this to decide offline, so a read that
+    // waited for the network would be the one thing it cannot afford.
+    verify(exactly = 0) { publicRef.get() }
+    verify(exactly = 0) { publicRef.get(Source.SERVER) }
+  }
+
+  @Test
+  fun hasCachedDeletionTombstone_whenThePhoneHoldsNothing_saysSoRatherThanThrowing() = runTest {
+    every { publicRef.get(Source.CACHE) } returns
+        Tasks.forException(FirebaseFirestoreException("Unavailable", Code.UNAVAILABLE))
+
+    // False is not known here, never known whole: the caller reads on before deciding.
+    assertFalse(repository.hasCachedDeletionTombstone(UID))
+  }
+
+  @Test
+  fun hasCachedDeletionTombstone_whenCancelled_saysNothing() = runTest {
+    every { publicRef.get(Source.CACHE) } returns
+        Tasks.forException(CancellationException("The gate went away"))
+
+    // Never swallowed into false: the caller would read it as an account it may let in.
+    assertThrows(CancellationException::class.java) {
+      runBlocking { repository.hasCachedDeletionTombstone(UID) }
     }
   }
 
