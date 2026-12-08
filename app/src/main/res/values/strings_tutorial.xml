@@ -11,7 +11,7 @@
 
     <!-- Volunteer -->
     <string name="tutorial_volunteer_join_title">Join an event</string>
-    <string name="tutorial_volunteer_join">Tap + on My Events, type the code the organizer gives you (or scan their QR code), then pick your team.</string>
+    <string name="tutorial_volunteer_join">Tap + on My Events, type the code the organizer gives you (or scan their QR code), then pick your team and your shifts.</string>
     <string name="tutorial_volunteer_answer_title">Wait for the answer</string>
     <string name="tutorial_volunteer_answer">The organizer accepts or declines your request. Until then you can change your shifts, and you’re notified of the answer.</string>
     <string name="tutorial_volunteer_day_title">On the day</string>

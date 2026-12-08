@@ -231,6 +231,7 @@ class SettingsRouteDeletionTest {
               onSignedOut = { signedOut++ },
               onModeChanged = {},
               onOpenBlockedPeople = {},
+              onReplayTutorial = {},
               viewModel = settings,
               deletion = deletion,
               onDeletionStarted = { startedDeletion++ },

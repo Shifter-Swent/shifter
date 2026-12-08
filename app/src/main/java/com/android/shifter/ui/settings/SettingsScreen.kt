@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ object SettingsScreenTestTags {
   const val TERMS_OF_USE = "SettingsTermsOfUse"
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
   const val DELETE_ACCOUNT = "SettingsDeleteAccount"
+  const val REPLAY_TUTORIAL = "SettingsReplayTutorial"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -92,7 +94,7 @@ object SettingsScreenTestTags {
  * [SettingsScreen] wired to its [SettingsViewModel]: signs the user out, then calls [onSignedOut]
  * so the caller can leave the signed-in graph, or changes their mode, then calls [onModeChanged]
  * with the new one. A failed sign-out is shown as a toast. [onOpenBlockedPeople] opens the list of
- * the people the user blocked.
+ * the people the user blocked, and [onReplayTutorial] the tutorial of the mode.
  */
 @Composable
 fun SettingsRoute(
@@ -100,6 +102,7 @@ fun SettingsRoute(
     onSignedOut: () -> Unit,
     onModeChanged: (UserMode) -> Unit,
     onOpenBlockedPeople: () -> Unit,
+    onReplayTutorial: () -> Unit,
     viewModel: SettingsViewModel,
     deletion: AccountDeletionViewModel,
     onDeletionStarted: () -> Unit,
@@ -179,6 +182,7 @@ fun SettingsRoute(
       onBack = onBack,
       onChangeMode = viewModel::changeMode,
       onSignOut = { viewModel.signOut(credentialManager) },
+      onReplayTutorial = onReplayTutorial,
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onOpenBlockedPeople = onOpenBlockedPeople,
@@ -191,8 +195,8 @@ fun SettingsRoute(
 /**
  * Profile & Settings screen (Figma "Shifter · Settings"): the Notifications section, with one
  * switch per kind of notification of the mode, then the Privacy and safety section, with the
- * location sharing switch and the people blocked, then the About section, with the privacy policy
- * and the terms of use, then the change of mode and the Sign out action.
+ * location sharing switch and the people blocked, then the About section, with the privacy policy,
+ * the terms of use and the tutorial of the mode, then the change of mode and the Sign out action.
  *
  * Stateless: the caller changes the mode, signs the user out and navigates, and saves the switches.
  */
@@ -202,6 +206,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onChangeMode: () -> Unit,
     onSignOut: () -> Unit,
+    onReplayTutorial: () -> Unit,
     modifier: Modifier = Modifier,
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
@@ -225,7 +230,7 @@ fun SettingsScreen(
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
-      AboutSection()
+      AboutSection(state.mode, onReplayTutorial)
       ChangeModeButton(
           mode = state.mode,
           enabled = !state.changingMode && !deleting,
@@ -559,10 +564,11 @@ private fun IconSettingsRow(
 }
 
 /**
- * Figma "Settings section" About: the privacy policy and the terms of use, opened in the browser.
+ * Figma "Settings section" About: the privacy policy and the terms of use, opened in the browser,
+ * then the tutorial of [mode], replayed in the app.
  */
 @Composable
-private fun AboutSection() {
+private fun AboutSection(mode: UserMode, onReplayTutorial: () -> Unit) {
   SettingsSection(stringResource(R.string.settings_about_section)) {
     SettingsCard {
       LegalPageRow(
@@ -577,7 +583,50 @@ private fun AboutSection() {
           LegalPage.TERMS_OF_USE,
           modifier = Modifier.testTag(SettingsScreenTestTags.TERMS_OF_USE),
       )
+      HorizontalDivider(
+          modifier = Modifier.padding(horizontal = 14.dp),
+          color = MaterialTheme.colorScheme.outlineVariant,
+      )
+      ReplayTutorialRow(mode, onReplayTutorial)
     }
+  }
+}
+
+/** Figma "Replay the tutorial": opens the tutorial of [mode], whenever the user wants to see it. */
+@Composable
+private fun ReplayTutorialRow(mode: UserMode, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  IconSettingsRow(
+      tileColor = MaterialTheme.shifterColors.locationIconBackground,
+      title = stringResource(R.string.settings_replay_tutorial),
+      explanation =
+          stringResource(
+              when (mode) {
+                UserMode.VOLUNTEER -> R.string.settings_replay_tutorial_volunteer
+                UserMode.ORGANIZER -> R.string.settings_replay_tutorial_organizer
+              }
+          ),
+      modifier =
+          Modifier.clickable(
+                  role = Role.Button,
+                  onClickLabel = stringResource(R.string.settings_replay_tutorial_open),
+                  onClick = onClick,
+              )
+              .testTag(SettingsScreenTestTags.REPLAY_TUTORIAL),
+      icon = {
+        Icon(
+            Icons.Outlined.Replay,
+            contentDescription = null,
+            tint = colors.primary,
+            modifier = Modifier.size(18.dp),
+        )
+      },
+  ) {
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = colors.onSurfaceVariant,
+    )
   }
 }
 
@@ -660,6 +709,7 @@ private fun SettingsScreenPreview() {
         onBack = {},
         onChangeMode = {},
         onSignOut = {},
+        onReplayTutorial = {},
     )
   }
 }

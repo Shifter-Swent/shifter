@@ -126,6 +126,7 @@ import com.swent.shifter.ui.shifts.ShiftsViewModel
 import com.swent.shifter.ui.team.TeamSetupMode
 import com.swent.shifter.ui.team.TeamSetupScreen
 import com.swent.shifter.ui.team.TeamSetupViewModel
+import com.swent.shifter.ui.tutorial.TutorialScreen
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
@@ -406,6 +407,7 @@ private fun ShifterNavGraph(
             onSignedOut = { nav.enterApp(SignedOut) },
             onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
             onOpenBlockedPeople = { nav.navigateTo(Volunteer.BlockedPeople) },
+            onReplayTutorial = { nav.navigateTo(Volunteer.Tutorial) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
             deletion =
@@ -419,6 +421,9 @@ private fun ShifterNavGraph(
       }
       composable<Volunteer.BlockedPeople> {
         BlockedPeopleDestination(repositories, currentUserId, nav)
+      }
+      composable<Volunteer.Tutorial> {
+        TutorialScreen(mode = UserMode.VOLUNTEER, onDone = nav::goBack)
       }
       composable<Volunteer.QrApply> { entry ->
         // On the event, Back returns to the code; on the code, the screen's Back and the device's
@@ -647,6 +652,7 @@ private fun ShifterNavGraph(
             onSignedOut = { nav.enterApp(SignedOut) },
             onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
             onOpenBlockedPeople = { nav.navigateTo(Organizer.BlockedPeople) },
+            onReplayTutorial = { nav.navigateTo(Organizer.Tutorial) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.ORGANIZER)),
             deletion =
@@ -660,6 +666,9 @@ private fun ShifterNavGraph(
       }
       composable<Organizer.BlockedPeople> {
         BlockedPeopleDestination(repositories, currentUserId, nav)
+      }
+      composable<Organizer.Tutorial> {
+        TutorialScreen(mode = UserMode.ORGANIZER, onDone = nav::goBack)
       }
       composable<Organizer.CreateEvent> {
         CreateEventScreen(

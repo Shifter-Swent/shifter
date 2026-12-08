@@ -83,6 +83,7 @@ class SettingsRouteTest {
             onSignedOut = { signedOut++ },
             onModeChanged = {},
             onOpenBlockedPeople = {},
+            onReplayTutorial = {},
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
             deletion = viewModel(factory = AccountDeletionViewModel.factory(repositories)),
@@ -150,6 +151,7 @@ class SettingsRouteTest {
             onSignedOut = {},
             onModeChanged = onModeChanged,
             onOpenBlockedPeople = {},
+            onReplayTutorial = {},
             viewModel = viewModel,
             deletion = viewModel(factory = AccountDeletionViewModel.factory(repositories)),
             onDeletionStarted = {},

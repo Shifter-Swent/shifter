@@ -47,7 +47,13 @@ class BackButtonPlacementTest {
   fun settingsScreen_placesTheCircleAt20Dp() {
     composeTestRule.setContent {
       ShifterTheme {
-        SettingsScreen(state = SettingsUiState(), onBack = {}, onChangeMode = {}, onSignOut = {})
+        SettingsScreen(
+            state = SettingsUiState(),
+            onBack = {},
+            onChangeMode = {},
+            onSignOut = {},
+            onReplayTutorial = {},
+        )
       }
     }
 
