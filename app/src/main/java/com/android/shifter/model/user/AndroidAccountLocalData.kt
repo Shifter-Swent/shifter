@@ -1,0 +1,78 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+package com.swent.shifter.model.user
+
+import android.annotation.SuppressLint
+import android.content.Context
+import com.swent.shifter.model.chat.ReadMarkerRepository
+import com.swent.shifter.model.notification.deleteNotificationFiles
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The [AccountLocalData] of the app: an account's notification files, its chat read markers, and
+ * the deletions this phone owes, written with `commit` and only reported kept once the phone
+ * confirms the write. Each account has its own key, so the phone merges the keys an editor names
+ * and two deletions written at once cannot discard one another, which a stored set would not. The
+ * notifications on screen are left to `NotificationsWhileOpen`, which clears them with a session.
+ *
+ * @param forgetNotifications runs the cleanup with no notification run in flight and refuses that
+ *   account's later runs, so one that read before it cannot write the files back.
+ */
+class AndroidAccountLocalData(
+    private val context: Context,
+    private val readMarkers: ReadMarkerRepository,
+    private val forgetNotifications: suspend (String, suspend () -> Unit) -> Unit,
+) : AccountLocalData {
+
+  private val deletions = context.getSharedPreferences(DELETIONS_FILE, Context.MODE_PRIVATE)
+
+  // Read, check, write and undo under the one lock of the one instance the app builds: a deletion
+  // may outlive the screen that started it, so two callers never sit between check and write.
+  @Synchronized
+  override fun pendingDeletions(): Set<String> =
+      deletions.all.keys.filter { it.startsWith(PENDING) }.map { it.removePrefix(PENDING) }.toSet()
+
+  // A refused write is undone in memory too, since commit() changes it before it writes: a mark
+  // this process can see but the next one cannot is the one state to avoid. Only a mark this call
+  // added is undone, so an attempt that fails never drops an obligation already owed.
+  @Synchronized
+  override fun startDeletion(uid: String): Boolean =
+      uid in pendingDeletions() || put(uid, true).also { if (!it) put(uid, false) }
+
+  override suspend fun clear(uid: String) {
+    // Bounded: a run holding the lock must not keep an uncancellable cleanup waiting for ever. A
+    // cleanup that gives up throws, so the deletion stays marked and a later launch runs it again.
+    val cleared =
+        withTimeoutOrNull(LOCK_TIMEOUT_MILLIS) {
+          var files = false
+          forgetNotifications(uid) {
+            readMarkers.forget(uid)
+            files = deleteNotificationFiles(context, uid)
+          }
+          files
+        }
+    check(cleared == true) { "The phone still holds something of $uid" }
+  }
+
+  @Synchronized
+  override fun endDeletion(uid: String): Boolean =
+      uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) }
+
+  /**
+   * `commit` is used for its answer, which neither `apply` nor the KTX `edit` gives: a deletion may
+   * not go on past a mark the next process will not find.
+   */
+  @SuppressLint("ApplySharedPref", "UseKtx")
+  private fun put(uid: String, owed: Boolean): Boolean {
+    val editor = deletions.edit()
+    if (owed) editor.putBoolean(PENDING + uid, true) else editor.remove(PENDING + uid)
+    return editor.commit()
+  }
+
+  private companion object {
+    const val DELETIONS_FILE = "account_deletion"
+    const val PENDING = "pending_"
+
+    /** How long the notification engine is waited for before the cleanup is left for later. */
+    const val LOCK_TIMEOUT_MILLIS = 20_000L
+  }
+}
