@@ -197,7 +197,7 @@ assignee — and only a check-in written in a transaction that reads the mission
 | `title` | string | |
 | `description` | string | |
 | `type` | string | `MUSIC`, `MARKET`, `NATURE`, `FOOD`, `SPORT`, `PARTY`, `OTHER`. An unknown value reads as `OTHER` |
-| `imageUrl` | string \| null | |
+| `imageUrl` | string \| null | Download URL of the cover in Cloud Storage (see "Cloud Storage") |
 | `startAt`, `endAt` | timestamp | |
 | `location` | map | `address` (string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null) |
 | `emergencyContacts` | list of maps | `name`, `phoneNumber` (string), `role` (string \| null) |
@@ -742,6 +742,33 @@ can only be deleted once its volunteer is no longer a participant, and never onc
 An event being deleted is the other exception: while it is `deleting`, every write the table
 allows under it, and to its `eventParticipants`, is refused, except those its deletion needs, which
 only its organizer makes, and a volunteer's delete of their own position (see "Deleting an event").
+
+## Cloud Storage
+
+The event covers are the only files, at `eventCovers/{organizerId}/{eventId}.jpg`, written by
+`FirebaseEventCoverRepository`. A cover is uploaded while its event is being created, before the
+event document exists, under the id `EventRepository.newEventId` gives it, so the path is keyed by
+the uploader rather than read from the event: the rules check the uid of the path with no read of
+Firestore. The organizer is on the event, so the path can always be rebuilt from it.
+
+Defined in `storage.rules` and loaded by the Storage emulator through `firebase.json`:
+
+| Path | Read | Write |
+|---|---|---|
+| `eventCovers/{userId}/{fileName}` | `get`: any signed-in user. `list`: the user `userId` only, so nobody collects the ids of other people's events | Create, update and delete by the user `userId` only. A create or update needs a `fileName` ending in `.jpg`, an `image/*` content type and a size under 5 MB |
+
+Anything else in the bucket is denied.
+
+**A download URL is a public link.** The URL in `imageUrl` carries a token that bypasses the
+rules: anyone it reaches can fetch the photo, signed in or not, member of the event or not, until
+the object itself is deleted. `imageUrl` is in the event, which every signed-in user can read by id,
+so a rule narrowing `get` to the event's members would only look stricter. This is acceptable for a
+photo its organizer chose to show, and the reason deleting an event or an account must delete the
+object itself (#923).
+
+The "Deploy Firestore" workflow does not deploy `storage.rules`: until it does, they reach
+production with `firebase deploy --only storage`, which has to be run before the app uploads its
+first cover (#921). Production otherwise keeps the bucket's default rules.
 
 ## Known gaps
 

@@ -1,0 +1,32 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+rules_version = '2';
+
+// Cloud Storage holds the cover photos of the events, and nothing else (#920). Anything these
+// rules do not match is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // The cover of the event {eventId}, uploaded by its organizer {userId}, at
+    // eventCovers/{userId}/{eventId}.jpg. The path is keyed by the uploader rather than read from
+    // the event, because the cover is uploaded before the event document exists.
+    match /eventCovers/{userId}/{fileName} {
+
+      // Any signed-in user, one cover at a time. A download URL bypasses these rules anyway, and
+      // the URL is in the event, which every signed-in user can read by id.
+      allow get: if request.auth != null;
+
+      // Only the owner lists their own covers, so nobody collects the ids of other people's
+      // events, as the events' own rules refuse.
+      allow list: if request.auth != null && request.auth.uid == userId;
+
+      // Only the owner, a `.jpg` file with an `image/*` content type, under 5 MB.
+      allow create, update: if request.auth != null
+          && request.auth.uid == userId
+          && fileName.matches('.+[.]jpg')
+          && request.resource.contentType.matches('image/.*')
+          && request.resource.size < 5 * 1024 * 1024;
+
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
