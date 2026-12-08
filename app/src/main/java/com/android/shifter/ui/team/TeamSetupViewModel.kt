@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -134,6 +135,7 @@ class TeamSetupViewModel(
         teamRepository.ensurePublicCards(eventId)
       } catch (e: TeamRepositoryException) {
         // Nothing here reads the cards, and the next opening tries again.
+        Log.w(TAG, "Could not write the public cards of the teams of $eventId", e)
       }
     }
   }
@@ -256,6 +258,8 @@ class TeamSetupViewModel(
       )
 
   companion object {
+    private const val TAG = "TeamSetupViewModel"
+
     /** How long the step waits before following the teams again after a lost connection. */
     const val TEAMS_RETRY_DELAY_MILLIS = 10_000L
 

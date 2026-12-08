@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -167,6 +168,7 @@ class OrganizerOverviewViewModel(
         teamRepository.ensurePublicCards(eventId)
       } catch (e: TeamRepositoryException) {
         // Nothing here reads the cards, and the next opening tries again.
+        Log.w(TAG, "Could not write the public cards of the teams of $eventId", e)
       }
     }
   }
@@ -510,6 +512,8 @@ class OrganizerOverviewViewModel(
   }
 
   companion object {
+    private const val TAG = "OrganizerOverviewViewModel"
+
     /**
      * How long the teams and missions must come from the cache before the screen says it is
      * offline.
