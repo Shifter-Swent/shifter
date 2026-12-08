@@ -61,6 +61,7 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Drives the whole app through its screens for the end-to-end tests, as several people use it on
@@ -142,7 +143,14 @@ class EndToEndDriver(
   fun cleanUp() {
     try {
       // The one Firestore client is shared by every test of the run: none may start offline.
-      runBlocking { FirestoreEmulator.firestore.enableNetwork().await() }
+      runBlocking {
+        FirestoreEmulator.firestore.enableNetwork().await()
+        // A test that failed offline leaves the signed-in user's writes queued: they must reach
+        // the emulator before the deletion, not after it.
+        withTimeoutOrNull(TIMEOUT_MILLIS) {
+          FirestoreEmulator.firestore.waitForPendingWrites().await()
+        }
+      }
       runBlocking { createdPaths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) } }
     } finally {
       // Even when a deletion fails, so the next tests do not find these accounts.
