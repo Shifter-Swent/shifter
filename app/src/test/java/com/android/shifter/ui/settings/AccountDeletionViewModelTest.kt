@@ -1,0 +1,410 @@
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+package com.swent.shifter.ui.settings
+
+import android.content.Context
+import androidx.credentials.Credential
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.swent.shifter.R
+import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.authentication.AuthUser
+import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.authentication.RecentLoginRequiredException
+import com.swent.shifter.model.user.AccountDeletion
+import com.swent.shifter.model.user.FakeAccountLocalData
+import com.swent.shifter.model.user.FakeUserRepository
+import com.swent.shifter.model.user.User
+import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.UserRepositoryException
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * What the deletion adds over the repositories it calls: the order, what each failure leaves the
+ * user able to do, and the mark on the phone that outlives the process.
+ */
+@RunWith(RobolectricTestRunner::class)
+class AccountDeletionViewModelTest {
+
+  private val context = mockk<Context>()
+  private val credentialManager = mockk<CredentialManager>()
+  private val auth = FakeAuthRepository(signedInUser = ACCOUNT)
+  private val users = FakeUserRepository(listOf(PROFILE))
+  private val accountDeletion = mockk<AccountDeletion>()
+  private val localData = FakeAccountLocalData(pending = setOf(UID))
+  private val viewModel =
+      AccountDeletionViewModel(auth, users, accountDeletion, localData, Dispatchers.Unconfined)
+
+  init {
+    every { context.getString(R.string.default_web_client_id) } returns "web-client-id"
+    auth.reauthenticateResult = Result.success(ACCOUNT)
+    stubCredential(mockk<Credential>())
+    // The state this screen is opened in: the deletion started and the server holds its tombstone.
+    runBlocking { users.deleteAccountData(UID) }
+  }
+
+  @Test
+  fun resume_deletesTheDataThenTheAccountThenThePhone() {
+    // No mark to begin with, so the one seen below can only have been written by the deletion.
+    val unmarked = FakeAccountLocalData()
+    val model =
+        AccountDeletionViewModel(auth, users, accountDeletion, unmarked, Dispatchers.Unconfined)
+    // Read as the first irreversible write runs, and asserted outside: an assertion thrown in
+    // there would be caught as a failed deletion instead of failing this test.
+    var markedWhileDeleting: Set<String>? = null
+    coEvery { accountDeletion.delete(UID) } coAnswers
+        {
+          markedWhileDeleting = unmarked.pendingDeletions()
+        }
+
+    resume(model)
+
+    // The mark a later launch recovers from was on the phone before the data was touched, rather
+    // than written once the deletion had succeeded.
+    assertEquals(setOf(UID), markedWhileDeleting)
+    assertEquals(AccountDeletionState.Finished, model.state.value)
+    coVerify(exactly = 1) { accountDeletion.delete(UID) }
+    assertNull("the authentication account is gone", auth.currentUser())
+    assertEquals(listOf(UID), unmarked.cleared)
+    // Deleting the account ended its session, so no other account can be signed out instead.
+    assertEquals(0, auth.signOutCalls)
+    assertTrue("the deletion is no longer owed", unmarked.pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheAccountIsNotProvedAgain_deletesNothing() {
+    auth.reauthenticateResult = Result.failure(IllegalStateException("Another account"))
+
+    resume()
+
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = true), viewModel.state.value)
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertEquals("a failed proof never drops the mark", setOf(UID), localData.pendingDeletions())
+  }
+
+  @Test
+  fun resume_whenTheCredentialIsRefused_deletesNothing() {
+    coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } throws
+        GetCredentialCancellationException()
+
+    resume()
+
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = true), viewModel.state.value)
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+  }
+
+  @Test
+  fun resume_whenTheServerHoldsNoTombstone_keepsTheAccountAndDropsTheMark() {
+    // A mark can outlive a deletion that never wrote anything; finishing it would then destroy an
+    // account nobody deleted, so the server is asked before anything is touched.
+    val whole = FakeUserRepository(listOf(PROFILE))
+    val model =
+        AccountDeletionViewModel(auth, whole, accountDeletion, localData, Dispatchers.Unconfined)
+    coEvery { accountDeletion.delete(any()) } returns Unit
+
+    resume(model)
+
+    assertEquals(AccountDeletionState.Failed, model.state.value)
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertEquals(ACCOUNT, auth.currentUser())
+    assertTrue("the mark the server contradicts is dropped", localData.pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheDeletionCannotBeConfirmed_keepsTheAccountOut() {
+    coEvery { accountDeletion.delete(any()) } returns Unit
+    // The server cannot be reached, so whether the deletion started cannot be confirmed.
+    users.failure = UserRepositoryException.Unavailable()
+
+    resume()
+
+    assertEquals(AccountDeletionState.Unreachable(needsCredential = true), viewModel.state.value)
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertEquals("an unconfirmed deletion stays owed", setOf(UID), localData.pendingDeletions())
+  }
+
+  @Test
+  fun resume_whenTheDeletionIsConfirmed_offersOnlyToFinishIt() {
+    coEvery { accountDeletion.delete(UID) } throws UserRepositoryException.Unavailable()
+
+    resume()
+
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), viewModel.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+  }
+
+  @Test
+  fun resume_whenTheAccountStillOwnsEventsAndNothingIsWritten_saysSoAndKeepsIt() {
+    coEvery { accountDeletion.delete(UID) } throws
+        UserRepositoryException.OwnsEvents(listOf("e1", "e2"), alreadyStarted = false)
+
+    resume()
+
+    assertEquals(AccountDeletionState.OwnsEvents(2, mustFinish = false), viewModel.state.value)
+    assertTrue(localData.pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheAccountStillOwnsEventsAfterItStarted_cannotBeKept() {
+    coEvery { accountDeletion.delete(UID) } throws
+        UserRepositoryException.OwnsEvents(listOf("e1"), alreadyStarted = true)
+
+    resume()
+
+    assertEquals(AccountDeletionState.OwnsEvents(1, mustFinish = true), viewModel.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+
+    // Resumed from here once the association has deleted the events: the account was proved
+    // for the attempt before, so no picker opens again.
+    resume()
+
+    assertEquals(AccountDeletionState.OwnsEvents(1, mustFinish = true), viewModel.state.value)
+    coVerify(exactly = 1) { credentialManager.getCredential(context, any<GetCredentialRequest>()) }
+  }
+
+  @Test
+  fun resume_whenTheAuthenticationGrewTooOld_asksForTheAccountAgain() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    auth.deleteAccountResult = Result.failure(RecentLoginRequiredException())
+
+    resume()
+
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = true), viewModel.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+    assertTrue("nothing of the phone goes before the account does", localData.cleared.isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheAccountCannotBeDeleted_triesAgainWithoutAskingForTheAccount() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    auth.deleteAccountResult = Result.failure(IllegalStateException("Backend unreachable"))
+
+    resume()
+
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), viewModel.state.value)
+    // The outcome is unknown, so the phone keeps what it has and the deletion stays owed.
+    assertEquals(setOf(UID), localData.pendingDeletions())
+    assertTrue(localData.cleared.isEmpty())
+  }
+
+  @Test
+  fun resume_whenThePhoneWillNotForgetTheMark_stillReportsWhatTheServerDid() {
+    coEvery { accountDeletion.delete(UID) } throws
+        UserRepositoryException.OwnsEvents(listOf("e1"), alreadyStarted = false)
+    localData.endsDeletions = false
+
+    resume()
+
+    // The server's answer is what the user is told; a mark the phone kept is found at a launch.
+    assertEquals(AccountDeletionState.OwnsEvents(1, mustFinish = false), viewModel.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+  }
+
+  @Test
+  fun resume_whenThePhoneCannotBeCleared_leavesTheCleanupOwed() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    localData.clearFailure = IllegalStateException("The file is locked")
+
+    resume()
+
+    // The account is gone, which is what the user is told; the phone is cleared at a later launch.
+    assertEquals(AccountDeletionState.Finished, viewModel.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+  }
+
+  @Test
+  fun resume_whenThePhoneWillNotKeepTheMark_startsNothing() {
+    localData.marksDeletions = false
+    coEvery { accountDeletion.delete(any()) } returns Unit
+
+    resume()
+
+    // A deletion nothing remembers could not be finished after the process dies.
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertEquals(ACCOUNT, auth.currentUser())
+  }
+
+  @Test
+  fun resume_whileOneIsRunning_startsOnlyOne() {
+    val held = CompletableDeferred<Unit>()
+    coEvery { accountDeletion.delete(UID) } coAnswers { held.await() }
+
+    resume()
+    assertEquals(AccountDeletionState.Running, viewModel.state.value)
+    resume()
+    held.complete(Unit)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    coVerify(exactly = 1) { accountDeletion.delete(UID) }
+  }
+
+  @Test
+  fun resume_whenTheDeletionFailedAndWroteNothing_givesTheAccountBack() {
+    coEvery { accountDeletion.delete(UID) } throws UserRepositoryException.Unavailable()
+    // The tombstone this screen was opened on, then the server's answer once the deletion failed:
+    // nothing is there, so nothing was written and the account is whole.
+    val server = mockk<UserRepository>()
+    coEvery { server.hasDeletionTombstone(UID) } returnsMany listOf(true, false)
+    val model =
+        AccountDeletionViewModel(auth, server, accountDeletion, localData, Dispatchers.Unconfined)
+
+    resume(model)
+
+    assertEquals(AccountDeletionState.Failed, model.state.value)
+    assertTrue("the mark the server contradicts is dropped", localData.pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun resume_whenCancelled_isNeverTakenForAFailedDeletion() {
+    coEvery { accountDeletion.delete(UID) } throws CancellationException("The screen is gone")
+
+    resume()
+
+    // Reported as nothing: a cancellation says nothing about what the server did.
+    coVerify(exactly = 1) { accountDeletion.delete(UID) }
+    assertEquals(AccountDeletionState.Running, viewModel.state.value)
+  }
+
+  @Test
+  fun signOut_closesTheSession() {
+    viewModel.signOut()
+
+    assertNull(auth.currentUser())
+  }
+
+  @Test
+  fun resume_afterAnUnreachableServer_asksForNoAccountItDidNotNeed() {
+    // A failure that needs no credential, then a server that cannot be reached.
+    coEvery { accountDeletion.delete(UID) } throws UserRepositoryException.Unavailable()
+    resume()
+    users.failure = UserRepositoryException.Unavailable()
+    resume()
+    assertEquals(AccountDeletionState.Unreachable(needsCredential = false), viewModel.state.value)
+
+    users.failure = null
+    resume()
+
+    // Once, for the first attempt: Unreachable carried that no proof was needed after it.
+    coVerify(exactly = 1) { credentialManager.getCredential(context, any<GetCredentialRequest>()) }
+  }
+
+  @Test
+  fun resume_whenTheAccountIsRefusedAfterAnUnreachableServer_dropsTheStaleFailure() {
+    users.failure = UserRepositoryException.Unavailable()
+    resume()
+    assertEquals(AccountDeletionState.Unreachable(needsCredential = true), viewModel.state.value)
+
+    users.failure = null
+    coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } throws
+        GetCredentialCancellationException()
+    resume()
+
+    // The server answered this time, so the account is owed a proof, not an old network error.
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = true), viewModel.state.value)
+  }
+
+  @Test
+  fun resume_whenTheDataDeletionNeverAnswers_leavesItOwedAndTheAccountWhole() = onVirtualTime {
+    coEvery { accountDeletion.delete(UID) } coAnswers { awaitCancellation() }
+
+    it.resume(context, credentialManager)
+    advanceUntilIdle()
+
+    // The wait stopped; the writes did not, so the deletion is owed rather than failed.
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), it.state.value)
+    assertEquals(setOf(UID), localData.pendingDeletions())
+    assertEquals("the authentication account is untouched", ACCOUNT, auth.currentUser())
+    assertTrue("the phone keeps its files", localData.cleared.isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheAuthDeletionNeverAnswers_leavesItOwedAndThePhoneAsItIs() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    val hung =
+        object : AuthRepository by auth {
+          override suspend fun deleteAccount(uid: String): Result<Unit> = awaitCancellation()
+        }
+
+    onVirtualTime(hung) {
+      it.resume(context, credentialManager)
+      advanceUntilIdle()
+
+      assertEquals(AccountDeletionState.MustFinish(needsCredential = false), it.state.value)
+      assertEquals(setOf(UID), localData.pendingDeletions())
+      assertTrue("the phone keeps its files", localData.cleared.isEmpty())
+    }
+  }
+
+  @Test
+  fun resume_withoutASession_doesNothing() {
+    auth.endSession()
+    coEvery { accountDeletion.delete(any()) } returns Unit
+
+    resume()
+
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertFalse(viewModel.state.value is AccountDeletionState.Running)
+  }
+
+  private fun resume(viewModel: AccountDeletionViewModel = this.viewModel) {
+    viewModel.resume(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+  }
+
+  /**
+   * Runs [body] with the main thread and the file work on one test scheduler, so the deletion's
+   * minute-long timeouts pass in virtual time instead of being waited out.
+   */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun onVirtualTime(
+      session: AuthRepository = auth,
+      body: suspend TestScope.(AccountDeletionViewModel) -> Unit,
+  ) {
+    val clock = StandardTestDispatcher()
+    Dispatchers.setMain(clock)
+    try {
+      runTest(clock) {
+        body(AccountDeletionViewModel(session, users, accountDeletion, localData, clock))
+      }
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  private fun stubCredential(credential: Credential) {
+    val response = mockk<GetCredentialResponse>()
+    every { response.credential } returns credential
+    coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } returns
+        response
+  }
+
+  private companion object {
+    const val UID = "uid-1"
+    val ACCOUNT = AuthUser(uid = UID, email = "ada@example.com", displayName = "Ada")
+    val PROFILE = User(uid = UID, displayName = "Ada", email = "ada@example.com")
+  }
+}
