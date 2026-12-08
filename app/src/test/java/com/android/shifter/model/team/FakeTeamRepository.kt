@@ -136,6 +136,21 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
     teamsChanged()
   }
 
+  /** The events whose public cards were asked for, in order. */
+  val publicCardsEnsured = mutableListOf<String>()
+
+  /**
+   * Thrown by [ensurePublicCards] alone, unlike [failure], so that writing the cards can fail while
+   * the teams are still read.
+   */
+  var publicCardsFailure: Exception? = null
+
+  /** The fake holds no cards: it records the call, or throws [publicCardsFailure]. */
+  override suspend fun ensurePublicCards(eventId: String) {
+    publicCardsEnsured += eventId
+    publicCardsFailure?.let { throw it }
+  }
+
   /**
    * Replaces the team in place, so the order teams were created in is preserved.
    *

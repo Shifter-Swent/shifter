@@ -183,11 +183,12 @@ class EventDeletionTest {
 
   /**
    * Stores an event of [organizer] with a document of every kind under it: a team with a manager, a
-   * member, a message, a shared position, a mission and a check-in; a mission of no team with a
-   * check-in; a shift a volunteer is in; a message in each event channel; a report; an accepted, a
-   * pending and a rejected request, and [STRANDED_REQUESTS] pending to teams already gone; its
-   * managers index, its participants and its join code; and a team the current rules refuse, led by
-   * one of its members, with a shared position.
+   * member, its public card, a message, a shared position, a mission and a check-in; the public
+   * card of a team already gone; a mission of no team with a check-in; a shift a volunteer is in; a
+   * message in each event channel; a report; an accepted, a pending and a rejected request, and
+   * [STRANDED_REQUESTS] pending to teams already gone; its managers index, its participants and its
+   * join code; and a team the current rules refuse, led by one of its members, with a shared
+   * position.
    */
   private suspend fun storeEvent(): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
@@ -219,6 +220,11 @@ class EventDeletionTest {
                         createdAt = Instant.EPOCH,
                     )
                     .toFirestoreMap(),
+            "$event/publicTeams/$TEAM_ID" to
+                mapOf("name" to "Bar", "description" to "Serves the drinks", "icon" to "wine"),
+            // The card of a team deleted outside the repositories, left without its team.
+            "$event/publicTeams/team-gone" to
+                mapOf("name" to "Gone", "description" to "", "icon" to "truck"),
             "$team/messages/team-message" to message(volunteer.uid),
             "$team/liveLocations/${volunteer.uid}" to
                 mapOf(

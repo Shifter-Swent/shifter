@@ -351,6 +351,45 @@ class FirestoreTeamRepositoryTest {
   }
 
   @Test
+  fun createTeam_writesItsPublicCard() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+
+    assertEquals(cardOf("Logistics", "Move the equipment around the site", "truck"), card(team))
+  }
+
+  @Test
+  fun updateTeam_changesItsPublicCardToo() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+
+    repository.updateTeam(team.eventId, team.id, "Supply", "Bring the water", "wine")
+
+    assertEquals(cardOf("Supply", "Bring the water", "wine"), card(team))
+  }
+
+  @Test
+  fun membershipWrites_leaveThePublicCardAsItIs() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+    val before = card(team)
+    // Remembered for cleanup, as they are appointed below.
+    index(team.eventId, OTHER_VOLUNTEER_ID)
+
+    repository.addMember(team.eventId, team.id, OTHER_VOLUNTEER_ID)
+    repository.setManager(team.eventId, team.id, OTHER_VOLUNTEER_ID)
+    repository.removeMember(team.eventId, team.id, VOLUNTEER_ID)
+
+    assertEquals(before, card(team))
+  }
+
+  @Test
+  fun deleteTeam_deletesItsPublicCard() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+
+    repository.deleteTeam(team.eventId, team.id)
+
+    assertNull(card(team))
+  }
+
+  @Test
   fun addMember_appendsTheVolunteerOnlyOnce() = emulatorTest {
     val team = create(richTeam(newEvent()).copy(memberIds = listOf(OTHER_VOLUNTEER_ID)))
 
@@ -416,14 +455,31 @@ class FirestoreTeamRepositoryTest {
   }
 
   /**
-   * Creates [team] through the repository and remembers it, and its manager's index, for cleanup.
+   * Creates [team] through the repository and remembers it, its public card and its manager's
+   * index, for cleanup. The card is remembered first, so it is deleted after its team, as the rules
+   * require.
    */
   private suspend fun create(team: Team): Team =
       step("create") { repository.createTeam(team) }
           .also {
+            createdDocuments += cardDocument(it)
             createdDocuments += teamDocument(it.eventId, it.id)
             it.managerId?.let { managerId -> index(it.eventId, managerId) }
           }
+
+  private fun cardDocument(team: Team): DocumentReference =
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document(team.eventId)
+          .collection(PublicTeamSchema.COLLECTION)
+          .document(team.id)
+
+  /** The public card of [team] as stored on the server, or null when it has none. */
+  private suspend fun card(team: Team): Map<String, Any>? =
+      cardDocument(team).get(Source.SERVER).await().data
+
+  private fun cardOf(name: String, description: String, icon: String) =
+      mapOf("name" to name, "description" to description, "icon" to icon)
 
   /**
    * The index entry of [userId] in [eventId], remembered for cleanup: deleted before its event,

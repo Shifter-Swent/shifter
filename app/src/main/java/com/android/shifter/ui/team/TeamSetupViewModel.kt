@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -88,6 +89,9 @@ data class TeamDeleteFailure(val team: Team, val needsConnection: Boolean)
  * The event itself is never loaded: the teams hang under its id, so that id is all this ViewModel
  * needs and it stays free of [com.swent.shifter.model.event.EventRepository].
  *
+ * Opening it gives the teams created before the public cards theirs (#474), through
+ * [TeamRepository.ensurePublicCards].
+ *
  * The teams are followed rather than read once, so a team saved on this phone but not confirmed by
  * the backend yet ([Team.pending]) is listed at once, and shown confirmed as soon as it is.
  */
@@ -125,6 +129,15 @@ class TeamSetupViewModel(
 
   init {
     refresh()
+    // Only the organizer sets the teams up, and only they write the cards.
+    viewModelScope.launch {
+      try {
+        teamRepository.ensurePublicCards(eventId)
+      } catch (e: TeamRepositoryException) {
+        // Nothing here reads the cards, and the next opening tries again.
+        Log.w(TAG, "Could not write the public cards of the teams of $eventId", e)
+      }
+    }
   }
 
   /** The following of the teams running, which [refresh] stops before it starts another. */
@@ -245,6 +258,8 @@ class TeamSetupViewModel(
       )
 
   companion object {
+    private const val TAG = "TeamSetupViewModel"
+
     /** How long the step waits before following the teams again after a lost connection. */
     const val TEAMS_RETRY_DELAY_MILLIS = 10_000L
 
