@@ -118,8 +118,9 @@ fun PeopleScreen(
   val updateRefused = stringResource(R.string.participants_manager_update_refused)
   val retry = stringResource(R.string.participants_retry)
   val dismissFailed = stringResource(R.string.reports_dismiss_failed)
-  LaunchedEffect(reports.dismissFailed) {
-    if (!reports.dismissFailed) return@LaunchedEffect
+  // Each new failure restarts it, which replaces the Snackbar shown, so it is told too.
+  LaunchedEffect(reports.dismissFailures) {
+    if (reports.dismissFailures == 0) return@LaunchedEffect
     snackbarHostState.showSnackbar(dismissFailed)
     reportsCallbacks.onDismissErrorShown()
   }

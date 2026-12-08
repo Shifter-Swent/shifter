@@ -1,6 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.people
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -32,6 +36,8 @@ class ReportsTabTest {
   private val dismissed = mutableListOf<ReportSubject.Message>()
   private var retries = 0
   private var dismissErrorsShown = 0
+  // Changed by a test to show the screen update.
+  private var peopleReports by mutableStateOf(ReportsUiState())
 
   private fun setTab(state: ReportsUiState) {
     composeTestRule.setContent {
@@ -52,6 +58,7 @@ class ReportsTabTest {
       setTab(ReportsUiState(messages = messages.toList(), isLoading = false))
 
   private fun setPeopleScreen(state: ReportsUiState) {
+    peopleReports = state
     composeTestRule.setContent {
       ShifterTheme {
         PeopleScreen(
@@ -68,7 +75,7 @@ class ReportsTabTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
-            reports = state,
+            reports = peopleReports,
             reportsCallbacks =
                 ReportsCallbacks(
                     onDismiss = { dismissed += it },
@@ -256,12 +263,31 @@ class ReportsTabTest {
   fun peopleScreen_whenADismissalFails_saysSoOnce() {
     // Held, so the Snackbar cannot time out before it is checked.
     composeTestRule.mainClock.autoAdvance = false
-    setPeopleScreen(ReportsUiState(isLoading = false, dismissFailed = true))
+    setPeopleScreen(ReportsUiState(isLoading = false, dismissFailures = 1))
     composeTestRule.mainClock.advanceTimeBy(500)
 
     text("The report could not be dismissed, try again").assertIsDisplayed()
     assertEquals(0, dismissErrorsShown)
     // The short duration of a Snackbar.
+    composeTestRule.mainClock.advanceTimeBy(5_000)
+
+    composeTestRule.runOnIdle { assertEquals(1, dismissErrorsShown) }
+  }
+
+  @Test
+  fun peopleScreen_whenAnotherDismissalFailsWhileToldOfOne_saysSoAgain() {
+    composeTestRule.mainClock.autoAdvance = false
+    setPeopleScreen(ReportsUiState(isLoading = false, dismissFailures = 1))
+    composeTestRule.mainClock.advanceTimeBy(3_000)
+
+    peopleReports = peopleReports.copy(dismissFailures = 2)
+    // The clock is held, so the change is sent to the composition by hand.
+    Snapshot.sendApplyNotifications()
+    // Past the time the first Snackbar would have closed: the second one is still shown.
+    composeTestRule.mainClock.advanceTimeBy(3_000)
+
+    text("The report could not be dismissed, try again").assertIsDisplayed()
+    assertEquals(0, dismissErrorsShown)
     composeTestRule.mainClock.advanceTimeBy(5_000)
 
     composeTestRule.runOnIdle { assertEquals(1, dismissErrorsShown) }

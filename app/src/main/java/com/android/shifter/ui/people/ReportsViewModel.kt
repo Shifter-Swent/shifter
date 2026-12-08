@@ -87,13 +87,14 @@ data class ReportedMessage(
  *   failure.
  * @property loadFailed whether the reports could not be read; Retry reads them again. Those shown
  *   before stay, unless the user was refused them.
- * @property dismissFailed whether dismissing a report failed, until the organizer was told.
+ * @property dismissFailures how many dismissals failed since the organizer was last told, so each
+ *   new failure is told again.
  */
 data class ReportsUiState(
     val messages: List<ReportedMessage> = emptyList(),
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
-    val dismissFailed: Boolean = false,
+    val dismissFailures: Int = 0,
 )
 
 /**
@@ -170,14 +171,14 @@ class ReportsViewModel(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        _uiState.update { it.copy(dismissFailed = true) }
+        _uiState.update { it.copy(dismissFailures = it.dismissFailures + 1) }
       }
     }
   }
 
-  /** Clears the failed dismissal once the organizer was told. */
+  /** Clears the failed dismissals once the organizer was told. */
   fun onDismissErrorShown() {
-    _uiState.update { it.copy(dismissFailed = false) }
+    _uiState.update { it.copy(dismissFailures = 0) }
   }
 
   /** Reads the names of the senders and reporters not read yet, or that could not be read. */
