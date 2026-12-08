@@ -73,6 +73,9 @@ class NotificationEngine(
   /** Held by each run, so they never overlap. */
   private val mutex = Mutex()
 
+  /** The accounts cleared in this process, whose later runs write nothing back; see [forget]. */
+  private val forgotten = mutableSetOf<String>()
+
   init {
     require(this.formats.size == formats.size) { "One format per kind" }
     require(formats.all { it.kind.inInbox }) { "A format reads an inbox kind" }
@@ -87,6 +90,7 @@ class NotificationEngine(
    */
   suspend fun run(userId: String, now: Instant) {
     mutex.withLock {
+      if (userId in forgotten) return
       val inboxFailure = failureOf { inboxNow(userId, now) }
       val checksFailure = failureOf { checksNow(userId, now) }
       (inboxFailure ?: checksFailure)?.let { throw it }
@@ -107,7 +111,19 @@ class NotificationEngine(
    * notification never blocks the inbox, nor its kind. A removal that fails throws too; what was
    * shown then is shown again, without counting an item twice, at the next run.
    */
-  suspend fun handleInbox(userId: String, now: Instant) = mutex.withLock { inboxNow(userId, now) }
+  suspend fun handleInbox(userId: String, now: Instant) = mutex.withLock {
+    if (userId !in forgotten) inboxNow(userId, now)
+  }
+
+  /**
+   * Removes what this phone keeps of [userId] through [block], with no run in flight, and refuses
+   * every later run of it: one queued before this takes the lock after it, with a uid read before
+   * the deletion, and would write the stores back. Only that account is refused.
+   */
+  suspend fun forget(userId: String, block: suspend () -> Unit) = mutex.withLock {
+    forgotten += userId
+    block()
+  }
 
   /**
    * Runs every check of a kind [userId] did not turn off, at [now]. A failing check does not stop
@@ -115,7 +131,9 @@ class NotificationEngine(
    * [SeenStore] (see [TimedCheck.run]), but the marks are only kept once its notifications are
    * shown: one whose showing fails comes again at the next run.
    */
-  suspend fun runChecks(userId: String, now: Instant) = mutex.withLock { checksNow(userId, now) }
+  suspend fun runChecks(userId: String, now: Instant) = mutex.withLock {
+    if (userId !in forgotten) checksNow(userId, now)
+  }
 
   /** [handleInbox], with the [mutex] held. */
   private suspend fun inboxNow(userId: String, now: Instant) {

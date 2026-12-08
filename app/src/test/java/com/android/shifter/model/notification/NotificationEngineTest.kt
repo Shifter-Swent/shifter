@@ -664,6 +664,28 @@ class NotificationEngineTest {
   }
 
   @Test
+  fun forget_clearsTheAccount_thenRefusesItsRunsAlone() = runTest {
+    val check = StubCheck(NotificationKind.OPEN_SPOTS, listOf(openSpots("mission-1")))
+    val engine = engine(checks = listOf(check))
+    deliver()
+    // Another account's cleanup leaves this one running.
+    engine.forget("user-2") {}
+    engine.run(user, now)
+    val shown = notifier.shown.size
+    var cleared = false
+
+    engine.forget(user) { cleared = true }
+    deliver()
+    engine.run(user, now)
+    engine.handleInbox(user, now)
+    engine.runChecks(user, now)
+
+    assertTrue("the cleanup ran", cleared)
+    assertEquals("nothing of a cleared account is shown again", shown, notifier.shown.size)
+    assertEquals("no check runs for a cleared account", 1, check.runs)
+  }
+
+  @Test
   fun engine_refusesTwoFormatsOfOneKind_aFormatOfAComputedKind_andACheckOfAnInboxKind() {
     assertThrows(IllegalArgumentException::class.java) {
       engine(formats = listOf(applications, GroupingFormat(NotificationKind.NEW_APPLICATION)))
