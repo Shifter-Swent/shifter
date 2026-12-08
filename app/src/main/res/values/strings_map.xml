@@ -9,7 +9,6 @@
     <string name="map_error_offline">You are offline. Check your connection and try again.</string>
     <string name="map_error_unexpected">The map could not be loaded.</string>
     <string name="map_retry">Retry</string>
-    <string name="map_close">Close</string>
     <!-- A mission's pin: "Live" while it runs, its hours once selected. -->
     <string name="map_pin_live">Live</string>
     <string name="map_pin_hours">%1$s–%2$s</string>
@@ -18,6 +17,14 @@
     <string name="map_pin_description_upcoming">%1$s, from %2$s to %3$s</string>
     <string name="map_pin_description_past">%1$s, over</string>
     <string name="map_pin_description_yours">%1$s, your mission</string>
+    <!-- The card of the mission tapped on the map: its phase, and how to close it. -->
+    <string name="map_phase_live">Live now</string>
+    <string name="map_phase_next">Next</string>
+    <string name="map_phase_upcoming">Upcoming</string>
+    <string name="map_phase_past">Done</string>
+    <string name="map_card_ended_at">Ended at %1$s</string>
+    <string name="map_card_completed">Completed</string>
+    <string name="map_card_handle_close">Swipe down to close</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
     <string name="map_photo_attribution" translatable="false">© swisstopo</string>
     <!-- The location gate over the map: short, so the message fits beside its button. -->

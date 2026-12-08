@@ -77,6 +77,10 @@ enum class MissionPhase {
 /**
  * A mission on the map: its marker, where it stands in time, and its hours.
  *
+ * @property startTime when it starts, formatted in the map's time zone.
+ * @property endTime when it ends, formatted the same way.
+ * @property startAt when it starts, which its card's time bar fills from.
+ * @property endAt when it ends.
  * @property isAssigned whether the signed-in user is assigned to it.
  */
 data class MissionPin(
@@ -84,6 +88,8 @@ data class MissionPin(
     val phase: MissionPhase,
     val startTime: String,
     val endTime: String,
+    val startAt: Instant,
+    val endAt: Instant,
     val isAssigned: Boolean,
 )
 
@@ -102,6 +108,10 @@ data class MissionPin(
  *   [MapViewModel.focusShown].
  * @property missions the same missions with their phase, by phase, then by start time. The phases
  *   are computed again each minute while the screen collects the state.
+ * @property now the time [missions] were computed at, which the card of the selected mission counts
+ *   from.
+ * @property zone the time zone the hours of the missions are shown in, by their pins and by the
+ *   card of the selected mission alike.
  */
 data class MapUiState(
     val venue: String = "",
@@ -110,9 +120,15 @@ data class MapUiState(
     val selected: MapMarker? = null,
     val focus: GeoPosition? = null,
     val missions: List<MissionPin> = emptyList(),
+    val now: Instant = Instant.EPOCH,
+    val zone: ZoneId = ZoneId.systemDefault(),
     val isLoading: Boolean = true,
     val error: MapError? = null,
-)
+) {
+  /** The mission of [selected], whose card rises over the map; null when none is selected. */
+  val selectedMission: MissionPin?
+    get() = selected?.let { marker -> missions.firstOrNull { it.marker.id == marker.id } }
+}
 
 /**
  * A person of the map's audience who shares their position, as the map shows them.
@@ -161,7 +177,7 @@ class MapViewModel(
     private val userRepository: UserRepository? = null,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(MapUiState())
+  private val _uiState = MutableStateFlow(MapUiState(zone = zone))
   val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
   /**
@@ -245,13 +261,13 @@ class MapViewModel(
         missionToOpen = null
         _uiState.update {
           it.copy(
-              venue = event.location.address,
-              center = center,
-              markers = markers,
-              selected = opened,
-              focus = opened?.position,
-              missions = pinsAt(clock.now()),
-          )
+                  venue = event.location.address,
+                  center = center,
+                  markers = markers,
+                  selected = opened,
+                  focus = opened?.position,
+              )
+              .withPhasesAt(clock.now())
         }
       } catch (e: CancellationException) {
         throw e
@@ -276,11 +292,14 @@ class MapViewModel(
           .distinctUntilChanged()
           .collectLatest { watched ->
             if (watched) {
-              clock.ticks.collect { now -> _uiState.update { it.copy(missions = pinsAt(now)) } }
+              clock.ticks.collect { now -> _uiState.update { it.withPhasesAt(now) } }
             }
           }
     }
   }
+
+  /** This state with the phases of its missions at [now], and the time they were computed at. */
+  private fun MapUiState.withPhasesAt(now: Instant) = copy(missions = pinsAt(now), now = now)
 
   /**
    * The missions on the map with their phase at [now], by phase, then by start time. The user's
@@ -305,6 +324,8 @@ class MapViewModel(
               phase = phase,
               startTime = mission.startAt.formatTime(zone),
               endTime = mission.endAt.formatTime(zone),
+              startAt = mission.startAt,
+              endAt = mission.endAt,
               isAssigned = userId in mission.assigneeIds,
           )
         }
