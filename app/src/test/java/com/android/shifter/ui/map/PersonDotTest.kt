@@ -50,6 +50,7 @@ class PersonDotTest {
                 "mutedText" to shifterColors.mutedText,
                 "onSurface" to colors.onSurface,
                 "inverseOnSurface" to colors.inverseOnSurface,
+                "surfaceVariant" to colors.surfaceVariant,
             )
       }
       ShifterTheme(darkTheme = appDark) { Row { people.forEach { PersonDot(it) } } }
@@ -133,6 +134,7 @@ class PersonDotTest {
     setDots(
         person("jonas", "Jonas Dubois", PersonRole.VOLUNTEER, isStale = true),
         person("tom", "Tom Martin", PersonRole.MANAGER, isStale = true),
+        person("lea", "Léa Bernard", PersonRole.ORGANIZER, isStale = true),
     )
 
     compose
@@ -148,6 +150,10 @@ class PersonDotTest {
     assertEquals(
         theme.getValue("warningContainer") to theme.getValue("mutedText"),
         dotColors("tom"),
+    )
+    assertEquals(
+        theme.getValue("surfaceVariant") to theme.getValue("mutedText"),
+        dotColors("lea"),
     )
   }
 
