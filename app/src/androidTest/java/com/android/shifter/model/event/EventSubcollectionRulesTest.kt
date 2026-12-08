@@ -128,6 +128,21 @@ class EventSubcollectionRulesTest {
   }
 
   @Test
+  fun theOrganizerDeletesATeamCreatedBeforeThePublicCards() = emulatorTest {
+    // A team written before #474 has no card: deleting it alone leaves none, so it never blocks
+    // the deletion of its event.
+    val team = newDocument("teams")
+    step("write a team without a card") {
+      FirestoreEmulatorAdmin.createDocument(team.path, mapOf("name" to "Bar"))
+    }
+    signIn(organizer)
+
+    team.delete().await()
+
+    assertFalse(team.get(Source.SERVER).await().exists())
+  }
+
+  @Test
   fun aParticipantReadsEverySubcollectionButCannotWrite() = emulatorTest {
     val documents = SUBCOLLECTIONS.associateWith { writeAsOrganizer(it) }
     signIn(participant)
