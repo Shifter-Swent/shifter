@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.chat
 
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -135,6 +136,26 @@ class FirestoreChatRepository(
   }
 
   /**
+   * Writes the change without waiting for the backend, like
+   * [com.swent.shifter.model.notification.FirestoreNotificationInbox.remove]: the write is applied
+   * to the cache at once, so [messages] shows the message removed, and queued offline. A refusal
+   * only rolls it back, and is logged.
+   */
+  override suspend fun remove(channel: ChatChannelId, messageId: String) {
+    val message =
+        try {
+          require('/' !in messageId) { "A message id holds no '/': '$messageId'" }
+          messagesOf(channel).document(messageId)
+        } catch (e: IllegalArgumentException) {
+          // Firestore refuses an empty id, but would take `a/b/c` as a deeper path: see the check.
+          throw ChatRepositoryException.Unknown(e)
+        }
+    message.update(removedMessageFields()).addOnFailureListener { e ->
+      Log.w(TAG, "The server refused to remove the message ${message.path}", e)
+    }
+  }
+
+  /**
    * A notification of the announcement [text] for each member of [channel] but [senderId], read
    * from the server, so it needs a connection. Nothing is written yet: a failure is
    * [ChatRepositoryException.NotAllowed] when the sender may not read them or the event or the team
@@ -246,6 +267,8 @@ class FirestoreChatRepository(
   private data class Audience(val userIds: List<String>, val teamName: String?)
 
   companion object {
+    private const val TAG = "FirestoreChatRepository"
+
     /**
      * How long [send] waits for the backend before returning with the message still queued, the
      * reads of an announcement included: the ten seconds of the automatic check-in and of the live

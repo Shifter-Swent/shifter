@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,16 +88,28 @@ internal fun MessageRow(
         AnnouncementCard(message, zone, Modifier.padding(top = top).then(pressable))
     message.isMine ->
         Box(modifier = Modifier.padding(top = top).fillMaxWidth()) {
-          ChatMessageBubble(
-              message,
-              zone,
-              showsTime = row.endsGroup,
-              background = MaterialTheme.colorScheme.primary,
-              textColor = MaterialTheme.colorScheme.onPrimary,
-              statusColor = MaterialTheme.shifterColors.onPrimaryMuted,
-              shape = bubbleShape(tail = row.endsGroup, mine = true),
-              modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged),
-          )
+          val shape = bubbleShape(tail = row.endsGroup, mine = true)
+          val placed = Modifier.align(Alignment.CenterEnd).widthIn(max = 280.dp).then(merged)
+          if (message.isRemoved) {
+            RemovedBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                shape = shape,
+                modifier = placed,
+            )
+          } else {
+            ChatMessageBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                background = MaterialTheme.colorScheme.primary,
+                textColor = MaterialTheme.colorScheme.onPrimary,
+                statusColor = MaterialTheme.shifterColors.onPrimaryMuted,
+                shape = shape,
+                modifier = placed,
+            )
+          }
         }
     else -> {
       // Keyed on the id, not the name: two members with the same name keep their own tint, and a
@@ -117,15 +131,20 @@ internal fun MessageRow(
                 modifier = Modifier.padding(bottom = 3.dp),
             )
           }
-          ChatMessageBubble(
-              message,
-              zone,
-              showsTime = row.endsGroup,
-              background = MaterialTheme.colorScheme.surfaceVariant,
-              textColor = MaterialTheme.colorScheme.onSurface,
-              statusColor = MaterialTheme.shifterColors.mutedText,
-              shape = bubbleShape(tail = row.endsGroup, mine = false),
-          )
+          val shape = bubbleShape(tail = row.endsGroup, mine = false)
+          if (message.isRemoved) {
+            RemovedBubble(message, zone, showsTime = row.endsGroup, shape = shape)
+          } else {
+            ChatMessageBubble(
+                message,
+                zone,
+                showsTime = row.endsGroup,
+                background = MaterialTheme.colorScheme.surfaceVariant,
+                textColor = MaterialTheme.colorScheme.onSurface,
+                statusColor = MaterialTheme.shifterColors.mutedText,
+                shape = shape,
+            )
+          }
         }
       }
     }
@@ -155,6 +174,39 @@ private fun Modifier.longPressable(
               }
           )
         }
+
+/**
+ * What stands at the place of a message the organizer removed: "Message deleted" in muted italics,
+ * in an outline of the bubble's [shape], with its time when it [showsTime], as a message deleted
+ * shows in most chat apps. The time stays so the run it ends keeps its time.
+ */
+@Composable
+private fun RemovedBubble(
+    message: ChatMessageItem,
+    zone: ZoneId,
+    showsTime: Boolean,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+) {
+  val color = MaterialTheme.shifterColors.mutedText
+  Column(
+      horizontalAlignment = Alignment.End,
+      modifier =
+          modifier
+              .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+  ) {
+    Text(
+        stringResource(R.string.chat_message_removed),
+        color = color,
+        style = MaterialTheme.typography.bodyMedium,
+        fontStyle = FontStyle.Italic,
+        modifier =
+            Modifier.align(Alignment.Start).testTag(TeamChatTestTags.removedMessage(message.id)),
+    )
+    if (showsTime) MessageStatus(message, zone, color)
+  }
+}
 
 /** A bubble, with its small corner toward the sender when it has the [tail] of its run. */
 private fun bubbleShape(tail: Boolean, mine: Boolean): Shape {

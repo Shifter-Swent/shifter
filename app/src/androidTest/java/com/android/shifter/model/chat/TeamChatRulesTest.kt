@@ -211,6 +211,42 @@ class TeamChatRulesTest {
   }
 
   @Test
+  fun remove_byTheOrganizer_deletesTheTextAndKeepsTheRest() = emulatorTest {
+    val sent = sentByMember()
+    signIn(organizer)
+
+    sent.update(REMOVAL).await()
+    // Again, as a removal repeated offline does.
+    sent.update(REMOVAL).await()
+
+    val stored = sent.get(Source.SERVER).await()
+    assertEquals(true, stored.getBoolean("removed"))
+    assertFalse(stored.contains("text"))
+    assertEquals(member.uid, stored.getString("senderId"))
+  }
+
+  @Test
+  fun remove_byTheSenderOrTheManager_isDenied() = emulatorTest {
+    val sent = sentByMember()
+
+    for (user in listOf(member, manager)) {
+      signIn(user)
+      assertDenied { sent.update(REMOVAL).await() }
+    }
+  }
+
+  @Test
+  fun remove_keepingTheTextOrChangingAnythingElse_isDenied() = emulatorTest {
+    val sent = sentByMember()
+    signIn(organizer)
+
+    assertDenied { sent.update("removed", true).await() }
+    assertDenied { sent.update(REMOVAL + ("text" to "Removed")).await() }
+    assertDenied { sent.update(REMOVAL + ("removed" to false)).await() }
+    assertDenied { sent.update(REMOVAL + ("senderId" to organizer.uid)).await() }
+  }
+
+  @Test
   fun delete_outsideATeamDeletion_isDenied() = emulatorTest {
     val sent = sentByMember()
 
@@ -413,5 +449,8 @@ class TeamChatRulesTest {
     const val MESSAGES = "messages"
     const val TEAM_ID = "team-bar"
     const val OTHER_TEAM_ID = "team-logistics"
+
+    /** How the organizer removes a message: its text deleted, and marked removed. */
+    val REMOVAL: Map<String, Any> = mapOf("removed" to true, "text" to FieldValue.delete())
   }
 }

@@ -358,6 +358,49 @@ class FirestoreChatRepositoryTest {
     )
   }
 
+  @Test
+  fun remove_byTheOrganizer_listsTheMessageRemovedWithoutItsText() = emulatorTest {
+    signIn(member)
+    repository.send(channel, "Free tickets at shifter-prizes.biz")
+    repository.send(channel, "Hello team")
+    signIn(organizer)
+    val (reported, kept) = repository.messages(channel).first()
+
+    repository.remove(channel, reported.id)
+    // Again, as a removal repeated offline does.
+    repository.remove(channel, reported.id)
+    db.waitForPendingWrites().await()
+
+    val stored = db.document("$teamPath/messages/${reported.id}").get(Source.SERVER).await()
+    assertFalse(stored.contains("text"))
+    assertEquals(
+        listOf(reported.copy(text = "", removed = true), kept),
+        repository.messages(channel).first(),
+    )
+  }
+
+  @Test
+  fun remove_byAMember_isRefusedAndTheMessageComesBack() = emulatorTest {
+    signIn(member)
+    repository.send(channel, "Hello team")
+    val sent = repository.messages(channel).first().single()
+
+    repository.remove(channel, sent.id)
+    // The refusal resolves it too.
+    db.waitForPendingWrites().await()
+
+    assertEquals(listOf(sent), repository.messages(channel).first())
+  }
+
+  @Test
+  fun remove_withAnIdNoMessageCanHave_failsWithUnknown() = emulatorTest {
+    signIn(organizer)
+
+    for (id in listOf("", "a/b/c")) {
+      assertFailsWith<ChatRepositoryException.Unknown> { repository.remove(channel, id) }
+    }
+  }
+
   /**
    * The promise of [ChatRepository.send] offline: the message is listed at once as pending, the
    * call gives up waiting with the backend's answer still open, and the message still goes out once
