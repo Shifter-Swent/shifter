@@ -94,7 +94,9 @@ fun ReportsTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           if (state.loadFailed) item { LoadFailed(onRetry) }
-          items(state.messages, key = { it.messageId }) { message ->
+          // By channel and id, as an id is unique within its channel only; as a String, which a
+          // key must be on Android, where it is saved.
+          items(state.messages, key = { "${it.message.channel}/${it.messageId}" }) { message ->
             ReportCard(message, onDismiss, zone, now)
           }
         }

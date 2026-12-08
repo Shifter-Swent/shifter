@@ -188,6 +188,15 @@ class ReportsTabTest {
   }
 
   @Test
+  fun twoMessagesWithTheSameIdInTwoChannels_showBoth() {
+    val inGeneral = IN_BAR.copy(channel = ChatChannelId.General(EVENT), text = "Same id elsewhere")
+    showMessages(reported(IN_BAR, entry("r1", "Sam")), reported(inGeneral, entry("r2", "Léa")))
+
+    text("Ice is running low at the bar").assertIsDisplayed()
+    text("Same id elsewhere").assertIsDisplayed()
+  }
+
+  @Test
   fun aReport_withoutNamesOrDetails_saysSo() {
     showMessages(
         reported(
