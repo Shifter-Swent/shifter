@@ -254,10 +254,10 @@ fun MapContent(
         }
         people.forEach { person ->
           key(person.userId) {
-            // Redrawn when the person, their age included, or the theme changes.
+            // Redrawn when the person changes, their age included. Not with the theme: the dot
+            // keeps the dark theme's colours.
             MarkerComposable(
                 person,
-                style,
                 state = rememberUpdatedMarkerState(person.position.toLatLng()),
                 contentDescription = personDescription(person),
                 // Centred on their position, as the user's own dot is.
