@@ -213,6 +213,10 @@ class AccountDeletionViewModel(
       }
 
   private suspend fun deleteTheAuthAccount(uid: String): AccountDeletionState {
+    // Before the account goes: a phone that cannot be cleared then leaves an account that can
+    // still be signed in, where once it were gone nothing would ever clear the phone of it.
+    orNull("The phone could not be cleared of the deleted account") { localData.clear(uid) }
+        ?: return AccountDeletionState.MustFinish(needsCredential = false)
     val deleted =
         withTimeoutOrNull(AUTH_TIMEOUT_MILLIS) { auth.deleteAccount(uid) }
             // The request may still be on its way, so the deletion stays owed rather than finished.
@@ -221,11 +225,7 @@ class AccountDeletionViewModel(
       Log.w(TAG, "The authentication account could not be deleted", it)
       return AccountDeletionState.MustFinish(it is RecentLoginRequiredException)
     }
-    // A phone that keeps something leaves the deletion marked, so a later launch clears it.
-    orNull("The phone could not be cleared of the deleted account") {
-      localData.clear(uid)
-      forget(uid)
-    }
+    forget(uid) // Last of all: until the account is gone, a launch must find the deletion.
     // Deleting the account already ended its session; another account's must never be ended.
     if (auth.currentUser()?.uid == uid) signOut()
     return AccountDeletionState.Finished
