@@ -381,12 +381,23 @@ class FirestoreMissionRepository(
    * The other missions of [eventId] in the way of [wanted]: those that hold someone added to a
    * mission of [wanted] and whose slot overlaps it, read with one query of the event's missions. In
    * a schedule just proposed there are none, so the transaction reads nothing more.
+   *
+   * A query the backend refuses finds none: the rules refuse it for an event that is gone or that
+   * the user may not read, which the transaction then reports as it reads the event and the
+   * missions, as [MissionRepositoryException.NotFound] or
+   * [MissionRepositoryException.PermissionDenied].
    */
   private suspend fun missionsInTheWay(
       eventId: String,
       wanted: Map<String, List<String>>,
   ): List<DocumentReference> {
-    val missions = missionsOf(eventId).get().await().documents.mapNotNull { it.toMissionOrNull() }
+    val missions =
+        try {
+          missionsOf(eventId).get().await().documents.mapNotNull { it.toMissionOrNull() }
+        } catch (e: FirebaseFirestoreException) {
+          if (e.code != Code.PERMISSION_DENIED) throw e
+          emptyList()
+        }
     val byId = missions.associateBy { it.id }
     return missions
         .filter { other ->
