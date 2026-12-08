@@ -12,6 +12,7 @@ import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryException
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +37,20 @@ class ChooseModeViewModelTest {
   }
 
   private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+  @Test
+  fun confirm_whenTheAccountIsBeingDeleted_offersToFinishItInsteadOfSigningOut() {
+    runBlocking {
+      users.getOrCreateUser(ADA.uid, "Ada", "ada@example.com", CURRENT_TERMS_VERSION)
+      users.deleteAccountData(ADA.uid)
+    }
+
+    choose(UserMode.VOLUNTEER)
+
+    assertTrue(viewModel.uiState.value.deleting)
+    assertNull("the tombstone is not an error to be shown", viewModel.uiState.value.error)
+    assertEquals(0, auth.signOutCalls)
+  }
 
   @Test
   fun select_asksForAConfirmationWithoutSavingAnything() {
