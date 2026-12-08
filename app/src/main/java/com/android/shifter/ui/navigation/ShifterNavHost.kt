@@ -109,8 +109,10 @@ import com.swent.shifter.ui.scan.ScanScreen
 import com.swent.shifter.ui.scan.toScanResult
 import com.swent.shifter.ui.schedule.AutoScheduleScreen
 import com.swent.shifter.ui.schedule.AutoScheduleViewModel
+import com.swent.shifter.ui.settings.AccountDeletionViewModel
 import com.swent.shifter.ui.settings.BlockedPeopleRoute
 import com.swent.shifter.ui.settings.BlockedPeopleViewModel
+import com.swent.shifter.ui.settings.FinishDeletionRoute
 import com.swent.shifter.ui.settings.SettingsRoute
 import com.swent.shifter.ui.settings.SettingsViewModel
 import com.swent.shifter.ui.sharing.AndroidEventSharer
@@ -231,6 +233,12 @@ private fun ShifterNavGraph(
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
   LaunchedEffect(auth, nav) { auth.authState.filter { it == null }.collect { nav.exitToSignIn() } }
+  // A back stack restored after the process died reopens the destination it was on, skipping
+  // the loading screen that decides whether the account may use the app. It goes through that
+  // screen instead, with no read to wait for, so the restored one is left in the same frame.
+  LaunchedEffect(auth, nav) {
+    if (auth.currentUser() != null && !nav.isInApp(Starting)) nav.enterApp(Starting)
+  }
 
   val channelNames =
       ChannelNames(
@@ -278,6 +286,7 @@ private fun ShifterNavGraph(
             onSignedIn = { saved -> enterAppOrTarget(saved) },
             onNewAccount = { nav.enterApp(AcceptingTerms(mode = null)) },
             onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
+            onDeleting = { nav.enterApp(FinishingDeletion) },
         )
       }
     }
@@ -298,6 +307,7 @@ private fun ShifterNavGraph(
             onModeRead = { mode -> enterAppOrTarget(mode) },
             onNoProfile = { nav.enterApp(AcceptingTerms(mode = null)) },
             onTermsChanged = { mode -> nav.enterApp(AcceptingTerms(mode)) },
+            onDeleting = { nav.enterApp(FinishingDeletion) },
         )
       }
     }
@@ -333,6 +343,18 @@ private fun ShifterNavGraph(
             viewModel =
                 viewModel(factory = ChooseModeViewModel.factory(auth, repositories.userRepository)),
             onModeChosen = { mode -> enterAppOrTarget(mode) },
+            onDeleting = { nav.enterApp(FinishingDeletion) },
+        )
+      }
+    }
+
+    navigation<FinishingDeletion>(startDestination = FinishingDeletion.Finish) {
+      composable<FinishingDeletion.Finish> {
+        FinishDeletionRoute(
+            viewModel = viewModel(factory = AccountDeletionViewModel.factory(repositories)),
+            onFinished = { nav.enterApp(SignedOut) },
+            onAccountKept = { nav.enterApp(Starting) },
+            credentialManager = credentialManager,
         )
       }
     }

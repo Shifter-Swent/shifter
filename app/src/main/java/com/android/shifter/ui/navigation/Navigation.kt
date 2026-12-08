@@ -175,6 +175,23 @@ data object ChoosingMode : App {
   }
 }
 
+// ── Finishing a deletion ────────────────────────────────────────────────────
+
+/**
+ * Opened for a signed-in user whose account deletion started: they finish it or sign out, and the
+ * app is never entered, since the account can no longer be used.
+ */
+@Serializable
+data object FinishingDeletion : App {
+  override val start
+    get() = Finish
+
+  @Serializable
+  data object Finish : Destination {
+    override val title = "Finish deleting your account"
+  }
+}
+
 // ── Volunteer ───────────────────────────────────────────────────────────────
 
 @Serializable
@@ -706,7 +723,7 @@ open class NavigationActions(private val navController: NavHostController) {
   }
 
   /** Whether the current screen belongs to [app]. */
-  private fun isInApp(app: App): Boolean =
+  open fun isInApp(app: App): Boolean =
       navController.currentDestination?.hierarchy?.any { it.hasRoute(app::class) } == true
 
   private fun isOnTab(tab: Tab): Boolean =
