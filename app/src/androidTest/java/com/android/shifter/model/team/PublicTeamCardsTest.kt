@@ -152,9 +152,10 @@ class PublicTeamCardsTest {
     for (teamId in listOf(TEAM_ID, OTHER_TEAM_ID, THIRD_TEAM_ID)) {
       assertEquals(BAR, card(teamId).get(Source.SERVER).await().data)
     }
-    // Nothing is left to write, so even someone who may write no card can call it again.
+    // Nothing is left to write, so even someone who may write no card can call it again, from a
+    // new session, as this repository reads nothing more once it succeeded.
     signIn(stranger)
-    repository.ensurePublicCards(eventId)
+    FirestoreTeamRepository(db, auth).ensurePublicCards(eventId)
   }
 
   /** The rules of a batch read at most 20 documents, and each card reads its team (#474). */
@@ -171,6 +172,20 @@ class PublicTeamCardsTest {
     val written = cards().get(Source.SERVER).await().documents.associate { it.id to it.data }
     paths += written.keys.map { card(it).path }
     assertEquals((listOf(TEAM_ID) + others).associateWith { BAR }, written)
+  }
+
+  @Test
+  fun ensurePublicCards_onceItSucceeded_readsTheEventNoMore() = emulatorTest {
+    signIn(organizer)
+    repository.ensurePublicCards(eventId)
+    FirestoreEmulatorAdmin.deleteDocument(card(TEAM_ID).path)
+
+    repository.ensurePublicCards(eventId)
+    assertFalse(FirestoreEmulatorAdmin.documentExists(card(TEAM_ID).path))
+
+    // A new session, as after the app restarts, writes it again.
+    FirestoreTeamRepository(db, auth).ensurePublicCards(eventId)
+    assertTrue(FirestoreEmulatorAdmin.documentExists(card(TEAM_ID).path))
   }
 
   @Test

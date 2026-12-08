@@ -21,6 +21,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -46,6 +47,12 @@ class FirestoreTeamRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
 ) : TeamRepository {
+
+  /**
+   * The events whose cards [ensurePublicCards] already wrote, so it reads them only once per event
+   * while this repository lives, the app's session.
+   */
+  private val cardsEnsured = ConcurrentHashMap.newKeySet<String>()
 
   private fun eventDocument(eventId: String) =
       firestore.collection(EventSchema.COLLECTION).document(eventId)
@@ -330,8 +337,12 @@ class FirestoreTeamRepository(
    * then writes the card of each team whose card is missing or differs, [MAX_CARDS_PER_BATCH] per
    * batch. A team missing its name, description or icon, or holding one that is not a string, gets
    * none: no card could equal it.
+   *
+   * Once it succeeded for an event, it reads nothing more for it while this repository lives: every
+   * later change of a team writes its card in the same commit.
    */
   override suspend fun ensurePublicCards(eventId: String) {
+    if (eventId in cardsEnsured) return
     translatingErrors {
       val cards =
           publicCardsOf(eventId).get(Source.SERVER).await().documents.associate { it.id to it.data }
@@ -352,6 +363,7 @@ class FirestoreTeamRepository(
         batch.commit().await()
       }
     }
+    cardsEnsured += eventId
   }
 
   /**
