@@ -99,6 +99,8 @@ import com.swent.shifter.ui.overview.VolunteerOverview
 import com.swent.shifter.ui.people.ParticipantsViewModel
 import com.swent.shifter.ui.people.PeopleScreen
 import com.swent.shifter.ui.people.PeopleTab
+import com.swent.shifter.ui.people.ReportsCallbacks
+import com.swent.shifter.ui.people.ReportsViewModel
 import com.swent.shifter.ui.planning.PlanningViewModel
 import com.swent.shifter.ui.scan.ScanScreen
 import com.swent.shifter.ui.scan.toScanResult
@@ -835,8 +837,18 @@ private fun ShifterNavGraph(
                             repositories.userRepository,
                         )
                 )
-            // Shows the participants that changed while another tab was on top; the requests are
-            // followed live.
+            val reports: ReportsViewModel =
+                viewModel(
+                    factory =
+                        ReportsViewModel.factory(
+                            eventId,
+                            repositories.reportRepository,
+                            repositories.userRepository,
+                            repositories.teamRepository,
+                        )
+                )
+            // Shows the participants that changed while another tab was on top; the requests and
+            // the reports are followed live.
             RefreshOnReturn(participants::load)
             // PeopleScreen draws its own bottom bar, so it is not wrapped in a TabPage.
             PeopleScreen(
@@ -853,6 +865,13 @@ private fun ShifterNavGraph(
                 onBack = { nav.leaveEvent(OrganizerTabs) },
                 onNavigate = nav::switchTab,
                 onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
+                reports = reports.uiState.collectAsState().value,
+                reportsCallbacks =
+                    ReportsCallbacks(
+                        onDismiss = reports::dismiss,
+                        onRetry = reports::load,
+                        onDismissErrorShown = reports::onDismissErrorShown,
+                    ),
                 initialTab = initialTab,
             )
           }

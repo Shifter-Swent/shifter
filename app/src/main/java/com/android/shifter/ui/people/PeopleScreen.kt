@@ -22,12 +22,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
+import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
@@ -42,6 +44,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 object PeopleScreenTestTags {
   const val PARTICIPANTS_TAB = "PeopleParticipantsTab"
   const val REQUESTS_TAB = "PeopleRequestsTab"
+  const val REPORTS_TAB = "PeopleReportsTab"
   const val UPDATE_PROGRESS = "PeopleUpdateProgress"
 }
 
@@ -49,10 +52,25 @@ object PeopleScreenTestTags {
 enum class PeopleTab {
   PARTICIPANTS,
   REQUESTS,
+  REPORTS,
 }
 
 /**
- * The organizer's People tab: the event's participants by team, and the requests to join it.
+ * What the organizer does from the Reports tab.
+ *
+ * @property onDismiss called with a message whose reports the organizer dismisses.
+ * @property onRetry reads the reports again after they could not be read.
+ * @property onDismissErrorShown called once a failed dismissal has been reported.
+ */
+data class ReportsCallbacks(
+    val onDismiss: (message: ReportSubject.Message) -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onDismissErrorShown: () -> Unit = {},
+)
+
+/**
+ * The organizer's People tab: the event's participants by team, the requests to join it, and the
+ * messages reported in it.
  *
  * @param onReloadParticipants reloads the participants, on retry and whenever the organizer comes
  *   back to their tab, so a request accepted meanwhile shows its volunteer.
@@ -65,6 +83,7 @@ enum class PeopleTab {
  * @param eventTitle the event's name, shown in the top bar.
  * @param onBack called to leave the event, from the back button of the top bar.
  * @param onManagerChangeFailureShown called once a failed change of manager has been reported.
+ * @param reports the messages reported in the event; their count shows on the Reports tab.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
  */
@@ -84,6 +103,8 @@ fun PeopleScreen(
     onNavigate: (Tab) -> Unit,
     onManagerChangeFailureShown: () -> Unit,
     modifier: Modifier = Modifier,
+    reports: ReportsUiState = ReportsUiState(isLoading = false),
+    reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
 ) {
   val colors = MaterialTheme.colorScheme
@@ -96,6 +117,13 @@ fun PeopleScreen(
   val updateFailed = stringResource(R.string.participants_manager_update_failed)
   val updateRefused = stringResource(R.string.participants_manager_update_refused)
   val retry = stringResource(R.string.participants_retry)
+  val dismissFailed = stringResource(R.string.reports_dismiss_failed)
+  // Each new failure restarts it, which replaces the Snackbar shown, so it is told too.
+  LaunchedEffect(reports.dismissFailures) {
+    if (reports.dismissFailures == 0) return@LaunchedEffect
+    snackbarHostState.showSnackbar(dismissFailed)
+    reportsCallbacks.onDismissErrorShown()
+  }
   // In a Snackbar, so it shows wherever the list is scrolled.
   LaunchedEffect(participants.managerChangeFailure) {
     val failure = participants.managerChangeFailure ?: return@LaunchedEffect
@@ -127,31 +155,42 @@ fun PeopleScreen(
     Column(Modifier.fillMaxSize().padding(padding)) {
       PeopleTabs(
           selected = selectedTab,
+          reportCount = reports.messages.size,
           onSelect = {
             if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
                 onReloadParticipants()
             selectedTab = it
           },
       )
-      if (selectedTab == PeopleTab.PARTICIPANTS) {
-        if (participants.isUpdating) {
-          val updating = stringResource(R.string.participants_updating)
-          LinearProgressIndicator(
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .semantics { contentDescription = updating }
-                      .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
+      when (selectedTab) {
+        PeopleTab.PARTICIPANTS -> {
+          if (participants.isUpdating) {
+            val updating = stringResource(R.string.participants_updating)
+            LinearProgressIndicator(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .semantics { contentDescription = updating }
+                        .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
+            )
+          }
+          ParticipantsList(
+              participants,
+              onReloadParticipants,
+              onManagerAction = { participant, team -> selection = participant.userId to team.id },
+              onMoveAction = { moving = it.userId },
+              modifier = Modifier.weight(1f),
           )
         }
-        ParticipantsList(
-            participants,
-            onReloadParticipants,
-            onManagerAction = { participant, team -> selection = participant.userId to team.id },
-            onMoveAction = { moving = it.userId },
-            modifier = Modifier.weight(1f),
-        )
-      } else {
-        MembershipRequestsScreen(uiState, onAccept, onReject, onRetry, Modifier.weight(1f))
+        PeopleTab.REQUESTS ->
+            MembershipRequestsScreen(uiState, onAccept, onReject, onRetry, Modifier.weight(1f))
+        PeopleTab.REPORTS ->
+            ReportsTab(
+                reports,
+                eventTitle,
+                onDismiss = reportsCallbacks.onDismiss,
+                onRetry = reportsCallbacks.onRetry,
+                modifier = Modifier.weight(1f),
+            )
       }
     }
   }
@@ -206,9 +245,12 @@ fun PeopleScreen(
   }
 }
 
-/** Underlined tabs followed by the full-width divider, like the My Events tabs. */
+/**
+ * Underlined tabs sharing the width, followed by the full-width divider, like the My Events tabs.
+ * The Reports tab shows how many messages are reported.
+ */
 @Composable
-private fun PeopleTabs(selected: PeopleTab, onSelect: (PeopleTab) -> Unit) {
+private fun PeopleTabs(selected: PeopleTab, reportCount: Int, onSelect: (PeopleTab) -> Unit) {
   UnderlinedTabRow {
     PeopleTab.entries.forEach { tab ->
       val (label, tag) =
@@ -218,13 +260,20 @@ private fun PeopleTabs(selected: PeopleTab, onSelect: (PeopleTab) -> Unit) {
                     PeopleScreenTestTags.PARTICIPANTS_TAB
             PeopleTab.REQUESTS ->
                 stringResource(R.string.people_tab_requests) to PeopleScreenTestTags.REQUESTS_TAB
+            PeopleTab.REPORTS ->
+                stringResource(R.string.people_tab_reports) to PeopleScreenTestTags.REPORTS_TAB
           }
       UnderlinedTab(
           label = label,
           isSelected = tab == selected,
           onClick = { onSelect(tab) },
-          width = 150.dp,
-          modifier = Modifier.testTag(tag),
+          width = Dp.Unspecified,
+          modifier = Modifier.weight(1f).testTag(tag),
+          badgeCount = if (tab == PeopleTab.REPORTS) reportCount else 0,
+          badgeDescription =
+              if (tab == PeopleTab.REPORTS)
+                  pluralStringResource(R.plurals.reports_tab_badge, reportCount, reportCount)
+              else null,
       )
     }
   }

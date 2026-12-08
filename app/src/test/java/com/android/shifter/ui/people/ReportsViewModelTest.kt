@@ -250,25 +250,26 @@ class ReportsViewModelTest {
     viewModel.dismiss(IN_BAR.copy(messageId = "unknown"))
 
     assertEquals(listOf("r1"), reportsOf().map { it.id })
-    assertFalse(viewModel.uiState.value.dismissFailed)
+    assertEquals(0, viewModel.uiState.value.dismissFailures)
   }
 
   @Test
-  fun dismiss_whenItFails_keepsTheReportAndTellsTheOrganizerOnce() = runTest {
+  fun dismiss_whenItFails_keepsTheReportAndCountsEachFailure() = runTest {
     reports.add(report("r1", IN_BAR, SAM))
     val viewModel = viewModel()
     // The fake fails every call: the list stops too, which the tab shows with Retry.
     reports.failure = ReportRepositoryException.Unknown()
 
     viewModel.dismiss(IN_BAR)
+    viewModel.dismiss(IN_BAR)
 
-    assertTrue(viewModel.uiState.value.dismissFailed)
+    assertEquals(2, viewModel.uiState.value.dismissFailures)
     assertTrue(viewModel.uiState.value.loadFailed)
     reports.failure = null
     assertEquals(listOf("r1"), reportsOf().map { it.id })
 
     viewModel.onDismissErrorShown()
-    assertFalse(viewModel.uiState.value.dismissFailed)
+    assertEquals(0, viewModel.uiState.value.dismissFailures)
   }
 
   @Test
