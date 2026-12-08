@@ -12,6 +12,7 @@ import com.google.firebase.firestore.SetOptions
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -363,6 +364,7 @@ class EventDeletionRulesTest {
         // The team and its index entry go together, as the deletion of a team does.
         db.batch()
             .delete(teamRef())
+            .delete(teamRef().publicCard())
             .set(
                 managerEntry(volunteer),
                 mapOf(TEAM_IDS to FieldValue.arrayRemove(teamId)),
@@ -615,7 +617,8 @@ class EventDeletionRulesTest {
               )
           )
         }
-    paths += eventRef().collection(TEAMS).document(team.id).path
+    val ref = eventRef().collection(TEAMS).document(team.id)
+    paths += listOf(ref.path, ref.publicCard().path)
     return team.id
   }
 

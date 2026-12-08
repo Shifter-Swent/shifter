@@ -10,7 +10,10 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -26,6 +29,7 @@ import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,7 +94,7 @@ class EventSubcollectionRulesTest {
 
     SUBCOLLECTIONS.forEach { subcollection ->
       val document = newDocument(subcollection)
-      document.set(content(subcollection, "created")).await()
+      create(subcollection, document, "created")
       rename(subcollection, document, "updated")
 
       assertEquals(
@@ -98,8 +102,29 @@ class EventSubcollectionRulesTest {
           document.get(Source.SERVER).await().getString(textField(subcollection)),
       )
       assertTrue(document.id in ids(subcollection))
-      document.delete().await()
+      if (subcollection == "teams") document.deleteTeam() else document.delete().await()
     }
+  }
+
+  @Test
+  fun theOrganizerCreatesAndDeletesATeamOnlyWithItsPublicCard() = emulatorTest {
+    signIn(organizer)
+    val team = newDocument("teams")
+    paths += team.publicCard().path
+
+    assertDenied { team.set(mapOf("name" to "Bar")).await() }
+    assertDenied {
+      db.batch()
+          .set(team, mapOf("name" to "Bar"))
+          .set(team.publicCard(), mapOf("name" to "Pub", "description" to null, "icon" to null))
+          .commit()
+          .await()
+    }
+    team.setTeam(mapOf("name" to "Bar"))
+
+    assertDenied { team.delete().await() }
+    team.deleteTeam()
+    assertFalse(team.get(Source.SERVER).await().exists())
   }
 
   @Test
@@ -117,7 +142,7 @@ class EventSubcollectionRulesTest {
   }
 
   @Test
-  fun anOutsiderCanNeitherReadNorWriteMissions() = emulatorTest {
+  fun anOutsiderCanNeitherReadNorWriteTeamsOrMissions() = emulatorTest {
     val documents = PRIVATE_SUBCOLLECTIONS.associateWith { writeAsOrganizer(it) }
     signIn(outsider)
 
@@ -130,15 +155,66 @@ class EventSubcollectionRulesTest {
   }
 
   @Test
-  fun anOutsiderReadsTheTeamsButCannotWriteThem() = emulatorTest {
+  fun anOutsiderReadsTheTeamsPublicCardsOnly() = emulatorTest {
     val team = writeAsOrganizer("teams")
     signIn(outsider)
 
-    assertTrue(team.get(Source.SERVER).await().exists())
-    assertTrue(team.id in ids("teams"))
-    assertDenied { team.update("name", "changed").await() }
-    assertDenied { team.delete().await() }
-    assertDenied { newDocument("teams").set(mapOf("name" to "mine")).await() }
+    assertEquals(
+        "original",
+        team.publicCard().get(Source.SERVER).await().getString(TeamSchema.NAME),
+    )
+    assertTrue(team.id in ids(PublicTeamSchema.COLLECTION))
+    assertDenied { team.get(Source.SERVER).await() }
+    assertDenied { collection("teams").get(Source.SERVER).await() }
+    assertDenied { team.deleteTeam() }
+    assertDenied { newDocument("teams").setTeam(mapOf("name" to "mine")) }
+  }
+
+  @Test
+  fun aPendingCandidateReadsTheCardsButNotTheTeams() = emulatorTest {
+    signIn(outsider)
+    paths += "${EventSchema.COLLECTION}/$eventId/membershipRequests/${outsider.uid}"
+    MembershipRequestRepositoryFirestore(db, auth).apply(eventId, request(outsider))
+
+    assertEquals(
+        listOf(teamId),
+        FirestoreTeamRepository(db, auth).getTeamChoices(eventId).map { it.id },
+    )
+    assertDenied { collection("teams").document(teamId).get(Source.SERVER).await() }
+    assertDenied { collection("teams").get(Source.SERVER).await() }
+  }
+
+  @Test
+  fun aTeamsManagerWhoIsNoParticipantReadsTheTeamTheyManage() = emulatorTest {
+    signIn(organizer)
+    val other = newDocument("teams").also { it.setTeam(mapOf("name" to "Other")) }
+    paths += other.publicCard().path
+    collection("teams").document(teamId).update("managerId", outsider.uid).await()
+
+    signIn(outsider)
+    // The query of TeamRepository.getTeamsManagedBy.
+    val managed = collection("teams").whereEqualTo(TeamSchema.MANAGER_ID, outsider.uid)
+    assertEquals(listOf(teamId), managed.get(Source.SERVER).await().documents.map { it.id })
+    assertTrue(collection("teams").document(teamId).get(Source.SERVER).await().exists())
+    assertDenied { other.get(Source.SERVER).await() }
+  }
+
+  @Test
+  fun aTeamsMemberWhoIsNoParticipantReadsTheTeamTheyAreIn() = emulatorTest {
+    signIn(organizer)
+    val other = newDocument("teams").also { it.setTeam(mapOf("name" to "Other")) }
+    paths += other.publicCard().path
+    collection("teams")
+        .document(teamId)
+        .update("memberIds", FieldValue.arrayUnion(outsider.uid))
+        .await()
+
+    signIn(outsider)
+    // The query of TeamRepository.getTeamsOfMember, and of the account deletion.
+    val joined = collection("teams").whereArrayContains(TeamSchema.MEMBER_IDS, outsider.uid)
+    assertEquals(listOf(teamId), joined.get(Source.SERVER).await().documents.map { it.id })
+    assertTrue(collection("teams").document(teamId).get(Source.SERVER).await().exists())
+    assertDenied { other.get(Source.SERVER).await() }
   }
 
   @Test
@@ -233,8 +309,7 @@ class EventSubcollectionRulesTest {
 
     assertDenied {
       newDocument("teams")
-          .set(mapOf("managerId" to participant.uid, "memberIds" to listOf(participant.uid)))
-          .await()
+          .setTeam(mapOf("managerId" to participant.uid, "memberIds" to listOf(participant.uid)))
     }
     // participant is already a member of the team: appointing them must take them out of it.
     assertDenied { team.update("managerId", participant.uid).await() }
@@ -270,8 +345,15 @@ class EventSubcollectionRulesTest {
     paths += "eventParticipants/${event.id}"
     event.set(mapOf(EventSchema.ORGANIZER_ID to organizer.uid)).await()
     val team = event.collection("teams").document()
-    paths += team.path
-    team.set(mapOf("memberIds" to emptyList<String>())).await()
+    paths += listOf(team.path, team.publicCard().path)
+    team.setTeam(
+        mapOf(
+            TeamSchema.NAME to "Welcome",
+            TeamSchema.DESCRIPTION to "",
+            TeamSchema.ICON to "star",
+            TeamSchema.MEMBER_IDS to emptyList<String>(),
+        )
+    )
     teamId = team.id
     return event.id
   }
@@ -281,22 +363,33 @@ class EventSubcollectionRulesTest {
     val requests = MembershipRequestRepositoryFirestore(db, auth)
     signIn(user)
     paths += "${EventSchema.COLLECTION}/$eventId/membershipRequests/${user.uid}"
-    requests.apply(
-        eventId,
-        MembershipRequest(
-            userId = user.uid,
-            teamId = teamId,
-            availability = listOf(AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(3600))),
-            createdAt = Instant.EPOCH,
-        ),
-    )
+    requests.apply(eventId, request(user))
     signIn(organizer)
     requests.accept(eventId, user.uid)
   }
 
+  /** The request of [user] to join the event's team. */
+  private fun request(user: Account) =
+      MembershipRequest(
+          userId = user.uid,
+          teamId = teamId,
+          availability = listOf(AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(3600))),
+          createdAt = Instant.EPOCH,
+      )
+
   private suspend fun writeAsOrganizer(subcollection: String): DocumentReference {
     signIn(organizer)
-    return newDocument(subcollection).also { it.set(content(subcollection, "original")).await() }
+    return newDocument(subcollection).also { create(subcollection, it, "original") }
+  }
+
+  /** Creates [document] in [subcollection], a team with its public card, as the rules require. */
+  private suspend fun create(subcollection: String, document: DocumentReference, name: String) {
+    if (subcollection == "teams") {
+      paths += document.publicCard().path
+      document.setTeam(content(subcollection, name))
+    } else {
+      document.set(content(subcollection, name)).await()
+    }
   }
 
   /**
@@ -383,7 +476,10 @@ class EventSubcollectionRulesTest {
   private companion object {
     val SUBCOLLECTIONS = listOf("teams", "missions")
 
-    /** The subcollections only the organizer and the participants read. */
-    val PRIVATE_SUBCOLLECTIONS = listOf("missions")
+    /**
+     * The subcollections only the organizer and the participants read: a team, also its manager and
+     * members, whom these tests read with their own queries.
+     */
+    val PRIVATE_SUBCOLLECTIONS = listOf("teams", "missions")
   }
 }

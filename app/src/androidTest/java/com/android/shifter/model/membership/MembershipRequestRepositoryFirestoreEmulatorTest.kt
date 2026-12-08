@@ -12,7 +12,10 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.checkin.CheckInMethod.MANAGER
@@ -198,7 +201,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     val pending = apply(eventId, volunteer)
     signIn(organizer)
     repository.accept(eventId, volunteer.uid)
-    team(eventId, TEAM_ID).delete().await()
+    team(eventId, TEAM_ID).deleteTeam()
 
     repository.reject(eventId, volunteer.uid)
 
@@ -737,7 +740,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     apply(eventId, volunteer)
     signIn(organizer)
     repository.accept(eventId, volunteer.uid)
-    team(eventId, TEAM_ID).delete().await()
+    team(eventId, TEAM_ID).deleteTeam()
 
     repository.moveToTeam(eventId, volunteer.uid, OTHER_TEAM_ID)
 
@@ -967,7 +970,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   /**
    * A rejected request is deleted too: the uid can never apply again, so it protects nothing. A
    * pending one goes as well, and its event has no participants document to take anybody out of,
-   * since nobody was ever accepted to it.
+   * since nobody was ever accepted to it. Neither volunteer is a participant, so they may not list
+   * the event's teams (#474): the deletion only queries the teams they are in or manage.
    */
   @Test
   fun leaveEveryEvent_ofARejectedOrPendingRequest_deletesBoth() = emulatorTest {
@@ -1309,7 +1313,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
    */
   private suspend fun createTeam(eventId: String, teamId: String) {
     val ref = team(eventId, teamId)
-    paths += ref.path
+    paths += listOf(ref.path, ref.publicCard().path)
     val team =
         Team(
             eventId = eventId,
@@ -1318,7 +1322,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
             icon = "wine",
             createdAt = Instant.EPOCH,
         )
-    step("write team") { ref.set(team.toFirestoreMap()).await() }
+    step("write team") { ref.setTeam(team.toFirestoreMap()) }
   }
 
   /**

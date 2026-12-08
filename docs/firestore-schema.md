@@ -343,9 +343,9 @@ app comes near it. Shifts belong to the event, not to a team, so deleting a team
 ### `events/{eventId}/publicTeams/{teamId}`
 
 The public card of a team (#474): what any signed-in user may see of it, under the team's id. A
-candidate needs no more to pick a team, so the cards are meant to replace the teams on the join
-screen, whose `memberIds` and `managerId` they leave out. For now the join screen still reads the
-teams, and `teams` stay readable by any signed-in user (see "Known gaps" below).
+candidate needs no more to pick a team, so the join screen reads the cards
+(`TeamRepository.getTeamChoices`) instead of the teams, whose `memberIds` and `managerId` a
+candidate may not read.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -354,9 +354,10 @@ teams, and `teams` stay readable by any signed-in user (see "Known gaps" below).
 | `icon` | string | The team's `icon` |
 
 The three fields are always there, nothing else is, and each equals the team's after the same
-commit, as the rules check. `TeamRepository` writes the card in the commit of every change of
-them: `createTeam`, `updateTeam`, and `deleteTeam`, whose last batch deletes it with the team. The
-deletion of an event deletes each team this way, then any card left without its team.
+commit, as the rules check. A team is created with its card and deleted with it, as the rules
+require too. `TeamRepository` writes the card in the commit of every change of them: `createTeam`,
+`updateTeam`, and `deleteTeam`, whose last batch deletes it with the team. The deletion of an event
+deletes each team this way, then any card left without its team.
 
 A team created before the cards has none. `TeamRepository.ensurePublicCards` writes those
 missing, and those that differ from their team, without writing again a card equal to its team; the
@@ -699,7 +700,7 @@ every access to it is denied.
 | `joinCodes/{code}` | Any signed-in user, one document at a time (`get`): listing is denied | Create only, by the organizer of `eventId`, with only `eventId`, when the event has this `joinCode` after the same commit and is not `deleting`. Never updated, so a code is never taken over. Delete by the event's organizer, or once it is gone, so deleting it again succeeds |
 | `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit, unless the same commit leaves their public profile a tombstone, so a deleted account applies nowhere. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), by the volunteer whose account is being deleted for a `REJECTED` one, or by the organizer for a `PENDING` request, in the commit that deletes its team, and for any request while the event is `deleting` |
 | `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit. Delete by the organizer while the event is `deleting` |
-| `teams` | Any signed-in user, since a volunteer picks their team before applying | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
+| `teams` | The event's organizer and participants, the team's manager (`managerId`) and its members (`memberIds`), so a manager or a member who is no participant still queries the teams by those fields. A candidate reads `publicTeams` instead (#474) | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. Created only with its public card, equal to it after the same commit, and deleted only once the card is gone after the same commit. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
 | `publicTeams` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a team that exists after the same commit, with only `name`, `description` and `icon`, each equal to the team's after the same commit. Delete by the organizer only, once the team is gone after the same commit, so with the team or after it |
 | `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
@@ -788,13 +789,9 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **A volunteer who left can still read their missions and check-ins.** They stay in
   `assigneeIds` until unassigned, and the rules that let a volunteer list their own missions and
   check-ins do not check participation; #337 is to address it.
-- **Any signed-in user reads an event's teams, `memberIds` included.** The members are uids
-  only, but public profiles turn them into names. Events can no longer be listed, but an event's
-  teams can be, by anyone who knows its id. #474 addresses it: each team now has a public card
-  (`publicTeams`, see above) holding only what candidates need, but the join screen still reads
-  the teams, whose read rule is unchanged until it reads the cards instead.
 - **Any signed-in user reads an event's shifts, `volunteerIds` included.** A candidate needs the
-  slots, not who chose them, but the shift is read whole; #474 is to address it with the teams.
+  slots, not who chose them, but the shift is read whole; #474 is to address it, as it did for the
+  teams with their public cards.
 - **The rules check the link between a request and its shifts from the shift's side only.** A
   rule cannot go through a request's `shiftIds`, so it cannot check that each of those shifts lists
   the volunteer, that its elements are distinct shift ids, nor that `availability` matches the

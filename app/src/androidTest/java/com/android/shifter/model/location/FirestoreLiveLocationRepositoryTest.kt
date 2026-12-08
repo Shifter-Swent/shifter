@@ -11,6 +11,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
@@ -310,15 +312,13 @@ class FirestoreLiveLocationRepositoryTest {
         )
         .await()
     val team = ref.collection("teams").document(TEAM_ID)
-    paths += team.path
-    team
-        .set(
-            mapOf(
-                "managerId" to manager.uid,
-                "memberIds" to listOf(volunteer.uid, otherVolunteer.uid),
-            )
+    paths += listOf(team.path, team.publicCard().path)
+    team.setTeam(
+        mapOf(
+            "managerId" to manager.uid,
+            "memberIds" to listOf(volunteer.uid, otherVolunteer.uid),
         )
-        .await()
+    )
     return ref.id
   }
 

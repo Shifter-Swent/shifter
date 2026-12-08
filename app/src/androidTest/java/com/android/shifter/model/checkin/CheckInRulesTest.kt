@@ -12,6 +12,8 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
@@ -469,8 +471,8 @@ class CheckInRulesTest {
   private suspend fun createTeam(teamId: String, manager: Account, eventId: String = this.eventId) {
     signIn(organizer)
     val ref = db.collection("events").document(eventId).collection("teams").document(teamId)
-    paths += ref.path
-    ref.set(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>())).await()
+    paths += listOf(ref.path, ref.publicCard().path)
+    ref.setTeam(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>()))
   }
 
   /** A mission of [teamId] starting at [startAt], or with no start when it is null. */

@@ -12,6 +12,7 @@ import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -278,7 +279,12 @@ class TeamDeletionTest {
         signIn(organizer)
 
         assertDenied {
-          db.batch().delete(teamRef(TEAM_ID)).delete(requestRef(volunteer)).commit().await()
+          db.batch()
+              .delete(teamRef(TEAM_ID))
+              .delete(teamRef(TEAM_ID).publicCard())
+              .delete(requestRef(volunteer))
+              .commit()
+              .await()
         }
       }
 
@@ -366,7 +372,12 @@ class TeamDeletionTest {
         step("reject") { requests.reject(eventId, rejected.uid) }
 
         assertDenied {
-          db.batch().delete(teamRef(TEAM_ID)).delete(requestRef(rejected)).commit().await()
+          db.batch()
+              .delete(teamRef(TEAM_ID))
+              .delete(teamRef(TEAM_ID).publicCard())
+              .delete(requestRef(rejected))
+              .commit()
+              .await()
         }
       }
 
@@ -462,6 +473,7 @@ class TeamDeletionTest {
   private suspend fun createTeam(teamId: String, leader: Account? = manager) {
     val team = teamRef(teamId)
     paths += team.path
+    paths += team.publicCard().path
     paths += managerEntry().path
     step("write team") {
       val batch =
@@ -478,6 +490,8 @@ class TeamDeletionTest {
                       )
                       .toFirestoreMap(),
               )
+      // The card the rules require with the team (#474), as the repository writes it.
+      batch.set(team.publicCard(), publicCardOf(teamId, "The $teamId team", "wine"))
       leader?.let { batch.indexManager(team, it.uid) }
       batch.commit().await()
     }

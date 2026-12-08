@@ -7,6 +7,8 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import java.time.Duration
@@ -395,8 +397,8 @@ class FirestoreCheckInRepositoryTest {
     paths +=
         FirestoreEmulatorAdmin.createParticipants(ref.id, listOf(volunteer.uid, otherVolunteer.uid))
     val team = ref.collection("teams").document(TEAM_ID)
-    paths += team.path
-    team.set(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>())).await()
+    paths += listOf(team.path, team.publicCard().path)
+    team.setTeam(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>()))
     for ((missionId, teamId) in listOf(MISSION_ID to TEAM_ID, GENERAL_MISSION_ID to null)) {
       val mission = ref.collection("missions").document(missionId)
       paths += mission.path
