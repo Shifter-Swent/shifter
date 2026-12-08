@@ -607,8 +607,7 @@ class LiveLocationRulesTest {
     signIn(organizer)
     staffRef(organizer).set(location()).await()
     staffRef(organizer).set(location(LAUSANNE_LATITUDE, LAUSANNE_LONGITUDE)).await()
-    makeEventManager(manager, TEAM_ID)
-    makeEventManager(otherManager, OTHER_TEAM_ID)
+    makeEventManagers(mapOf(manager to TEAM_ID, otherManager to OTHER_TEAM_ID))
 
     for (user in listOf(manager, otherManager, organizer)) {
       signIn(user)
@@ -623,8 +622,7 @@ class LiveLocationRulesTest {
 
   @Test
   fun staff_write_byAnyoneButTheOrganizer_isDenied() = emulatorTest {
-    makeEventManager(manager, TEAM_ID)
-    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(volunteer.uid))
+    makeEventManagers(mapOf(manager to TEAM_ID), alsoTakingPart = listOf(volunteer))
 
     // Each one with sharing on and under their own uid: only being the organizer is missing.
     for (user in listOf(manager, volunteer, outsider)) {
@@ -752,11 +750,25 @@ class LiveLocationRulesTest {
    * in the managers index lists [teamId]. Both are written by the admin API, whatever the rules
    * say.
    */
-  private suspend fun makeEventManager(user: Account, teamId: String) {
-    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(user.uid))
-    val entry = "events/$eventId/managers/${user.uid}"
-    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(teamId)))
-    paths += entry
+  private suspend fun makeEventManager(user: Account, teamId: String) =
+      makeEventManagers(mapOf(user to teamId))
+
+  /**
+   * Makes each user of [teamIds] a manager of the event, as [makeEventManager] does, and the users
+   * of [alsoTakingPart] its participants. The event has one participants document, so a test writes
+   * them all at once rather than calling [makeEventManager] twice, which would create it twice.
+   */
+  private suspend fun makeEventManagers(
+      teamIds: Map<Account, String>,
+      alsoTakingPart: List<Account> = emptyList(),
+  ) {
+    val participants = (teamIds.keys + alsoTakingPart).map { it.uid }
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, participants)
+    for ((user, teamId) in teamIds) {
+      val entry = "events/$eventId/managers/${user.uid}"
+      FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(teamId)))
+      paths += entry
+    }
   }
 
   /** Moves the event's period, the way a test places itself before, during or after it. */
