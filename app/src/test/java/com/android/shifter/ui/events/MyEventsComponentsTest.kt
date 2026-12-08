@@ -4,9 +4,6 @@ package com.swent.shifter.ui.events
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -25,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.ui.events.components.EmptyEventsHint
 import com.swent.shifter.ui.events.components.EventCard
 import com.swent.shifter.ui.events.components.EventCardAction
 import com.swent.shifter.ui.events.components.EventCardActionType
@@ -291,6 +289,7 @@ class MyEventsComponentsTest {
             avatarInitial = "J",
             onTabSelected = {},
             onAvatarClick = {},
+            emptyHint = EmptyEventsHint.VOLUNTEER,
             cardAction = { EventCardAction(EventCardActionType.WITHDRAW) {} },
         ) {
           Text("Floating", Modifier.testTag("floating"))
@@ -353,28 +352,6 @@ class MyEventsComponentsTest {
         .onNodeWithTag(MyEventsTestTags.WITHDRAW_ERROR)
         .assertTextEquals("Could not withdraw from the event. Please try again.")
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("e1")).assertExists()
-  }
-
-  @Test
-  fun layout_showsAnEmptyMessagePerTab() {
-    var state by mutableStateOf(MyEventsUiState())
-    composeTestRule.setContent {
-      ShifterTheme {
-        MyEventsLayout(
-            state = state,
-            avatarInitial = "J",
-            onTabSelected = { state = state.copy(selectedTab = it) },
-            onAvatarClick = {},
-            cardAction = { null },
-        )
-      }
-    }
-
-    composeTestRule
-        .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
-        .assertTextEquals("No upcoming events")
-    composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
-    composeTestRule.onNodeWithTag(MyEventsTestTags.EMPTY_STATE).assertTextEquals("No past events")
   }
 
   @Test

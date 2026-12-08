@@ -114,4 +114,8 @@ data class MyEventsUiState(
    */
   fun switchable(currentId: String): List<EventCardUi> =
       past.filter { it.id == currentId } + upcoming.filter { it.opens }
+
+  /** True while the user has no event in either tab, e.g. at their first visit. */
+  val hasNoEvents: Boolean
+    get() = upcoming.isEmpty() && past.isEmpty()
 }

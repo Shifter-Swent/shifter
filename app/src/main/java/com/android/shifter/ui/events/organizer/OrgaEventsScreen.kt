@@ -26,6 +26,7 @@ import com.swent.shifter.ui.events.EventTab
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.MyEventsViewModel
+import com.swent.shifter.ui.events.components.EmptyEventsHint
 import com.swent.shifter.ui.events.components.MyEventsLayout
 
 /** [OrgaEventsContent] driven by [viewModel], which owns the cards and the selected tab. */
@@ -66,6 +67,7 @@ fun OrgaEventsContent(
       subtitle = stringResource(R.string.my_events_organizer_view),
       onTabSelected = onTabSelected,
       onAvatarClick = onAvatarClick,
+      emptyHint = EmptyEventsHint.ORGANIZER,
       onRefresh = onRefresh,
       // The organizer opens any of their events, past ones included, by tapping its card.
       cardAction = { null },

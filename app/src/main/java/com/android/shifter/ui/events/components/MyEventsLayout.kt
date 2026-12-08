@@ -41,6 +41,7 @@ import com.swent.shifter.ui.events.MyEventsUiState
  * The floating buttons are the [Scaffold]'s bottom bar: the list still scrolls behind them, but it
  * reserves exactly their height, so the last card always stops above them whatever the font size.
  *
+ * @param emptyHint what to do next, said in place of the cards while the user has no event at all.
  * @param cardAction the action link of each card, or null to hide it.
  * @param cardOpen what tapping each card does, or null for a card that cannot be opened.
  * @param cardChangeShifts what the Change my shifts button of each card does, or null to hide it.
@@ -53,6 +54,7 @@ fun MyEventsLayout(
     avatarInitial: String,
     onTabSelected: (EventTab) -> Unit,
     onAvatarClick: () -> Unit,
+    emptyHint: EmptyEventsHint,
     cardAction: (EventCardUi) -> EventCardAction?,
     modifier: Modifier = Modifier,
     cardOpen: (EventCardUi) -> (() -> Unit)? = { null },
@@ -101,6 +103,9 @@ fun MyEventsLayout(
           // A reload that fails keeps the cards already shown: the error goes above them.
           state.loadFailed && state.visibleEvents.isEmpty() ->
               CenteredMessage(stringResource(R.string.my_events_load_error), MyEventsTestTags.ERROR)
+          // A first-time user, who has no event in either tab, is told how to get one.
+          state.selectedTab == EventTab.UPCOMING && state.hasNoEvents ->
+              EmptyEventsHintCard(emptyHint, innerPadding.calculateBottomPadding())
           state.visibleEvents.isEmpty() ->
               CenteredMessage(
                   stringResource(

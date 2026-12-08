@@ -324,14 +324,39 @@ class StaffEventsContentTest {
   }
 
   @Test
-  fun emptyTabs_showAMessage() {
+  fun noEventAtAll_tellsHowToJoinOne_andThePastTabStaysPlain() {
     setContent(MyEventsUiState())
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
-        .assertTextEquals("No upcoming events")
+        .assertTextEquals(
+            "No events yet",
+            "Ask the organizer for the join code or QR code of their event, then tap + " +
+                "(Scan an event invitation) below to join it.",
+        )
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
     composeTestRule.onNodeWithTag(MyEventsTestTags.EMPTY_STATE).assertTextEquals("No past events")
+  }
+
+  @Test
+  fun noUpcomingEvent_butPastOnes_saysSoWithoutTheHint() {
+    setContent(MyEventsUiState(past = past))
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
+        .assertTextEquals("No upcoming events")
+  }
+
+  @Test
+  @OptIn(ExperimentalTestApi::class)
+  fun refreshAction_onTheHint_refreshes() {
+    setContent(MyEventsUiState())
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
+        .performCustomAccessibilityActionWithLabel("Refresh")
+
+    composeTestRule.runOnIdle { assertEquals(1, refreshes) }
   }
 
   // ── Change my shifts (#601) ──
