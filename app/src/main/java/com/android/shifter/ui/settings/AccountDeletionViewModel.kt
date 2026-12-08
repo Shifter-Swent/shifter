@@ -7,9 +7,13 @@ import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.swent.shifter.R
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.authentication.RecentLoginRequiredException
 import com.swent.shifter.model.user.AccountDeletion
@@ -19,6 +23,7 @@ import com.swent.shifter.model.user.UserRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -246,5 +251,17 @@ class AccountDeletionViewModel(
     private const val DELETE_TIMEOUT_MILLIS = 60_000L
     private const val CONFIRM_TIMEOUT_MILLIS = 10_000L
     private const val AUTH_TIMEOUT_MILLIS = 30_000L
+
+    fun factory(repositories: RepositoryProvider): ViewModelProvider.Factory = viewModelFactory {
+      initializer {
+        AccountDeletionViewModel(
+            repositories.authRepository,
+            repositories.userRepository,
+            repositories.accountDeletion,
+            repositories.accountLocalData,
+            Dispatchers.IO,
+        )
+      }
+    }
   }
 }
