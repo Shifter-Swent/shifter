@@ -376,7 +376,13 @@ private fun LocationSharingRow(state: SettingsUiState, onChange: (Boolean) -> Un
   IconSettingsRow(
       tileColor = MaterialTheme.shifterColors.locationIconBackground,
       title = stringResource(R.string.settings_location_sharing_title),
-      explanation = stringResource(R.string.settings_location_sharing_explanation),
+      // An organizer is told why the setting is theirs: it follows the person, not the mode (#901).
+      explanation =
+          stringResource(
+              if (state.mode == UserMode.ORGANIZER)
+                  R.string.settings_location_sharing_explanation_organizer
+              else R.string.settings_location_sharing_explanation
+          ),
       icon = {
         Icon(
             painter = painterResource(R.drawable.ic_location_target),

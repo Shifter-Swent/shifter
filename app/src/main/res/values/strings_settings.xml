@@ -20,7 +20,9 @@
     <!-- Privacy and safety: location sharing (#404) and the people blocked (#693) -->
     <string name="settings_privacy_section">Privacy and safety</string>
     <string name="settings_location_sharing_title">Share my location with my team</string>
-    <string name="settings_location_sharing_explanation">During an event, your teammates, the manager of each of your teams and the organizer see where you are while Shifter is open. Turning it off removes the position they see.</string>
+    <string name="settings_location_sharing_explanation">During an event, your teammates, the manager of each of your teams and the organizer see where you are while Shifter is open. When you manage a team, its volunteers and the event\'s other managers see you too. Turning it off removes the position they see.</string>
+    <!-- In Organizer mode: the setting follows the person, who may volunteer or manage in another event (#901). -->
+    <string name="settings_location_sharing_explanation_organizer">This setting is about you, not the mode: it applies to the events where you are a volunteer or a manager. There, your teammates, your managers and the organizer see where you are while Shifter is open, and so do the event\'s other managers when you manage a team. Turning it off removes the position they see.</string>
     <string name="settings_location_sharing_load_failed">Your location sharing setting could not be loaded. Check your connection and open Settings again.</string>
     <string name="settings_location_sharing_save_failed">The change could not be saved. Check your connection and try again.</string>
     <string name="settings_location_sharing_saved_offline">Saved on this phone. It will apply once you are back online: until then, your team may still see your last position.</string>

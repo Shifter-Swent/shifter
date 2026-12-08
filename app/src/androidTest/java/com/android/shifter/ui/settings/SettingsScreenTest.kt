@@ -213,7 +213,21 @@ class SettingsScreenTest {
         .assertIsDisplayed()
     text(R.string.settings_location_sharing_explanation).assertIsDisplayed()
     composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_location_sharing_explanation_organizer))
+        .assertDoesNotExist()
+    composeTestRule
         .onNodeWithTag(SettingsScreenTestTags.LOCATION_SHARING_NOTICE)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun locationSharing_inOrganizerMode_explainsWhyItApplies() {
+    // The same account may be a volunteer or a manager in another event (#901).
+    setScreen(SettingsUiState(mode = UserMode.ORGANIZER, locationSharing = true))
+
+    text(R.string.settings_location_sharing_explanation_organizer).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_location_sharing_explanation))
         .assertDoesNotExist()
   }
 
