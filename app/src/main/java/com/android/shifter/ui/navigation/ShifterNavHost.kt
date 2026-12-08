@@ -57,6 +57,7 @@ import com.swent.shifter.ui.authentication.SignInScreen
 import com.swent.shifter.ui.authentication.SignInViewModel
 import com.swent.shifter.ui.authentication.StartScreen
 import com.swent.shifter.ui.authentication.StartViewModel
+import com.swent.shifter.ui.authentication.deletionStarted
 import com.swent.shifter.ui.chat.ChatChannelsScreen
 import com.swent.shifter.ui.chat.ChatChannelsViewModel
 import com.swent.shifter.ui.chat.TeamChatScreen
@@ -233,11 +234,20 @@ private fun ShifterNavGraph(
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
   LaunchedEffect(auth, nav) { auth.authState.filter { it == null }.collect { nav.exitToSignIn() } }
-  // A back stack restored after the process died reopens the destination it was on, skipping
-  // the loading screen that decides whether the account may use the app. It goes through that
-  // screen instead, with no read to wait for, so the restored one is left in the same frame.
+  // A back stack saved by the activity reopens the destination it was on, skipping the loading
+  // screen that decides whether the account may use the app. The same gate is read here, and only
+  // when that screen will not read it, so nothing is asked of an account merely rotating the phone:
+  // an ordinary one is never navigated and keeps the destination it was on.
   LaunchedEffect(auth, nav) {
-    if (auth.currentUser() != null && !nav.isInApp(Starting)) nav.enterApp(Starting)
+    val uid = auth.currentUser()?.uid
+    if (uid == null || nav.isInApp(Starting)) return@LaunchedEffect
+    val localData = repositories.accountLocalData
+    val deleting = deletionStarted(uid, repositories.userRepository, localData, Dispatchers.IO)
+    // The session is read again: it may have ended while the gate was read, and the account signed
+    // in after it must never be sent to another account's deletion.
+    if (deleting && auth.currentUser()?.uid == uid && !nav.isInApp(FinishingDeletion)) {
+      nav.enterApp(FinishingDeletion)
+    }
   }
 
   val channelNames =
