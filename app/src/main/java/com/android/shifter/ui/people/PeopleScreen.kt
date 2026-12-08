@@ -32,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
 import com.swent.shifter.model.report.ReportSubject
+import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
@@ -155,8 +156,11 @@ fun PeopleScreen(
         ShifterTopBar(
             eventTitle,
             onBack,
-            backIcon = Icons.AutoMirrored.Outlined.List,
-            backLabel = stringResource(R.string.content_description_back_to_events),
+            back =
+                BackTarget(
+                    Icons.AutoMirrored.Outlined.List,
+                    stringResource(R.string.content_description_back_to_events),
+                ),
         )
       },
       bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },

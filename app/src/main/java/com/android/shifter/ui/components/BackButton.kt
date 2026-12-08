@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,27 +27,34 @@ object BackButtonTestTags {
 /**
  * The back button of every screen: a chevron in a circle, placed by the caller's [modifier]. It
  * takes 48 dp in the layout, for its touch target, so its 40 dp circle sits 4 dp inside its edge.
- * Show one per screen: its test tag is fixed, so two would make tests find two nodes. Inside a
- * bubble that already draws a surface, the circle takes the bubble's colors through
- * [containerColor] and [contentColor].
+ * Show one per screen: its test tag is fixed, so two would make tests find two nodes.
  */
 @Composable
-fun BackButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-) {
+fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  BackButton(
+      onClick = onClick,
+      modifier = modifier,
+      colors =
+          IconButtonDefaults.iconButtonColors(
+              containerColor = colors.secondaryContainer,
+              contentColor = colors.onSecondaryContainer,
+          ),
+  )
+}
+
+/**
+ * The [BackButton] with other [colors], for a bubble that already draws a surface: the circle then
+ * takes the bubble's colors.
+ */
+@Composable
+internal fun BackButton(onClick: () -> Unit, modifier: Modifier, colors: IconButtonColors) {
   // IconButton keeps the 48 dp touch target itself, with a 40 dp container inside.
   IconButton(
       onClick = onClick,
       modifier = modifier.testTag(NavigationTestTags.GO_BACK_BUTTON),
       shape = CircleShape,
-      colors =
-          IconButtonDefaults.iconButtonColors(
-              containerColor = containerColor,
-              contentColor = contentColor,
-          ),
+      colors = colors,
   ) {
     Box(
         modifier = Modifier.fillMaxSize().testTag(BackButtonTestTags.CIRCLE),

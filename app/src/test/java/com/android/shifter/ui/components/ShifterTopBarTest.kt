@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.Modifier
@@ -139,8 +141,7 @@ class ShifterTopBarTest {
         ShifterTopBar(
             title = "Lakeside",
             onBack = { backCalls++ },
-            backIcon = Icons.Filled.Menu,
-            backLabel = BACK_TO_EVENTS,
+            back = BackTarget(Icons.Filled.Menu, BACK_TO_EVENTS),
         )
       }
     }
@@ -159,10 +160,17 @@ class ShifterTopBarTest {
   @Test
   fun shifterTopBarSpace_takesTheHeightOfTheBar() {
     composeTestRule.setContent {
-      ShifterTheme { ShifterTopBarSpace(modifier = Modifier.testTag(SPACE)) }
+      ShifterTheme {
+        Column {
+          ShifterTopBarSpace(modifier = Modifier.testTag(SPACE))
+          // Without a modifier, it keeps the same room.
+          Box(Modifier.testTag(PLAIN_SPACE)) { ShifterTopBarSpace() }
+        }
+      }
     }
 
     composeTestRule.onNodeWithTag(SPACE).assertHeightIsEqualTo(BAR_HEIGHT)
+    composeTestRule.onNodeWithTag(PLAIN_SPACE).assertHeightIsEqualTo(BAR_HEIGHT)
   }
 
   @Test
@@ -179,6 +187,7 @@ class ShifterTopBarTest {
   private companion object {
     const val BAR = "bar"
     const val SPACE = "space"
+    const val PLAIN_SPACE = "plainSpace"
     const val BACK_TO_EVENTS = "Back to events"
     // 48 dp bubbles with 12 dp above and below; the test draws no status bar.
     val BAR_HEIGHT = 72.dp

@@ -62,6 +62,7 @@ import com.swent.shifter.ui.chat.ChatChannelsViewModel
 import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.event.CreateEventScreen
@@ -1190,8 +1191,11 @@ private fun TabPage(
         ShifterTopBar(
             eventTitle,
             onBack = { nav.leaveEvent(current.set) },
-            backIcon = Icons.AutoMirrored.Outlined.List,
-            backLabel = stringResource(R.string.content_description_back_to_events),
+            back =
+                BackTarget(
+                    Icons.AutoMirrored.Outlined.List,
+                    stringResource(R.string.content_description_back_to_events),
+                ),
         )
       },
       bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },

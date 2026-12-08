@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,14 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.swent.shifter.R
 import com.swent.shifter.ui.location.LocationSharingIndicator
 import com.swent.shifter.ui.navigation.NavigationTestTags
 
@@ -46,29 +46,28 @@ private val BarVertical = 12.dp
 private val SideRoom = BubbleHeight + 8.dp
 
 /**
+ * Where a back button leads when it is not simply back: it shows [icon] instead of the chevron,
+ * read out as [label], such as the list of events an event's tabs go back to.
+ */
+class BackTarget(val icon: ImageVector, val label: String)
+
+/**
  * The header of every screen with a way back, as floating bubbles like the navigation bar: a round
  * one around the back button calling [onBack] on the left, a pill holding the [title], centered on
  * the screen and ellipsized when too long, and the [LocationSharingIndicator] on the right. With a
- * [backIcon], the back bubble shows that icon instead of the chevron, such as the list an event's
- * tabs go back to, and [backLabel] says where it leads. The bar has no background: a screen keeps
- * its content below it, or draws it over its own layers and keeps their room with a
- * [ShifterTopBarSpace].
+ * [back] target, the back bubble shows its icon and label instead of the chevron. The bar has no
+ * background: a screen keeps its content below it, or draws it over its own layers and keeps their
+ * room with a [ShifterTopBarSpace].
  */
 @Composable
 fun ShifterTopBar(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    backIcon: ImageVector? = null,
-    backLabel: String = stringResource(R.string.content_description_back),
+    back: BackTarget? = null,
 ) {
   Box(modifier = modifier.fillMaxWidth().barPadding().height(BubbleHeight)) {
-    BackBubble(
-        onBack = onBack,
-        icon = backIcon,
-        label = backLabel,
-        modifier = Modifier.align(Alignment.CenterStart),
-    )
+    BackBubble(onBack = onBack, back = back, modifier = Modifier.align(Alignment.CenterStart))
     Bubble(
         modifier =
             Modifier.align(Alignment.Center).padding(horizontal = SideRoom).height(BubbleHeight)
@@ -99,35 +98,33 @@ fun ShifterTopBarSpace(modifier: Modifier = Modifier) {
 
 /**
  * The back button of the [ShifterTopBar] alone, in its bubble, calling [onBack], for a screen that
- * keeps its own title, such as the code step of joining an event. Shows [icon] instead of the
- * chevron when given, read out as [label]. Either sits right on the bubble, which already draws the
- * surface, as in the Figma, so the two look alike in both themes.
+ * keeps its own title, such as the code step of joining an event. Shows the icon of the [back]
+ * target instead of the chevron when given. Either sits right on the bubble, which already draws
+ * the surface, as in the Figma, so the two look alike in both themes.
  */
 @Composable
-fun BackBubble(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    label: String = stringResource(R.string.content_description_back),
-) {
+fun BackBubble(onBack: () -> Unit, modifier: Modifier = Modifier, back: BackTarget? = null) {
   Bubble(modifier = modifier.size(BubbleHeight)) {
     Box(contentAlignment = Alignment.Center) {
-      if (icon == null)
-          BackButton(
-              onClick = onBack,
-              containerColor = Color.Transparent,
-              contentColor = LocalContentColor.current,
-          )
+      if (back == null) BackButton(onClick = onBack, modifier = Modifier, colors = onBubbleColors())
       else
           IconButton(
               onClick = onBack,
               modifier = Modifier.testTag(NavigationTestTags.GO_BACK_BUTTON),
           ) {
-            Icon(icon, contentDescription = label)
+            Icon(back.icon, contentDescription = back.label)
           }
     }
   }
 }
+
+/** The colors of a back button on a bubble: no circle of its own, the bubble's content color. */
+@Composable
+private fun onBubbleColors(): IconButtonColors =
+    IconButtonDefaults.iconButtonColors(
+        containerColor = Color.Transparent,
+        contentColor = LocalContentColor.current,
+    )
 
 /** The space around the bubbles of the bar, below the status bar. */
 private fun Modifier.barPadding(): Modifier =
