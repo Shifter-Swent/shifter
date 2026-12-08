@@ -31,6 +31,7 @@ import com.swent.shifter.model.mission.AssignedMissions
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.map.LocationPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
@@ -713,4 +714,7 @@ private class EventTeams(private val teams: List<Team>) : TeamRepository {
       throw UnsupportedOperationException()
 
   override suspend fun ensurePublicCards(eventId: String) = throw UnsupportedOperationException()
+
+  override suspend fun getTeamChoices(eventId: String): List<TeamChoice> =
+      throw UnsupportedOperationException()
 }

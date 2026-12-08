@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
@@ -79,7 +79,7 @@ object EventDetailsTestTags {
 @Composable
 fun EventDetailsContent(
     event: Event,
-    teams: List<Team>,
+    teams: List<TeamChoice>,
     selectedTeamId: String?,
     isLoading: Boolean,
     requestStatus: MembershipRequestStatus?,

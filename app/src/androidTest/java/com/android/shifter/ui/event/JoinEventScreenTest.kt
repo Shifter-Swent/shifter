@@ -41,7 +41,7 @@ import com.swent.shifter.model.event.JoinCode
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.slotOf
-import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import java.time.Instant
@@ -564,14 +564,7 @@ class JoinEventScreenTest {
     val SHIFTS_EVENT = EVENT.copy(startAt = SHIFTS.first().startAt, endAt = SHIFTS.last().endAt)
     val TEAMS =
         listOf("welcome" to "Welcome", "bar" to "Bar").map { (id, name) ->
-          Team(
-              id = id,
-              eventId = EVENT.id,
-              name = name,
-              description = "",
-              icon = "star",
-              createdAt = Instant.ofEpochSecond(500),
-          )
+          TeamChoice(id = id, name = name, description = "", icon = "star")
         }
   }
 }
