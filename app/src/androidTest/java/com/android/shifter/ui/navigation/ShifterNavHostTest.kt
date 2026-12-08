@@ -929,19 +929,21 @@ class ShifterNavHostTest {
     val volunteer = signIn(volunteerAccount)
     signIn(organizerAccount)
     val mission = runBlocking {
-      repositories.missionRepository.createMission(
-          Mission(
-              eventId = event.id,
-              title = "Pick up the litter",
-              description = "Along the shore.",
-              teamId = teamIds.getValue(event.id),
-              volunteersNeeded = 1,
-              startAt = event.startAt,
-              endAt = event.startAt.plus(Duration.ofHours(1)),
-              assigneeIds = listOf(volunteer.uid),
-              createdAt = Instant.now(),
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = "Pick up the litter",
+                  description = "Along the shore.",
+                  teamId = teamIds.getValue(event.id),
+                  volunteersNeeded = 1,
+                  startAt = event.startAt,
+                  endAt = event.startAt.plus(Duration.ofHours(1)),
+                  assigneeIds = listOf(volunteer.uid),
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
@@ -968,20 +970,22 @@ class ShifterNavHostTest {
     // Starting soon, within the running event, so the card offers to show it on the map.
     val startAt = Instant.now().plus(Duration.ofMinutes(20))
     val mission = runBlocking {
-      repositories.missionRepository.createMission(
-          Mission(
-              eventId = event.id,
-              title = "Pick up the litter",
-              description = "Along the shore.",
-              teamId = teamIds.getValue(event.id),
-              volunteersNeeded = 1,
-              startAt = startAt,
-              endAt = startAt.plus(Duration.ofMinutes(30)),
-              location = MissionLocation("Beach", GeoPosition(46.51, 6.63)),
-              assigneeIds = listOf(volunteer.uid),
-              createdAt = Instant.now(),
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = "Pick up the litter",
+                  description = "Along the shore.",
+                  teamId = teamIds.getValue(event.id),
+                  volunteersNeeded = 1,
+                  startAt = startAt,
+                  endAt = startAt.plus(Duration.ofMinutes(30)),
+                  location = MissionLocation("Beach", GeoPosition(46.51, 6.63)),
+                  assigneeIds = listOf(volunteer.uid),
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
@@ -1014,19 +1018,21 @@ class ShifterNavHostTest {
     // Started without the volunteer checked in, so the card tells them to warn their manager.
     val startAt = Instant.now().minus(Duration.ofMinutes(10))
     val mission = runBlocking {
-      repositories.missionRepository.createMission(
-          Mission(
-              eventId = event.id,
-              title = "Pick up the litter",
-              description = "",
-              teamId = teamIds.getValue(event.id),
-              volunteersNeeded = 1,
-              startAt = startAt,
-              endAt = startAt.plus(Duration.ofHours(1)),
-              assigneeIds = listOf(volunteer.uid),
-              createdAt = Instant.now(),
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = "Pick up the litter",
+                  description = "",
+                  teamId = teamIds.getValue(event.id),
+                  volunteersNeeded = 1,
+                  startAt = startAt,
+                  endAt = startAt.plus(Duration.ofHours(1)),
+                  assigneeIds = listOf(volunteer.uid),
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
@@ -1998,15 +2004,17 @@ class ShifterNavHostTest {
     val first = createMission(event, "Welcome the volunteers", teamId = null)
     // On the event's last day, which is not the one the Overview opens on.
     val last = runBlocking {
-      repositories.missionRepository.createMission(
-          first.copy(
-              id = "",
-              title = "Serve drinks",
-              teamId = bar.id,
-              startAt = event.endAt.minus(Duration.ofMinutes(30)),
-              endAt = event.endAt,
+      repositories.missionRepository
+          .createMission(
+              first.copy(
+                  id = "",
+                  title = "Serve drinks",
+                  teamId = bar.id,
+                  startAt = event.endAt.minus(Duration.ofMinutes(30)),
+                  endAt = event.endAt,
+              )
           )
-      )
+          .value
     }
     createdPaths.add(0, "events/${event.id}/missions/${last.id}")
 
@@ -2063,19 +2071,21 @@ class ShifterNavHostTest {
       startAt: Instant,
   ): Mission {
     val mission = runBlocking {
-      repositories.missionRepository.createMission(
-          Mission(
-              eventId = event.id,
-              title = title,
-              description = "",
-              teamId = teamIds.getValue(event.id),
-              volunteersNeeded = 1,
-              startAt = startAt,
-              endAt = startAt.plus(Duration.ofHours(1)),
-              assigneeIds = listOf(volunteer.uid),
-              createdAt = Instant.now(),
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = title,
+                  description = "",
+                  teamId = teamIds.getValue(event.id),
+                  volunteersNeeded = 1,
+                  startAt = startAt,
+                  endAt = startAt.plus(Duration.ofHours(1)),
+                  assigneeIds = listOf(volunteer.uid),
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
@@ -2124,19 +2134,21 @@ class ShifterNavHostTest {
       location: MissionLocation? = null,
   ): Mission {
     val mission = runBlocking {
-      repositories.missionRepository.createMission(
-          Mission(
-              eventId = event.id,
-              title = title,
-              description = description,
-              teamId = teamId,
-              volunteersNeeded = 1,
-              startAt = event.startAt,
-              endAt = event.startAt.plus(Duration.ofHours(1)),
-              location = location,
-              createdAt = Instant.now(),
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = title,
+                  description = description,
+                  teamId = teamId,
+                  volunteersNeeded = 1,
+                  startAt = event.startAt,
+                  endAt = event.startAt.plus(Duration.ofHours(1)),
+                  location = location,
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/missions/${mission.id}")

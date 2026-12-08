@@ -98,6 +98,23 @@ class EditMissionContentTest {
   }
 
   @Test
+  fun needsConnection_saysEditingNeedsAConnectionAndLetsRetry() {
+    show(editing.copy(needsConnection = true))
+
+    compose
+        .onNodeWithTag(AddMissionScreenTestTags.NEEDS_CONNECTION)
+        .performScrollTo()
+        .assertTextEquals(
+            "Editing a mission needs a connection. Try again once you are back online."
+        )
+    compose.onNodeWithTag(AddMissionScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    compose
+        .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
+        .performScrollTo()
+        .assertIsEnabled()
+  }
+
+  @Test
   fun completed_explainsWhyAndDisablesSubmit() {
     show(editing.copy(missionCompleted = true))
 

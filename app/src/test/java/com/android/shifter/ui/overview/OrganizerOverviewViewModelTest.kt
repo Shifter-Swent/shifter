@@ -140,22 +140,22 @@ class OrganizerOverviewViewModelTest {
       eventId: String = this.eventId,
       volunteersNeeded: Int = 1,
       assigneeIds: List<String> = emptyList(),
-      pending: Boolean = false,
   ) =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              teamId = teamId,
-              volunteersNeeded = volunteersNeeded,
-              startAt = start.plus(Duration.ofHours(hour)),
-              endAt = start.plus(Duration.ofHours(hour + 1)),
-              assigneeIds = assigneeIds,
-              createdAt = start,
-              pending = pending,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  teamId = teamId,
+                  volunteersNeeded = volunteersNeeded,
+                  startAt = start.plus(Duration.ofHours(hour)),
+                  endAt = start.plus(Duration.ofHours(hour + 1)),
+                  assigneeIds = assigneeIds,
+                  createdAt = start,
+              )
           )
-      )
+          .value
 
   private val assigning: AssignState?
     get() = viewModel.uiState.value.assigning
@@ -236,7 +236,9 @@ class OrganizerOverviewViewModelTest {
 
   @Test
   fun init_saysWhichMissionsWaitToBeSynced() = runTest {
-    addMission("Set up", "logistics", hour = 1, pending = true)
+    missions.offline = true
+    addMission("Set up", "logistics", hour = 1)
+    missions.offline = false
     addMission("Serve drinks", "bar", hour = 2)
 
     open()

@@ -112,19 +112,21 @@ class AutoCheckInViewModelTest {
       startAt: Instant = NOW,
       assignees: List<String> = listOf(USER),
   ): Mission =
-      missions.createMission(
-          Mission(
-              eventId = eventId,
-              title = title,
-              description = "",
-              volunteersNeeded = 2,
-              startAt = startAt,
-              endAt = startAt + endsIn,
-              location = at,
-              assigneeIds = assignees,
-              createdAt = NOW,
+      missions
+          .createMission(
+              Mission(
+                  eventId = eventId,
+                  title = title,
+                  description = "",
+                  volunteersNeeded = 2,
+                  startAt = startAt,
+                  endAt = startAt + endsIn,
+                  location = at,
+                  assigneeIds = assignees,
+                  createdAt = NOW,
+              )
           )
-      )
+          .value
 
   @Test
   fun eligiblePosition_checksIn() = runTest {

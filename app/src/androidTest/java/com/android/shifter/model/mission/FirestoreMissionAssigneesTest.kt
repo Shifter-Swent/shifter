@@ -132,7 +132,7 @@ class FirestoreMissionAssigneesTest {
   }
 
   private suspend fun create(mission: Mission): Mission =
-      step("create") { repository.createMission(mission) }
+      step("create") { repository.createMission(mission).value }
           .also {
             createdDocuments +=
                 firestore

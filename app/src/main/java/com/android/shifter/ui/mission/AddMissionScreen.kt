@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -124,6 +126,7 @@ object AddMissionScreenTestTags {
   const val NOT_FOUND = "AddMissionNotFound"
   const val COMPLETED = "AddMissionCompleted"
   const val SLOT_NOT_EDITABLE = "AddMissionSlotNotEditable"
+  const val NEEDS_CONNECTION = "AddMissionNeedsConnection"
 
   fun teamChip(teamId: String) = "AddMissionTeamChip_$teamId"
 
@@ -135,7 +138,8 @@ object AddMissionScreenTestTags {
  * one when [viewModel] was given a mission.
  *
  * @param onMissionSaved called once with the persisted mission, added or edited, once the screen is
- *   resumed, e.g. to go back to the management screen and confirm it.
+ *   resumed, e.g. to go back to the management screen and confirm it. A mission added offline is
+ *   reported too, after a message saying it is kept on this phone until the connection is back.
  * @param onBack called when the organizer leaves without saving.
  */
 @Composable
@@ -146,6 +150,7 @@ fun AddMissionScreen(
 ) {
   val uiState by viewModel.uiState.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val context = LocalContext.current
 
   uiState.savedMission
       ?.takeUnless { uiState.savedMissionHandled }
@@ -155,6 +160,10 @@ fun AddMissionScreen(
           // open with nothing left to save (#467). Gives up if the form is left first.
           lifecycle.withResumed {
             viewModel.onSaveHandled()
+            // A toast, since the form is left at once: it stays on screen after going back.
+            if (uiState.savedOffline) {
+              Toast.makeText(context, R.string.add_mission_saved_offline, Toast.LENGTH_LONG).show()
+            }
             onMissionSaved(saved)
           }
         }
@@ -343,6 +352,9 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag(AddMissionScreenTestTags.CONFLICT_ERROR),
         )
+      }
+      if (state.needsConnection) {
+        ErrorText(R.string.edit_mission_needs_connection, AddMissionScreenTestTags.NEEDS_CONNECTION)
       }
       if (state.saveFailed) {
         ErrorText(

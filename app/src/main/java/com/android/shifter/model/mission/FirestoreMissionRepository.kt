@@ -13,21 +13,28 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
 import java.time.Clock
+import kotlin.time.Duration
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * [MissionRepository] backed by Cloud Firestore, storing each mission in the subcollection of its
@@ -38,11 +45,13 @@ import kotlinx.coroutines.tasks.await
  * Firestore errors are rethrown as [MissionRepositoryException]. [auth] gives the signed-in user
  * who sends the notifications of a write. [clock] tells [updateMission], [addAssignees] and
  * [updateAssignees] whether a mission is past its end, and is injected so tests can fix it.
+ * [writeTimeout] bounds [createMission], and is injected so tests need not wait for it.
  */
 class FirestoreMissionRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val clock: Clock = Clock.systemUTC(),
+    private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
 ) : MissionRepository {
 
   private fun missionsOf(eventId: String) =
@@ -52,23 +61,39 @@ class FirestoreMissionRepository(
           .collection(MissionSchema.COLLECTION)
 
   /**
-   * Writes [mission] under a freshly generated document id in the subcollection of its event.
+   * Writes [mission] in the subcollection of its event, under [Mission.id] when it is set, so a
+   * retry overwrites the same document instead of creating a duplicate, or else under a freshly
+   * generated id.
    *
    * [Mission.createdAt] is persisted as the caller supplied it: the repository does not invent
    * time, which keeps writes deterministic and testable.
    *
    * The overlap check reads the team's missions, then writes: it is not atomic, because the client
    * SDK cannot run a query inside a transaction. Two organizers creating conflicting missions at
-   * the same moment could both succeed.
+   * the same moment could both succeed. Offline, it reads the missions in the cache.
+   *
+   * The whole call takes at most [writeTimeout], [WRITE_CONFIRMATION_TIMEOUT] by default (#181).
+   * Offline, the mission is then [Saved.pending], kept on the phone until the connection is back.
+   * When the phone has just lost the network and Firestore has not noticed yet, the overlap check
+   * would wait for the server as long again: past the deadline, it reads the cache instead, and the
+   * write is queued without waiting. This holds online too, when the server is slower than the
+   * deadline: the cache only holds the missions read or followed before, so it can miss a
+   * conflicting one, and the mission is then saved pending without an overlap being reported.
    */
-  override suspend fun createMission(mission: Mission): Mission = translatingErrors {
+  override suspend fun createMission(mission: Mission): Saved<Mission> = translatingErrors {
+    val deadline = TimeSource.Monotonic.markNow() + writeTimeout
     // Before the overlap check, so an invalid mission is refused without any read.
     requireValidCreation(mission)
-    findConflict(mission)?.let { throw MissionOverlapException(it) }
-    val document = missionsOf(mission.eventId).document()
+    // A list, as a null result means the deadline passed, not that there is no conflict.
+    val conflict =
+        withTimeoutOrNull(deadline.remaining()) { listOfNotNull(findConflict(mission)) }
+            ?: listOfNotNull(findConflict(mission, Source.CACHE))
+    conflict.firstOrNull()?.let { throw MissionOverlapException(it) }
+    val missions = missionsOf(mission.eventId)
+    val document = if (mission.id.isBlank()) missions.document() else missions.document(mission.id)
     val persisted = mission.copy(id = document.id)
-    document.set(persisted.toFirestoreMap()).await()
-    persisted
+    val confirmed = document.set(persisted.toFirestoreMap()).confirmedWithin(deadline.remaining())
+    Saved(persisted, pending = !confirmed)
   }
 
   override suspend fun getMission(eventId: String, missionId: String): Mission? =
@@ -441,18 +466,22 @@ class FirestoreMissionRepository(
   /**
    * The first other existing mission [mission] conflicts with, or null. Only a GeoTimed mission of
    * a team can conflict, so only then are that team's missions read. The stored version of
-   * [mission] itself is skipped, so an update never conflicts with its own former slot.
+   * [mission] itself is skipped, so an update never conflicts with its own former slot. They are
+   * read from [source].
    */
-  private suspend fun findConflict(mission: Mission): Mission? {
+  private suspend fun findConflict(mission: Mission, source: Source = Source.DEFAULT): Mission? {
     if (!mission.isGeoTimed || mission.teamId == null) return null
     return missionsOf(mission.eventId)
         .whereEqualTo(MissionSchema.TEAM_ID, mission.teamId)
-        .get()
+        .get(source)
         .await()
         .documents
         .map { it.toMission() }
         .firstOrNull { it.id != mission.id && mission.conflictsWith(it) }
   }
+
+  /** The time left until this deadline, negative once it passed. */
+  private fun TimeMark.remaining(): Duration = -elapsedNow()
 
   /** The mission stored in this snapshot, failing with NOT_FOUND when it does not exist. */
   private fun DocumentSnapshot.toStoredMission(): Mission {

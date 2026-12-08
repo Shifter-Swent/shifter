@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.model.mission
 
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
 
@@ -17,7 +18,13 @@ import kotlinx.coroutines.flow.Flow
 interface MissionRepository {
 
   /**
-   * Persists [mission] under its event and returns it with the id the backend assigns.
+   * Persists [mission] under its event and returns it as stored, under [Mission.id] when it is set,
+   * so a retry of the same mission writes it again rather than adding a second one, or else under
+   * an id the backend assigns. Offline, it is kept on the phone and returned [Saved.pending], to be
+   * sent once the connection is back.
+   *
+   * A mission already stored under that id is overwritten whole, its assignees and creation time
+   * included: this is never the way to edit a mission, which [updateMission] does.
    *
    * @throws MissionOverlapException when [mission] [conflictsWith][Mission.conflictsWith] a mission
    *   of the same event; nothing is written then.
@@ -25,7 +32,7 @@ interface MissionRepository {
    *   needs fewer than one volunteer, or when [Mission.assigneeIds] lists someone twice or holds
    *   more people than [Mission.volunteersNeeded]; nothing is read or written then.
    */
-  suspend fun createMission(mission: Mission): Mission
+  suspend fun createMission(mission: Mission): Saved<Mission>
 
   /**
    * Returns the mission identified by [missionId] in the event [eventId], or null when that event
