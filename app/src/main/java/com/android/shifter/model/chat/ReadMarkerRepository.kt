@@ -31,4 +31,7 @@ interface ReadMarkerRepository {
    * after the stored marker is ignored.
    */
   suspend fun markRead(userId: String, channel: ChatChannelId, upTo: Instant)
+
+  /** Forgets every marker of [userId], and of nobody else, when their account is deleted. */
+  suspend fun forget(userId: String)
 }

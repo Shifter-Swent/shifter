@@ -30,4 +30,8 @@ class FakeReadMarkerRepository(
       else markers
     }
   }
+
+  override suspend fun forget(userId: String) {
+    state.update { markers -> markers.filterKeys { it.first != userId } }
+  }
 }

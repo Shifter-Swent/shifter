@@ -67,6 +67,13 @@ class DataStoreReadMarkerRepository(private val dataStore: DataStore<Preferences
     }
   }
 
+  override suspend fun forget(userId: String) {
+    val prefix = URLEncoder.encode(userId, "UTF-8") + "/"
+    dataStore.edit { markers ->
+      markers.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { markers -= it }
+    }
+  }
+
   companion object {
     /** How long [lastRead] waits before reading the file again after it could not be read. */
     private const val RETRY_DELAY_MILLIS = 5_000L
