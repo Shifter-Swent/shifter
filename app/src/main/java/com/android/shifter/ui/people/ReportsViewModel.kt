@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.ChatRepository
+import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
@@ -54,12 +57,17 @@ data class ReportEntry(
  * @property teamName the name of the team whose channel it was sent in, or null for the general and
  *   admin channels, or when the team is gone or cannot be read.
  * @property reports its reports, the most recent first; never empty.
+ * @property canRemoveSender whether its sender can be removed from the event: not when the
+ *   organizer sent it themself.
+ * @property isHandling whether one of its actions is running, which disables them all.
  */
 data class ReportedMessage(
     val message: ReportSubject.Message,
     val senderName: String?,
     val teamName: String?,
     val reports: List<ReportEntry>,
+    val canRemoveSender: Boolean = true,
+    val isHandling: Boolean = false,
 ) {
 
   /** The message's id, unique within its channel only: [message] identifies the card. */
@@ -79,6 +87,33 @@ data class ReportedMessage(
     }
 }
 
+/** What the organizer is told after acting on a report, once, in a Snackbar. */
+sealed interface ReportNotice {
+  /** The reports of a message could not be dismissed. */
+  data object DismissFailed : ReportNotice
+
+  /** The message was deleted and its reports closed. */
+  data object MessageDeleted : ReportNotice
+
+  /** The message could not be deleted, nor its reports closed. */
+  data object DeleteFailed : ReportNotice
+
+  /** [name], or an unnamed member, was removed from the event, their message deleted and closed. */
+  data class SenderRemoved(val name: String?) : ReportNotice
+
+  /** [name], or an unnamed member, could not be removed from the event; nothing changed. */
+  data class RemoveFailed(val name: String?) : ReportNotice
+
+  /**
+   * [name], or an unnamed member, is no longer in the event, having withdrawn or been removed
+   * already: there is nobody to remove, but their message can still be deleted.
+   */
+  data class SenderGone(val name: String?) : ReportNotice
+}
+
+/** A [notice] waiting to be shown, with an [id] of its own, so two alike are told twice. */
+data class QueuedNotice(val id: Long, val notice: ReportNotice)
+
 /**
  * What the organizer's Reports tab shows.
  *
@@ -87,30 +122,38 @@ data class ReportedMessage(
  *   failure.
  * @property loadFailed whether the reports could not be read; Retry reads them again. Those shown
  *   before stay, unless the user was refused them.
- * @property dismissFailures how many dismissals failed since the organizer was last told, so each
- *   new failure is told again.
+ * @property notices what to tell the organizer about their actions, the oldest first, each until it
+ *   was shown, so a failure repeated is told again.
  */
 data class ReportsUiState(
     val messages: List<ReportedMessage> = emptyList(),
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
-    val dismissFailures: Int = 0,
+    val notices: List<QueuedNotice> = emptyList(),
 )
 
 /**
  * Lists, in real time, the open reports of the event [eventId] for its organizer, one card per
- * message reported, with the names of who sent it and who reported it, and dismisses them.
+ * message reported, with the names of who sent it and who reported it, and handles them: dismisses
+ * them, deletes the message, or removes its sender from the event.
  *
  * Each name and team is read once, the first time it is needed, so the list shows with them; one
  * that could not be read is tried again the next time the reports change, and all of them are read
  * again on [load], so a retry shows a name changed or an account deleted since. Dismissing is
- * recorded on the phone at once, so the card leaves the list right away, also offline.
+ * recorded on the phone at once, so the card leaves the list right away, also offline, and so is
+ * deleting a message; removing its sender waits for the backend, so it fails offline and changes
+ * nothing then.
+ *
+ * @param currentUserId the signed-in organizer, who cannot remove themself from their event.
  */
 class ReportsViewModel(
     private val eventId: String,
     private val reportRepository: ReportRepository,
     private val userRepository: UserRepository,
     private val teamRepository: TeamRepository,
+    private val chatRepository: ChatRepository,
+    private val membershipRequestRepository: MembershipRequestRepository,
+    private val currentUserId: () -> String?,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ReportsUiState())
@@ -123,6 +166,12 @@ class ReportsViewModel(
   private val teamNames = mutableMapOf<String, String?>()
 
   private var loading: Job? = null
+
+  /** The messages whose action is running, which the cards show disabled. */
+  private var handling = emptySet<ReportSubject.Message>()
+
+  /** The id of the next notice. */
+  private var nextNoticeId = 0L
 
   init {
     load()
@@ -165,20 +214,108 @@ class ReportsViewModel(
    */
   fun dismiss(message: ReportSubject.Message) {
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
+    if (reported.isHandling) return
     viewModelScope.launch {
       try {
         reportRepository.handle(eventId, reported.reports.map { it.id })
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        _uiState.update { it.copy(dismissFailures = it.dismissFailures + 1) }
+        tell(ReportNotice.DismissFailed)
       }
     }
   }
 
-  /** Clears the failed dismissals once the organizer was told. */
-  fun onDismissErrorShown() {
-    _uiState.update { it.copy(dismissFailures = 0) }
+  /**
+   * Deletes [message] for everyone, who then see it removed in its channel, and closes its reports.
+   * Both are recorded on the phone at once; when they cannot be, the report stays open.
+   */
+  fun deleteMessage(message: ReportSubject.Message) {
+    val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
+    if (reported.isHandling) return
+    handle(message) {
+      try {
+        deleteAndClose(reported)
+        tell(ReportNotice.MessageDeleted)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        tell(ReportNotice.DeleteFailed)
+      }
+    }
+  }
+
+  /**
+   * Removes the sender of [message] from the event, as rejecting their request does, then deletes
+   * the message and closes its reports. When the removal fails, nothing changes; when only the
+   * deletion does, the card stays, so the message can still be deleted. A sender no longer in the
+   * event, with no request or one rejected already, is not removed again: the organizer is told,
+   * and the card stays for its other actions.
+   */
+  fun removeSender(message: ReportSubject.Message) {
+    val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
+    if (reported.isHandling || !reported.canRemoveSender) return
+    handle(message) {
+      try {
+        val request = membershipRequestRepository.getMembershipRequest(eventId, message.senderId)
+        if (request == null || request.status == MembershipRequestStatus.REJECTED) {
+          tell(ReportNotice.SenderGone(reported.senderName))
+          return@handle
+        }
+        membershipRequestRepository.reject(eventId, message.senderId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        tell(ReportNotice.RemoveFailed(reported.senderName))
+        return@handle
+      }
+      try {
+        deleteAndClose(reported)
+        tell(ReportNotice.SenderRemoved(reported.senderName))
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // They are removed all the same: told so, then that the message is still there.
+        tell(ReportNotice.SenderRemoved(reported.senderName))
+        tell(ReportNotice.DeleteFailed)
+      }
+    }
+  }
+
+  /** Forgets the oldest notice once the organizer was told of it. */
+  fun onNoticeShown() {
+    _uiState.update { it.copy(notices = it.notices.drop(1)) }
+  }
+
+  /** Deletes the message of [reported] in its channel, then closes all its reports. */
+  private suspend fun deleteAndClose(reported: ReportedMessage) {
+    chatRepository.remove(reported.message.channel, reported.messageId)
+    reportRepository.handle(eventId, reported.reports.map { it.id })
+  }
+
+  /** Runs [action] on [message], its card disabled meanwhile. */
+  private fun handle(message: ReportSubject.Message, action: suspend () -> Unit) {
+    setHandling(handling + message)
+    viewModelScope.launch {
+      try {
+        action()
+      } finally {
+        setHandling(handling - message)
+      }
+    }
+  }
+
+  /** Changes only the flag of the cards shown, which keeps them as they are otherwise. */
+  private fun setHandling(messages: Set<ReportSubject.Message>) {
+    handling = messages
+    _uiState.update { state ->
+      state.copy(messages = state.messages.map { it.copy(isHandling = it.message in handling) })
+    }
+  }
+
+  private fun tell(notice: ReportNotice) {
+    val queued = QueuedNotice(nextNoticeId++, notice)
+    _uiState.update { it.copy(notices = it.notices + queued) }
   }
 
   /** Reads the names of the senders and reporters not read yet, or that could not be read. */
@@ -225,6 +362,8 @@ class ReportsViewModel(
                     ofMessage.map {
                       ReportEntry(it.id, names[it.reporterId], it.reason, it.details, it.createdAt)
                     },
+                canRemoveSender = message.senderId != currentUserId(),
+                isHandling = message in handling,
             )
           }
 
@@ -245,8 +384,21 @@ class ReportsViewModel(
         reportRepository: ReportRepository,
         userRepository: UserRepository,
         teamRepository: TeamRepository,
+        chatRepository: ChatRepository,
+        membershipRequestRepository: MembershipRequestRepository,
+        currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { ReportsViewModel(eventId, reportRepository, userRepository, teamRepository) }
+      initializer {
+        ReportsViewModel(
+            eventId,
+            reportRepository,
+            userRepository,
+            teamRepository,
+            chatRepository,
+            membershipRequestRepository,
+            currentUserId,
+        )
+      }
     }
   }
 }

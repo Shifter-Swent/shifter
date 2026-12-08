@@ -86,6 +86,19 @@
     <string name="reports_dismiss">Dismiss</string>
     <string name="reports_dismiss_named">Dismiss the report of %1$s\'s message</string>
     <string name="reports_dismiss_failed">The report could not be dismissed, try again</string>
+    <string name="reports_delete_message">Delete message</string>
+    <string name="reports_delete_message_named">Delete %1$s\'s message</string>
+    <string name="reports_message_deleted">Message deleted. Report closed.</string>
+    <string name="reports_delete_failed">The message could not be deleted, try again</string>
+    <string name="reports_remove_member">Remove %1$s from the event</string>
+    <string name="reports_remove_title">Remove %1$s from %2$s?</string>
+    <!-- What removing does: rejecting their request takes them out of the event, its team, its
+         channels and their shifts, and sends them that their request was declined. -->
+    <string name="reports_remove_message">%1$s loses access to the event, its channels and their shifts, and is told their request was declined. Their message is deleted and the report closed.</string>
+    <string name="reports_remove_confirm">Remove</string>
+    <string name="reports_member_removed">%1$s removed from the event. Report closed.</string>
+    <string name="reports_sender_gone">%1$s is no longer in the event. You can still delete their message.</string>
+    <string name="reports_remove_failed">%1$s could not be removed from the event, try again</string>
     <string name="reports_empty_title">No reports</string>
     <string name="reports_empty_message">When someone reports a message of %1$s, it shows up here.</string>
     <string name="reports_load_failed">The reports could not be loaded</string>

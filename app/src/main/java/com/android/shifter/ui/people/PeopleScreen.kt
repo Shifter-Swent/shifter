@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
-import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
@@ -65,14 +64,14 @@ enum class PeopleTab {
 /**
  * What the organizer does from the Reports tab.
  *
- * @property onDismiss called with a message whose reports the organizer dismisses.
+ * @property actions what they do with a report, from its card.
  * @property onRetry reads the reports again after they could not be read.
- * @property onDismissErrorShown called once a failed dismissal has been reported.
+ * @property onNoticeShown called once the oldest notice of [ReportsUiState.notices] was shown.
  */
 data class ReportsCallbacks(
-    val onDismiss: (message: ReportSubject.Message) -> Unit = {},
+    val actions: ReportActions = ReportActions(),
     val onRetry: () -> Unit = {},
-    val onDismissErrorShown: () -> Unit = {},
+    val onNoticeShown: () -> Unit = {},
 )
 
 /**
@@ -129,12 +128,13 @@ fun PeopleScreen(
   val updateFailed = stringResource(R.string.participants_manager_update_failed)
   val updateRefused = stringResource(R.string.participants_manager_update_refused)
   val retry = stringResource(R.string.participants_retry)
-  val dismissFailed = stringResource(R.string.reports_dismiss_failed)
-  // Each new failure restarts it, which replaces the Snackbar shown, so it is told too.
-  LaunchedEffect(reports.dismissFailures) {
-    if (reports.dismissFailures == 0) return@LaunchedEffect
-    snackbarHostState.showSnackbar(dismissFailed)
-    reportsCallbacks.onDismissErrorShown()
+  val queued = reports.notices.firstOrNull()
+  val notice = queued?.let { noticeText(it.notice) }
+  // Keyed by the id of the oldest notice, so each is shown once, whole, then the next one.
+  LaunchedEffect(queued?.id) {
+    if (notice == null) return@LaunchedEffect
+    snackbarHostState.showSnackbar(notice)
+    reportsCallbacks.onNoticeShown()
   }
   // In a Snackbar, so it shows wherever the list is scrolled.
   LaunchedEffect(participants.managerChangeFailure) {
@@ -219,7 +219,7 @@ fun PeopleScreen(
             ReportsTab(
                 reports,
                 eventTitle,
-                onDismiss = reportsCallbacks.onDismiss,
+                actions = reportsCallbacks.actions,
                 onRetry = reportsCallbacks.onRetry,
                 modifier = Modifier.weight(1f),
             )
@@ -274,6 +274,23 @@ fun PeopleScreen(
         },
         onDismiss = { moving = null },
     )
+  }
+}
+
+/** The text of the Snackbar that tells the organizer of [notice]. */
+@Composable
+private fun noticeText(notice: ReportNotice): String {
+  val unnamed = stringResource(R.string.reports_unnamed)
+  return when (notice) {
+    ReportNotice.DismissFailed -> stringResource(R.string.reports_dismiss_failed)
+    ReportNotice.MessageDeleted -> stringResource(R.string.reports_message_deleted)
+    ReportNotice.DeleteFailed -> stringResource(R.string.reports_delete_failed)
+    is ReportNotice.SenderRemoved ->
+        stringResource(R.string.reports_member_removed, notice.name ?: unnamed)
+    is ReportNotice.RemoveFailed ->
+        stringResource(R.string.reports_remove_failed, notice.name ?: unnamed)
+    is ReportNotice.SenderGone ->
+        stringResource(R.string.reports_sender_gone, notice.name ?: unnamed)
   }
 }
 
