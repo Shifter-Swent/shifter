@@ -112,8 +112,13 @@ class CreateEventScreenTest {
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
 
-  private fun cancelLabel(): String =
-      InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.dialog_cancel)
+  private fun string(id: Int): String =
+      InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+
+  private fun cancelLabel(): String = string(R.string.dialog_cancel)
+
+  /** The pill and the title of the cover, which sit in its unmerged tree. */
+  private fun coverNode(tag: String) = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
 
   /**
    * The clickable cell of [day] in the open date picker. Material3 exposes each cell as its date
@@ -139,8 +144,10 @@ class CreateEventScreenTest {
       composeTestRule.onNodeWithTag(CreateEventScreenTestTags.error(field), useUnmergedTree = true)
 
   private fun fillValidForm() {
-    node(CreateEventScreenTestTags.TITLE_FIELD).performTextInput("Paléo Festival")
-    node(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
+    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput("Paléo Festival")
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD)
+        .performScrollTo()
+        .performTextInput("Open-air festival")
     node(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performScrollTo().performClick()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performScrollTo().performTextInput("Nyon")
     node(CreateEventScreenTestTags.START_FIELD)
@@ -193,6 +200,49 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.typeChip(EventType.SPORT)).performScrollTo().performClick()
 
     node(CreateEventScreenTestTags.typeChip(EventType.SPORT)).assertIsSelected()
+  }
+
+  @Test
+  fun opening_showsTheCoverOfOtherWithAPlaceholderTitle() {
+    setScreen(RecordingRepository())
+
+    composeTestRule
+        .onNodeWithText(string(R.string.create_event_cover_label).uppercase())
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.create_event_cover_optional)).assertIsDisplayed()
+    node(CreateEventScreenTestTags.COVER).assertIsDisplayed()
+    coverNode(CreateEventScreenTestTags.COVER_TYPE)
+        .assertTextEquals(string(R.string.event_type_other))
+    coverNode(CreateEventScreenTestTags.COVER_TITLE)
+        .assertTextEquals(string(R.string.create_event_cover_placeholder))
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsDisplayed().assertIsNotEnabled()
+  }
+
+  @Test
+  fun typingTheTitleAndPickingAType_updatesTheCover() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput("Paléo Festival")
+    node(CreateEventScreenTestTags.typeChip(EventType.SPORT)).performScrollTo().performClick()
+
+    coverNode(CreateEventScreenTestTags.COVER_TYPE)
+        .assertTextEquals(string(R.string.event_type_sport))
+    coverNode(CreateEventScreenTestTags.COVER_TITLE).assertTextEquals("Paléo Festival")
+
+    node(CreateEventScreenTestTags.typeChip(EventType.FOOD)).performScrollTo().performClick()
+
+    coverNode(CreateEventScreenTestTags.COVER_TYPE)
+        .assertTextEquals(string(R.string.event_type_food))
+  }
+
+  @Test
+  fun blankTitle_showsThePlaceholderOnTheCover() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput("   ")
+
+    coverNode(CreateEventScreenTestTags.COVER_TITLE)
+        .assertTextEquals(string(R.string.create_event_cover_placeholder))
   }
 
   @Test
