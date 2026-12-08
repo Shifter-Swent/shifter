@@ -327,9 +327,9 @@ class FirestoreTeamRepository(
 
   /**
    * Reads the teams and the cards of the event from the server, the cache possibly missing some,
-   * then writes in as few batches as Firestore allows the card of each team whose card is missing
-   * or differs. A team missing its name, description or icon, or holding one that is not a string,
-   * gets none: no card could equal it.
+   * then writes the card of each team whose card is missing or differs, [MAX_CARDS_PER_BATCH] per
+   * batch. A team missing its name, description or icon, or holding one that is not a string, gets
+   * none: no card could equal it.
    */
   override suspend fun ensurePublicCards(eventId: String) {
     translatingErrors {
@@ -346,7 +346,7 @@ class FirestoreTeamRepository(
                 )
             (team.id to card).takeIf { cards[team.id] != card }
           }
-      for (chunk in missing.chunked(MAX_BATCH_WRITES)) {
+      for (chunk in missing.chunked(MAX_CARDS_PER_BATCH)) {
         val batch = firestore.batch()
         chunk.forEach { (teamId, card) -> batch.set(publicCardOf(eventId, teamId), card) }
         batch.commit().await()
@@ -437,6 +437,13 @@ class FirestoreTeamRepository(
   companion object {
     /** The most writes Firestore accepts in one batch. */
     private const val MAX_BATCH_WRITES = 500
+
+    /**
+     * The most cards [ensurePublicCards] writes in one batch. The rules of a card read its team
+     * twice (`existsAfter`, `getAfter`), and those of the batch the event, out of the 20 document
+     * accesses Firestore allows a batch: 10 cards are already refused, so 5 leave a margin.
+     */
+    private const val MAX_CARDS_PER_BATCH = 5
 
     /** The most values Firestore accepts in one `whereArrayContainsAny`. */
     private const val MAX_ARRAY_CONTAINS_ANY = 30

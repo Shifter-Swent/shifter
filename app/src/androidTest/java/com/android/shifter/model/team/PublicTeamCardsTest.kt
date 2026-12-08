@@ -52,7 +52,8 @@ class PublicTeamCardsTest {
   @After
   fun cleanUp() = emulatorTest {
     try {
-      paths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
+      // In one commit: a test of many teams leaves too many documents to delete one by one.
+      FirestoreEmulatorAdmin.deleteDocuments(paths.toList())
     } finally {
       auth.signOut()
     }
@@ -156,6 +157,22 @@ class PublicTeamCardsTest {
     repository.ensurePublicCards(eventId)
   }
 
+  /** The rules of a batch read at most 20 documents, and each card reads its team (#474). */
+  @Test
+  fun ensurePublicCards_withMoreTeamsThanOneBatchHolds_writesEveryCard() = emulatorTest {
+    val others = (2..MANY_TEAMS).map { "team-$it" }
+    // In one commit, as one request per team would take most of the test's time.
+    FirestoreEmulatorAdmin.createDocuments(others.associate { team(it).path to TEAM_FIELDS })
+    paths += others.map { team(it).path }
+    signIn(organizer)
+
+    repository.ensurePublicCards(eventId)
+
+    val written = cards().get(Source.SERVER).await().documents.associate { it.id to it.data }
+    paths += written.keys.map { card(it).path }
+    assertEquals((listOf(TEAM_ID) + others).associateWith { BAR }, written)
+  }
+
   @Test
   fun ensurePublicCards_byAnyoneButTheOrganizer_isDenied() = emulatorTest {
     signIn(stranger)
@@ -173,10 +190,7 @@ class PublicTeamCardsTest {
   private suspend fun teamAsAdmin(teamId: String) {
     val path = team(teamId).path
     paths += path
-    FirestoreEmulatorAdmin.createDocument(
-        path,
-        BAR + mapOf("memberIds" to emptyList<String>(), "createdAt" to Instant.EPOCH),
-    )
+    FirestoreEmulatorAdmin.createDocument(path, TEAM_FIELDS)
   }
 
   /** Stores the card of the team [teamId] through the admin API, equal to the team. */
@@ -223,7 +237,14 @@ class PublicTeamCardsTest {
     const val TEAM_ID = "team-bar"
     const val OTHER_TEAM_ID = "team-kitchen"
     const val THIRD_TEAM_ID = "team-gate"
+
+    /** More teams than one batch of cards would pass the rules with (#474). */
+    const val MANY_TEAMS = 25
     val BAR: Map<String, Any> =
         mapOf("name" to "Bar", "description" to "Serves the drinks", "icon" to "wine")
+
+    /** A team named Bar, stored through the admin API. */
+    val TEAM_FIELDS: Map<String, Any> =
+        BAR + mapOf("memberIds" to emptyList<String>(), "createdAt" to Instant.EPOCH)
   }
 }
