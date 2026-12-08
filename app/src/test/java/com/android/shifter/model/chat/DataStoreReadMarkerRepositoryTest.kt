@@ -51,6 +51,24 @@ class DataStoreReadMarkerRepositoryTest {
   }
 
   @Test
+  fun forget_removesTheMarkersOfThatUserAlone() = runTest {
+    val channel = ChatChannelId.General("event-1")
+    repository.markRead("ada", channel, Instant.parse("2026-01-01T10:00:00Z"))
+    repository.markRead("ada-2", channel, Instant.parse("2026-01-01T11:00:00Z"))
+    repository.markRead("bob", channel, Instant.parse("2026-01-01T12:00:00Z"))
+
+    repository.forget("ada")
+
+    assertNull(repository.lastRead("ada", channel).first())
+    // A uid that only starts like the one deleted keeps its markers: the key holds a separator.
+    assertEquals(
+        Instant.parse("2026-01-01T11:00:00Z"),
+        repository.lastRead("ada-2", channel).first(),
+    )
+    assertEquals(Instant.parse("2026-01-01T12:00:00Z"), repository.lastRead("bob", channel).first())
+  }
+
+  @Test
   fun lastRead_withNoMarker_isNull() = runTest {
     assertNull(repository.lastRead(ALICE, TEAM).first())
   }
