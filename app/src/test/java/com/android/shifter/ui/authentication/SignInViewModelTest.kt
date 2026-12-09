@@ -456,7 +456,7 @@ class SignInViewModelTest {
   }
 
   @Test
-  fun signIn_whenAPhoneOwesACleanupAndNobodyIsSignedIn_clearsIt() {
+  fun init_whenAPhoneOwesACleanupAndNobodyIsSignedIn_clearsIt() {
     val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
     // Only an account this phone already holds a tombstone for is cleared.
     runBlocking {
@@ -490,7 +490,7 @@ class SignInViewModelTest {
   }
 
   @Test
-  fun signIn_whenAnotherAccountIsSignedIn_leavesTheOwedCleanupAlone() {
+  fun init_whenAnotherAccountIsSignedIn_leavesTheOwedCleanupAlone() {
     val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
     val other = AuthUser(uid = "uid-other", email = null, displayName = null)
 
