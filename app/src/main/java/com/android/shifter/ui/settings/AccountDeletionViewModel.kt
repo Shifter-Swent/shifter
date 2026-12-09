@@ -39,9 +39,12 @@ sealed interface AccountDeletionState {
   val needsCredential: Boolean
     get() = false
 
+  /** Nothing is being deleted: the account is whole and may be used, and nothing is to be said. */
+  data object Idle : AccountDeletionState
+
   data object Running : AccountDeletionState
 
-  /** Nothing was destroyed, confirmed by the server: the account is whole and may be kept. */
+  /** Nothing was destroyed — the server says so, or nothing was attempted: the account is whole. */
   data object Failed : AccountDeletionState
 
   /**
@@ -71,8 +74,8 @@ sealed interface AccountDeletionState {
  * Deletes the signed-in account: the data first, through [AccountDeletion], then the files the
  * phone keeps, then the authentication account, and the mark last of all. The deletion is marked on
  * the phone before anything irreversible, so one the process dies in the middle of is found again
- * at the next launch. It starts in [AccountDeletionState.MustFinish]: the only screen that opens it
- * is the one shown to an account whose deletion has already started.
+ * at the next launch. It opens on [AccountDeletionState.MustFinish] for the screen that finishes a
+ * deletion, and on [AccountDeletionState.Idle] for Settings, which starts one with [start].
  */
 class AccountDeletionViewModel(
     private val auth: AuthRepository,
@@ -81,9 +84,13 @@ class AccountDeletionViewModel(
     private val localData: AccountLocalData,
     /** Where the phone's files are written; a test passes one it can drain. */
     private val fileDispatcher: CoroutineDispatcher,
+    /**
+     * Where it opens: a deletion to finish for the screen that finishes one, [Idle] for Settings.
+     */
+    initial: AccountDeletionState = AccountDeletionState.MustFinish(true),
 ) : ViewModel() {
 
-  private val _state = MutableStateFlow<AccountDeletionState>(AccountDeletionState.MustFinish(true))
+  private val _state = MutableStateFlow(initial)
   val state: StateFlow<AccountDeletionState> = _state.asStateFlow()
 
   /**
@@ -259,7 +266,10 @@ class AccountDeletionViewModel(
     private const val CONFIRM_TIMEOUT_MILLIS = 10_000L
     private const val AUTH_TIMEOUT_MILLIS = 30_000L
 
-    fun factory(repositories: RepositoryProvider): ViewModelProvider.Factory = viewModelFactory {
+    fun factory(
+        repositories: RepositoryProvider,
+        initial: AccountDeletionState = AccountDeletionState.MustFinish(true),
+    ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         AccountDeletionViewModel(
             repositories.authRepository,
@@ -267,6 +277,7 @@ class AccountDeletionViewModel(
             repositories.accountDeletion,
             repositories.accountLocalData,
             Dispatchers.IO,
+            initial,
         )
       }
     }
