@@ -108,43 +108,45 @@ class AccountDeletionViewModel(
     // Undispatched, so the server read starts without waiting for a turn on the main thread, and
     // the picker opens only once it has answered: offline, none opens for nothing.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      // This screen only finishes a deletion, so the server confirms one began before anything is
-      // destroyed again. Starting one is another entry point's business and skips this.
-      when (startedOnTheServer(uid)) {
-        false -> {
-          // Dropping the mark is a write, so it takes the guard one deletion at a time
-          // holds: a tombstone still on its way is not an absence, and the mark outlives it.
-          _state.value =
-              if (beingDeleted.add(uid)) {
-                try {
-                  withContext(fileDispatcher) { forget(uid) }
-                  AccountDeletionState.Failed
-                } finally {
-                  beingDeleted.remove(uid)
-                }
-              } else AccountDeletionState.MustFinish(needsCredential = asks)
-          return@launch
-        }
-        null -> {
-          _state.value = AccountDeletionState.Unreachable(asks)
-          return@launch
-        }
-        true -> Unit
-      }
-      // Outside the uncancellable block: a picker the user walks away from must stay cancellable.
-      val credential = if (asks) credential(context, credentialManager).getOrNull() else null
-      if (asks && credential == null) {
-        // The server answered, so the account is owed a proof rather than shown a stale failure.
-        _state.value = AccountDeletionState.MustFinish(needsCredential = true)
+      // Held from the first read to the last write: a server read taken before the guard could
+      // be answered by a deletion that commits its tombstone and releases it a moment later.
+      if (!beingDeleted.add(uid)) {
+        _state.value = AccountDeletionState.MustFinish(needsCredential = asks)
         return@launch
       }
-      // Uncancellable: leaving the screen must not stop a deletion under way, and stops no write
-      // already sent either. Off the main thread, since the phone's files are written as it goes.
-      withContext(NonCancellable + fileDispatcher) {
-        // Never left running: the screen offers nothing while a deletion is under way.
-        _state.value =
-            orNull("The deletion could not be finished") { delete(uid, credential, before) }
-                ?: AccountDeletionState.MustFinish(needsCredential = false)
+      try {
+        // This screen only finishes a deletion, so the server confirms one began before anything
+        // is destroyed again. Starting one is another entry point's business and skips this.
+        when (startedOnTheServer(uid)) {
+          false -> {
+            withContext(fileDispatcher) { forget(uid) }
+            _state.value = AccountDeletionState.Failed
+            return@launch
+          }
+          null -> {
+            _state.value = AccountDeletionState.Unreachable(asks)
+            return@launch
+          }
+          true -> Unit
+        }
+        // Outside the uncancellable block: a picker walked away from must stay cancellable.
+        val credential = if (asks) credential(context, credentialManager).getOrNull() else null
+        if (asks && credential == null) {
+          // The server answered, so the account is owed a proof rather than a stale failure.
+          _state.value = AccountDeletionState.MustFinish(needsCredential = true)
+          return@launch
+        }
+        // Uncancellable: leaving the screen must not stop a deletion under way, and stops no
+        // write already sent. Off the main thread, since the phone's files are written as it goes.
+        withContext(NonCancellable + fileDispatcher) {
+          // Never left running: the screen offers nothing while a deletion is under way.
+          _state.value =
+              orNull("The deletion could not be finished") { delete(uid, credential, before) }
+                  ?: AccountDeletionState.MustFinish(needsCredential = false)
+        }
+      } finally {
+        // On every way out, a cancelled screen included.
+        beingDeleted.remove(uid)
       }
     }
   }
@@ -160,25 +162,35 @@ class AccountDeletionViewModel(
     _state.value = AccountDeletionState.Running
     // Undispatched, so the picker opens without waiting for a turn on the main thread.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      // Outside the uncancellable block: a picker the user walks away from must stay cancellable.
-      val proof = credential(context, credentialManager)
-      val credential = proof.getOrNull()
-      if (credential == null) {
-        // Nothing was asked of the server either way. Only the user closing the picker leaves the
-        // account exactly where it was; anything else is a failure to tell them about.
-        _state.value =
-            if (proof.exceptionOrNull() is GetCredentialCancellationException)
-                AccountDeletionState.Idle
-            else AccountDeletionState.Failed
+      // One deletion of an account at a time in this process, whichever screen asks for it.
+      if (!beingDeleted.add(uid)) {
+        _state.value = AccountDeletionState.MustFinish(needsCredential = false)
         return@launch
       }
-      // Uncancellable: leaving Settings must not stop a deletion under way. Off the main thread,
-      // since the phone's files are written as it goes.
-      withContext(NonCancellable + fileDispatcher) {
-        _state.value =
-            orNull("The deletion could not be started") {
-              delete(uid, credential, AccountDeletionState.Failed)
-            } ?: AccountDeletionState.MustFinish(needsCredential = false)
+      try {
+        // Outside the uncancellable block: a picker walked away from must stay cancellable.
+        val proof = credential(context, credentialManager)
+        val credential = proof.getOrNull()
+        if (credential == null) {
+          // Nothing was asked of the server either way. Only the user closing the picker leaves
+          // the account where it was; anything else is a failure to tell them about.
+          _state.value =
+              if (proof.exceptionOrNull() is GetCredentialCancellationException)
+                  AccountDeletionState.Idle
+              else AccountDeletionState.Failed
+          return@launch
+        }
+        // Uncancellable: leaving Settings must not stop a deletion under way. Off the main
+        // thread, since the phone's files are written as it goes.
+        withContext(NonCancellable + fileDispatcher) {
+          _state.value =
+              orNull("The deletion could not be started") {
+                delete(uid, credential, AccountDeletionState.Failed)
+              } ?: AccountDeletionState.MustFinish(needsCredential = false)
+        }
+      } finally {
+        // On every way out, a cancelled screen included.
+        beingDeleted.remove(uid)
       }
     }
     return true
@@ -209,30 +221,11 @@ class AccountDeletionViewModel(
       }
 
   /**
-   * [deleteEverything], refused while the same account is already being deleted in this process: a
-   * recreation opens the screen that finishes a deletion as soon as the phone is marked, and its
-   * Resume would otherwise mark the phone again after this one has forgotten it, leaving a deletion
-   * owed for an account that is gone.
-   */
-  private suspend fun delete(
-      uid: String,
-      credential: Credential?,
-      before: AccountDeletionState,
-  ): AccountDeletionState {
-    if (!beingDeleted.add(uid)) return AccountDeletionState.MustFinish(needsCredential = false)
-    return try {
-      deleteEverything(uid, credential, before)
-    } finally {
-      beingDeleted.remove(uid)
-    }
-  }
-
-  /**
    * Deletes everything of [uid], the data on the server first. [before] is where the account stands
    * when nothing is written: the events it still owns, or [AccountDeletionState.Failed] for a
    * deletion that never started, which a refused proof then leaves whole.
    */
-  private suspend fun deleteEverything(
+  private suspend fun delete(
       uid: String,
       credential: Credential?,
       before: AccountDeletionState,

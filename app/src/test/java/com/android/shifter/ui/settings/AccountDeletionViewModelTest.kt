@@ -564,7 +564,8 @@ class AccountDeletionViewModelTest {
     resume(fromRecovery)
 
     coVerify(exactly = 1) { accountDeletion.delete(UID) }
-    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), fromRecovery.state.value)
+    // Refused before anything is read or proved, so the proof it still owes is kept.
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = true), fromRecovery.state.value)
 
     firstRun.complete(Unit)
     shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -582,9 +583,18 @@ class AccountDeletionViewModelTest {
     start(phone = phone)
 
     // No tombstone on the server yet, as between the mark and the commit that writes one.
-    val whole = FakeUserRepository(listOf(PROFILE))
+    var reads = 0
+    val whole =
+        object : UserRepository by FakeUserRepository(listOf(PROFILE)) {
+          override suspend fun hasDeletionTombstone(uid: String): Boolean {
+            reads++
+            return false
+          }
+        }
     resume(AccountDeletionViewModel(auth, whole, accountDeletion, phone, Dispatchers.Unconfined))
 
+    // Read inside the guard, so a refused resume never answers from a read that is already stale.
+    assertEquals("the server is not read at all", 0, reads)
     // A tombstone still on its way is not an absence: the mark the deletion needs stays.
     assertEquals(setOf(UID), phone.pendingDeletions())
     firstRun.complete(Unit)
