@@ -14,7 +14,8 @@ import java.time.Instant
  * @property id the backend document id, empty until the event has been created.
  * @property organizerId id of the user who owns the event.
  * @property type the kind of event, used to filter and label it.
- * @property imageUrl cover picture of the event, or null when it has none.
+ * @property hasCover whether its organizer gave it a cover photo, read through
+ *   [EventCoverRepository] (#1011). Without one, the event shows the default cover of its [type].
  * @property startAt when the event starts, as a time-zone independent instant.
  * @property endAt when the event ends, as a time-zone independent instant.
  * @property emergencyContacts people a volunteer can reach during the event.
@@ -30,7 +31,7 @@ data class Event(
     val title: String,
     val description: String,
     val type: EventType,
-    val imageUrl: String? = null,
+    val hasCover: Boolean = false,
     val startAt: Instant,
     val endAt: Instant,
     val location: EventLocation,

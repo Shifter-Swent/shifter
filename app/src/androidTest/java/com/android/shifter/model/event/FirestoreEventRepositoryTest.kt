@@ -102,7 +102,7 @@ class FirestoreEventRepositoryTest {
     assertEquals(created.organizerId, found.organizerId)
     assertEquals("Six stages, 250 volunteers, by the lake.", found.description)
     assertEquals(EventType.MUSIC, found.type)
-    assertEquals("https://example.org/lakeside.jpg", found.imageUrl)
+    assertTrue("a cover must be read back", found.hasCover)
     assertEquals(Instant.parse("2026-07-21T16:00:00Z"), found.startAt)
     assertEquals(Instant.parse("2026-07-26T02:30:00Z"), found.endAt)
     assertEquals("Route de Saint-Cergue 318, 1260 Nyon", found.location.address)
@@ -121,19 +121,18 @@ class FirestoreEventRepositoryTest {
   }
 
   @Test
-  fun getEvent_roundTripsAnEventWithoutAnImageOrContacts() = emulatorTest {
-    // The optional collection and the optional image. A null image must come back as a null
-    // rather than as an empty string, and an empty list must not come back as a missing field.
+  fun getEvent_roundTripsAnEventWithoutACoverOrContacts() = emulatorTest {
+    // The optional collection and the cover. An empty list must not come back as a missing field.
     val created =
         create(
-            richEvent(uniqueOrganizerId()).copy(imageUrl = null, emergencyContacts = emptyList())
+            richEvent(uniqueOrganizerId()).copy(hasCover = false, emergencyContacts = emptyList())
         )
 
     val found = repository.getEvent(created.id)
 
     assertEquals(created, found)
     checkNotNull(found)
-    assertNull("a null image must stay null", found.imageUrl)
+    assertFalse("an event without a cover must stay without one", found.hasCover)
     assertTrue("an empty contact list must stay empty", found.emergencyContacts.isEmpty())
   }
 
@@ -273,12 +272,22 @@ class FirestoreEventRepositoryTest {
   }
 
   @Test
-  fun getEvent_failsLoudlyOnAnImageUrlWithAWrongType() = emulatorTest {
-    // imageUrl is optional, so absent and null are both legitimate. A value of another type is
-    // not: mapping it to null would silently drop the event's cover picture.
-    val eventId = writeRawEvent { it + (EventSchema.IMAGE_URL to 7) }
+  fun getEvent_failsLoudlyOnHasCoverWithAWrongType() = emulatorTest {
+    // hasCover is optional, so an absent one is legitimate. A value of another type is not:
+    // mapping it to false would silently drop the event's cover.
+    val eventId = writeRawEvent { it + (EventSchema.HAS_COVER to "yes") }
 
-    assertFailsOnField(eventId, EventSchema.IMAGE_URL)
+    assertFailsOnField(eventId, EventSchema.HAS_COVER)
+  }
+
+  @Test
+  fun getEvent_writtenBeforeTheCoversMoved_readsAsHavingNoCover() = emulatorTest {
+    // An event of #920 has an imageUrl and no hasCover: no bucket ever held its cover (#1011).
+    val eventId = writeRawEvent {
+      it - EventSchema.HAS_COVER + ("imageUrl" to "https://example.org/x.jpg")
+    }
+
+    assertEquals(false, repository.getEvent(eventId)?.hasCover)
   }
 
   @Test
@@ -486,7 +495,7 @@ class FirestoreEventRepositoryTest {
           title = "Lakeside Festival",
           description = "Six stages, 250 volunteers, by the lake.",
           type = EventType.MUSIC,
-          imageUrl = "https://example.org/lakeside.jpg",
+          hasCover = true,
           startAt = Instant.parse("2026-07-21T16:00:00Z"),
           endAt = Instant.parse("2026-07-26T02:30:00Z"),
           location =

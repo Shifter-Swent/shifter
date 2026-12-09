@@ -5,28 +5,45 @@ package com.swent.shifter.model.event
  * Stores the cover photos of the events, independent of any backend.
  *
  * A cover is uploaded while the event is being created, before its document exists, so it is
- * identified by the event's id, taken from [EventRepository.newEventId], and by its organizer, the
- * user who uploads it.
+ * identified by the event's id, taken from [EventRepository.newEventId], and owned by the user who
+ * uploads it, its organizer. The event records that it has one in [Event.hasCover].
  *
  * Every method throws an [EventCoverRepositoryException] when the backend fails.
  */
 interface EventCoverRepository {
 
   /**
-   * Stores [image], a JPEG, as the cover of the event [eventId] organized by the signed-in user,
-   * replacing the one it had, and returns the URL it is downloaded from, to put in
-   * [Event.imageUrl].
+   * Stores [image], a JPEG of 1 to [MAX_COVER_BYTES] bytes, as the cover of the event [eventId]
+   * organized by the signed-in user, replacing the one it had.
    *
-   * Unlike a Firestore write, an upload is not queued while offline: it retries for about half a
-   * minute, then fails with [EventCoverRepositoryException.Unavailable]. Nobody signed in gets
-   * [EventCoverRepositoryException.PermissionDenied]. Cancelling the caller cancels the upload.
+   * It waits for the backend to confirm the upload: offline, it gives up after about half a minute
+   * with [EventCoverRepositoryException.Unavailable], since the event it goes with is not created
+   * offline either. Nobody signed in, a user whose account is being deleted, an event of someone
+   * else, or an event being deleted gets [EventCoverRepositoryException.PermissionDenied].
    */
-  suspend fun upload(eventId: String, image: ByteArray): String
+  suspend fun upload(eventId: String, image: ByteArray)
 
   /**
-   * Deletes the cover of the event [eventId] organized by [organizerId]. A cover that does not
-   * exist is already deleted, so nothing happens. Anyone but [organizerId] gets
+   * The JPEG of the cover of the event [eventId], or null when it has none.
+   *
+   * Online it reads the server, so each call downloads the whole JPEG: a caller showing covers in a
+   * list should keep them (e.g. in memory by event id) rather than call it on every display, to
+   * stay within the free tier's outbound transfer.
+   */
+  suspend fun getCover(eventId: String): ByteArray?
+
+  /**
+   * Deletes the cover of the event [eventId]. A cover that does not exist is already deleted, so
+   * nothing happens. Anyone but its organizer gets
    * [EventCoverRepositoryException.PermissionDenied].
    */
-  suspend fun delete(eventId: String, organizerId: String)
+  suspend fun delete(eventId: String)
+
+  companion object {
+    /**
+     * The largest cover stored, as `firestore.rules` check: a cover is a JPEG of at most 1600 px,
+     * which weighs 150 to 350 KB, and a Firestore document holds at most 1 MiB.
+     */
+    const val MAX_COVER_BYTES = 700_000
+  }
 }

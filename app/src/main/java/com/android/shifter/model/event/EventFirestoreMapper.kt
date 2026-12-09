@@ -5,7 +5,6 @@ package com.swent.shifter.model.event
 import com.google.firebase.firestore.DocumentSnapshot
 import com.swent.shifter.model.firestore.invalidField
 import com.swent.shifter.model.firestore.optionalBoolean
-import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireInstant
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
@@ -29,7 +28,13 @@ internal object EventSchema {
   const val TITLE = "title"
   const val DESCRIPTION = "description"
   const val TYPE = "type"
-  const val IMAGE_URL = "imageUrl"
+
+  /**
+   * Whether the event has a cover photo, stored apart in [EventCoverSchema] (#1011). Absent reads
+   * as false, as for the events written before. The `imageUrl` of #920, which no Storage bucket
+   * could hold, is no longer read.
+   */
+  const val HAS_COVER = "hasCover"
   const val START_AT = "startAt"
   const val END_AT = "endAt"
   const val LOCATION = "location"
@@ -84,7 +89,7 @@ internal fun Event.toFirestoreMap(): Map<String, Any?> =
         EventSchema.TITLE to title,
         EventSchema.DESCRIPTION to description,
         EventSchema.TYPE to type.name,
-        EventSchema.IMAGE_URL to imageUrl,
+        EventSchema.HAS_COVER to hasCover,
         EventSchema.START_AT to startAt.toFirestoreTimestamp(),
         EventSchema.END_AT to endAt.toFirestoreTimestamp(),
         EventSchema.LOCATION to location.toFirestoreMap(),
@@ -110,7 +115,7 @@ internal fun DocumentSnapshot.toEvent(): Event =
         title = requireString(ENTITY, EventSchema.TITLE),
         description = requireString(ENTITY, EventSchema.DESCRIPTION),
         type = requireEventType(),
-        imageUrl = optionalString(ENTITY, EventSchema.IMAGE_URL),
+        hasCover = optionalBoolean(ENTITY, EventSchema.HAS_COVER) ?: false,
         startAt = requireInstant(ENTITY, EventSchema.START_AT),
         endAt = requireInstant(ENTITY, EventSchema.END_AT),
         location = requireLocation(),
