@@ -27,8 +27,16 @@ class TutorialScreenTest {
 
   private var done = 0
 
-  private fun setScreen(mode: UserMode) {
-    composeTestRule.setContent { ShifterTheme { TutorialScreen(mode = mode, onDone = { done++ }) } }
+  private fun setScreen(mode: UserMode, darkTheme: Boolean = false) {
+    composeTestRule.setContent {
+      ShifterTheme(darkTheme = darkTheme) { TutorialScreen(mode = mode, onDone = { done++ }) }
+    }
+  }
+
+  /** Lets the clock run past one step of the illustration and its fade. */
+  private fun nextStep() {
+    composeTestRule.mainClock.advanceTimeBy(STEP_AND_FADE_MILLIS)
+    composeTestRule.waitForIdle()
   }
 
   private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
@@ -141,5 +149,36 @@ class TutorialScreenTest {
         .onNodeWithTag(TutorialTestTags.ROLE)
         .assertTextEquals(string(R.string.tutorial_role_organizer))
     composeTestRule.onNodeWithTag(TutorialTestTags.GET_STARTED).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustration_showsItsStepsInALoop() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.VOLUNTEER)
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+
+    nextStep()
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(1)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertDoesNotExist()
+
+    // The first page has 4 steps: after the last, the first comes back.
+    repeat(3) { nextStep() }
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustration_inTheDarkTheme_showsItsStepsToo() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.ORGANIZER, darkTheme = true)
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+
+    nextStep()
+
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(1)).assertIsDisplayed()
+  }
+
+  private companion object {
+    // Past a 1.6 s step and its 0.3 s fade; 4 × 1950 = 7800 ms stays before the 5th change at 8000.
+    const val STEP_AND_FADE_MILLIS = 1_950L
   }
 }

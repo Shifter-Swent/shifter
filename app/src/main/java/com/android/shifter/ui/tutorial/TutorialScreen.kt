@@ -2,16 +2,21 @@
 package com.swent.shifter.ui.tutorial
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -26,11 +31,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.theme.LocalDarkTheme
 import com.swent.shifter.ui.theme.shifterColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object TutorialTestTags {
@@ -53,20 +66,37 @@ object TutorialTestTags {
   const val ROLE = "tutorialRole"
 
   fun page(index: Int) = "tutorialPage_$index"
+
+  /** The step of the illustration on screen, counted from 0. */
+  fun step(index: Int) = "tutorialStep_$index"
 }
 
-/** One page of a tutorial: who it is for, then what to do. */
+/** How long each step of an illustration stays, as in the Figma prototype. */
+private const val STEP_MILLIS = 1_600L
+
+/** One step of a page's illustration, pictured once for the light theme and once for the dark. */
+private data class TutorialStep(@DrawableRes val light: Int, @DrawableRes val dark: Int)
+
+/**
+ * One page of a tutorial: who it is for, what to do, and the steps of its illustration, the app's
+ * own screens with the finger on what to tap, shown one after the other in a loop.
+ */
 private data class TutorialPage(
     @StringRes val role: Int,
     @StringRes val title: Int,
     @StringRes val text: Int,
+    val steps: List<TutorialStep>,
 )
 
-private fun volunteer(@StringRes title: Int, @StringRes text: Int) =
-    TutorialPage(R.string.tutorial_role_volunteer, title, text)
+private fun steps(vararg pictures: Pair<Int, Int>) = pictures.map { (light, dark) ->
+  TutorialStep(light, dark)
+}
 
-private fun organizer(@StringRes title: Int, @StringRes text: Int) =
-    TutorialPage(R.string.tutorial_role_organizer, title, text)
+private fun volunteer(@StringRes title: Int, @StringRes text: Int, steps: List<TutorialStep>) =
+    TutorialPage(R.string.tutorial_role_volunteer, title, text, steps)
+
+private fun organizer(@StringRes title: Int, @StringRes text: Int, steps: List<TutorialStep>) =
+    TutorialPage(R.string.tutorial_role_organizer, title, text, steps)
 
 /**
  * The pages of [mode]'s tutorial, in the order the user meets them. The Volunteer one ends with
@@ -76,17 +106,71 @@ private fun tutorialPages(mode: UserMode): List<TutorialPage> =
     when (mode) {
       UserMode.VOLUNTEER ->
           listOf(
-              volunteer(R.string.tutorial_volunteer_join_title, R.string.tutorial_volunteer_join),
+              volunteer(
+                  R.string.tutorial_volunteer_join_title,
+                  R.string.tutorial_volunteer_join,
+                  steps(
+                      R.drawable.tutorial_volunteer_1_1_light to
+                          R.drawable.tutorial_volunteer_1_1_dark,
+                      R.drawable.tutorial_volunteer_1_2_light to
+                          R.drawable.tutorial_volunteer_1_2_dark,
+                      R.drawable.tutorial_volunteer_1_3_light to
+                          R.drawable.tutorial_volunteer_1_3_dark,
+                      R.drawable.tutorial_volunteer_1_4_light to
+                          R.drawable.tutorial_volunteer_1_4_dark,
+                  ),
+              ),
               volunteer(
                   R.string.tutorial_volunteer_answer_title,
                   R.string.tutorial_volunteer_answer,
+                  steps(
+                      R.drawable.tutorial_volunteer_2_1_light to
+                          R.drawable.tutorial_volunteer_2_1_dark,
+                      R.drawable.tutorial_volunteer_2_2_light to
+                          R.drawable.tutorial_volunteer_2_2_dark,
+                      // A locked phone, dark in both themes.
+                      R.drawable.tutorial_volunteer_2_3_dark to
+                          R.drawable.tutorial_volunteer_2_3_dark,
+                  ),
               ),
-              volunteer(R.string.tutorial_volunteer_day_title, R.string.tutorial_volunteer_day),
-              volunteer(R.string.tutorial_volunteer_chat_title, R.string.tutorial_volunteer_chat),
+              volunteer(
+                  R.string.tutorial_volunteer_day_title,
+                  R.string.tutorial_volunteer_day,
+                  steps(
+                      R.drawable.tutorial_volunteer_3_1_light to
+                          R.drawable.tutorial_volunteer_3_1_dark,
+                      R.drawable.tutorial_volunteer_3_2_light to
+                          R.drawable.tutorial_volunteer_3_2_dark,
+                      R.drawable.tutorial_volunteer_3_3_light to
+                          R.drawable.tutorial_volunteer_3_3_dark,
+                  ),
+              ),
+              volunteer(
+                  R.string.tutorial_volunteer_chat_title,
+                  R.string.tutorial_volunteer_chat,
+                  steps(
+                      R.drawable.tutorial_volunteer_4_1_light to
+                          R.drawable.tutorial_volunteer_4_1_dark,
+                      R.drawable.tutorial_volunteer_4_2_light to
+                          R.drawable.tutorial_volunteer_4_2_dark,
+                      R.drawable.tutorial_volunteer_4_3_light to
+                          R.drawable.tutorial_volunteer_4_3_dark,
+                  ),
+              ),
               TutorialPage(
                   R.string.tutorial_role_manager,
                   R.string.tutorial_volunteer_manager_title,
                   R.string.tutorial_volunteer_manager,
+                  steps(
+                      R.drawable.tutorial_volunteer_5_1_light to
+                          R.drawable.tutorial_volunteer_5_1_dark,
+                      R.drawable.tutorial_volunteer_5_2_light to
+                          R.drawable.tutorial_volunteer_5_2_dark,
+                      R.drawable.tutorial_volunteer_5_3_light to
+                          R.drawable.tutorial_volunteer_5_3_dark,
+                      R.drawable.tutorial_volunteer_5_4_light to
+                          R.drawable.tutorial_volunteer_5_4_dark,
+                  ),
               ),
           )
       UserMode.ORGANIZER ->
@@ -94,17 +178,69 @@ private fun tutorialPages(mode: UserMode): List<TutorialPage> =
               organizer(
                   R.string.tutorial_organizer_create_title,
                   R.string.tutorial_organizer_create,
+                  steps(
+                      R.drawable.tutorial_organizer_1_1_light to
+                          R.drawable.tutorial_organizer_1_1_dark,
+                      R.drawable.tutorial_organizer_1_2_light to
+                          R.drawable.tutorial_organizer_1_2_dark,
+                      R.drawable.tutorial_organizer_1_3_light to
+                          R.drawable.tutorial_organizer_1_3_dark,
+                  ),
               ),
               organizer(
                   R.string.tutorial_organizer_missions_title,
                   R.string.tutorial_organizer_missions,
+                  steps(
+                      R.drawable.tutorial_organizer_2_1_light to
+                          R.drawable.tutorial_organizer_2_1_dark,
+                      R.drawable.tutorial_organizer_2_2_light to
+                          R.drawable.tutorial_organizer_2_2_dark,
+                      R.drawable.tutorial_organizer_2_3_light to
+                          R.drawable.tutorial_organizer_2_3_dark,
+                      R.drawable.tutorial_organizer_2_4_light to
+                          R.drawable.tutorial_organizer_2_4_dark,
+                  ),
               ),
               organizer(
                   R.string.tutorial_organizer_schedule_title,
                   R.string.tutorial_organizer_schedule,
+                  steps(
+                      R.drawable.tutorial_organizer_3_1_light to
+                          R.drawable.tutorial_organizer_3_1_dark,
+                      R.drawable.tutorial_organizer_3_2_light to
+                          R.drawable.tutorial_organizer_3_2_dark,
+                      R.drawable.tutorial_organizer_3_3_light to
+                          R.drawable.tutorial_organizer_3_3_dark,
+                      R.drawable.tutorial_organizer_3_4_light to
+                          R.drawable.tutorial_organizer_3_4_dark,
+                  ),
               ),
-              organizer(R.string.tutorial_organizer_day_title, R.string.tutorial_organizer_day),
-              organizer(R.string.tutorial_organizer_chat_title, R.string.tutorial_organizer_chat),
+              organizer(
+                  R.string.tutorial_organizer_day_title,
+                  R.string.tutorial_organizer_day,
+                  steps(
+                      R.drawable.tutorial_organizer_4_1_light to
+                          R.drawable.tutorial_organizer_4_1_dark,
+                      R.drawable.tutorial_organizer_4_2_light to
+                          R.drawable.tutorial_organizer_4_2_dark,
+                      R.drawable.tutorial_organizer_4_3_light to
+                          R.drawable.tutorial_organizer_4_3_dark,
+                  ),
+              ),
+              organizer(
+                  R.string.tutorial_organizer_chat_title,
+                  R.string.tutorial_organizer_chat,
+                  steps(
+                      R.drawable.tutorial_organizer_5_1_light to
+                          R.drawable.tutorial_organizer_5_1_dark,
+                      R.drawable.tutorial_organizer_5_2_light to
+                          R.drawable.tutorial_organizer_5_2_dark,
+                      R.drawable.tutorial_organizer_5_3_light to
+                          R.drawable.tutorial_organizer_5_3_dark,
+                      R.drawable.tutorial_organizer_5_4_light to
+                          R.drawable.tutorial_organizer_5_4_dark,
+                  ),
+              ),
           )
     }
 
@@ -181,31 +317,64 @@ private fun RolePill(@StringRes role: Int) {
 }
 
 /**
- * The title and the text of [page], centred. They scroll when a large font makes them taller than
- * the space, in landscape for instance.
+ * The illustration of [page] above its title and text. The text takes the height it needs, up to
+ * half the page, and scrolls past it when a large font makes it taller, in landscape for instance;
+ * the illustration takes the rest, so it never disappears.
  */
 @Composable
 private fun PageContent(page: TutorialPage, modifier: Modifier = Modifier) {
-  Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(
-          text = stringResource(page.title),
-          color = MaterialTheme.colorScheme.onBackground,
-          fontSize = 26.sp,
-          fontWeight = FontWeight.Bold,
-          textAlign = TextAlign.Center,
+  BoxWithConstraints(modifier.fillMaxSize()) {
+    val textMaxHeight = maxHeight / 2
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+      StepsLoop(
+          page.steps,
+          Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
       )
-      Text(
-          text = stringResource(page.text),
-          color = MaterialTheme.shifterColors.mutedText,
-          fontSize = 15.sp,
-          textAlign = TextAlign.Center,
-      )
+      Column(
+          modifier = Modifier.heightIn(max = textMaxHeight).verticalScroll(rememberScrollState()),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(
+            text = stringResource(page.title),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(page.text),
+            color = MaterialTheme.shifterColors.mutedText,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+        )
+      }
     }
+  }
+}
+
+/**
+ * The [steps] of a page's illustration, each for [STEP_MILLIS], fading into the next and starting
+ * over after the last. Decorative: the page's text says the same for TalkBack.
+ */
+@Composable
+private fun StepsLoop(steps: List<TutorialStep>, modifier: Modifier = Modifier) {
+  var current by remember(steps) { mutableIntStateOf(0) }
+  LaunchedEffect(steps) {
+    while (true) {
+      delay(STEP_MILLIS)
+      current = (current + 1) % steps.size
+    }
+  }
+  val dark = LocalDarkTheme.current
+  Crossfade(targetState = current, modifier = modifier, label = "tutorialStep") { index ->
+    val step = steps[index]
+    Image(
+        painter = painterResource(if (dark) step.dark else step.light),
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize().testTag(TutorialTestTags.step(index)),
+        contentScale = ContentScale.Fit,
+    )
   }
 }
 
