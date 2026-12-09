@@ -35,7 +35,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,8 +57,17 @@ class AccountDeletionViewModelTest {
   private val users = FakeUserRepository(listOf(PROFILE))
   private val accountDeletion = mockk<AccountDeletion>()
   private val localData = FakeAccountLocalData(pending = setOf(UID))
+  /** Shared by the ViewModels of one test, as the process-wide one is in production. */
+  private val beingDeleted = mutableSetOf<String>()
   private val viewModel =
-      AccountDeletionViewModel(auth, users, accountDeletion, localData, Dispatchers.Unconfined)
+      AccountDeletionViewModel(
+          auth,
+          users,
+          accountDeletion,
+          localData,
+          Dispatchers.Unconfined,
+          beingDeleted = beingDeleted,
+      )
 
   init {
     every { context.getString(R.string.default_web_client_id) } returns "web-client-id"
@@ -69,19 +77,19 @@ class AccountDeletionViewModelTest {
     runBlocking { users.deleteAccountData(UID) }
   }
 
-  @After
-  fun tearDown() {
-    // Process-wide on purpose: cleared here so one test's unfinished deletion never refuses the
-    // next one's.
-    AccountDeletionViewModel.beingDeleted.clear()
-  }
-
   @Test
   fun resume_deletesTheDataThenThePhoneThenTheAccount() {
     // No mark to begin with, so the one seen below can only have been written by the deletion.
     val unmarked = FakeAccountLocalData()
     val model =
-        AccountDeletionViewModel(auth, users, accountDeletion, unmarked, Dispatchers.Unconfined)
+        AccountDeletionViewModel(
+            auth,
+            users,
+            accountDeletion,
+            unmarked,
+            Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
+        )
     // Read as the first irreversible write runs, and asserted outside: an assertion thrown in
     // there would be caught as a failed deletion instead of failing this test.
     var markedWhileDeleting: Set<String>? = null
@@ -132,7 +140,14 @@ class AccountDeletionViewModelTest {
     // account nobody deleted, so the server is asked before anything is touched.
     val whole = FakeUserRepository(listOf(PROFILE))
     val model =
-        AccountDeletionViewModel(auth, whole, accountDeletion, localData, Dispatchers.Unconfined)
+        AccountDeletionViewModel(
+            auth,
+            whole,
+            accountDeletion,
+            localData,
+            Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
+        )
     coEvery { accountDeletion.delete(any()) } returns Unit
 
     resume(model)
@@ -284,7 +299,14 @@ class AccountDeletionViewModelTest {
     val server = mockk<UserRepository>()
     coEvery { server.hasDeletionTombstone(UID) } returnsMany listOf(true, false)
     val model =
-        AccountDeletionViewModel(auth, server, accountDeletion, localData, Dispatchers.Unconfined)
+        AccountDeletionViewModel(
+            auth,
+            server,
+            accountDeletion,
+            localData,
+            Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
+        )
 
     resume(model)
 
@@ -499,6 +521,7 @@ class AccountDeletionViewModelTest {
             accountDeletion,
             FakeAccountLocalData(),
             Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
         )
 
     model.start(context, credentialManager)
@@ -520,6 +543,7 @@ class AccountDeletionViewModelTest {
             phone,
             Dispatchers.Unconfined,
             AccountDeletionState.Idle,
+            beingDeleted,
         )
     model.start(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -553,6 +577,7 @@ class AccountDeletionViewModelTest {
             phone,
             Dispatchers.Unconfined,
             AccountDeletionState.Idle,
+            beingDeleted,
         )
     fromSettings.start(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -560,7 +585,14 @@ class AccountDeletionViewModelTest {
     // A recreation sends the restored session to the screen that finishes a deletion, which builds
     // a ViewModel of its own while the first one runs on uncancellable.
     val fromRecovery =
-        AccountDeletionViewModel(auth, users, accountDeletion, phone, Dispatchers.Unconfined)
+        AccountDeletionViewModel(
+            auth,
+            users,
+            accountDeletion,
+            phone,
+            Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
+        )
     resume(fromRecovery)
 
     coVerify(exactly = 1) { accountDeletion.delete(UID) }
@@ -591,7 +623,16 @@ class AccountDeletionViewModelTest {
             return false
           }
         }
-    resume(AccountDeletionViewModel(auth, whole, accountDeletion, phone, Dispatchers.Unconfined))
+    resume(
+        AccountDeletionViewModel(
+            auth,
+            whole,
+            accountDeletion,
+            phone,
+            Dispatchers.Unconfined,
+            beingDeleted = beingDeleted,
+        )
+    )
 
     // Read inside the guard, so a refused resume never answers from a read that is already stale.
     assertEquals("the server is not read at all", 0, reads)
@@ -622,6 +663,7 @@ class AccountDeletionViewModelTest {
             localData,
             Dispatchers.Unconfined,
             AccountDeletionState.MustFinish(needsCredential = false),
+            beingDeleted,
         )
     )
 
@@ -647,7 +689,16 @@ class AccountDeletionViewModelTest {
     Dispatchers.setMain(clock)
     try {
       runTest(clock) {
-        body(AccountDeletionViewModel(session, users, accountDeletion, localData, clock))
+        body(
+            AccountDeletionViewModel(
+                session,
+                users,
+                accountDeletion,
+                localData,
+                clock,
+                beingDeleted = beingDeleted,
+            )
+        )
       }
     } finally {
       Dispatchers.resetMain()

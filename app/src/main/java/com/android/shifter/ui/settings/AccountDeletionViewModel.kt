@@ -90,6 +90,8 @@ class AccountDeletionViewModel(
      * Where it opens: a deletion to finish for the screen that finishes one, [Idle] for Settings.
      */
     initial: AccountDeletionState = AccountDeletionState.MustFinish(true),
+    /** The accounts being deleted; the process-wide one unless a test passes its own. */
+    private val beingDeleted: MutableSet<String> = BEING_DELETED,
 ) : ViewModel() {
 
   private val _state = MutableStateFlow(initial)
@@ -342,7 +344,7 @@ class AccountDeletionViewModel(
      * screen that finishes a deletion as soon as the phone is marked, where Resume would start a
      * second one beside the first, which runs on uncancellable and in another ViewModel.
      */
-    internal val beingDeleted: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val BEING_DELETED: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** How long the data deletion, the tombstone read and each auth call are waited for. */
     private const val DELETE_TIMEOUT_MILLIS = 60_000L
