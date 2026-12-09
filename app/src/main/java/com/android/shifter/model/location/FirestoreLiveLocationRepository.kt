@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.team.TeamSchema
@@ -124,9 +125,8 @@ class FirestoreLiveLocationRepository(
    * start a new one only if they still may.
    *
    * Offline, the listener serves Firestore's local cache first, so the positions emitted may be
-   * older than they look and carry no mark saying so. A consumer judging freshness has
-   * [LiveLocation.measuredAt] and nothing else here; exposing whether a snapshot came from the
-   * cache is left out on purpose.
+   * older than they look and carry no mark saying so: it neither fails nor emits again until the
+   * connection is back. [followTeamLocations] says when a list came from the cache.
    */
   override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
       liveLocationsOf(eventId, teamId).listen(
@@ -167,6 +167,23 @@ class FirestoreLiveLocationRepository(
    * here" needs a value of its own to be emitted rather than skipped like a cached snapshot.
    */
   private data class Shared(val location: LiveLocation?)
+
+  /**
+   * The listener of [observeTeamLocations], which also emits when only the snapshot's origin
+   * changes, so a list read from the cache is followed by the same list from the backend once it
+   * answers.
+   */
+  override fun followTeamLocations(
+      eventId: String,
+      teamId: String,
+  ): Flow<Synced<List<LiveLocation>>> =
+      liveLocationsOf(eventId, teamId).listen(
+          ::toRepositoryException,
+          LiveLocationRepositoryException::Unknown,
+          includeMetadataChanges = true,
+      ) { snapshot ->
+        Synced(snapshot.documents.map { it.toLiveLocation() }, snapshot.metadata.isFromCache)
+      }
 
   /**
    * The signed-in volunteer, whose position this is. Nobody signed in means the rules would refuse

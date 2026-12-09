@@ -29,9 +29,15 @@ import com.swent.shifter.ui.theme.shifterColors
  * the backend cannot be reached. An amber banner, in the warning colors of the app, shown above
  * what it qualifies, which stays usable; it stays as long as the screen is offline, unlike a
  * snackbar that would leave while the data is still stale.
+ *
+ * @param text what it says, by default that the data shown was saved and may be incomplete; a
+ *   screen that may show nothing at all, such as the map's people, says what cannot be read.
  */
 @Composable
-fun OfflineNotice(modifier: Modifier = Modifier) {
+fun OfflineNotice(
+    modifier: Modifier = Modifier,
+    text: String = stringResource(R.string.offline_saved_data),
+) {
   Row(
       // Read as one sentence by screen readers: the icon only repeats it.
       modifier =
@@ -51,7 +57,7 @@ fun OfflineNotice(modifier: Modifier = Modifier) {
         modifier = Modifier.size(20.dp),
     )
     Text(
-        text = stringResource(R.string.offline_saved_data),
+        text = text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Medium,
         color = MaterialTheme.shifterColors.warning,

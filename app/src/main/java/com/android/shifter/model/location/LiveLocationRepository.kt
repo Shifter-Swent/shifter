@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
+import com.swent.shifter.model.Synced
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
@@ -127,4 +128,12 @@ interface LiveLocationRepository {
    * observation emits nothing until the connection is back.
    */
   fun observeLocation(eventId: String, teamId: String, userId: String): Flow<LiveLocation?>
+
+  /**
+   * [observeTeamLocations], each list with whether it comes from the phone's cache because the
+   * backend has not answered yet, as offline: the positions may then be out of date, and no new one
+   * comes until the backend answers again. The same readers may collect it, and it fails the same
+   * way.
+   */
+  fun followTeamLocations(eventId: String, teamId: String): Flow<Synced<List<LiveLocation>>>
 }

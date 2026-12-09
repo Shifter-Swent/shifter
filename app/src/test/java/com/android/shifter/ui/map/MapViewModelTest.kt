@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.map
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -456,7 +457,7 @@ class MapViewModelTest {
   private fun volunteerMap(
       repository: LiveLocationRepository = liveLocations,
       userRepository: UserRepository = users,
-      audience: MapAudienceSource = MapAudiences.staff(teams, events),
+      audience: MapAudienceSource? = MapAudiences.staff(teams, events),
   ) =
       MapViewModel(
           EVENT.id,
@@ -1451,6 +1452,25 @@ class MapViewModelTest {
   }
 
   @Test
+  fun people_withNobodySignedIn_areNotFollowed() = runTest {
+    share("alice", "bar", TENT.position)
+    userId = null
+    val counting = CountsObservations(liveLocations)
+
+    assertTrue(open(volunteerMap(counting)).people.value.isEmpty())
+    assertEquals(0, counting.observations)
+  }
+
+  @Test
+  fun people_withNoAudience_areNotFollowed() = runTest {
+    share("alice", "bar", TENT.position)
+    val counting = CountsObservations(liveLocations)
+
+    assertTrue(open(volunteerMap(counting, audience = null)).people.value.isEmpty())
+    assertEquals(0, counting.observations)
+  }
+
+  @Test
   fun people_measuredAheadOfOurClock_areJustMeasured() = runTest {
     // The volunteer's phone is 3 minutes ahead of ours.
     share("alice", "bar", TENT.position, minutesAgo = -3)
@@ -1496,9 +1516,12 @@ class MapViewModelTest {
     val asked = mutableListOf<String>()
     var teamObservations = 0
 
-    override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> {
+    override fun followTeamLocations(
+        eventId: String,
+        teamId: String,
+    ): Flow<Synced<List<LiveLocation>>> {
       teamObservations++
-      return repository.observeTeamLocations(eventId, teamId)
+      return repository.followTeamLocations(eventId, teamId)
     }
 
     override fun observeLocation(
@@ -1787,6 +1810,123 @@ class MapViewModelTest {
     assertEquals(listOf("alice"), viewModel.people.value.map { it.userId })
   }
 
+  /** Opens the map as the screen does, following whether the positions can be read too. */
+  private fun TestScope.openWithNotice(viewModel: MapViewModel): MapViewModel {
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.peopleUnreadable.collect {}
+    }
+    return open(viewModel)
+  }
+
+  /** Lets the grace of [MapViewModel.peopleUnreadable] pass. */
+  private fun TestScope.waitForTheGrace() {
+    advanceTimeBy(MapViewModel.OFFLINE_GRACE_MILLIS + 1)
+    runCurrent()
+  }
+
+  @Test
+  fun peopleUnreadable_fromTheCache_saysSoAfterTheGrace() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithNotice(volunteerMap())
+
+    // Offline: the positions come from the cache.
+    liveLocations.fromCache.value = true
+    runCurrent()
+    // Not at once: the cache also answers for a moment on every opening.
+    assertFalse(viewModel.peopleUnreadable.value)
+    waitForTheGrace()
+
+    assertTrue(viewModel.peopleUnreadable.value)
+    assertEquals("alice", viewModel.people.value.single().userId)
+  }
+
+  @Test
+  fun peopleUnreadable_whileTheReadFails_staysAfterThePositionsAgeOut() = runTest {
+    share("alice", "bar", TENT.position, minutesAgo = 8)
+    val viewModel = openWithNotice(volunteerMap())
+
+    teams.failure = IllegalStateException("offline")
+    clock.advance(Duration.ofMinutes(1))
+    waitForTheGrace()
+    assertTrue(viewModel.peopleUnreadable.value)
+    clock.advance(Duration.ofMinutes(60))
+    runCurrent()
+
+    // The map is empty, and still says why.
+    assertTrue(viewModel.people.value.isEmpty())
+    assertTrue(viewModel.peopleUnreadable.value)
+  }
+
+  @Test
+  fun peopleUnreadable_onceReadAgain_isFalse() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithNotice(volunteerMap())
+    liveLocations.fromCache.value = true
+    waitForTheGrace()
+    assertTrue(viewModel.peopleUnreadable.value)
+
+    liveLocations.fromCache.value = false
+    runCurrent()
+
+    assertFalse(viewModel.peopleUnreadable.value)
+  }
+
+  @Test
+  fun peopleUnreadable_whenTheFirstAudienceReadFails_saysSo() = runTest {
+    // Offline on a cold start: the audience was never read, so nobody knows the map follows
+    // nobody.
+    teams.failure = IllegalStateException("offline")
+
+    val viewModel = openWithNotice(volunteerMap())
+    waitForTheGrace()
+
+    assertTrue(viewModel.peopleUnreadable.value)
+  }
+
+  @Test
+  fun peopleUnreadable_withNoChannel_isFalse() = runTest {
+    // A volunteer who manages no team follows nobody: a failure hides no position.
+    userId = "dave"
+    val viewModel = openWithNotice(volunteerMap())
+
+    teams.failure = IllegalStateException("offline")
+    clock.advance(Duration.ofMinutes(1))
+    waitForTheGrace()
+
+    assertFalse(viewModel.peopleUnreadable.value)
+  }
+
+  @Test
+  fun peopleUnreadable_whenAChannelIsRefused_isFalse() = runTest {
+    liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
+
+    val viewModel = openWithNotice(volunteerMap())
+    waitForTheGrace()
+
+    assertFalse(viewModel.peopleUnreadable.value)
+  }
+
+  @Test
+  fun peopleUnreadable_afterLeavingTheMap_isFalse() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = volunteerMap()
+    val screen =
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+          launch { viewModel.people.collect {} }
+          viewModel.peopleUnreadable.collect {}
+        }
+    runCurrent()
+    liveLocations.fromCache.value = true
+    waitForTheGrace()
+    assertTrue(viewModel.peopleUnreadable.value)
+
+    screen.cancel()
+    advanceTimeBy(MapViewModel.STOP_TIMEOUT_MILLIS + 1)
+
+    // Coming back must not say so before the new read.
+    assertFalse(viewModel.peopleUnreadable.value)
+  }
+
   /**
    * Delegates to [repository], counting the team observations started and still running, and
    * recording the teams observed.
@@ -1797,17 +1937,19 @@ class MapViewModelTest {
     var active = 0
     val teamIds = mutableListOf<String>()
 
-    override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-        flow {
-          observations++
-          teamIds += teamId
-          active++
-          try {
-            emitAll(repository.observeTeamLocations(eventId, teamId))
-          } finally {
-            active--
-          }
-        }
+    override fun followTeamLocations(
+        eventId: String,
+        teamId: String,
+    ): Flow<Synced<List<LiveLocation>>> = flow {
+      observations++
+      teamIds += teamId
+      active++
+      try {
+        emitAll(repository.followTeamLocations(eventId, teamId))
+      } finally {
+        active--
+      }
+    }
   }
 
   /** Delegates to [repository], counting the events read. */
@@ -1850,8 +1992,11 @@ class MapViewModelTest {
       trigger?.complete(Unit)
     }
 
-    override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-        if (teamId != this.teamId) repository.observeTeamLocations(eventId, teamId)
+    override fun followTeamLocations(
+        eventId: String,
+        teamId: String,
+    ): Flow<Synced<List<LiveLocation>>> =
+        if (teamId != this.teamId) repository.followTeamLocations(eventId, teamId)
         else
             flow {
               observations++
@@ -1864,7 +2009,7 @@ class MapViewModelTest {
                     throw failure
                   }
                 }
-                emitAll(repository.observeTeamLocations(eventId, teamId))
+                emitAll(repository.followTeamLocations(eventId, teamId))
               }
             }
   }

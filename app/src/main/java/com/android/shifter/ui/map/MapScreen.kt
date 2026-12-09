@@ -56,6 +56,7 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ object MapScreenTestTags {
   const val STALE_PERSON = "MapStalePerson"
   const val PERSON_NAME = "MapPersonName"
   const val LOCATION_GATE = "MapLocationGate"
+  const val PEOPLE_UNREADABLE = "MapPeopleUnreadable"
 
   /** The dot of the person [userId]. */
   fun person(userId: String) = "MapPerson_$userId"
@@ -126,6 +128,7 @@ fun MapScreen(
   // Stops following the people's positions while the app is in the background.
   val people by viewModel.shownPeople.collectAsStateWithLifecycle()
   val roleFilters by viewModel.roleFilters.collectAsStateWithLifecycle()
+  val peopleUnreadable by viewModel.peopleUnreadable.collectAsStateWithLifecycle()
   val locationStatus by viewModel.locationStatus.collectAsStateWithLifecycle()
   MapContent(
       uiState = uiState,
@@ -136,6 +139,7 @@ fun MapScreen(
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
       people = people,
+      peopleUnreadable = peopleUnreadable,
       roleFilters = roleFilters,
       onToggleRole = viewModel::toggleRole,
       locationStatus = locationStatus,
@@ -155,6 +159,9 @@ fun MapScreen(
  *   their initials above the missions' pins. A tap on one centres the map on them and shows their
  *   name and age under it, through [onPersonClick]; zoomed in to the street, every name shows.
  * @param onPersonClick called with the id of the person whose dot was tapped.
+ * @param peopleUnreadable whether the positions of [people] cannot be read right now: an
+ *   [OfflineNotice] over the top of the map says so, under the [LocationPermissionGate] if any, as
+ *   they may be out of date, or gone from the map with nobody to say why.
  * @param roleFilters a chip per role of the people followed, over the top of the map, under the
  *   [LocationPermissionGate] when it shows; none draws no row.
  * @param onToggleRole called with the role of the chip tapped, to hide or show its people.
@@ -181,6 +188,7 @@ fun MapContent(
     myPosition: GeoPosition? = null,
     people: List<MapPerson> = emptyList(),
     onPersonClick: (String) -> Unit = {},
+    peopleUnreadable: Boolean = false,
     roleFilters: List<RoleFilter> = emptyList(),
     onToggleRole: (PersonRole) -> Unit = {},
     locationStatus: LocationStatus? = null,
@@ -233,9 +241,9 @@ fun MapContent(
       }
       FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
       val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
-      val showOverlay = showGate || roleFilters.isNotEmpty()
-      // The height of the gate and the chips, so the map's own controls, such as its compass,
-      // stay below them.
+      val showOverlay = showGate || peopleUnreadable || roleFilters.isNotEmpty()
+      // The height of the gate, the notice and the chips, so the map's own controls, such as its
+      // compass, stay below them.
       var overlayHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
@@ -348,7 +356,16 @@ fun MapContent(
                 compact = true,
             )
           }
-          // Under the gate, which asks for something; the chips only sort what the map shows.
+          if (peopleUnreadable) {
+            OfflineNotice(
+                text = stringResource(R.string.map_people_unreadable),
+                modifier =
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag(MapScreenTestTags.PEOPLE_UNREADABLE),
+            )
+          }
+          // Under the gate, which asks for something, and the notice, which says why people may be
+          // missing; the chips only sort what the map shows.
           if (roleFilters.isNotEmpty()) {
             // As wide as its chips, up to the screen's width, and at its start: the rest of the
             // strip, which its scroll would otherwise take, is left to the map's pans and taps.

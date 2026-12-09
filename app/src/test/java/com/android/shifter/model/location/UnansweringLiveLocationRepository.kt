@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
+import com.swent.shifter.model.Synced
 import java.time.Instant
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -40,4 +42,8 @@ internal class UnansweringLiveLocationRepository : LiveLocationRepository {
       teamId: String,
       userId: String,
   ): Flow<LiveLocation?> = emptyFlow()
+  override fun followTeamLocations(
+      eventId: String,
+      teamId: String,
+  ): Flow<Synced<List<LiveLocation>>> = emptyFlow()
 }

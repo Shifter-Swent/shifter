@@ -22,6 +22,7 @@ import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.overview.LISTS_OFFLINE_GRACE_MILLIS
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -46,7 +47,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -166,6 +169,21 @@ data class MapPerson(
 data class RoleFilter(val role: PersonRole, val count: Int, val shown: Boolean)
 
 /**
+ * The positions read last, with their people's roles, or null after a failure, when the last ones
+ * read stay on the map; and whether they cannot be read right now.
+ */
+private data class LocationsRead(
+    val located: List<Pair<LiveLocation, PersonRole>>?,
+    val unreadable: Boolean = false,
+)
+
+/** The [people] the map shows, and whether their positions cannot be read right now. */
+private data class PeopleRead(
+    val people: List<MapPerson> = emptyList(),
+    val unreadable: Boolean = false,
+)
+
+/**
  * Loads the event [eventId] and puts its missions on the map. Missions with no location have no
  * place on it and are left out.
  *
@@ -246,25 +264,66 @@ class MapViewModel(
    * only opens with the event, so a map opened early shows the people once it starts.
    * [READABLE_AFTER_END] after the event's end, nothing is followed any more, without waiting for a
    * refusal that may never come. Any other failure keeps the last positions, which keep ageing
-   * until they are greyed out, then left out, and is retried every [RETRY_DELAY_MILLIS]. Once the
-   * map is left, the list is cleared, so coming back never shows old positions.
+   * until they are greyed out, then left out, and is retried every [RETRY_DELAY_MILLIS]: the screen
+   * is told through [peopleUnreadable]. Once the map is left, the list is cleared, so coming back
+   * never shows old positions.
    */
-  val people: StateFlow<List<MapPerson>> =
-      peoplePins()
-          // A person selected who leaves the map, having stopped sharing or been hidden for their
-          // age, is forgotten, so their name does not come back without a tap if they share again.
-          .onEach { shown ->
-            _uiState.update { state ->
-              val selected = state.selectedPersonId
-              if (selected == null || shown.any { it.userId == selected }) state
-              else state.copy(selectedPersonId = null)
+  val people: StateFlow<List<MapPerson>>
+
+  /**
+   * Whether the positions of [people] cannot be read right now, so they may be out of date, or gone
+   * from the map once older than [HIDDEN_AFTER], with nobody to say why: offline, they come from
+   * the phone's cache, and after any other failure they are being read again. It turns true only
+   * after [OFFLINE_GRACE_MILLIS], as the cache answers for a moment on every opening, and false as
+   * soon as the positions are read again.
+   *
+   * Only a map that follows someone says so: a channel that cannot be read and the end of reading
+   * after the event are not failures, and a failed load of the event has its own [MapError]. It
+   * changes only while [people] is collected, and is false again once the map is left.
+   */
+  val peopleUnreadable: StateFlow<Boolean>
+
+  init {
+    // Read once for both, so the positions and whether they can be read always agree.
+    val read =
+        peoplePins()
+            .shareIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                replay = 1,
+            )
+    people =
+        read
+            .map { it.people }
+            // A person selected who leaves the map, having stopped sharing or been hidden for
+            // their age, is forgotten, so their name does not come back without a tap if they
+            // share again.
+            .onEach { shown ->
+              _uiState.update { state ->
+                val selected = state.selectedPersonId
+                if (selected == null || shown.any { it.userId == selected }) state
+                else state.copy(selectedPersonId = null)
+              }
             }
-          }
-          .stateIn(
-              viewModelScope,
-              SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
-              emptyList(),
-          )
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
+                emptyList(),
+            )
+    peopleUnreadable =
+        read
+            .map { it.unreadable }
+            .distinctUntilChanged()
+            .transformLatest { unreadable ->
+              if (unreadable) delay(OFFLINE_GRACE_MILLIS)
+              emit(unreadable)
+            }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
+                false,
+            )
+  }
 
   /** The roles hidden by the chips, read by [shownPeople] and [roleFilters]. */
   private val hiddenRoles = _uiState.map { it.hiddenRoles }.distinctUntilChanged()
@@ -503,45 +562,59 @@ class MapViewModel(
           }
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private fun peoplePins(): Flow<List<MapPerson>> {
-    val repository = liveLocations ?: return flowOf(emptyList())
-    val source = audience ?: return flowOf(emptyList())
-    // The audience is read again every minute, and its positions observed again only when the
-    // people or the channels changed, such as a volunteer who joined or left, or a team the user
-    // started or stopped managing: a change in the teams whose missions are shown alone does not
-    // restart the listeners.
-    val locations =
-        audienceWhileReadable(source)
-            .distinctUntilChanged { old, new ->
-              old.people == new.people && old.channels == new.channels
-            }
-            .flatMapLatest { followed -> latestLocations(repository, followed) }
-            // Offline or any other failure: no position comes meanwhile, so the last ones stay on
-            // the map and keep ageing until they are greyed out, then left out, while the read is
-            // tried again.
-            .retryWhen { cause, _ ->
-              val retry = cause is Exception
-              if (retry) delay(RETRY_DELAY_MILLIS)
-              retry
-            }
+  private fun peoplePins(): Flow<PeopleRead> {
+    val repository = liveLocations ?: return flowOf(PeopleRead())
+    val source = audience ?: return flowOf(PeopleRead())
     return flow {
+      // Whether the audience read last has a channel to read positions in, null until it is read:
+      // a failure says the positions cannot be read unless the map is known to follow nobody, so a
+      // first read that fails, as offline on a cold start, says so too.
+      var followsSomeone: Boolean? = null
+      // The audience is read again every minute, and its positions observed again only when the
+      // people or the channels changed, such as a volunteer who joined or left, or a team the user
+      // started or stopped managing: a change in the teams whose missions are shown alone does not
+      // restart the listeners.
+      val locations =
+          audienceWhileReadable(source)
+              .distinctUntilChanged { old, new ->
+                old.people == new.people && old.channels == new.channels
+              }
+              .flatMapLatest { followed ->
+                followsSomeone = followed.channels.isNotEmpty()
+                latestLocations(repository, followed)
+              }
+              // Offline or any other failure: no position comes meanwhile, so the last ones stay
+              // on the map and keep ageing until they are greyed out, then left out, while the
+              // read is tried again.
+              .retryWhen { cause, _ ->
+                val retry = cause is Exception
+                if (retry) {
+                  emit(LocationsRead(located = null, unreadable = followsSomeone != false))
+                  delay(RETRY_DELAY_MILLIS)
+                }
+                retry
+              }
       // Read once per person; a failed read is not kept, so it is tried again later.
       val names = mutableMapOf<String, String?>()
+      var located = emptyList<Pair<LiveLocation, PersonRole>>()
       emitAll(
           // Each minute, so an age grows without a new position.
-          combine(locations, clock.ticks) { latest, now -> latest to now }
-              .map { (latest, now) ->
+          combine(locations, clock.ticks) { read, now -> read to now }
+              .map { (read, now) ->
+                read.located?.let { located = it }
                 // Left out before the names, so a hidden person's name is never read.
-                val shown = latest.filter { (location, _) -> location.ageAt(now) <= HIDDEN_AFTER }
+                val shown = located.filter { (location, _) -> location.ageAt(now) <= HIDDEN_AFTER }
                 val unknown = shown.map { (location, _) -> location.userId }.filter { it !in names }
                 if (unknown.isNotEmpty() && userRepository != null) {
                   names += userRepository.displayNames(unknown)
                 }
-                shown
-                    .map { (location, role) ->
-                      location.toPerson(role, names[location.userId], now)
-                    }
-                    .sortedBy { it.userId }
+                val people =
+                    shown
+                        .map { (location, role) ->
+                          location.toPerson(role, names[location.userId], now)
+                        }
+                        .sortedBy { it.userId }
+                PeopleRead(people, read.unreadable)
               }
       )
     }
@@ -573,41 +646,50 @@ class MapViewModel(
   /**
    * The latest position of each person of [followed] who shares it, with their role, read in the
    * channels where the audience takes it: a person read in several of them is kept once, at their
-   * latest position.
+   * latest position. Unreadable while one of the channels comes from the cache.
    */
   private fun latestLocations(
       repository: LiveLocationRepository,
       followed: MapAudience,
-  ): Flow<List<Pair<LiveLocation, PersonRole>>> {
-    if (followed.channels.isEmpty()) return flowOf(emptyList())
+  ): Flow<LocationsRead> {
+    if (followed.channels.isEmpty()) return flowOf(LocationsRead(emptyList()))
     return combine(
         followed.channels.map { (teamId, readHere) ->
           if (teamId in followed.readOneByOne) readOneByOne(repository, teamId, readHere, followed)
           else readChannel(repository, teamId, readHere, followed)
         }
-    ) { lists ->
-      lists
-          .flatMap { it }
-          .groupBy { (location, _) -> location.userId }
-          .map { (_, located) -> located.maxBy { (location, _) -> location.measuredAt } }
+    ) { reads ->
+      LocationsRead(
+          reads
+              .flatMap { it.located.orEmpty() }
+              .groupBy { (location, _) -> location.userId }
+              .map { (_, located) -> located.maxBy { (location, _) -> location.measuredAt } },
+          unreadable = reads.any { it.unreadable },
+      )
     }
   }
 
-  /** The positions of [followed] read in the whole channel of [teamId], as a manager does. */
+  /**
+   * The positions of [followed] read in the whole channel of [teamId], as a manager does,
+   * unreadable while they come from the phone's cache.
+   */
   private fun readChannel(
       repository: LiveLocationRepository,
       teamId: String,
       readHere: Set<String>,
       followed: MapAudience,
-  ): Flow<List<Pair<LiveLocation, PersonRole>>> =
+  ): Flow<LocationsRead> =
       repository
-          .observeTeamLocations(eventId, teamId)
-          .map { locations ->
-            locations.mapNotNull { location ->
-              followed.people[location.userId]
-                  ?.takeIf { location.userId in readHere }
-                  ?.let { role -> location to role }
-            }
+          .followTeamLocations(eventId, teamId)
+          .map { read ->
+            LocationsRead(
+                read.value.mapNotNull { location ->
+                  followed.people[location.userId]
+                      ?.takeIf { location.userId in readHere }
+                      ?.let { role -> location to role }
+                },
+                unreadable = read.fromCache,
+            )
           }
           // A channel that cannot be read, such as one of a team the user no longer manages,
           // just has nobody to show: the other channels keep working. It is tried again after
@@ -617,7 +699,7 @@ class MapViewModel(
           .retryWhen { cause, _ ->
             val refused = cause is LiveLocationRepositoryException.PermissionDenied
             if (refused) {
-              emit(emptyList())
+              emit(LocationsRead(emptyList()))
               delay(REFUSED_TEAM_RETRY_MILLIS)
             }
             refused
@@ -628,13 +710,16 @@ class MapViewModel(
    * members must. A refusal, such as a teammate who blocked the user, is that person's position
    * being unknown: the one shown is dropped and the person is not read again until the audience
    * changes, so a block is not asked about in a loop. The others keep being followed.
+   *
+   * Never unreadable: [LiveLocationRepository.observeLocation] skips what the cache serves, so
+   * offline these people are just not shown until the connection is back.
    */
   private fun readOneByOne(
       repository: LiveLocationRepository,
       teamId: String,
       readHere: Set<String>,
       followed: MapAudience,
-  ): Flow<List<Pair<LiveLocation, PersonRole>>> {
+  ): Flow<LocationsRead> {
     val reads = readHere.mapNotNull { personId ->
       val role = followed.people[personId] ?: return@mapNotNull null
       repository
@@ -646,8 +731,8 @@ class MapViewModel(
           }
     }
     // combine() of nothing never emits, which would hold back every other channel.
-    if (reads.isEmpty()) return flowOf(emptyList())
-    return combine(reads) { lists -> lists.flatMap { it } }
+    if (reads.isEmpty()) return flowOf(LocationsRead(emptyList()))
+    return combine(reads) { lists -> LocationsRead(lists.flatMap { it }) }
   }
 
   /** How old this position is at [now]. */
@@ -702,6 +787,12 @@ class MapViewModel(
      * map starts following them then.
      */
     val READABLE_BEFORE_START: Duration = Duration.ofHours(1)
+
+    /**
+     * How long the positions must stay unreadable before [peopleUnreadable] says so, as for the
+     * other lists that say they are offline.
+     */
+    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
 
     /**
      * How long after the event's end the positions can still be read, as `firestore.rules` allow:
