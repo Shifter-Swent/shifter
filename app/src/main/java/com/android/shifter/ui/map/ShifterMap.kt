@@ -3,6 +3,7 @@ package com.swent.shifter.ui.map
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.padding
@@ -19,10 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -123,11 +126,9 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * A Google map showing [markers]. It knows nothing about missions or events: the caller maps its
  * own data to [MapMarker]s and decides what a tap does through [onMarkerClick].
  *
- * The map and its markers are drawn in the current theme, dark or light. Without [markerContent],
- * each marker is the default pin, whose title and info pop up when tapped; with it, each marker is
- * drawn by [markerContent], anchored by its bottom centre. Either way, a tap centres the camera on
- * the marker, unless [centerOnMarkerClick] is false, which also keeps the default pin's info from
- * popping up.
+ * The map and its markers are drawn in the current theme, dark or light. Each marker is the default
+ * pin, whose title and info pop up when tapped; a tap centres the camera on the marker, unless
+ * [centerOnMarkerClick] is false, which also keeps the pin's info from popping up.
  *
  * [onMapClick] receives the point tapped anywhere but on a marker, which Maps keeps for
  * [onMarkerClick]; it is how a caller lets the user pick a place, as [LocationPicker] does.
@@ -154,7 +155,6 @@ fun ShifterMap(
     cameraPositionState: CameraPositionState = rememberCameraPositionState {
       position = CameraPosition.fromLatLngZoom(DEFAULT_CENTER, DEFAULT_ZOOM)
     },
-    markerContent: (@Composable (MapMarker) -> Unit)? = null,
     onMapClick: ((GeoPosition) -> Unit)? = null,
     onMapLoaded: (() -> Unit)? = null,
     centerOnMarkerClick: Boolean = true,
@@ -203,31 +203,15 @@ fun ShifterMap(
         // Keyed so each marker keeps its own state when the list changes.
         key(marker.id) {
           val state = rememberUpdatedMarkerState(marker.position.toLatLng())
-          if (markerContent == null) {
-            Marker(
-                state = state,
-                title = marker.title,
-                snippet = marker.info,
-                onClick = {
-                  onMarkerClick(marker)
-                  !centerOnMarkerClick
-                },
-            )
-          } else {
-            // The content is drawn once into a bitmap, redrawn only when the marker or the theme
-            // changes.
-            MarkerComposable(
-                marker,
-                style,
-                state = state,
-                onClick = {
-                  onMarkerClick(marker)
-                  !centerOnMarkerClick
-                },
-            ) {
-              markerContent(marker)
-            }
-          }
+          Marker(
+              state = state,
+              title = marker.title,
+              snippet = marker.info,
+              onClick = {
+                onMarkerClick(marker)
+                !centerOnMarkerClick
+              },
+          )
         }
       }
       content()
@@ -277,12 +261,36 @@ private fun PhotoAttribution(modifier: Modifier) {
 /** The user's position on the map: a dot with a light ring. */
 @Composable
 internal fun MyPositionDot() {
+  Dot(
+      color = MaterialTheme.colorScheme.primary,
+      ring = MaterialTheme.colorScheme.onPrimary,
+      ringWidth = 3.dp,
+      size = 20.dp,
+      modifier = Modifier.testTag(ShifterMapTestTags.MY_POSITION),
+  )
+}
+
+/**
+ * A round dot of [size] filled with [color] inside a [ring] of [ringWidth], with [content] in its
+ * middle: the user's position, or a person with their initials.
+ */
+@Composable
+internal fun Dot(
+    color: Color,
+    ring: Color,
+    ringWidth: Dp,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
   Box(
       modifier =
-          Modifier.size(20.dp)
-              .testTag(ShifterMapTestTags.MY_POSITION)
-              .background(MaterialTheme.colorScheme.onPrimary, CircleShape)
-              .padding(3.dp)
-              .background(MaterialTheme.colorScheme.primary, CircleShape)
+          modifier
+              .size(size)
+              .background(ring, CircleShape)
+              .padding(ringWidth)
+              .background(color, CircleShape),
+      contentAlignment = Alignment.Center,
+      content = content,
   )
 }

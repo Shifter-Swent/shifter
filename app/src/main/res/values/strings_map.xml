@@ -34,9 +34,11 @@
     <string name="map_location_approximate_only_for_good">Approximate location only: turn on precise location in the settings.</string>
     <string name="map_location_permanently_denied">Location denied: allow it in the settings.</string>
     <string name="map_location_off">Location is off: the map cannot show you.</string>
-    <!-- A volunteer of the manager's teams on the map, with how old their position is. -->
+    <!-- A person on the map, with how old their position is: their dot shows their initials, TalkBack
+         reads their name and age. -->
     <string name="map_volunteer_unknown">Volunteer</string>
     <string name="map_volunteer_just_now">now</string>
+    <string name="map_person_description">%1$s, %2$s</string>
     <plurals name="map_volunteer_minutes_ago">
         <item quantity="one">%d min</item>
         <item quantity="other">%d min</item>
