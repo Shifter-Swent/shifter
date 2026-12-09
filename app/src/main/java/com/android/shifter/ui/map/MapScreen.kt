@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.Marker
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
@@ -267,6 +268,12 @@ fun MapContent(
           key(person.userId) {
             val isSelected = person.userId == uiState.selectedPersonId
             val position = person.position.toLatLng()
+            // A tap on the dot or the label selects them, and lets the map centre the camera on
+            // them.
+            val select = { _: Marker ->
+              onPersonClick(person.userId)
+              false
+            }
             // Redrawn when the person or their selection changes, their age included. Not with
             // the theme: the dot keeps the dark theme's colours.
             MarkerComposable(
@@ -277,11 +284,7 @@ fun MapContent(
                 // Centred on their position, as the user's own dot is.
                 anchor = Offset(0.5f, 0.5f),
                 zIndex = personZIndex(isSelected),
-                onClick = {
-                  onPersonClick(person.userId)
-                  // Lets the map centre the camera on them.
-                  false
-                },
+                onClick = select,
             ) {
               PersonDot(person, isSelected)
             }
@@ -294,10 +297,7 @@ fun MapContent(
                   state = rememberUpdatedMarkerState(position),
                   anchor = Offset(0.5f, 0f),
                   zIndex = personZIndex(isSelected) - LABEL_BELOW_DOT,
-                  onClick = {
-                    onPersonClick(person.userId)
-                    false
-                  },
+                  onClick = select,
               ) {
                 PersonLabel(person)
               }

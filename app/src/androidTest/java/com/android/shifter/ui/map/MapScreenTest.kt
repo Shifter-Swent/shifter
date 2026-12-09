@@ -844,6 +844,29 @@ class MapScreenTest {
     compose.onNodeWithTag(MapScreenTestTags.ERROR).assertDoesNotExist()
   }
 
+  // The label is drawn into a bitmap inside the native map too: this checks the map takes the
+  // selected person, the label itself is checked in PersonDotTest.
+  @Test
+  fun loaded_withAPersonSelected_showsTheMapWithoutAnyCard() {
+    setContent(
+        LOADED.copy(selectedPersonId = "alice"),
+        people =
+            listOf(
+                MapPerson(
+                    "alice",
+                    PersonRole.VOLUNTEER,
+                    "Alice",
+                    WATER.position,
+                    minutesAgo = 2,
+                    isStale = false,
+                )
+            ),
+    )
+
+    compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
   private companion object {
     val HERE = GeoPosition(46.52, 6.57)
     /** The user, far enough from the event for the camera to tell them apart. */

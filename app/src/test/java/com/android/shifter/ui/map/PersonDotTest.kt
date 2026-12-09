@@ -1,13 +1,17 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +25,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +41,9 @@ class PersonDotTest {
 
   /** The colours of the theme, read once the content is set. */
   private lateinit var theme: Map<String, Color>
+
+  /** A box around a label, so the space above its bubble can be read too. */
+  private val labelTag = "PersonLabel"
 
   /**
    * Shows the dots of [people] in the app's theme, dark if [appDark], and reads the dark theme's
@@ -207,6 +215,33 @@ class PersonDotTest {
     compose.onNodeWithText("Volunteer").assertIsDisplayed()
     // Never "now ago".
     compose.onNodeWithText("· now").assertIsDisplayed()
+  }
+
+  @Test
+  fun personLabel_pointsUpFromTheBubbleToTheDot() {
+    compose.setContent {
+      ShifterTheme(darkTheme = true) {
+        theme = mapOf("surfaceContainer" to MaterialTheme.colorScheme.surfaceContainer)
+      }
+      Box(Modifier.testTag(labelTag)) {
+        PersonLabel(person("maya", "Maya Rossi", PersonRole.VOLUNTEER, 2))
+      }
+    }
+
+    val pixels = compose.onNodeWithTag(labelTag).captureToImage().toPixelMap()
+    // The tag is on the bubble's content, inside its 6 dp padding.
+    val bubbleTop =
+        compose.onNodeWithTag(MapScreenTestTags.PERSON_NAME).getUnclippedBoundsInRoot().top - 6.dp
+    val middle = pixels.width / 2
+    with(compose.density) {
+      // The 7 dp pointer stands on the bubble, in its fill: wide at its base, narrow at its tip.
+      val nearTheBase = (bubbleTop - 2.dp).roundToPx()
+      assertEquals(theme.getValue("surfaceContainer"), pixels[middle, nearTheBase])
+      assertNotEquals(
+          theme.getValue("surfaceContainer"),
+          pixels[middle + 6.dp.roundToPx(), (bubbleTop - 5.dp).roundToPx()],
+      )
+    }
   }
 
   @Test
