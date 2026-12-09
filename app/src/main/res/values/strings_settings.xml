@@ -46,6 +46,25 @@
     <string name="blocked_people_unblock_named">Unblock %1$s</string>
     <string name="blocked_people_unblock_failed">%1$s could not be unblocked. Try again.</string>
 
+    <string name="settings_delete_account">Delete my account</string>
+    <string name="settings_delete_account_explanation">Deletes your profile and your data for good.</string>
+    <string name="delete_account_title">Delete your account?</string>
+    <string name="delete_account_deleted">This deletes, for good:
+• Your profile and your choices
+• Your applications and unfinished mission assignments
+• Your position and your notifications</string>
+    <string name="delete_account_kept">Missions you completed or checked in to, attendance and messages stay, under “Deleted user”.</string>
+    <string name="delete_account_google">You’ll confirm with your Google account.</string>
+    <string name="delete_account_confirm">Delete</string>
+    <string name="delete_account_cancel">Cancel</string>
+    <string name="delete_account_events_title">Delete your events first</string>
+    <string name="delete_account_close">Close</string>
+    <string name="delete_account_failed">Couldn’t delete your account. Nothing was deleted.</string>
+    <string name="delete_account_retry">Retry</string>
+    <plurals name="delete_account_events">
+        <item quantity="one">You organize %1$d event. It still belongs to you: open it to delete it, then come back here.</item>
+        <item quantity="other">You organize %1$d events. They still belong to you: open each one to delete it, then come back here.</item>
+    </plurals>
     <string name="finish_deletion_title">Finish deleting your account</string>
     <string name="finish_deletion_explanation">Your account is partly deleted. Shifter cannot be used until the deletion is finished. You will confirm with your Google account.</string>
     <string name="finish_deletion_retry">Your account is partly deleted. The last attempt did not finish it. Shifter cannot be used until it is done.</string>
