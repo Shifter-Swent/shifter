@@ -23,6 +23,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
@@ -464,7 +465,7 @@ class MapViewModelTest {
           UTC,
           FakeLocationProvider(),
           liveLocations = repository,
-          audience = MapAudiences.manager(teams),
+          audience = MapAudiences.staff(teams),
           userRepository = userRepository,
       )
 
@@ -692,6 +693,80 @@ class MapViewModelTest {
     viewModel.clearSelection()
     assertNull(viewModel.uiState.value.selected)
     assertNull(viewModel.uiState.value.selectedMission)
+  }
+
+  /** Creates one mission per team of the map, one in no team, and one in the parking for alice. */
+  private suspend fun missionsOfEachTeam() {
+    missions.createMission(mission("Bar", 9, 10, STAND).copy(teamId = "bar"))
+    missions.createMission(mission("Stage", 10, 11, TENT).copy(teamId = "stage"))
+    missions.createMission(mission("Parking", 11, 12, STAND).copy(teamId = "parking"))
+    missions.createMission(mission("General", 13, 14, TENT))
+    missions.createMission(
+        mission("Parking for Alice", 14, 15, STAND, assignees = listOf("alice"))
+            .copy(teamId = "parking")
+    )
+  }
+
+  /** The titles of the markers of this map, by start time. */
+  private fun MapViewModel.markerTitles() = uiState.value.markers.map { it.title }
+
+  @Test
+  fun missions_ofAVolunteer_showTheirTeamsGeneralAndAssigned() = runTest {
+    missionsOfEachTeam()
+    userId = "alice"
+
+    assertEquals(listOf("Bar", "General", "Parking for Alice"), volunteerMap().markerTitles())
+  }
+
+  @Test
+  fun missions_ofAManager_showTheTeamsTheyManage() = runTest {
+    missionsOfEachTeam()
+
+    assertEquals(listOf("Bar", "Stage", "General"), volunteerMap().markerTitles())
+  }
+
+  @Test
+  fun missions_ofAManagerAlsoInAnotherTeam_showThatTeamToo() = runTest {
+    missionsOfEachTeam()
+    teams.addMember(EVENT.id, "parking", USER)
+
+    assertEquals(
+        listOf("Bar", "Stage", "Parking", "General", "Parking for Alice"),
+        volunteerMap().markerTitles(),
+    )
+  }
+
+  @Test
+  fun missions_withoutAudience_showAll() = runTest {
+    missionsOfEachTeam()
+    userId = EVENT.organizerId
+
+    assertEquals(
+        listOf("Bar", "Stage", "Parking", "General", "Parking for Alice"),
+        viewModel().markerTitles(),
+    )
+  }
+
+  @Test
+  fun missions_withAnAudienceAndNobodySignedIn_showOnlyTheGeneralOnes() = runTest {
+    missionsOfEachTeam()
+    userId = null
+
+    assertEquals(listOf("General"), volunteerMap().markerTitles())
+  }
+
+  @Test
+  fun load_whenTheTeamsAreUnavailable_reportsOfflineAndRetryShowsTheMissions() = runTest {
+    missionsOfEachTeam()
+    teams.failure = TeamRepositoryException.Unavailable()
+    val viewModel = volunteerMap()
+    assertEquals(MapError.OFFLINE, viewModel.uiState.value.error)
+
+    teams.failure = null
+    viewModel.load()
+
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(listOf("Bar", "Stage", "General"), viewModel.markerTitles())
   }
 
   @Test
@@ -1051,6 +1126,20 @@ class MapViewModelTest {
     runCurrent()
 
     assertEquals("erin", viewModel.people.value.single().userId)
+  }
+
+  @Test
+  fun people_whenTheUserJoinsATeamTheyDoNotManage_keepTheirListeners() = runTest {
+    val counting = CountsObservations(liveLocations)
+    open(volunteerMap(counting))
+    assertEquals(2, counting.observations)
+
+    // Only the teams whose missions are shown change: the people and channels stay the same.
+    teams.addMember(EVENT.id, "parking", USER)
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertEquals(2, counting.observations)
   }
 
   @Test
