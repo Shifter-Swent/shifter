@@ -232,6 +232,19 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun locationSharing_inOrganizerMode_saysTheManagersOfTheirEventsSeeThem() {
+    // The organizer turns it on here, so this text is their consent to the staff channel (#889).
+    setScreen(SettingsUiState(mode = UserMode.ORGANIZER, locationSharing = true))
+
+    composeTestRule
+        .onNodeWithText(
+            "In the events you organize, their managers see where you are",
+            substring = true,
+        )
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun blockedPeople_isInThePrivacySectionAndOpensTheList() {
     setScreen()
 
