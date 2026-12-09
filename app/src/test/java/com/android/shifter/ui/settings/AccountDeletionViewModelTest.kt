@@ -540,6 +540,40 @@ class AccountDeletionViewModelTest {
     assertEquals(ACCOUNT, auth.currentUser())
   }
 
+  @Test
+  fun resume_whileTheSameAccountIsBeingDeleted_startsNoSecond() {
+    val phone = FakeAccountLocalData()
+    val firstRun = CompletableDeferred<Unit>()
+    coEvery { accountDeletion.delete(UID) } coAnswers { firstRun.await() }
+    val fromSettings =
+        AccountDeletionViewModel(
+            auth,
+            users,
+            accountDeletion,
+            phone,
+            Dispatchers.Unconfined,
+            AccountDeletionState.Idle,
+        )
+    fromSettings.start(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    // A recreation sends the restored session to the screen that finishes a deletion, which builds
+    // a ViewModel of its own while the first one runs on uncancellable.
+    val fromRecovery =
+        AccountDeletionViewModel(auth, users, accountDeletion, phone, Dispatchers.Unconfined)
+    resume(fromRecovery)
+
+    coVerify(exactly = 1) { accountDeletion.delete(UID) }
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), fromRecovery.state.value)
+
+    firstRun.complete(Unit)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    // The one deletion finished, and nothing marked the phone again behind it.
+    assertEquals(AccountDeletionState.Finished, fromSettings.state.value)
+    assertTrue("the deletion is no longer owed", phone.pendingDeletions().isEmpty())
+  }
+
   private fun resume(viewModel: AccountDeletionViewModel = this.viewModel) {
     viewModel.resume(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
