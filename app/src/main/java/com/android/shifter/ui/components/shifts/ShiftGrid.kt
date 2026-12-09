@@ -130,8 +130,8 @@ private val CHIP_JOINED_CORNER = 3.dp
  * the organizer who opens the slots and for the volunteer who picks the ones they can work.
  *
  * The grid is stateless: it draws [shifts] over [days] and reports the slot that was tapped, and
- * never opens, closes or picks anything itself. A caller that hands it other [shifts] or
- * [pickedShiftIds] sees the counts, the locks and the ticks follow at once.
+ * never opens or closes anything itself. A caller that hands it other [shifts] sees the counts and
+ * the locks follow at once.
  *
  * A shift is drawn in the cell of the slot it opened, found by its [Shift.id], which is the
  * [ShiftSlot.shiftId] of that day and hour. Every duration, the hours open under a day included, is
@@ -142,26 +142,23 @@ private val CHIP_JOINED_CORNER = 3.dp
  * show only the rows from the first to the last open slot of the event, and no row when none is
  * open.
  *
- * [ShiftGridMode.PICK] never tells how many volunteers chose a slot, since a candidate cannot know
- * it (#474): a candidate's screen reads the shifts' public slots and draws them with
- * [ShiftPickGrid].
+ * It is the organizer's grid: a volunteer picks with [ShiftPickGrid], drawn from the shifts' public
+ * slots, so a candidate never learns how many volunteers chose a slot (#474). [ShiftGridMode.PICK]
+ * is refused here with [IllegalArgumentException].
  *
  * @param days the days of the event, in order, as `eventDays` gives them.
  * @param shifts the open shifts of the event, with the volunteers who chose them. One whose slot is
  *   not a slot of [days] is simply not drawn.
- * @param mode what the reader does with the slots.
+ * @param mode what the organizer does with the slots, [ShiftGridMode.VIEW] or [ShiftGridMode.EDIT].
  * @param zone the zone the event's days are read in, the one `eventDays` already used.
  * @param period when the event runs, its end excluded, or null to leave every slot open to the
  *   organizer. A slot it does not run through is drawn closed and refuses a tap in
  *   [ShiftGridMode.EDIT]: the security rules refuse it too (`ShiftSlot.overlaps`, #593).
  * @param savingShiftIds the slots whose open or close is in flight: they are dimmed and ignore a
  *   further tap until the backend answers.
- * @param pickedShiftIds in [ShiftGridMode.PICK], the ids of the shifts the volunteer has picked:
- *   the caller owns them, the grid only shows them.
- * @param onSlot the slot whose cell was tapped: in [ShiftGridMode.EDIT] one to open when it is
- *   closed, to close when it is open, and one volunteers chose for the caller to say why it stays;
- *   in [ShiftGridMode.PICK] one to pick or to let go. Never called in [ShiftGridMode.VIEW], for a
- *   closed slot in [ShiftGridMode.PICK], nor for a slot outside [period] or being saved.
+ * @param onSlot the slot whose cell was tapped in [ShiftGridMode.EDIT]: one to open when it is
+ *   closed, to close when it is open, and one volunteers chose for the caller to say why it stays.
+ *   Never called in [ShiftGridMode.VIEW], nor for a slot outside [period] or being saved.
  */
 @Composable
 fun ShiftGrid(
@@ -172,17 +169,11 @@ fun ShiftGrid(
     modifier: Modifier = Modifier,
     period: ClosedRange<Instant>? = null,
     savingShiftIds: Set<String> = emptySet(),
-    pickedShiftIds: Set<String> = emptySet(),
     onSlot: (ShiftSlot) -> Unit = {},
 ) {
+  require(mode != ShiftGridMode.PICK) { "A volunteer picks with ShiftPickGrid" }
   val openSlots =
-      remember(shifts, mode) {
-        shifts.associate {
-          // A candidate picking a slot never learns who chose it (#474).
-          val volunteers = if (mode == ShiftGridMode.PICK) 0 else it.volunteerIds.size
-          it.id to OpenSlot(it.slot, volunteers)
-        }
-      }
+      remember(shifts) { shifts.associate { it.id to OpenSlot(it.slot, it.volunteerIds.size) } }
   SlotGrid(
       days,
       openSlots,
@@ -191,7 +182,7 @@ fun ShiftGrid(
       modifier,
       period,
       savingShiftIds,
-      pickedShiftIds,
+      pickedShiftIds = emptySet(),
       onSlot,
   )
 }

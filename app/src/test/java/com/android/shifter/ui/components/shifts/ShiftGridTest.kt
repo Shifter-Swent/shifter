@@ -35,6 +35,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +54,7 @@ class ShiftGridTest {
       shifts: List<Shift> = emptyList(),
       period: ClosedRange<Instant>? = null,
       saving: Set<String> = emptySet(),
-  ) = showChanging(days, { mode }, { shifts }, { emptySet() }, period, saving)
+  ) = showChanging(days, { mode }, { shifts }, period, saving)
 
   /**
    * Shows the grid reading its inputs through lambdas, so a test can change one afterwards and
@@ -63,7 +64,6 @@ class ShiftGridTest {
       days: List<LocalDate> = weekend,
       mode: () -> ShiftGridMode = { ShiftGridMode.EDIT },
       shifts: () -> List<Shift> = { emptyList() },
-      picked: () -> Set<String> = { emptySet() },
       period: ClosedRange<Instant>? = null,
       saving: Set<String> = emptySet(),
   ) {
@@ -77,7 +77,6 @@ class ShiftGridTest {
             modifier = Modifier.requiredWidth(GRID_WIDTH),
             period = period,
             savingShiftIds = saving,
-            pickedShiftIds = picked(),
             onSlot = { tapped += it },
         )
       }
@@ -256,14 +255,11 @@ class ShiftGridTest {
   }
 
   @Test
-  fun pick_ofShiftsVolunteersChose_showsNoVolunteerCount() {
-    // The grid of shifts in Pick mode hides them too: a candidate never learns who chose a slot.
-    show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10, volunteers = 3)))
-
-    cell(sat, 10).assert(hasContentDescription(OPEN, substring = true))
-    cell(sat, 10).assert(!hasContentDescription(VOLUNTEER, substring = true))
-    compose.onNodeWithText("3", useUnmergedTree = true).assertDoesNotExist()
-    mark(ShiftGridTestTags.LOCK, sat, 10).assertDoesNotExist()
+  fun shiftGrid_inPickMode_isRefused() {
+    // A volunteer picks from the public slots: the shifts would tell who chose them (#474).
+    assertThrows(IllegalArgumentException::class.java) {
+      show(ShiftGridMode.PICK, shifts = listOf(shiftOf(sat, 10, volunteers = 3)))
+    }
   }
 
   // ---------------------------------------------------------------- View
@@ -400,14 +396,23 @@ class ShiftGridTest {
   fun layout_everySlotCellIsAtLeast48dpHigh() {
     val shift = shiftOf(sat, 10, volunteers = 2)
     var mode by mutableStateOf(ShiftGridMode.EDIT)
-    showChanging(mode = { mode }, shifts = { listOf(shift) }, picked = { setOf(shift.id) })
+    showChanging(mode = { mode }, shifts = { listOf(shift) })
 
-    // A locked cell, a picked one and an empty one are the tallest and the shortest it draws.
-    ShiftGridMode.entries.forEach {
+    // A locked cell and an empty one are the tallest and the shortest it draws.
+    listOf(ShiftGridMode.EDIT, ShiftGridMode.VIEW).forEach {
       mode = it
       cell(sat, 10).assertHeightIsAtLeast(48.dp)
       cell(sun, 10).assertHeightIsAtLeast(48.dp)
     }
+  }
+
+  @Test
+  fun layout_aPickedCellIsAtLeast48dpHigh() {
+    val slot = slotOf(sat, 10, ZONE)
+    showPicking(listOf(slot)) { setOf(slot.shiftId) }
+
+    cell(sat, 10).assertHeightIsAtLeast(48.dp)
+    cell(sun, 10).assertHeightIsAtLeast(48.dp)
   }
 
   // ------------------------------------------------- The state of the parent
