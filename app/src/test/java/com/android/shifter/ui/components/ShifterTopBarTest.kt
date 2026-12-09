@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -24,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -155,6 +160,69 @@ class ShifterTopBarTest {
 
     assertEquals(1, backCalls)
     title.assertTextEquals("Lakeside")
+  }
+
+  @Test
+  fun shifterTopBar_withoutAMenu_hasNoTitleButton() {
+    setBar()
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun shifterTopBar_withAMenu_togglesItFromTheTitle() {
+    var expanded by mutableStateOf(false)
+    composeTestRule.setContent {
+      ShifterTheme {
+        ShifterTopBar(
+            title = "Lakeside",
+            onBack = {},
+            menu =
+                TitleMenu(
+                    expanded = expanded,
+                    label = if (expanded) "Close" else "Open",
+                    onToggle = { expanded = !expanded },
+                ),
+        )
+      }
+    }
+    val pill = composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON)
+
+    pill.assertHasClickAction().assertContentDescriptionEquals("Open")
+    pill.performClick()
+
+    assertTrue(expanded)
+    pill.assertContentDescriptionEquals("Close")
+    // The title stays a heading of its own, centered on the bar.
+    title.assertTextEquals("Lakeside").assert(isHeading())
+    pill.performClick()
+    assertFalse(expanded)
+  }
+
+  // Without native graphics, Robolectric measures no text, so the title would never be long.
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Test
+  fun shifterTopBar_withAMenuAndALongTitle_keepsTheChevronInThePill() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        ShifterTopBar(
+            title = LONG_TITLE,
+            onBack = {},
+            modifier = Modifier.testTag(BAR),
+            menu = TitleMenu(expanded = false, label = "Open", onToggle = {}),
+        )
+      }
+    }
+
+    val bar = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot()
+    val pill =
+        composeTestRule
+            .onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON)
+            .getUnclippedBoundsInRoot()
+    // The title gives way to the chevron rather than pushing it out of the pill.
+    assertTrue(title.getUnclippedBoundsInRoot().right < pill.right)
+    assertTrue(pill.right <= bar.right - 64.dp)
+    composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(BAR_HEIGHT)
   }
 
   @Test

@@ -2,14 +2,21 @@
 package com.swent.shifter.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
@@ -24,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +44,8 @@ import com.swent.shifter.ui.navigation.NavigationTestTags
 
 // The surface of the ShifterNavigationBar, so the two bars read as one set.
 private val BubbleBorder = 0.5.dp
+// The edge of a bubble whose menu is open, in the primary color.
+private val OpenBubbleBorder = 1.dp
 private val BubbleElevation = 6.dp
 private val BubbleHeight = 48.dp
 
@@ -52,12 +63,20 @@ private val SideRoom = BubbleHeight + 8.dp
 class BackTarget(val icon: ImageVector, val label: String)
 
 /**
+ * A title pill that opens a menu, such as the list of the user's events: it shows a chevron, up
+ * while the menu is [expanded], and calls [onToggle] when tapped, read out as [label], such as
+ * "Switch event" or, while the menu is open, "Close the events".
+ */
+class TitleMenu(val expanded: Boolean, val label: String, val onToggle: () -> Unit)
+
+/**
  * The header of every screen with a way back, as floating bubbles like the navigation bar: a round
  * one around the back button calling [onBack] on the left, a pill holding the [title], centered on
  * the screen and ellipsized when too long, and the [LocationSharingIndicator] on the right. With a
- * [back] target, the back bubble shows its icon and label instead of the chevron. The bar has no
- * background: a screen keeps its content below it, or draws it over its own layers and keeps their
- * room with a [ShifterTopBarSpace].
+ * [back] target, the back bubble shows its icon and label instead of the chevron. With a [menu],
+ * the pill shows a chevron and opens it when tapped. The bar has no background: a screen keeps its
+ * content below it, or draws it over its own layers and keeps their room with a
+ * [ShifterTopBarSpace].
  */
 @Composable
 fun ShifterTopBar(
@@ -65,27 +84,67 @@ fun ShifterTopBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     back: BackTarget? = null,
+    menu: TitleMenu? = null,
 ) {
   Box(modifier = modifier.fillMaxWidth().barPadding().height(BubbleHeight)) {
     BackBubble(onBack = onBack, back = back, modifier = Modifier.align(Alignment.CenterStart))
-    Bubble(
+    TitlePill(
+        title = title,
+        menu = menu,
         modifier =
-            Modifier.align(Alignment.Center).padding(horizontal = SideRoom).height(BubbleHeight)
-    ) {
-      Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 24.dp)) {
+            Modifier.align(Alignment.Center).padding(horizontal = SideRoom).height(BubbleHeight),
+    )
+    Box(modifier = Modifier.align(Alignment.CenterEnd).size(BubbleHeight)) {
+      LocationSharingIndicator()
+    }
+  }
+}
+
+/**
+ * The pill of the [title], tappable with a chevron when it opens a [menu]. The tap is caught by a
+ * layer under the title, so the title stays a heading of its own rather than the button's text.
+ */
+@Composable
+private fun TitlePill(title: String, menu: TitleMenu?, modifier: Modifier) {
+  val colors = MaterialTheme.colorScheme
+  Bubble(modifier = modifier, border = if (menu?.expanded == true) colors.primary else null) {
+    Box(contentAlignment = Alignment.Center) {
+      if (menu != null) {
+        Box(
+            Modifier.matchParentSize()
+                .testTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON)
+                .semantics { contentDescription = menu.label }
+                .clickable(role = Role.Button, onClick = menu.onToggle)
+        )
+      }
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.Center,
+          // The chevron takes most of the padding on its side, so the title stays near the center.
+          modifier = Modifier.padding(start = 24.dp, end = if (menu == null) 24.dp else 12.dp),
+      ) {
         Text(
             text = title,
-            modifier = Modifier.semantics { heading() }.testTag(NavigationTestTags.TOP_BAR_TITLE),
+            modifier =
+                Modifier.weight(1f, fill = false)
+                    .semantics { heading() }
+                    .testTag(NavigationTestTags.TOP_BAR_TITLE),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (menu != null) {
+          Spacer(Modifier.width(4.dp))
+          Icon(
+              if (menu.expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+              // The layer under the title says what the pill does; the chevron only shows it.
+              contentDescription = null,
+              tint = if (menu.expanded) colors.primary else colors.onSurfaceVariant,
+          )
+        }
       }
-    }
-    Box(modifier = Modifier.align(Alignment.CenterEnd).size(BubbleHeight)) {
-      LocationSharingIndicator()
     }
   }
 }
@@ -130,16 +189,21 @@ private fun onBubbleColors(): IconButtonColors =
 private fun Modifier.barPadding(): Modifier =
     statusBarsPadding().padding(horizontal = BarSide, vertical = BarVertical)
 
-/** A floating bubble of the bars: the surface, border and shadow of the navigation bar. */
+/**
+ * A floating bubble of the bars: the surface, border and shadow of the navigation bar, edged in
+ * [border] instead of the outline when given.
+ */
 @Composable
-private fun Bubble(modifier: Modifier, content: @Composable () -> Unit) {
+private fun Bubble(modifier: Modifier, border: Color? = null, content: @Composable () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Surface(
       modifier = modifier,
       shape = CircleShape,
       color = colors.surfaceContainer,
       contentColor = colors.onSurface,
-      border = BorderStroke(BubbleBorder, colors.outline),
+      border =
+          border?.let { BorderStroke(OpenBubbleBorder, it) }
+              ?: BorderStroke(BubbleBorder, colors.outline),
       shadowElevation = BubbleElevation,
       content = content,
   )
