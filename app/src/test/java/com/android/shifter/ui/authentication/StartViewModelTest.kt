@@ -17,6 +17,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -83,6 +84,23 @@ class StartViewModelTest {
   }
 
   @Test
+  fun deletion_whenTheCachedReadHangs_isStillDecidedByTheServer() {
+    val users = FakeUserRepository(listOf(user(UserMode.ORGANIZER)))
+    runBlocking { users.deleteAccountData(UID) }
+    // The phone holds nothing and never answers, which is what CACHE_TIMEOUT_MILLIS is for.
+    val hanging =
+        object : UserRepository by users {
+          override suspend fun hasCachedDeletionTombstone(uid: String): Boolean =
+              awaitCancellation()
+        }
+
+    val viewModel = StartViewModel(session, hanging, FakeAccountLocalData(), Dispatchers.Unconfined)
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+
+    assertEquals(StartState.Deleting, viewModel.state.value)
+  }
+
+  @Test
   fun deletion_withATombstone_isNotOverriddenByTheProfileStillInTheCache() {
     // The private profile is gone on the server but still answered from the cache, as Firestore
     // does offline: the tombstone is what decides, so the account never enters the app.
@@ -91,6 +109,21 @@ class StartViewModelTest {
     users.users[UID] = user(UserMode.ORGANIZER)
 
     assertEquals(StartState.Deleting, stateRead(users))
+  }
+
+  @Test
+  fun deletion_whenTheMarksAreCancelledMidRead_neverLetsTheAccountIn() {
+    val cancelled =
+        object : AccountLocalData by FakeAccountLocalData() {
+          override fun pendingDeletions(): Set<String> =
+              throw CancellationException("the screen left")
+        }
+
+    // Swallowed into "this phone owes nothing", a cancellation would read as a free account.
+    assertEquals(
+        StartState.Reading,
+        stateRead(FakeUserRepository(listOf(user(UserMode.ORGANIZER))), localData = cancelled),
+    )
   }
 
   @Test
