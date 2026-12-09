@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -121,7 +123,10 @@ class CreateTeamContentTest {
     assertEquals("Serve the drinks.", read().description)
   }
 
-  /** Over the catalogue itself, so that offering one more icon does not break this. */
+  /**
+   * Over the catalogue itself, so that offering one more icon does not break this. The menu scrolls
+   * once the icons outgrow the screen, as in landscape: each one is scrolled to first.
+   */
   @Test
   fun iconSelector_displaysAllAvailableIcons() {
     setCard(CreateTeamUiState())
@@ -130,6 +135,7 @@ class CreateTeamContentTest {
 
     TeamIcon.entries.forEach { icon ->
       node(CreateTeamFormTestTags.iconOption(icon))
+          .performScrollTo()
           .assertIsDisplayed()
           .assertTextEquals(context.getString(icon.label))
     }
