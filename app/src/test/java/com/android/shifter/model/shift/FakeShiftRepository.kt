@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.update
  *
  * Setting [failure] makes every call throw it, and every flow of [observeShifts] end with it, to
  * exercise error handling. Setting [offline] makes [closeSlot] answer its close as kept on the
- * phone, like Firestore offline.
+ * phone, and [openSlot] fail with [ShiftRepositoryException.Unavailable], like the real repository,
+ * whose open needs the server.
  *
  * It does not record the shifts volunteers choose: applying with the fake
  * `MembershipRequestRepository` leaves [Shift.volunteerIds] alone, as that link is the backend's
@@ -38,7 +39,10 @@ class FakeShiftRepository(
 
   var failure: Exception? = null
 
-  /** Whether [closeSlot] answers [Saved.pending], the close unconfirmed by the backend. */
+  /**
+   * Whether the backend is out of reach: [closeSlot] answers [Saved.pending], the close
+   * unconfirmed, and [openSlot] is refused.
+   */
   var offline: Boolean = false
 
   /**
@@ -70,6 +74,7 @@ class FakeShiftRepository(
 
   override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
     failure?.let { throw it }
+    if (offline) throw ShiftRepositoryException.Unavailable()
     val existing = shifts.firstOrNull { it.eventId == eventId && it.id == slot.shiftId }
     if (existing != null) return existing
     val opened =

@@ -272,6 +272,22 @@ class ShiftsViewModelTest {
   }
 
   @Test
+  fun toggleSlot_openingOffline_keepsTheSlotClosedAndSaysOffline() = runTest {
+    start()
+    edit()
+    shifts.offline = true
+
+    viewModel.toggleSlot(sat, 10)
+    advanceUntilIdle()
+
+    // Unlike a close, an open needs the server: nothing is kept on the phone to sync later.
+    assertEquals(emptyList<Shift>(), state.shifts)
+    assertEquals(ShiftsError.OFFLINE, state.error)
+    assertFalse(state.closedOffline)
+    assertTrue(state.savingShiftIds.isEmpty())
+  }
+
+  @Test
   fun messageShown_dropsTheOfflineClose() = runTest {
     start(seeded = listOf(shift(sat, 10)))
     edit()
