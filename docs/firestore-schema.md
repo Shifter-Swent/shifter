@@ -766,7 +766,7 @@ so a rule narrowing `get` to the event's members would only look stricter. This 
 photo its organizer chose to show, and the reason deleting an event or an account must delete the
 object itself (#923).
 
-The "Deploy Firestore" workflow does not deploy `storage.rules`: until it does, they reach
+The "Deploy Firestore" workflow does not deploy `storage.rules` (#1008): until it does, they reach
 production with `firebase deploy --only storage`, which has to be run before the app uploads its
 first cover (#921). Production otherwise keeps the bucket's default rules.
 
@@ -957,5 +957,10 @@ first cover (#921). Production otherwise keeps the bucket's default rules.
   client-side work; both are #882's, which has to draw a refused teammate as one whose position is
   unknown rather than as an error. And a block hides nothing from the team's manager or the event's
   organizer, nor a manager's own position from anyone (#888, #889).
+- **A cover can be left without its event.** The upload succeeds, then reading its download URL
+  fails, for example when the connection drops, or the organizer uploads a cover and then gives up
+  creating the event. No event names that cover, so deleting an event does not find it, and the
+  rules cannot limit how many `.jpg` files a user keeps under `eventCovers/{userId}/`. The cleanup
+  of #923 lists the organizer's whole folder rather than only the covers events name.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.
