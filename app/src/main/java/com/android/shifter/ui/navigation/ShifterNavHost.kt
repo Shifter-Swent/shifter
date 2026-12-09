@@ -1220,7 +1220,7 @@ private suspend fun leaveARestoredSessionBeingDeleted(
     repositories: RepositoryProvider,
 ) {
   val uid = auth.currentUser()?.uid
-  if (uid == null || nav.isInApp(Starting)) return
+  if (uid == null || nav.isInApp(Starting) || nav.isInApp(FinishingDeletion)) return
   val localData = repositories.accountLocalData
   val deleting = deletionStarted(uid, repositories.userRepository, localData, Dispatchers.IO)
   // The session is read again: it may have ended while the gate was read, and the account signed
