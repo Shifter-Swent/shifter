@@ -574,6 +574,51 @@ class AccountDeletionViewModelTest {
     assertTrue("the deletion is no longer owed", phone.pendingDeletions().isEmpty())
   }
 
+  @Test
+  fun resume_whileTheSameAccountIsBeingDeleted_keepsWhatThePhoneOwes() {
+    val phone = FakeAccountLocalData()
+    val firstRun = CompletableDeferred<Unit>()
+    coEvery { accountDeletion.delete(UID) } coAnswers { firstRun.await() }
+    start(phone = phone)
+
+    // No tombstone on the server yet, as between the mark and the commit that writes one.
+    val whole = FakeUserRepository(listOf(PROFILE))
+    resume(AccountDeletionViewModel(auth, whole, accountDeletion, phone, Dispatchers.Unconfined))
+
+    // A tombstone still on its way is not an absence: the mark the deletion needs stays.
+    assertEquals(setOf(UID), phone.pendingDeletions())
+    firstRun.complete(Unit)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+  }
+
+  @Test
+  fun resume_whenTheSessionEndedMidWay_marksThePhoneNoMore() {
+    // Another deletion of the same account ends, and signs out, as the server is read here.
+    val endsTheSession =
+        object : UserRepository by users {
+          override suspend fun hasDeletionTombstone(uid: String): Boolean {
+            auth.endSession()
+            return true
+          }
+        }
+    coEvery { accountDeletion.delete(any()) } returns Unit
+
+    // A deletion that needs no new proof: nothing else reads the account before the mark.
+    resume(
+        AccountDeletionViewModel(
+            auth,
+            endsTheSession,
+            accountDeletion,
+            localData,
+            Dispatchers.Unconfined,
+            AccountDeletionState.MustFinish(needsCredential = false),
+        )
+    )
+
+    coVerify(exactly = 0) { accountDeletion.delete(any()) }
+    assertEquals(setOf(UID), localData.pendingDeletions())
+  }
+
   private fun resume(viewModel: AccountDeletionViewModel = this.viewModel) {
     viewModel.resume(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
