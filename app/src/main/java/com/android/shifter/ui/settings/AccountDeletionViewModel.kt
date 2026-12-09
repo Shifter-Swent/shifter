@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -138,6 +139,41 @@ class AccountDeletionViewModel(
     }
   }
 
+  /**
+   * Starts the deletion the user has just confirmed, and answers whether it began: a caller that
+   * gets `false` has nothing to follow. The Google account is proved first, so nothing is written
+   * until it is: a picker left alone, or a proof refused, keeps the account whole.
+   */
+  fun start(context: Context, credentialManager: CredentialManager): Boolean {
+    if (_state.value is AccountDeletionState.Running) return false
+    val uid = auth.currentUser()?.uid ?: return false
+    _state.value = AccountDeletionState.Running
+    // Undispatched, so the picker opens without waiting for a turn on the main thread.
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      // Outside the uncancellable block: a picker the user walks away from must stay cancellable.
+      val proof = credential(context, credentialManager)
+      val credential = proof.getOrNull()
+      if (credential == null) {
+        // Nothing was asked of the server either way. Only the user closing the picker leaves the
+        // account exactly where it was; anything else is a failure to tell them about.
+        _state.value =
+            if (proof.exceptionOrNull() is GetCredentialCancellationException)
+                AccountDeletionState.Idle
+            else AccountDeletionState.Failed
+        return@launch
+      }
+      // Uncancellable: leaving Settings must not stop a deletion under way. Off the main thread,
+      // since the phone's files are written as it goes.
+      withContext(NonCancellable + fileDispatcher) {
+        _state.value =
+            orNull("The deletion could not be started") {
+              delete(uid, credential, AccountDeletionState.Failed)
+            } ?: AccountDeletionState.MustFinish(needsCredential = false)
+      }
+    }
+    return true
+  }
+
   /** Closes the session without deleting anything more. */
   fun signOut() {
     auth.signOut().onFailure { Log.w(TAG, "Could not sign out of the deleted account", it) }
@@ -162,6 +198,11 @@ class AccountDeletionViewModel(
         Result.failure(e)
       }
 
+  /**
+   * Deletes everything of [uid], the data on the server first. [before] is where the account stands
+   * when nothing is written: the events it still owns, or [AccountDeletionState.Failed] for a
+   * deletion that never started, which a refused proof then leaves whole.
+   */
   private suspend fun delete(
       uid: String,
       credential: Credential?,
@@ -172,15 +213,20 @@ class AccountDeletionViewModel(
           withTimeoutOrNull(AUTH_TIMEOUT_MILLIS) { auth.reauthenticateWithGoogle(credential) }
               ?.getOrNull()
       // Nothing is written either way, so the deletion stands where it did, still to be proved.
-      if (proved?.uid != uid) return AccountDeletionState.MustFinish(needsCredential = true)
+      if (proved?.uid != uid) {
+        return kept(before, AccountDeletionState.MustFinish(needsCredential = true))
+      }
     }
     try {
       if (!localData.startDeletion(uid)) {
         Log.w(TAG, "The deletion was not marked on the phone, so none was started")
         // The server confirmed the deletion a moment ago, so no failure before it still stands;
         // the events an organizer still owns do.
-        return (before as? AccountDeletionState.OwnsEvents)
-            ?: AccountDeletionState.MustFinish(needsCredential = false)
+        return kept(
+            before,
+            (before as? AccountDeletionState.OwnsEvents)
+                ?: AccountDeletionState.MustFinish(needsCredential = false),
+        )
       }
       withTimeoutOrNull(DELETE_TIMEOUT_MILLIS) { accountDeletion.delete(uid) }
           // The wait stopped; the writes did not, so the deletion may have gone through.
@@ -196,6 +242,13 @@ class AccountDeletionViewModel(
     }
     return deleteTheAuthAccount(uid)
   }
+
+  /**
+   * [otherwise], unless [before] already says the account was whole: a deletion that never started
+   * leaves it whole, while one that did is still to be finished.
+   */
+  private fun kept(before: AccountDeletionState, otherwise: AccountDeletionState) =
+      if (before is AccountDeletionState.Failed) before else otherwise
 
   /**
    * Only an absence the server confirms proves nothing was written: a read that fails or times out
