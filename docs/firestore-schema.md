@@ -961,6 +961,8 @@ emulator in `firebase.json` are left from #920 until they are removed.
   only by the id of its event: the rules allow no `list`, so finding such covers needs a
   collection-group query on `cover` by `organizerId`, with its rule and index, which the cleanup of
   #923 has to add. The rules cannot limit how many covers a user uploads under event ids never
-  created.
+  created, and since the free tier stores 1 GiB for the whole database, about 1,500 such covers of
+  700 KB would fill it, after which every write of the app fails, not just covers: the cleanup of
+  #923 also protects that quota.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.

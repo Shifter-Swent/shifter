@@ -23,7 +23,13 @@ interface EventCoverRepository {
    */
   suspend fun upload(eventId: String, image: ByteArray)
 
-  /** The JPEG of the cover of the event [eventId], or null when it has none. */
+  /**
+   * The JPEG of the cover of the event [eventId], or null when it has none.
+   *
+   * Online it reads the server, so each call downloads the whole JPEG: a caller showing covers in a
+   * list should keep them (e.g. in memory by event id) rather than call it on every display, to
+   * stay within the free tier's outbound transfer.
+   */
   suspend fun getCover(eventId: String): ByteArray?
 
   /**
