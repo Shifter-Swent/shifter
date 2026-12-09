@@ -1215,8 +1215,8 @@ service cloud.firestore {
         // Who chose a shift is the event's organization (#474): its organizer and participants
         // read it, and a volunteer the shifts they are in, so they can query their own with
         // array-contains and leave them. A candidate picks from the public slots instead.
-        allow read: if isOrganizer(eventId) || isParticipant(eventId)
-          || (signedIn() && request.auth.uid in resource.data.volunteerIds);
+        allow read: if canReadEventContent(eventId)
+          || (signedIn() && request.auth.uid in resource.data.get('volunteerIds', []));
         // The slot itself is never edited, only opened and closed.
         // While the event is being deleted (#799), no slot opens and no volunteer joins or leaves
         // one: only the organizer takes volunteers out and closes the slots, with the event.
