@@ -85,6 +85,7 @@ import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
+import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
@@ -109,6 +110,7 @@ import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -2185,8 +2187,14 @@ class ShifterNavHostTest {
     field(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
     field(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performClick()
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
-    field(CreateEventScreenTestTags.START_FIELD).performTextInput("21/07/2099 14:00")
-    field(CreateEventScreenTestTags.END_FIELD).performTextInput("26/07/2099 23:30")
+    composeTestRule.pickEventDateTime(
+        CreateEventScreenTestTags.START_FIELD,
+        LocalDateTime.of(2099, 7, 21, 14, 0),
+    )
+    composeTestRule.pickEventDateTime(
+        CreateEventScreenTestTags.END_FIELD,
+        LocalDateTime.of(2099, 7, 26, 23, 30),
+    )
     field(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     waitForNode(TeamSetupScreenTestTags.PROCEED_BUTTON)
