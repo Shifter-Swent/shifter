@@ -770,6 +770,55 @@ class MapViewModelTest {
   }
 
   @Test
+  fun selectPerson_showsTheirNameInPlaceOfTheMissionCard() = runTest {
+    missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val viewModel = viewModel()
+    viewModel.selectMarker(viewModel.uiState.value.markers.single())
+
+    viewModel.selectPerson("alice")
+
+    assertEquals("alice", viewModel.uiState.value.selectedPersonId)
+    assertNull("one selection at a time", viewModel.uiState.value.selectedMission)
+  }
+
+  @Test
+  fun selectMarker_afterAPerson_hidesTheirName() = runTest {
+    missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val viewModel = viewModel()
+    val marker = viewModel.uiState.value.markers.single()
+    viewModel.selectPerson("alice")
+
+    viewModel.selectMarker(marker)
+
+    assertNull(viewModel.uiState.value.selectedPersonId)
+    assertEquals(marker, viewModel.uiState.value.selected)
+  }
+
+  @Test
+  fun openMission_afterAPerson_hidesTheirName() = runTest {
+    missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    val viewModel = viewModel()
+    val marker = viewModel.uiState.value.markers.single()
+    viewModel.selectPerson("alice")
+
+    viewModel.openMission(marker.id)
+
+    assertNull(viewModel.uiState.value.selectedPersonId)
+    assertEquals(marker, viewModel.uiState.value.selected)
+  }
+
+  @Test
+  fun clearSelection_afterAPerson_hidesTheirName() = runTest {
+    val viewModel = viewModel()
+    viewModel.selectPerson("alice")
+
+    // A tap on the map away from the markers.
+    viewModel.clearSelection()
+
+    assertNull(viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
   fun people_showsTheSharedPositionsOfTheManagedTeamsOnly() = runTest {
     share("alice", "bar", TENT.position)
     share("carol", "stage", STAND.position)

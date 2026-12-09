@@ -104,6 +104,8 @@ data class MissionPin(
  * @property center where the camera opens: the venue when it has coordinates, else the first
  *   mission. Null keeps the map's default position.
  * @property selected the marker of the mission tapped last, shown in a card over the map.
+ * @property selectedPersonId the person whose dot was tapped last, their name and age shown under
+ *   it. A person and a mission are never selected at once.
  * @property focus where the camera moves once, for a mission opened from elsewhere with
  *   [MapViewModel.openMission]; a tap on a marker already centres it. Cleared by
  *   [MapViewModel.focusShown].
@@ -119,6 +121,7 @@ data class MapUiState(
     val center: GeoPosition? = null,
     val markers: List<MapMarker> = emptyList(),
     val selected: MapMarker? = null,
+    val selectedPersonId: String? = null,
     val focus: GeoPosition? = null,
     val missions: List<MissionPin> = emptyList(),
     val now: Instant = Instant.EPOCH,
@@ -360,8 +363,15 @@ class MapViewModel(
         .sortedBy { it.phase }
   }
 
-  /** Shows the card of the mission behind [marker]. */
-  fun selectMarker(marker: MapMarker) = _uiState.update { it.copy(selected = marker) }
+  /** Shows the card of the mission behind [marker], in place of a selected person's name. */
+  fun selectMarker(marker: MapMarker) = _uiState.update {
+    it.copy(selected = marker, selectedPersonId = null)
+  }
+
+  /** Shows the name and age of the person [userId] under their dot, closing a mission's card. */
+  fun selectPerson(userId: String) = _uiState.update {
+    it.copy(selected = null, selectedPersonId = userId)
+  }
 
   /**
    * Shows the card of the mission [missionId] and moves the camera to it, as if its marker were
@@ -377,7 +387,9 @@ class MapViewModel(
       // A load still running would otherwise end with another selection: it opens this one again.
       missionToOpen = missionId.takeIf { _uiState.value.isLoading }
       // The markers shown are still valid: the card shows over a previous error.
-      _uiState.update { it.copy(selected = marker, focus = marker.position, error = null) }
+      _uiState.update {
+        it.copy(selected = marker, selectedPersonId = null, focus = marker.position, error = null)
+      }
       return
     }
     missionToOpen = missionId
@@ -398,8 +410,8 @@ class MapViewModel(
     locationProvider.refreshStatus()
   }
 
-  /** Closes the card of the selected mission. */
-  fun clearSelection() = _uiState.update { it.copy(selected = null) }
+  /** Closes the card of the selected mission, or the name of the selected person. */
+  fun clearSelection() = _uiState.update { it.copy(selected = null, selectedPersonId = null) }
 
   /**
    * The provider's positions, null once access is lost or while the GPS fails: the map still works.
