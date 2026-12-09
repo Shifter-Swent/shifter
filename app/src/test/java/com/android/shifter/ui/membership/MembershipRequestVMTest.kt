@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -11,6 +12,9 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
@@ -46,6 +50,8 @@ class MembershipRequestVMTest {
   private val userRepository = mockk<UserRepository>()
   /** An event that cannot be found, so it is taken as running. */
   private val eventRepository = mockk<EventRepository>()
+  /** The teams of the event: none unless a test sets them, so the requests have no team name. */
+  private val teamRepository = mockk<TeamRepository>()
   private val requests = listOf(request("alice"), request("bob"))
 
   /**
@@ -53,6 +59,9 @@ class MembershipRequestVMTest {
    * stays until it sets a list again, as a backend that is still down.
    */
   private val listener = MutableStateFlow(Result.success(requests))
+
+  /** What the listener of the event's teams emits, as [listener] does for the requests. */
+  private val teamsListener = MutableStateFlow(Result.success(emptyList<Team>()))
 
   @Before
   fun setUp() {
@@ -65,6 +74,8 @@ class MembershipRequestVMTest {
     every { repository.observeMembershipRequestsByEId("event") } returns
         listener.map { it.getOrThrow() }
     coEvery { eventRepository.getEvent("event") } returns null
+    every { teamRepository.observeTeamsByEvent("event") } returns
+        teamsListener.map { Synced(it.getOrThrow()) }
     coEvery { repository.accept("event", any()) } returns Unit
     coEvery { repository.reject("event", any()) } returns Unit
   }
@@ -439,7 +450,7 @@ class MembershipRequestVMTest {
             )
           }
         }
-    return MembershipRequestVM("event", repository, userRepository, events) { now }
+    return MembershipRequestVM("event", repository, userRepository, events, teamRepository) { now }
   }
 
   @Test
@@ -476,7 +487,8 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val events = mockk<EventRepository>()
         coEvery { events.getEvent("event") } throws IllegalStateException("offline")
-        val vm = MembershipRequestVM("event", repository, userRepository, events) { now }
+        val vm =
+            MembershipRequestVM("event", repository, userRepository, events, teamRepository) { now }
         advanceUntilIdle()
 
         assertFalse(vm.uiState.value.hasEnded)
@@ -538,24 +550,215 @@ class MembershipRequestVMTest {
         assertTrue(vm.uiState.value.requests.all { it.shifts.isEmpty() && it.shiftCount == 0 })
       }
 
+  // ── Teams, filter and counts (#822) ──
+
+  @Test
+  fun load_namesTheTeamOfEachRequest() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Bar", "Welcome desk"), vm.uiState.value.requests.map { it.teamName })
+        assertEquals(
+            listOf(RequestTeam("bar", "Bar"), RequestTeam("desk", "Welcome desk")),
+            vm.uiState.value.teams,
+        )
+      }
+
+  @Test
+  fun teams_createdOrRenamedAfterTheLoad_nameTheirRequests() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(listOf("Bar", null), vm.uiState.value.requests.map { it.teamName })
+
+        teamsListener.value = Result.success(listOf(BAR.copy(name = "Drinks"), DESK))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("Drinks", "Welcome desk"),
+            vm.uiState.value.requests.map { it.teamName },
+        )
+        assertEquals(
+            listOf(RequestTeam("bar", "Drinks"), RequestTeam("desk", "Welcome desk")),
+            vm.uiState.value.teams,
+        )
+        verify(exactly = 1) { teamRepository.observeTeamsByEvent("event") }
+      }
+
+  @Test
+  fun teams_failingOnce_areFollowedAgainWithTheNewValue() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.failure(TeamRepositoryException.Unavailable())
+        val vm = vm()
+        runCurrent()
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.teams.isEmpty())
+        assertNull(vm.uiState.value.errorMsg)
+
+        teamsListener.value = Result.success(listOf(BAR))
+        advanceTimeBy(MembershipRequestVM.RETRY_DELAY_MILLIS + 1)
+
+        assertEquals(listOf(RequestTeam("bar", "Bar")), vm.uiState.value.teams)
+        assertEquals(listOf("Bar", "Bar"), vm.uiState.value.requests.map { it.teamName })
+      }
+
+  @Test
+  fun teams_failingAfterTheLoad_keepTheTeamsShown() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val vm = vm()
+        advanceUntilIdle()
+
+        teamsListener.value = Result.failure(TeamRepositoryException.Unavailable())
+        runCurrent()
+
+        assertEquals(listOf(RequestTeam("bar", "Bar")), vm.uiState.value.teams)
+        assertEquals(listOf("Bar", "Bar"), vm.uiState.value.requests.map { it.teamName })
+        teamsListener.value = Result.success(listOf(BAR))
+      }
+
+  @Test
+  fun teams_withAccessDenied_leaveTheRequestsWithoutTheirTeam() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.failure(TeamRepositoryException.PermissionDenied())
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(items(requests), vm.uiState.value.requests)
+        assertTrue(vm.uiState.value.teams.isEmpty())
+        assertNull(vm.uiState.value.errorMsg)
+        verify(exactly = 1) { teamRepository.observeTeamsByEvent("event") }
+      }
+
+  @Test
+  fun load_withATeamGone_leavesOutItsName() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(DESK))
+        val vm = vm()
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, null), vm.uiState.value.requests.map { it.teamName })
+      }
+
+  @Test
+  fun selectTeam_showsOnlyItsRequestsInBothSections() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        listener.value =
+            Result.success(
+                listOf(
+                    request("alice"),
+                    request("bob", teamId = "desk"),
+                    request("carol", status = MembershipRequestStatus.ACCEPTED),
+                    request("dan", teamId = "desk", status = MembershipRequestStatus.REJECTED),
+                )
+            )
+        val vm = vm()
+        advanceUntilIdle()
+
+        vm.selectTeam("desk")
+
+        val state = vm.uiState.value
+        assertEquals("desk", state.selectedTeamId)
+        assertEquals(listOf("bob"), state.toReview.map { it.request.userId })
+        assertEquals(listOf("dan"), state.decided.map { it.request.userId })
+        vm.selectTeam(null)
+        assertEquals(listOf("alice", "bob"), vm.uiState.value.toReview.map { it.request.userId })
+        assertEquals(listOf("carol", "dan"), vm.uiState.value.decided.map { it.request.userId })
+      }
+
+  @Test
+  fun reviewCount_countsThePendingRequestsOfEveryTeam() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        listener.value =
+            Result.success(
+                listOf(
+                    request("alice"),
+                    request("bob", teamId = "desk"),
+                    request("carol", status = MembershipRequestStatus.ACCEPTED),
+                )
+            )
+        val vm = vm()
+        advanceUntilIdle()
+
+        vm.selectTeam("bar")
+
+        assertEquals(2, vm.uiState.value.reviewCount)
+      }
+
+  @Test
+  fun teams_whenThePickedTeamIsGone_showEveryTeamAgain() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam("desk")
+
+        teamsListener.value = Result.success(listOf(BAR))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.selectedTeamId)
+      }
+
+  @Test
+  fun load_keepsThePickedTeamWhileItExists() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam("desk")
+
+        vm.loadRequests()
+        advanceUntilIdle()
+
+        assertEquals("desk", vm.uiState.value.selectedTeamId)
+      }
+
   private fun slot(startAt: String, hours: Long): AvailabilitySlot {
     val start = Instant.parse(startAt)
     return AvailabilitySlot(start, start.plusSeconds(hours * 3600))
   }
 
   /** A view model over an event still running, as the ended one is tested on its own. */
-  private fun vm() = MembershipRequestVM("event", repository, userRepository, eventRepository)
+  private fun vm() =
+      MembershipRequestVM("event", repository, userRepository, eventRepository, teamRepository)
 
   private fun items(requests: List<MembershipRequest>) = requests.map {
     MembershipRequestItemUIState(it, "${it.userId} Smith")
   }
 
-  private fun request(uid: String) =
+  private fun request(
+      uid: String,
+      teamId: String = "bar",
+      status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
+  ) =
       MembershipRequest(
           id = uid,
           userId = uid,
-          teamId = "bar",
+          teamId = teamId,
+          status = status,
           availability = listOf(AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(3600))),
           createdAt = Instant.EPOCH,
       )
+
+  private companion object {
+    val BAR = team("bar", "Bar")
+    val DESK = team("desk", "Welcome desk")
+
+    fun team(id: String, name: String) =
+        Team(
+            id = id,
+            eventId = "event",
+            name = name,
+            description = "",
+            icon = "",
+            createdAt = Instant.EPOCH,
+        )
+  }
 }

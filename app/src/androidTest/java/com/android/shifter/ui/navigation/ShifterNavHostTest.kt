@@ -89,6 +89,7 @@ import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
 import com.swent.shifter.ui.map.MissionSheetTestTags
+import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
@@ -1400,9 +1401,14 @@ class ShifterNavHostTest {
 
     composeTestRule.onNodeWithText("Requests").performClick()
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule.onAllNodesWithText("Accept").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule
+          .onAllNodesWithTag(MembershipRequestsTestTags.acceptButton(volunteer.uid))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
-    composeTestRule.onNodeWithText("Accept").performClick()
+    composeTestRule
+        .onNodeWithTag(MembershipRequestsTestTags.acceptButton(volunteer.uid))
+        .performClick()
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule.onAllNodesWithText("Accepted").fetchSemanticsNodes().isNotEmpty()
     }

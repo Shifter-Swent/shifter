@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportSubject
+import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
@@ -75,6 +76,8 @@ class ReportsTabTest {
             onBack = {},
             onNavigate = {},
             onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = FakeMinuteClock(),
             reports = peopleReports,
             reportsCallbacks =
                 ReportsCallbacks(

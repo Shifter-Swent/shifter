@@ -828,6 +828,7 @@ private fun ShifterNavGraph(
                             repositories.membershipRequestRepository,
                             repositories.userRepository,
                             repositories.eventRepository,
+                            repositories.teamRepository,
                         )
                 )
             val participants: ParticipantsViewModel =
@@ -859,6 +860,7 @@ private fun ShifterNavGraph(
                 onAccept = requests::accept,
                 onReject = requests::reject,
                 onRetry = requests::loadRequests,
+                onSelectTeam = requests::selectTeam,
                 participants = participants.uiState.collectAsState().value,
                 onReloadParticipants = participants::load,
                 onAppointManager = participants::appointManager,
@@ -875,6 +877,7 @@ private fun ShifterNavGraph(
                         onRetry = reports::load,
                         onDismissErrorShown = reports::onDismissErrorShown,
                     ),
+                clock = repositories.minuteClock,
                 initialTab = initialTab,
             )
           }

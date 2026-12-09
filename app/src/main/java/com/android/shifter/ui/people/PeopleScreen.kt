@@ -32,16 +32,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
 import com.swent.shifter.model.report.ReportSubject
+import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
+import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.navigation.Tab
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Instant
+import kotlinx.coroutines.flow.flowOf
 
 /** Tags of the People screen's own tabs, which switch between participants and requests. */
 object PeopleScreenTestTags {
@@ -87,6 +91,9 @@ data class ReportsCallbacks(
  * @param onBack called to leave the event, from the back button of the top bar.
  * @param onManagerChangeFailureShown called once a failed change of manager has been reported.
  * @param reports the messages reported in the event; their count shows on the Reports tab.
+ * @param onSelectTeam called with the team whose requests to show, or null for all of them.
+ * @param clock moves on the time the requests are dated from, so "applied just now" ages with the
+ *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
  */
@@ -105,6 +112,8 @@ fun PeopleScreen(
     onBack: () -> Unit,
     onNavigate: (Tab) -> Unit,
     onManagerChangeFailureShown: () -> Unit,
+    onSelectTeam: (String?) -> Unit,
+    clock: MinuteClock,
     modifier: Modifier = Modifier,
     reports: ReportsUiState = ReportsUiState(isLoading = false),
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
@@ -169,6 +178,7 @@ fun PeopleScreen(
     Column(Modifier.fillMaxSize().padding(padding)) {
       PeopleTabs(
           selected = selectedTab,
+          reviewCount = uiState.reviewCount,
           reportCount = reports.messages.size,
           onSelect = {
             if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
@@ -196,7 +206,15 @@ fun PeopleScreen(
           )
         }
         PeopleTab.REQUESTS ->
-            MembershipRequestsScreen(uiState, onAccept, onReject, onRetry, Modifier.weight(1f))
+            MembershipRequestsScreen(
+                uiState,
+                onAccept,
+                onReject,
+                onRetry,
+                onSelectTeam,
+                now = rememberNow(clock),
+                modifier = Modifier.weight(1f),
+            )
         PeopleTab.REPORTS ->
             ReportsTab(
                 reports,
@@ -261,10 +279,16 @@ fun PeopleScreen(
 
 /**
  * Underlined tabs sharing the width, followed by the full-width divider, like the My Events tabs.
- * The Reports tab shows how many messages are reported.
+ * The Requests tab shows how many requests are left to review, [reviewCount], and the Reports tab
+ * how many messages are reported, [reportCount], each unless there is none.
  */
 @Composable
-private fun PeopleTabs(selected: PeopleTab, reportCount: Int, onSelect: (PeopleTab) -> Unit) {
+private fun PeopleTabs(
+    selected: PeopleTab,
+    reviewCount: Int,
+    reportCount: Int,
+    onSelect: (PeopleTab) -> Unit,
+) {
   UnderlinedTabRow {
     PeopleTab.entries.forEach { tab ->
       val (label, tag) =
@@ -277,17 +301,28 @@ private fun PeopleTabs(selected: PeopleTab, reportCount: Int, onSelect: (PeopleT
             PeopleTab.REPORTS ->
                 stringResource(R.string.people_tab_reports) to PeopleScreenTestTags.REPORTS_TAB
           }
+      val badgeCount =
+          when (tab) {
+            PeopleTab.PARTICIPANTS -> 0
+            PeopleTab.REQUESTS -> reviewCount
+            PeopleTab.REPORTS -> reportCount
+          }
+      val badgeDescription =
+          when (tab) {
+            PeopleTab.PARTICIPANTS -> null
+            PeopleTab.REQUESTS ->
+                pluralStringResource(R.plurals.people_requests_to_review, badgeCount, badgeCount)
+            PeopleTab.REPORTS ->
+                pluralStringResource(R.plurals.reports_tab_badge, badgeCount, badgeCount)
+          }
       UnderlinedTab(
           label = label,
           isSelected = tab == selected,
           onClick = { onSelect(tab) },
           width = Dp.Unspecified,
           modifier = Modifier.weight(1f).testTag(tag),
-          badgeCount = if (tab == PeopleTab.REPORTS) reportCount else 0,
-          badgeDescription =
-              if (tab == PeopleTab.REPORTS)
-                  pluralStringResource(R.plurals.reports_tab_badge, reportCount, reportCount)
-              else null,
+          badgeCount = badgeCount,
+          badgeDescription = badgeDescription,
       )
     }
   }
@@ -311,6 +346,13 @@ private fun PeopleScreenPreview() {
         onBack = {},
         onNavigate = {},
         onManagerChangeFailureShown = {},
+        onSelectTeam = {},
+        clock =
+            object : MinuteClock {
+              override fun now(): Instant = Instant.EPOCH
+
+              override val ticks = flowOf(Instant.EPOCH)
+            },
     )
   }
 }
