@@ -94,11 +94,9 @@ class MapScreenTest {
   }
 
   @Test
-  fun loaded_showsTheVenueAboveTheMap() {
+  fun loaded_showsTheMap() {
     setContent(LOADED)
 
-    compose.onNodeWithTag(MapScreenTestTags.VENUE).assertIsDisplayed()
-    compose.onNodeWithText("Event venue").assertIsDisplayed()
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
     compose.onNodeWithTag(MapScreenTestTags.NO_MISSIONS).assertDoesNotExist()
   }
@@ -239,6 +237,30 @@ class MapScreenTest {
     val button = compose.onNodeWithTag(MapScreenTestTags.RECENTER_BUTTON).getUnclippedBoundsInRoot()
 
     assertTrue(button.bottom <= screen.bottom - barHeight)
+  }
+
+  @Test
+  fun contentPadding_runsTheMapBehindTheTopBarAndKeepsTheGateBelowIt() {
+    val barHeight = 100.dp
+    compose.setContent {
+      ShifterTheme {
+        MapContent(
+            uiState = LOADED,
+            onMarkerClick = {},
+            onCloseCard = {},
+            onRetry = {},
+            locationStatus = LocationStatus.DENIED,
+            contentPadding = PaddingValues(top = barHeight),
+        )
+      }
+    }
+
+    val screen = compose.onNodeWithTag(MapScreenTestTags.SCREEN).getUnclippedBoundsInRoot()
+    val map = compose.onNodeWithTag(ShifterMapTestTags.MAP).getUnclippedBoundsInRoot()
+    val gate = compose.onNodeWithTag(MapScreenTestTags.LOCATION_GATE).getUnclippedBoundsInRoot()
+
+    assertEquals(screen.top, map.top)
+    assertTrue(gate.top >= screen.top + barHeight)
   }
 
   @Test
@@ -957,7 +979,6 @@ class MapScreenTest {
     val CLEANUP_PIN = WATER_PIN.copy(marker = CLEANUP)
     val LOADED =
         MapUiState(
-            venue = "Place Bellecour",
             center = EVENT,
             markers = listOf(WATER),
             missions = listOf(WATER_PIN),
@@ -965,6 +986,6 @@ class MapScreenTest {
             isLoading = false,
         )
     /** An event with an address alone: no venue position and no located mission. */
-    val NO_CENTER = MapUiState(venue = "Place Bellecour", isLoading = false)
+    val NO_CENTER = MapUiState(isLoading = false)
   }
 }

@@ -103,7 +103,6 @@ data class MissionPin(
  * What the map screen shows: the event, a marker for each of its missions that has a location, and
  * the mission tapped last.
  *
- * @property venue the event's address, shown above the map.
  * @property markers the markers of the missions, by start time (then end time and id); the map
  *   draws them as [missions].
  * @property center where the camera opens: the venue when it has coordinates, else the first
@@ -124,7 +123,6 @@ data class MissionPin(
  *   card of the selected mission alike.
  */
 data class MapUiState(
-    val venue: String = "",
     val center: GeoPosition? = null,
     val markers: List<MapMarker> = emptyList(),
     val selected: MapMarker? = null,
@@ -378,7 +376,6 @@ class MapViewModel(
         missionToOpen = null
         _uiState.update {
           it.copy(
-                  venue = event.location.address,
                   center = center,
                   markers = markers,
                   selected = opened,
