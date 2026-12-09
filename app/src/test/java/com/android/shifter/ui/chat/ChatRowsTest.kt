@@ -89,6 +89,40 @@ class ChatRowsTest {
   }
 
   @Test
+  fun chatRows_sameMinute_formsOneGroup() {
+    assertEquals(
+        listOf(Triple("1", true, false), Triple("2", false, true)),
+        groups(from(ALICE, "1", AT), from(ALICE, "2", AT.plusSeconds(59))),
+    )
+  }
+
+  @Test
+  fun chatRows_nextMinuteSecondsLater_startsAGroup() {
+    assertEquals(
+        listOf(Triple("1", true, true), Triple("2", true, true)),
+        groups(from(ALICE, "1", AT.plusSeconds(59)), from(ALICE, "2", AT.plusSeconds(60))),
+    )
+  }
+
+  @Test
+  fun chatRows_hoursApart_formAGroupEach() {
+    assertEquals(
+        listOf(Triple("1", true, true), Triple("2", true, true)),
+        groups(from(ALICE, "1", AT), from(ALICE, "2", AT.plus(7, ChronoUnit.HOURS))),
+    )
+  }
+
+  @Test
+  fun chatRows_pendingAfterAnotherMinute_joinsTheGroupOfTheLatest() {
+    val pending = from(ME, "2", sentAt = null).copy(isPending = true)
+
+    assertEquals(
+        listOf(Triple("1", true, false), Triple("2", false, true)),
+        groups(from(ME, "1", AT.minus(10, ChronoUnit.MINUTES)), pending),
+    )
+  }
+
+  @Test
   fun chatRows_anotherDay_startsAGroup() {
     assertEquals(
         listOf(Triple("1", true, true), Triple("2", true, true)),
@@ -112,7 +146,7 @@ class ChatRowsTest {
         ),
         rows(
             from(ALICE, "1", AT.minus(3, ChronoUnit.DAYS)),
-            from(ALICE, "2", AT.minus(3, ChronoUnit.DAYS).plusSeconds(60)),
+            from(ALICE, "2", AT.minus(3, ChronoUnit.DAYS).plusSeconds(30)),
             from(ALICE, "3", AT.minus(1, ChronoUnit.DAYS)),
             pending,
         ),
@@ -126,7 +160,7 @@ class ChatRowsTest {
         rows(
             from(ALICE, "1", Instant.parse("2027-06-19T23:50:00Z")),
             from(ALICE, "2", Instant.parse("2027-06-20T00:10:00Z")),
-            from(ALICE, "3", Instant.parse("2027-06-20T00:20:00Z")),
+            from(ALICE, "3", Instant.parse("2027-06-20T00:10:30Z")),
         ),
     )
   }

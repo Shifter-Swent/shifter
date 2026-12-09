@@ -49,7 +49,7 @@ private val MESSAGES =
             "Bring your badge.",
             senderId = "alice",
             senderName = "Alice",
-            at("07:46"),
+            at("07:45"),
             false,
         ),
         ChatMessageItem(
