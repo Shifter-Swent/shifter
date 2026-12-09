@@ -15,8 +15,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.model.chat.FakeChatRepository
+import com.swent.shifter.model.chat.FakeReadMarkerRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
 import java.time.Instant
@@ -233,7 +236,16 @@ class ChatChannelsContentTest {
   @Test
   fun screen_withASingleTeamChannel_listsItWithoutOpeningIt() {
     val viewModel =
-        ChatChannelsViewModel(EVENT, asOrganizer = false, FakeTeamRepository(listOf(BAR))) { ME }
+        ChatChannelsViewModel(
+            EVENT,
+            asOrganizer = false,
+            FakeTeamRepository(listOf(BAR)),
+            FakeChatRepository(),
+            FakeUserRepository(),
+            FakeReadMarkerRepository(),
+        ) {
+          ME
+        }
     composeTestRule.setContent {
       ShifterTheme { ChatChannelsScreen(viewModel, onOpenChannel = open) }
     }
@@ -330,6 +342,13 @@ class ChatChannelsContentTest {
     inner(ChatChannelsTestTags.preview(BAR_ROW)).assertIsDisplayed()
     inner(ChatChannelsTestTags.unread(BAR_ROW)).assertDoesNotExist()
     tag(BAR_ROW).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+  }
+
+  @Test
+  fun preview_ofARemovedMessage_showsTheRemovedText() {
+    setBar(ChannelActivity("", "Sam", TODAY_AT_14_08, unread = 1, removed = true))
+
+    inner(ChatChannelsTestTags.preview(BAR_ROW)).assertTextEquals("Sam: Message deleted")
   }
 
   @Test

@@ -1194,6 +1194,9 @@ private inline fun <
                             event.eventId,
                             asOrganizer,
                             repositories.teamRepository,
+                            repositories.chatRepository,
+                            repositories.userRepository,
+                            repositories.readMarkerRepository,
                             currentUserId,
                         )
                 ),
