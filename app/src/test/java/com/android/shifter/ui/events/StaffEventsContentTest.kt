@@ -331,11 +331,21 @@ class StaffEventsContentTest {
         .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
         .assertTextEquals(
             "No events yet",
-            "Ask the organizer for the join code or QR code of their event, then tap + " +
-                "(Scan an event invitation) below to join it.",
+            "Ask the organizer for the join code or QR code of their event, then tap the + " +
+                "button below to join it.",
         )
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
     composeTestRule.onNodeWithTag(MyEventsTestTags.EMPTY_STATE).assertTextEquals("No past events")
+  }
+
+  @Test
+  fun noEventInTheCache_saysSoWithoutTheHint() {
+    // Offline on a new phone, the cache may only miss the user's events.
+    setContent(MyEventsUiState(fromCache = true))
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
+        .assertTextEquals("No upcoming events")
   }
 
   @Test

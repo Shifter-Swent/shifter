@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.membership
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.TeamRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,9 @@ class FakeMembershipRequestRepository(
 
   /** Requests keyed by event id, then by the volunteer's user id. */
   private val requests = mutableMapOf<String, MutableMap<String, MembershipRequest>>()
+
+  /** What [observeMembershipRequestsByUId] says of its requests, as a listener offline would. */
+  var requestsFromCache = false
 
   /** Bumped by every change of the requests, so their followers read them again. */
   private val version = MutableStateFlow(0)
@@ -169,7 +173,9 @@ class FakeMembershipRequestRepository(
 
   override fun observeMembershipRequestsByUId(
       userId: String
-  ): Flow<Map<String, MembershipRequest>> = version.map { getMembershipRequestsByUId(userId) }
+  ): Flow<Synced<Map<String, MembershipRequest>>> = version.map {
+    Synced(getMembershipRequestsByUId(userId), requestsFromCache)
+  }
 
   private fun changed() = version.update { it + 1 }
 

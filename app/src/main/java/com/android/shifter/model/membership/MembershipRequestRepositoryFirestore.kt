@@ -15,6 +15,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.location.LiveLocationSchema
@@ -704,20 +705,27 @@ class MembershipRequestRepositoryFirestore(
         it.documents.toReadableRequests()
       }
 
-  // A request that is malformed or under no event is skipped, so the listener never ends on one.
+  /**
+   * A request that is malformed or under no event is skipped, so the listener never ends on one.
+   * Listens with the metadata changes, so the backend confirming requests first read from the cache
+   * is delivered even when they did not change: otherwise [Synced.fromCache] would stay true.
+   */
   override fun observeMembershipRequestsByUId(
       userId: String
-  ): Flow<Map<String, MembershipRequest>> =
+  ): Flow<Synced<Map<String, MembershipRequest>>> =
       requestsOf(userId).listen(
           ::toRepositoryException,
           MembershipRequestRepositoryException::Unknown,
+          includeMetadataChanges = true,
       ) { snapshot ->
-        snapshot.documents
-            .mapNotNull { document ->
-              val eventId = document.reference.parent.parent?.id ?: return@mapNotNull null
-              document.toRequestOrNull()?.let { eventId to it }
-            }
-            .toMap()
+        val requests =
+            snapshot.documents
+                .mapNotNull { document ->
+                  val eventId = document.reference.parent.parent?.id ?: return@mapNotNull null
+                  document.toRequestOrNull()?.let { eventId to it }
+                }
+                .toMap()
+        Synced(requests, snapshot.metadata.isFromCache)
       }
 
   override suspend fun getMembershipRequestsByUId(userId: String): Map<String, MembershipRequest> =

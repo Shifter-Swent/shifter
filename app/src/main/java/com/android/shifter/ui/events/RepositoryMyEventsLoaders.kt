@@ -1,7 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.Synced
+import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -14,12 +17,19 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
-/** Loads the events the signed-in user organizes, for the organizer view. */
+/**
+ * Loads the events the signed-in user organizes, for the organizer view.
+ *
+ * Offline, the read answers from the cache, which is empty on a new phone. So [cards] asks the
+ * server again when it finds no event, and says the empty answer comes from the cache until the
+ * server confirms it: offline it cannot, and the answer stays marked as the cache's.
+ */
 class OrganizerEventsLoader(
     private val eventRepository: EventRepository,
     private val currentUserId: () -> String?,
@@ -27,14 +37,28 @@ class OrganizerEventsLoader(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : MyEventsLoader {
 
-  override suspend fun load(): List<EventCardUi> {
+  override suspend fun load(): List<EventCardUi> =
+      cardsOf(eventRepository.getEventsByOrganizer(signedInUser(currentUserId)))
+
+  override fun cards(): Flow<Synced<List<EventCardUi>>> = flow {
     val userId = signedInUser(currentUserId)
+    val cards = cardsOf(eventRepository.getEventsByOrganizer(userId))
+    if (cards.isNotEmpty()) {
+      emit(Synced(cards))
+      return@flow
+    }
+    emit(Synced(cards, fromCache = true))
+    try {
+      emit(Synced(cardsOf(eventRepository.getEventsByOrganizerFromServer(userId))))
+    } catch (_: EventRepositoryException.Unavailable) {
+      // Offline: the empty answer stays marked as the cache's.
+    }
+  }
+
+  private fun cardsOf(events: List<Event>): List<EventCardUi> {
     val now = now()
     val zone = zone()
-    return eventRepository
-        .getEventsByOrganizer(userId)
-        .map { it to it.toOrganizerCard(now, zone) }
-        .inDisplayOrder()
+    return events.map { it to it.toOrganizerCard(now, zone) }.inDisplayOrder()
   }
 }
 
@@ -60,14 +84,18 @@ class StaffEventsLoader(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : MyEventsLoader {
 
-  override suspend fun load(): List<EventCardUi> = cards().first()
+  override suspend fun load(): List<EventCardUi> = cards().first().value
 
-  override fun cards(): Flow<List<EventCardUi>> = flow {
+  override fun cards(): Flow<Synced<List<EventCardUi>>> = flow {
     val userId = signedInUser(currentUserId)
     emitAll(
-        membershipRequestRepository.observeMembershipRequestsByUId(userId).conflate().map {
-          cardsOf(it, userId)
-        }
+        membershipRequestRepository
+            .observeMembershipRequestsByUId(userId)
+            // Some metadata changes, such as a write of this phone confirmed, change neither the
+            // requests nor where they come from: no need to read every event again for them.
+            .distinctUntilChanged()
+            .conflate()
+            .map { Synced(cardsOf(it.value, userId), it.fromCache) }
     )
   }
 

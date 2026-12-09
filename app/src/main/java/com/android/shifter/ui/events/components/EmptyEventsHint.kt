@@ -35,21 +35,19 @@ import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.theme.shifterColors
 
 /**
- * What an empty My Events tells the user to do next: one hint per mode. [body] names the button to
- * tap by its own label, [button], so that it stays right if the button is renamed and a screen
- * reader user hears the name they will find on the button.
+ * What an empty My Events tells the user to do next: one hint per mode.
+ *
+ * @property button the text of the button to tap, which [body] shows in place of its `%1$s`: a new
+ *   text for that string shows in the hint too, though a button given another string would not.
+ *   Null when the button has no text, as the volunteer's +, which [body] then describes.
  */
 enum class EmptyEventsHint(
     @StringRes val title: Int,
     @StringRes val body: Int,
-    @StringRes val button: Int,
+    @StringRes val button: Int?,
 ) {
   /** A volunteer joins an event with the code the organizer gives. */
-  VOLUNTEER(
-      R.string.my_events_hint_volunteer_title,
-      R.string.my_events_hint_volunteer,
-      R.string.my_events_scan_invitation,
-  ),
+  VOLUNTEER(R.string.my_events_hint_volunteer_title, R.string.my_events_hint_volunteer, null),
 
   /** An organizer creates their event. */
   ORGANIZER(
@@ -107,7 +105,9 @@ internal fun EmptyEventsHintCard(hint: EmptyEventsHint, bottomPadding: Dp) {
               textAlign = TextAlign.Center,
           )
           Text(
-              text = stringResource(hint.body, stringResource(hint.button)),
+              text =
+                  hint.button?.let { stringResource(hint.body, stringResource(it)) }
+                      ?: stringResource(hint.body),
               color = MaterialTheme.shifterColors.mutedText,
               fontSize = 12.sp,
               textAlign = TextAlign.Center,

@@ -3,6 +3,7 @@ package com.swent.shifter.ui.events
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -67,12 +69,31 @@ class MyEventsViewModelTest {
   private fun viewModel(loader: MyEventsLoader) = MyEventsViewModel(loader, covers)
 
   /** A loader following [cards], as one following the backend does. */
-  private fun following(cards: Flow<List<EventCardUi>>) =
+  private fun following(cards: Flow<List<EventCardUi>>) = followingSynced(cards.map { Synced(it) })
+
+  /** A loader following [cards], each marked as the cache's or the backend's. */
+  private fun followingSynced(cards: Flow<Synced<List<EventCardUi>>>) =
       object : MyEventsLoader {
-        override suspend fun load() = cards.first()
+        override suspend fun load() = cards.first().value
 
         override fun cards() = cards
       }
+
+  @Test
+  fun refresh_noCardInTheCache_isNotANewUserUntilTheBackendConfirms() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = viewModel(followingSynced(cards))
+
+    cards.emit(Synced(emptyList(), fromCache = true))
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.fromCache)
+    assertFalse(viewModel.uiState.value.hasNoEvents)
+
+    cards.emit(Synced(emptyList()))
+    advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.fromCache)
+    assertTrue(viewModel.uiState.value.hasNoEvents)
+  }
 
   @Test
   fun init_showsLoadingUntilTheLoaderAnswers() = runTest {
