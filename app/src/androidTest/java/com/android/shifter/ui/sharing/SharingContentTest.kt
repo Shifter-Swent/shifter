@@ -26,6 +26,7 @@ import com.swent.shifter.ui.event.EventCreatedError
 import com.swent.shifter.ui.event.EventCreatedUiState
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,6 +52,7 @@ class SharingContentTest {
   private fun setContent(
       state: EventCreatedUiState,
       exportFailure: Exception? = null,
+      exportDone: CompletableDeferred<Unit>? = null,
       onRetry: () -> Unit = {},
   ) {
     composeTestRule.setContent {
@@ -61,6 +63,7 @@ class SharingContentTest {
               onShare = { eventTitle, joinCode -> shared.add(eventTitle to joinCode) },
               onExport = { eventTitle, joinCode ->
                 exported.add(eventTitle to joinCode)
+                exportDone?.await()
                 exportFailure?.let { throw it }
               },
               onRetry = onRetry,
@@ -173,6 +176,23 @@ class SharingContentTest {
           .isNotEmpty()
     }
     composeTestRule.onNodeWithText(string(R.string.sharing_export_failed)).assertIsDisplayed()
+    // Enabled again while the message shows, so the organizer can retry at once.
+    node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun export_whileRunning_disablesTheButtonUntilItEnds() {
+    val exportDone = CompletableDeferred<Unit>()
+    setContent(loaded, exportDone = exportDone)
+
+    node(SharingScreenTestTags.EXPORT_BUTTON).performScrollTo().performClick()
+
+    // A second export would write the same file at once and could share a cut image.
+    node(SharingScreenTestTags.EXPORT_BUTTON).assertIsNotEnabled()
+    exportDone.complete(Unit)
+    composeTestRule.waitForIdle()
+    node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled()
+    assertEquals(listOf("City Marathon 2025" to "ABC234"), exported)
   }
 
   @Test

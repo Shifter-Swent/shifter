@@ -30,8 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +97,7 @@ fun SharingScreen(viewModel: EventCreatedViewModel, sharer: EventSharer) {
  *
  * @param onShare called with the event's name and its code when the organizer taps Share.
  * @param onExport called with the same when they tap Export, to send the QR code as an image; an
- *   [IOException] it throws is reported in a snackbar.
+ *   [IOException] it throws is reported in a snackbar. Export stays disabled until it returns.
  */
 @Composable
 fun SharingContent(
@@ -108,11 +110,23 @@ fun SharingContent(
   val copyJoinCode = rememberCopyJoinCode(snackbarHostState)
   val scope = rememberCoroutineScope()
   val exportFailed = stringResource(R.string.sharing_export_failed)
+  // Set before the launch, so a second tap in the same frame finds it: two exports would write the
+  // same file at once and could share a cut image.
+  var exporting by remember { mutableStateOf(false) }
   val export = {
+    exporting = true
     scope.launch {
-      try {
-        onExport(state.eventTitle, state.joinCode)
-      } catch (_: IOException) {
+      val failed =
+          try {
+            onExport(state.eventTitle, state.joinCode)
+            false
+          } catch (_: IOException) {
+            true
+          } finally {
+            // Before the snackbar, which suspends until it is gone.
+            exporting = false
+          }
+      if (failed) {
         snackbarHostState.currentSnackbarData?.dismiss()
         snackbarHostState.showSnackbar(exportFailed)
       }
@@ -189,7 +203,7 @@ fun SharingContent(
           }
           FilledTonalButton(
               onClick = { export() },
-              enabled = ready,
+              enabled = ready && !exporting,
               shape = MaterialTheme.shapes.medium,
               colors =
                   ButtonDefaults.filledTonalButtonColors(
