@@ -30,7 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,8 @@ import com.swent.shifter.ui.event.EventCreatedError
 import com.swent.shifter.ui.event.EventCreatedUiState
 import com.swent.shifter.ui.event.EventCreatedViewModel
 import com.swent.shifter.ui.theme.shifter_qrLight
+import java.io.IOException
+import kotlinx.coroutines.launch
 
 object SharingScreenTestTags {
   const val SCREEN = "SharingScreen"
@@ -72,7 +77,8 @@ object SharingScreenTestTags {
  * The Sharing tab of the organizer's event: its QR code, its join code to copy, and the buttons to
  * share them, so volunteers can join at any time, not only right after the event was created.
  *
- * @param sharer sends the code to another app when the organizer taps Share.
+ * @param sharer sends the code to another app when the organizer taps Share, and its QR code as an
+ *   image when they tap Export.
  */
 @Composable
 fun SharingScreen(viewModel: EventCreatedViewModel, sharer: EventSharer) {
@@ -80,8 +86,7 @@ fun SharingScreen(viewModel: EventCreatedViewModel, sharer: EventSharer) {
   SharingContent(
       state = state,
       onShare = sharer::share,
-      // Exporting the QR code as an image comes with #506.
-      onExport = {},
+      onExport = sharer::shareImage,
       onRetry = viewModel::retry,
   )
 }
@@ -91,16 +96,42 @@ fun SharingScreen(viewModel: EventCreatedViewModel, sharer: EventSharer) {
  * the code is done here, as it concerns the clipboard and no ViewModel.
  *
  * @param onShare called with the event's name and its code when the organizer taps Share.
+ * @param onExport called with the same when they tap Export, to send the QR code as an image; an
+ *   [IOException] it throws is reported in a snackbar. Export stays disabled until it returns.
  */
 @Composable
 fun SharingContent(
     state: EventCreatedUiState,
     onShare: (eventTitle: String, joinCode: String) -> Unit,
-    onExport: () -> Unit,
+    onExport: suspend (eventTitle: String, joinCode: String) -> Unit,
     onRetry: () -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val copyJoinCode = rememberCopyJoinCode(snackbarHostState)
+  val scope = rememberCoroutineScope()
+  val exportFailed = stringResource(R.string.sharing_export_failed)
+  // Set before the launch, so a second tap in the same frame finds it: two exports would write the
+  // same file at once and could share a cut image.
+  var exporting by remember { mutableStateOf(false) }
+  val export = {
+    exporting = true
+    scope.launch {
+      val failed =
+          try {
+            onExport(state.eventTitle, state.joinCode)
+            false
+          } catch (_: IOException) {
+            true
+          } finally {
+            // Before the snackbar, which suspends until it is gone.
+            exporting = false
+          }
+      if (failed) {
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(exportFailed)
+      }
+    }
+  }
   val ready = !state.isLoading && state.error == null
   BoxWithConstraints(Modifier.fillMaxSize().testTag(SharingScreenTestTags.SCREEN)) {
     Column(
@@ -171,8 +202,8 @@ fun SharingContent(
             ButtonLabel(Icons.Outlined.Share, R.string.sharing_share_code)
           }
           FilledTonalButton(
-              onClick = onExport,
-              enabled = ready,
+              onClick = { export() },
+              enabled = ready && !exporting,
               shape = MaterialTheme.shapes.medium,
               colors =
                   ButtonDefaults.filledTonalButtonColors(
