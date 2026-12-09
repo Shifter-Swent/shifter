@@ -1209,9 +1209,10 @@ private fun AddMissionRoute(
  * Sends a session whose deletion started to the screen that finishes it.
  *
  * A back stack saved by the activity reopens the destination it was on, skipping the loading screen
- * that decides whether the account may use the app. The same gate is read here, and only when that
- * screen will not read it, so nothing is asked of an account merely rotating the phone: an ordinary
- * one is never navigated and keeps the destination it was on.
+ * that decides whether the account may use the app, so the same gate is read here instead. The
+ * manifest declares no configChanges, so every recreation reads it, a rotation included: the cached
+ * tombstone, then the server. Only an account whose deletion started is navigated; an ordinary one
+ * keeps the destination it was on.
  */
 private suspend fun leaveARestoredSessionBeingDeleted(
     auth: AuthRepository,
