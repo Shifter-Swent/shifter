@@ -27,6 +27,7 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.tasks.await
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,10 +35,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Security rules of the `shifts` subcollection, run against the Firestore emulator: any signed-in
- * user reads them, since a volunteer chooses shifts before applying; only the organizer opens a
- * slot, of the right shape and during the event, and closes it while nobody chose it; nobody edits
- * the slot itself. Who may change its `volunteerIds` is [ShiftVolunteerRulesTest]'s concern.
+ * Security rules of the `shifts` subcollection, run against the Firestore emulator: the organizer,
+ * the participants and a shift's own volunteers read it, never a candidate, who picks from the
+ * public slots (#474); only the organizer opens a slot, of the right shape and during the event,
+ * and closes it while nobody chose it; nobody edits the slot itself. Who may change its
+ * `volunteerIds` is [ShiftVolunteerRulesTest]'s concern.
  *
  * The scratch event runs from 09:00 to 23:00 UTC. A slot volunteers chose is written as an admin.
  */
@@ -101,14 +103,54 @@ class ShiftRulesTest {
   }
 
   @Test
-  fun read_byAnySignedInUser_isAllowed() = emulatorTest {
+  fun read_byTheOrganizerOrAParticipant_isAllowed() = emulatorTest {
+    val shift = open(slot(10))
+    assertTrue(shift.id in shifts().get(Source.SERVER).await().documents.map { it.id })
+
+    // The manager is a participant too.
+    for (participant in listOf(volunteer, manager)) {
+      signIn(participant)
+      assertTrue(shift.get(Source.SERVER).await().exists())
+      assertTrue(shift.id in shifts().get(Source.SERVER).await().documents.map { it.id })
+    }
+  }
+
+  @Test
+  fun read_byACandidate_isDenied() = emulatorTest {
     val shift = open(slot(10))
 
-    // A candidate is not a participant yet: they still see the slots they may choose.
+    // Not a participant yet: they pick from the public slots, never seeing who chose a shift.
     signIn(stranger)
 
-    assertTrue(shift.get(Source.SERVER).await().exists())
-    assertTrue(shift.id in shifts().get(Source.SERVER).await().documents.map { it.id })
+    assertDenied { shift.get(Source.SERVER).await() }
+    assertDenied { shifts().get(Source.SERVER).await() }
+  }
+
+  @Test
+  fun read_byAPendingVolunteer_isAllowedForTheShiftsTheyAreIn() = emulatorTest {
+    val theirs = open(slot(10))
+    val other = open(slot(14))
+    step("the stranger chose the first") {
+      FirestoreEmulatorAdmin.deleteDocument(theirs.path)
+      FirestoreEmulatorAdmin.createDocument(
+          theirs.path,
+          mapOf(
+              ShiftSchema.VOLUNTEER_IDS to listOf(stranger.uid, volunteer.uid),
+              ShiftSchema.START_AT to slot(10).startAt,
+              ShiftSchema.END_AT to slot(10).endAt,
+              ShiftSchema.CREATED_AT to EVENT_START,
+          ),
+      )
+    }
+
+    // Pending, so not a participant: they read and query the shifts they are in, to leave them.
+    signIn(stranger)
+
+    assertTrue(theirs.get(Source.SERVER).await().exists())
+    val own =
+        shifts().whereArrayContains(ShiftSchema.VOLUNTEER_IDS, stranger.uid).get(Source.SERVER)
+    assertEquals(listOf(theirs.id), own.await().documents.map { it.id })
+    assertDenied { other.get(Source.SERVER).await() }
   }
 
   @Test

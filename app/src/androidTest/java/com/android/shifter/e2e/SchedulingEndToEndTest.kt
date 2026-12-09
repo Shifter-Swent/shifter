@@ -11,8 +11,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
+import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.Mission
+import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
@@ -111,9 +114,17 @@ class SchedulingEndToEndTest {
     val pending = requestOf(event.id, volunteerId)
     assertEquals(MembershipRequestStatus.PENDING, pending.status)
     assertEquals(listOf(chosenShift), pending.shiftIds)
-    val shifts = runBlocking { repositories.shiftRepository.getShifts(event.id) }
-    assertEquals(listOf(volunteerId), shifts.single { it.id == chosenShift }.volunteerIds)
-    assertEquals(emptyList<String>(), shifts.single { it.id == otherShift }.volunteerIds)
+    // Read as an admin: a candidate reads only the shifts they are in (#474).
+    val volunteersOf = { shiftId: String ->
+      runBlocking {
+        FirestoreEmulatorAdmin.stringList(
+            "${EventSchema.COLLECTION}/${event.id}/${ShiftSchema.COLLECTION}/$shiftId",
+            ShiftSchema.VOLUNTEER_IDS,
+        )
+      }
+    }
+    assertEquals(listOf(volunteerId), volunteersOf(chosenShift))
+    assertEquals(emptyList<String>(), volunteersOf(otherShift))
     app.backTo(MyEventsTestTags.STAFF_SCREEN)
     app.signOut()
 

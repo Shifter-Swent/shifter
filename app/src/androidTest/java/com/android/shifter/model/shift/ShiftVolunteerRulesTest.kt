@@ -8,7 +8,6 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
@@ -551,8 +550,12 @@ class ShiftVolunteerRulesTest {
     db.batch().also(writes).commit().await()
   }
 
-  private suspend fun volunteersOf(hour: Int): List<*>? =
-      shift(hour).get(Source.SERVER).await().get(VOLUNTEER_IDS) as List<*>?
+  /**
+   * Who chose the shift at [hour], read as an admin: a pending volunteer may not read a shift they
+   * left (#474), and the tests check it whoever is signed in.
+   */
+  private suspend fun volunteersOf(hour: Int): List<String>? =
+      FirestoreEmulatorAdmin.stringList(shift(hour).path, VOLUNTEER_IDS)
 
   private suspend fun admin(name: String, block: suspend FirestoreEmulatorAdmin.() -> Unit) {
     step(name) { FirestoreEmulatorAdmin.block() }
