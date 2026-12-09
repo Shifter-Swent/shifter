@@ -1,0 +1,114 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.map
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.ui.theme.ShifterTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SwipeDownSheetTest {
+  @get:Rule val compose = createComposeRule()
+
+  private var dismissals = 0
+
+  private fun show() {
+    compose.setContent {
+      ShifterTheme {
+        SwipeDownSheet(
+            onDismiss = { dismissals++ },
+            handleTag = HANDLE,
+            modifier = Modifier.testTag(SHEET),
+        ) {
+          Box(Modifier.height(160.dp)) { Text("Card") }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun content_isShownUnderTheHandle() {
+    show()
+
+    compose.onNodeWithText("Card").assertIsDisplayed()
+    val handle = compose.onNodeWithTag(HANDLE).getUnclippedBoundsInRoot()
+    val content = compose.onNodeWithText("Card").getUnclippedBoundsInRoot()
+    assertTrue("the handle is above the content", handle.bottom <= content.top)
+  }
+
+  @Test
+  fun swipeDown_closesTheSheet() {
+    show()
+
+    compose.onNodeWithTag(SHEET).performTouchInput { swipeDown() }
+
+    compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  @Test
+  fun shortPull_letsTheSheetSpringBack() {
+    show()
+
+    val sheet = compose.onNodeWithTag(SHEET)
+    val rest = sheet.getUnclippedBoundsInRoot().top
+    sheet.performTouchInput {
+      // Past the touch slop, so the sheet follows, but well short of the distance that closes it.
+      swipeDown(startY = top + 10f, endY = top + 110f, durationMillis = 1_000)
+    }
+
+    compose.runOnIdle { assertEquals(0, dismissals) }
+    sheet.assertIsDisplayed()
+    assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
+  }
+
+  @Test
+  fun dismissAction_onTheHandle_closesTheSheetForAScreenReader() {
+    show()
+
+    compose
+        .onNodeWithTag(HANDLE)
+        .assertContentDescriptionEquals("Swipe down to close")
+        .assertHasClickAction()
+        .assertWidthIsAtLeast(48.dp)
+        .assertHeightIsAtLeast(48.dp)
+        .performSemanticsAction(SemanticsActions.Dismiss)
+
+    compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  @Test
+  fun clickOnTheHandle_closesTheSheetForAScreenReader() {
+    show()
+
+    compose.onNodeWithTag(HANDLE).performSemanticsAction(SemanticsActions.OnClick)
+
+    compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  private companion object {
+    const val SHEET = "Sheet"
+    const val HANDLE = "SheetHandle"
+  }
+}
