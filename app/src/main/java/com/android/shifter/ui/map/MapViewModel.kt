@@ -108,6 +108,7 @@ data class MissionPin(
  * @property selectedPersonId the person whose dot was tapped last, their name and age shown under
  *   it. A person and a mission are never selected at once. Forgotten once the person leaves the
  *   map, while it is shown.
+ * @property hiddenRoles the roles whose people the user hid with the chips over the map.
  * @property focus where the camera moves once, for a mission opened from elsewhere with
  *   [MapViewModel.openMission]; a tap on a marker already centres it. Cleared by
  *   [MapViewModel.focusShown].
@@ -124,6 +125,7 @@ data class MapUiState(
     val markers: List<MapMarker> = emptyList(),
     val selected: MapMarker? = null,
     val selectedPersonId: String? = null,
+    val hiddenRoles: Set<PersonRole> = emptySet(),
     val focus: GeoPosition? = null,
     val missions: List<MissionPin> = emptyList(),
     val now: Instant = Instant.EPOCH,
@@ -153,6 +155,14 @@ data class MapPerson(
     val minutesAgo: Long,
     val isStale: Boolean,
 )
+
+/**
+ * A chip over the map for the people of [role] it follows, which hides or shows them.
+ *
+ * @property count how many of them share their position, shown or not.
+ * @property shown whether their dots are on the map.
+ */
+data class RoleFilter(val role: PersonRole, val count: Int, val shown: Boolean)
 
 /**
  * Loads the event [eventId] and puts its missions on the map. Missions with no location have no
@@ -253,6 +263,30 @@ class MapViewModel(
               SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
               emptyList(),
           )
+
+  /** The roles hidden by the chips, read by [shownPeople] and [roleFilters]. */
+  private val hiddenRoles = _uiState.map { it.hiddenRoles }.distinctUntilChanged()
+
+  /**
+   * The [people] whose role is not hidden, the dots the map draws. Stopped as soon as the screen
+   * stops collecting it: [people] keeps its own delay before its positions are let go.
+   */
+  val shownPeople: StateFlow<List<MapPerson>> =
+      combine(people, hiddenRoles) { everyone, hidden -> everyone.filter { it.role !in hidden } }
+          .stateIn(viewModelScope, DERIVED_SHARING, emptyList())
+
+  /**
+   * A chip for each role among [people], by [PersonRole] order, with how many share their position,
+   * hidden or not. A role nobody of the audience has gets no chip, hidden or not.
+   */
+  val roleFilters: StateFlow<List<RoleFilter>> =
+      combine(people, hiddenRoles) { everyone, hidden ->
+            val counts = everyone.groupingBy { it.role }.eachCount()
+            PersonRole.entries.mapNotNull { role ->
+              counts[role]?.let { RoleFilter(role, it, shown = role !in hidden) }
+            }
+          }
+          .stateIn(viewModelScope, DERIVED_SHARING, emptyList())
 
   init {
     load()
@@ -421,6 +455,12 @@ class MapViewModel(
     locationProvider.refreshStatus()
   }
 
+  /** Hides the people of [role] from the map, or shows them again when they are hidden. */
+  fun toggleRole(role: PersonRole) = _uiState.update {
+    val hidden = it.hiddenRoles
+    it.copy(hiddenRoles = if (role in hidden) hidden - role else hidden + role)
+  }
+
   /** Closes the card of the selected mission, or the name of the selected person. */
   fun clearSelection() = _uiState.update { it.copy(selected = null, selectedPersonId = null) }
 
@@ -572,6 +612,12 @@ class MapViewModel(
   companion object {
     /** Keeps the positions coming across a configuration change, not in the background. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
+
+    /**
+     * How a list derived from [people] is shared: stopped and cleared with the screen, at once,
+     * since [people] already waits [STOP_TIMEOUT_MILLIS] before it lets the positions go.
+     */
+    private val DERIVED_SHARING = SharingStarted.WhileSubscribed(0, replayExpirationMillis = 0)
 
     /** How old a person's position may be before the map greys it out. */
     val STALE_AFTER: Duration = Duration.ofMinutes(10)
