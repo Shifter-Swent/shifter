@@ -69,6 +69,11 @@ class SettingsScreenTest {
   /** What the screen shows: a test changes it after [setScreen] to have the screen recompose. */
   private var state by mutableStateOf(SettingsUiState())
 
+  /** True while a deletion runs, which closes every other way out of the account. */
+  private var deleting by mutableStateOf(false)
+
+  private var deleteAccountClicks = 0
+
   private fun setScreen(initial: SettingsUiState = SettingsUiState()) {
     state = initial
     composeTestRule.setContent {
@@ -82,6 +87,8 @@ class SettingsScreenTest {
               onLocationSharingChange = { sharingChanges += it },
               onNotificationChange = { kind, enabled -> notificationChanges += kind to enabled },
               onOpenBlockedPeople = { blockedPeopleClicks++ },
+              onDeleteAccount = { deleteAccountClicks++ },
+              deleting = deleting,
           )
         }
       }
@@ -96,6 +103,9 @@ class SettingsScreenTest {
 
   private fun signOutButton() =
       composeTestRule.onNodeWithTag(SettingsScreenTestTags.SIGN_OUT_BUTTON).performScrollTo()
+
+  private fun deleteAccountButton() =
+      composeTestRule.onNodeWithTag(SettingsScreenTestTags.DELETE_ACCOUNT).performScrollTo()
 
   private fun changeModeButton() =
       composeTestRule.onNodeWithTag(SettingsScreenTestTags.CHANGE_MODE_BUTTON).performScrollTo()
@@ -412,6 +422,34 @@ class SettingsScreenTest {
     state = SettingsUiState(locationSharing = false)
     signOutButton().assertIsEnabled().performClick()
     assertEquals(1, signOutClicks)
+  }
+
+  @Test
+  fun deleteAccount_isOfferedInBothModesAndReportsTheRequest() {
+    setScreen(SettingsUiState(mode = UserMode.VOLUNTEER))
+    deleteAccountButton().assertIsEnabled().performClick()
+
+    state = SettingsUiState(mode = UserMode.ORGANIZER)
+    deleteAccountButton().assertIsEnabled().performClick()
+
+    // Google Play asks for it in the app, whichever mode the account is using (#685).
+    assertEquals(2, deleteAccountClicks)
+    assertEquals(0, signOutClicks)
+  }
+
+  @Test
+  fun whileDeleting_everyOtherWayOutOfTheAccountIsClosed() {
+    setScreen()
+    deleting = true
+
+    // A second deletion, a mode change or a sign-out would all run beside one already under way.
+    deleteAccountButton().assertIsNotEnabled().performClick()
+    signOutButton().assertIsNotEnabled().performClick()
+    changeModeButton().assertIsNotEnabled().performClick()
+
+    assertEquals(0, deleteAccountClicks)
+    assertEquals(0, signOutClicks)
+    assertEquals(0, changeModeClicks)
   }
 
   @Test
