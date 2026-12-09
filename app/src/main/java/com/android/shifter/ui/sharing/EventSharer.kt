@@ -83,9 +83,9 @@ class AndroidEventSharer(
 
   companion object {
     /** Folder of the app's cache the shared files are written to, as `xml/file_paths.xml` lists. */
-    const val SHARED_DIRECTORY = "shared"
+    private const val SHARED_DIRECTORY = "shared"
 
     /** Appended to the package name, it gives the authority of the manifest's `FileProvider`. */
-    const val AUTHORITY_SUFFIX = ".fileprovider"
+    private const val AUTHORITY_SUFFIX = ".fileprovider"
   }
 }
