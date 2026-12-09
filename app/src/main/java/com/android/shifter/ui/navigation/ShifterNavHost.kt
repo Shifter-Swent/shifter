@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -65,7 +63,6 @@ import com.swent.shifter.ui.chat.ChatChannelsViewModel
 import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
-import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
@@ -78,13 +75,17 @@ import com.swent.shifter.ui.event.JoinEventScreen
 import com.swent.shifter.ui.event.JoinEventViewModel
 import com.swent.shifter.ui.event.RequestSentSnackbar
 import com.swent.shifter.ui.event.putRequestSent
+import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.MembershipEventWithdrawer
+import com.swent.shifter.ui.events.MyEventsLoader
 import com.swent.shifter.ui.events.MyEventsViewModel
 import com.swent.shifter.ui.events.OrganizerEventsLoader
 import com.swent.shifter.ui.events.RepositoryEventCoverReader
 import com.swent.shifter.ui.events.StaffEventsLoader
 import com.swent.shifter.ui.events.StaffEventsViewModel
 import com.swent.shifter.ui.events.avatarInitial
+import com.swent.shifter.ui.events.components.EventSwitcher
+import com.swent.shifter.ui.events.components.EventTopBarLayout
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
@@ -243,6 +244,7 @@ private fun ShifterNavGraph(
   // Read on every load, so the lists follow the account signed in at that time.
   val currentUserId = { auth.currentUser()?.uid }
   val start = remember { startApp(isSignedIn) }
+  val switching = remember(repositories, nav) { EventSwitching(repositories, currentUserId, nav) }
   // Returns to sign-in whenever the SDK reports no session: signed out, an account disabled or
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
@@ -484,6 +486,7 @@ private fun ShifterNavGraph(
             VolunteerTabs.Overview,
             nav,
             navController,
+            switching,
             // The Overview lays out its own content, so it is not put in the stand-in page.
             built = true,
             content = { entry, event ->
@@ -615,6 +618,7 @@ private fun ShifterNavGraph(
             VolunteerTabs.Map,
             nav,
             navController,
+            switching,
             repositories,
             currentUserId,
             locationProvider,
@@ -632,6 +636,7 @@ private fun ShifterNavGraph(
             asOrganizer = false,
             nav,
             navController,
+            switching,
             repositories,
             currentUserId,
             channel = VolunteerEventScreen::Channel,
@@ -739,6 +744,7 @@ private fun ShifterNavGraph(
             OrganizerTabs.Overview,
             nav,
             navController,
+            switching,
             content = { entry, event ->
               val eventId = event.eventId
               val viewModel: OrganizerOverviewViewModel =
@@ -950,6 +956,7 @@ private fun ShifterNavGraph(
                 onMoveToTeam = participants::moveToTeam,
                 eventTitle = event.eventTitle,
                 onBack = { nav.leaveEvent(OrganizerTabs) },
+                switcher = switching.switcherOf<OrganizerEvent>(navController, entry),
                 onNavigate = nav::switchTab,
                 onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
                 reports = reports.uiState.collectAsState().value,
@@ -973,6 +980,7 @@ private fun ShifterNavGraph(
             OrganizerTabs.Map,
             nav,
             navController,
+            switching,
             repositories,
             currentUserId,
             // Shows the organizer where they are, to them alone: the map shares nothing.
@@ -988,6 +996,7 @@ private fun ShifterNavGraph(
             asOrganizer = true,
             nav,
             navController,
+            switching,
             repositories,
             currentUserId,
             channel = OrganizerEventScreen::Channel,
@@ -996,6 +1005,7 @@ private fun ShifterNavGraph(
             OrganizerTabs.Sharing,
             nav,
             navController,
+            switching,
             built = true,
             content = { _, event ->
               SharingScreen(
@@ -1026,6 +1036,7 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
     tab: Tab,
     nav: NavigationActions,
     navController: NavHostController,
+    switching: EventSwitching,
     built: Boolean = false,
     noinline content: @Composable (NavBackStackEntry, E) -> Unit = { _, _ -> },
     crossinline screens: NavGraphBuilder.() -> Unit = {},
@@ -1033,7 +1044,8 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
       val event = eventRoute<E>(navController, entry)
-      TabPage(tab, nav, event.eventTitle) { padding ->
+      TabPage(tab, nav, event.eventTitle, switching.switcherOf<E>(navController, entry)) { padding
+        ->
         // Consumed, so the content, e.g. its imePadding, does not leave room for the bars again.
         Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
           if (built) content(entry, event) else PlaceholderPage { content(entry, event) }
@@ -1075,6 +1087,7 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
     tab: Tab,
     nav: NavigationActions,
     navController: NavHostController,
+    switching: EventSwitching,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     locationProvider: LocationProvider,
@@ -1108,7 +1121,8 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
           handle[OPEN_MISSION_KEY] = null
         }
       }
-      TabPage(tab, nav, event.eventTitle) { padding ->
+      TabPage(tab, nav, event.eventTitle, switching.switcherOf<E>(navController, entry)) { padding
+        ->
         MapScreen(viewModel = viewModel, contentPadding = padding)
       }
     }
@@ -1131,6 +1145,7 @@ private inline fun <
     asOrganizer: Boolean,
     nav: NavigationActions,
     navController: NavHostController,
+    switching: EventSwitching,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     noinline channel: (kind: ChannelKind, teamId: String?, name: String?) -> C,
@@ -1139,6 +1154,7 @@ private inline fun <
       tab,
       nav,
       navController,
+      switching,
       built = true,
       content = { _, event ->
         ChatChannelsScreen(
@@ -1288,35 +1304,92 @@ private fun PlaceholderPage(content: @Composable () -> Unit) {
 }
 
 /**
- * A tab of an event showing [content], under a top bar with its title and a way out of the event,
- * and above the floating bar listing the other tabs of the event. [content] fills the page, and
- * gets the padding that keeps it clear of the bars.
+ * A tab of an event showing [content], under a top bar with its title, a way out of the event and
+ * the [switcher] to the user's other events, and above the floating bar listing the other tabs of
+ * the event. [content] fills the page, and gets the padding that keeps it clear of the bars.
  */
 @Composable
 private fun TabPage(
     current: Tab,
     nav: NavigationActions,
     eventTitle: String,
+    switcher: EventSwitcher,
     content: @Composable (PaddingValues) -> Unit,
 ) {
   BackHandler { nav.leaveEvent(current.set) }
-  Scaffold(
-      topBar = {
-        // Back from an event leads to the list of events, so the button shows a list.
-        ShifterTopBar(
-            eventTitle,
-            onBack = { nav.leaveEvent(current.set) },
-            back =
-                BackTarget(
-                    Icons.AutoMirrored.Outlined.List,
-                    stringResource(R.string.content_description_back_to_events),
-                ),
-        )
-      },
-      bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },
-  ) { padding ->
-    content(padding)
+  // Back from an event leads to the list of events, so the button shows a list.
+  EventTopBarLayout(eventTitle, onBack = { nav.leaveEvent(current.set) }, switcher) { topBar ->
+    Scaffold(
+        topBar = topBar,
+        bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },
+    ) { padding ->
+      content(padding)
+    }
   }
+}
+
+/**
+ * Lets the title of an event's tabs switch to another of the user's events (#895): they are the
+ * upcoming ones of the events list the event was opened from, read by its loader, and the one
+ * picked is entered in the same mode.
+ */
+private class EventSwitching(
+    private val repositories: RepositoryProvider,
+    private val currentUserId: () -> String?,
+    private val nav: NavigationActions,
+) {
+
+  /**
+   * The switcher of the event open in the graph [E], shown on [entry]. Its events are read once per
+   * visit of the event, in the graph's entry, which its tabs share.
+   */
+  @Composable
+  inline fun <reified E : EventMode> switcherOf(
+      navController: NavHostController,
+      entry: NavBackStackEntry,
+  ): EventSwitcher {
+    val graph = remember(navController, entry) { navController.getBackStackEntry<E>() }
+    return switcherOf(eventRoute<E>(navController, entry), graph)
+  }
+
+  /** The switcher of [event], whose events are kept in [owner]. */
+  @Composable
+  fun switcherOf(event: EventMode, owner: ViewModelStoreOwner): EventSwitcher {
+    val events: MyEventsViewModel =
+        viewModel(
+            viewModelStoreOwner = owner,
+            // The menu shows no cover, so none is downloaded.
+            factory = MyEventsViewModel.factory(loaderOf(event), covers = { null }),
+        )
+    val state by events.uiState.collectAsState()
+    return EventSwitcher(
+        events = state.switchable,
+        currentId = event.eventId,
+        onSelect = { card -> nav.enterEvent(event.another(card)) },
+        isLoading = state.isLoading,
+        loadFailed = state.loadFailed,
+    )
+  }
+
+  /** The loader of the events list [event] was opened from. */
+  private fun loaderOf(event: EventMode): MyEventsLoader =
+      when (event) {
+        is VolunteerEvent ->
+            StaffEventsLoader(
+                repositories.eventRepository,
+                repositories.membershipRequestRepository,
+                repositories.teamRepository,
+                currentUserId,
+            )
+        is OrganizerEvent -> OrganizerEventsLoader(repositories.eventRepository, currentUserId)
+      }
+
+  /** The event of [card], in the same mode as this one. */
+  private fun EventMode.another(card: EventCardUi): EventMode =
+      when (this) {
+        is VolunteerEvent -> VolunteerEvent(card.id, card.title)
+        is OrganizerEvent -> OrganizerEvent(card.id, card.title)
+      }
 }
 
 /**

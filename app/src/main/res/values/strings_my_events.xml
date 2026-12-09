@@ -25,6 +25,14 @@
     <string name="my_events_create_event">Create my event</string>
     <string name="my_events_load_error">Could not load your events</string>
     <string name="my_events_withdraw_error">Could not withdraw from the event. Please try again.</string>
+    <!-- Event switcher, in the title of an event's tabs (#895) -->
+    <string name="event_switcher_title">Your events</string>
+    <string name="event_switcher_open">Switch event</string>
+    <string name="event_switcher_close">Close the events</string>
+    <string name="event_switcher_empty">No upcoming events</string>
+    <string name="event_switcher_current">Current event</string>
+    <!-- The date of an event, then the user's role in it, e.g. "Sat 14 Jun 2025 · Manager". -->
+    <string name="event_switcher_meta">%1$s · %2$s</string>
     <!-- Change my shifts (#601) -->
     <string name="my_events_change_shifts">Change my shifts</string>
     <string name="my_events_shifts">Shifts</string>

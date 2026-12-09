@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -32,12 +30,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
-import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
-import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
 import com.swent.shifter.ui.components.time.rememberNow
+import com.swent.shifter.ui.events.components.EventSwitcher
+import com.swent.shifter.ui.events.components.EventTopBarLayout
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
 import com.swent.shifter.ui.navigation.OrganizerTabs
@@ -95,6 +93,7 @@ data class ReportsCallbacks(
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
+ * @param switcher the organizer's other events, which the title of the top bar switches to.
  */
 @Composable
 fun PeopleScreen(
@@ -117,6 +116,7 @@ fun PeopleScreen(
     reports: ReportsUiState = ReportsUiState(isLoading = false),
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
+    switcher: EventSwitcher? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -157,72 +157,65 @@ fun PeopleScreen(
       else onAppointManager(failure.teamId, failure.managerId)
     }
   }
-  Scaffold(
-      modifier = modifier,
-      containerColor = colors.background,
-      // Back leads to the list of events, as from the other tabs of the event.
-      topBar = {
-        ShifterTopBar(
-            eventTitle,
-            onBack,
-            back =
-                BackTarget(
-                    Icons.AutoMirrored.Outlined.List,
-                    stringResource(R.string.content_description_back_to_events),
-                ),
+  // Back leads to the list of events, as from the other tabs of the event.
+  EventTopBarLayout(eventTitle, onBack, switcher, modifier) { topBar ->
+    Scaffold(
+        containerColor = colors.background,
+        topBar = topBar,
+        bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+      Column(Modifier.fillMaxSize().padding(padding)) {
+        PeopleTabs(
+            selected = selectedTab,
+            reviewCount = uiState.reviewCount,
+            reportCount = reports.messages.size,
+            onSelect = {
+              if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
+                  onReloadParticipants()
+              selectedTab = it
+            },
         )
-      },
-      bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
-      snackbarHost = { SnackbarHost(snackbarHostState) },
-  ) { padding ->
-    Column(Modifier.fillMaxSize().padding(padding)) {
-      PeopleTabs(
-          selected = selectedTab,
-          reviewCount = uiState.reviewCount,
-          reportCount = reports.messages.size,
-          onSelect = {
-            if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
-                onReloadParticipants()
-            selectedTab = it
-          },
-      )
-      when (selectedTab) {
-        PeopleTab.PARTICIPANTS -> {
-          if (participants.isUpdating) {
-            val updating = stringResource(R.string.participants_updating)
-            LinearProgressIndicator(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .semantics { contentDescription = updating }
-                        .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
+        when (selectedTab) {
+          PeopleTab.PARTICIPANTS -> {
+            if (participants.isUpdating) {
+              val updating = stringResource(R.string.participants_updating)
+              LinearProgressIndicator(
+                  modifier =
+                      Modifier.fillMaxWidth()
+                          .semantics { contentDescription = updating }
+                          .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
+              )
+            }
+            ParticipantsList(
+                participants,
+                onReloadParticipants,
+                onManagerAction = { participant, team ->
+                  selection = participant.userId to team.id
+                },
+                onMoveAction = { moving = it.userId },
+                modifier = Modifier.weight(1f),
             )
           }
-          ParticipantsList(
-              participants,
-              onReloadParticipants,
-              onManagerAction = { participant, team -> selection = participant.userId to team.id },
-              onMoveAction = { moving = it.userId },
-              modifier = Modifier.weight(1f),
-          )
+          PeopleTab.REQUESTS ->
+              MembershipRequestsScreen(
+                  uiState,
+                  onAccept,
+                  onReject,
+                  onRetry,
+                  onSelectTeam,
+                  now = rememberNow(clock),
+                  modifier = Modifier.weight(1f),
+              )
+          PeopleTab.REPORTS ->
+              ReportsTab(
+                  reports,
+                  eventTitle,
+                  actions = reportsCallbacks.actions,
+                  onRetry = reportsCallbacks.onRetry,
+                  modifier = Modifier.weight(1f),
+              )
         }
-        PeopleTab.REQUESTS ->
-            MembershipRequestsScreen(
-                uiState,
-                onAccept,
-                onReject,
-                onRetry,
-                onSelectTeam,
-                now = rememberNow(clock),
-                modifier = Modifier.weight(1f),
-            )
-        PeopleTab.REPORTS ->
-            ReportsTab(
-                reports,
-                eventTitle,
-                actions = reportsCallbacks.actions,
-                onRetry = reportsCallbacks.onRetry,
-                modifier = Modifier.weight(1f),
-            )
       }
     }
   }
