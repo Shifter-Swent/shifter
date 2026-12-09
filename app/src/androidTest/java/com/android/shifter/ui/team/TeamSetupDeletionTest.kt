@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -81,6 +82,11 @@ class TeamSetupDeletionTest {
     node(TeamCardTestTags.deleteButton(teamId)).performClick()
     node(DeleteTeamDialogTestTags.CONFIRM_BUTTON).performClick()
   }
+
+  private fun heading() = node(TeamSetupScreenTestTags.SECTION_TITLE)
+
+  private fun teamCount(count: Int) =
+      context.resources.getQuantityString(R.plurals.team_setup_team_count, count, count)
 
   private fun waitForText(text: String) =
       composeTestRule.waitUntil(TIMEOUT_MILLIS) {
@@ -155,6 +161,20 @@ class TeamSetupDeletionTest {
     node(TeamSetupScreenTestTags.savedTeam("team-1")).assertDoesNotExist()
     node(TeamSetupScreenTestTags.savedTeam("team-2")).assertExists()
     assertEquals(listOf("Bar"), teams.teams.map { it.name })
+  }
+
+  @Test
+  fun management_deletingTeams_countsThemDownInTheHeading() {
+    open()
+    heading().assertTextEquals(teamCount(2))
+
+    deleteAndConfirm("team-1")
+    composeTestRule.waitForIdle()
+    heading().assertTextEquals(teamCount(1))
+
+    deleteAndConfirm("team-2")
+    composeTestRule.waitForIdle()
+    heading().assertTextEquals(context.getString(R.string.team_setup_manage_no_team))
   }
 
   @Test
