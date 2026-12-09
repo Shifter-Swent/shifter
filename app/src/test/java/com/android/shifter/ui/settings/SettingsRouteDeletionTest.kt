@@ -35,7 +35,6 @@ class SettingsRouteDeletionTest {
   init {
     every { settings.uiState } returns MutableStateFlow(SettingsUiState())
     every { deletion.state } returns state
-    every { deletion.start(any(), any()) } returns true
   }
 
   @Test

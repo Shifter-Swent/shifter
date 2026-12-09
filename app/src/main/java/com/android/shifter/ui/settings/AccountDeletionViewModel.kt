@@ -152,13 +152,12 @@ class AccountDeletionViewModel(
   }
 
   /**
-   * Starts the deletion the user has just confirmed, and answers whether it began: a caller that
-   * gets `false` has nothing to follow. The Google account is proved first, so nothing is written
-   * until it is: a picker left alone, or a proof refused, keeps the account whole.
+   * Starts the deletion the user has just confirmed. The Google account is proved first, so nothing
+   * is written until it is: a picker left alone, or a proof refused, keeps it whole.
    */
-  fun start(context: Context, credentialManager: CredentialManager): Boolean {
-    if (_state.value is AccountDeletionState.Running) return false
-    val uid = auth.currentUser()?.uid ?: return false
+  fun start(context: Context, credentialManager: CredentialManager) {
+    if (_state.value is AccountDeletionState.Running) return
+    val uid = auth.currentUser()?.uid ?: return
     _state.value = AccountDeletionState.Running
     // Undispatched, so the picker opens without waiting for a turn on the main thread.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -193,7 +192,6 @@ class AccountDeletionViewModel(
         beingDeleted.remove(uid)
       }
     }
-    return true
   }
 
   /** Closes the session without deleting anything more. */

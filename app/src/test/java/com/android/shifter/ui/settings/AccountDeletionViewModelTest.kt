@@ -501,7 +501,7 @@ class AccountDeletionViewModelTest {
             Dispatchers.Unconfined,
         )
 
-    assertFalse("nothing to follow", model.start(context, credentialManager))
+    model.start(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
     coVerify(exactly = 0) { accountDeletion.delete(any()) }
