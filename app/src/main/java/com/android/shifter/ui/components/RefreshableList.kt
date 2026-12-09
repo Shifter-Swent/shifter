@@ -83,10 +83,13 @@ fun RefreshableList(
   // later, and the spinner must not be dropped meanwhile.
   LaunchedEffect(isLoading) { if (!isLoading) pulled = false }
   val loading by rememberUpdatedState(isLoading)
+  val keeping by rememberUpdatedState(hasContent)
   val latestOnRefresh by rememberUpdatedState(onRefresh)
   val refresh = remember {
     {
-      pulled = true
+      // A pull that neither starts a load nor has anything to keep marks nothing, so it leaves a
+      // first load as still and silent as it found it.
+      if (!loading || keeping) pulled = true
       if (!loading) latestOnRefresh()
     }
   }
@@ -95,8 +98,9 @@ fun RefreshableList(
   val state = remember { PullToRefreshState() }
   val haptics by rememberUpdatedState(LocalHapticFeedback.current)
   // A first load with nothing to keep leaves the saying of it to the screen's own spinner: no
-  // bubble, no stretch of the list and no tick, since letting go would reload nothing.
-  val quiet by rememberUpdatedState(isLoading && !hasContent)
+  // bubble, no stretch of the list and no tick, since letting go would reload nothing. A reload
+  // the user did ask for is not one of those: its pull eases back rather than snapping home.
+  val quiet by rememberUpdatedState(isLoading && !hasContent && !pulled)
   // One tick each time the pull crosses the point of reloading, either way, and none while it stays
   // on one side. Past it strictly, as the reload itself is; and nothing at all while an animation
   // moves the bubble, so only two readings in a row that the finger made can count as a crossing.
