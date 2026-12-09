@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -53,6 +54,9 @@ object MapPinTestTags {
 
   /** The small person on the pins of the user's own missions. */
   const val PIN_ASSIGNED = "MapMissionPinAssigned"
+
+  /** The "+N" badge of a pin that stands for several missions. */
+  const val PIN_BADGE = "MapMissionPinBadge"
 }
 
 /** The colours a mission pin is filled and written in. */
@@ -79,56 +83,89 @@ private val MissionPhase.pinColors: PinColors
  * A mission on the map: a squircle filled by its [MissionPhase] above a pointer whose tip is its
  * place, so the map anchors it by its bottom centre. Unselected, it says only when the mission
  * starts ("14:00", "Live", a tick once over), so many fit without covering one another; [selected],
- * it grows and adds the title above the hours. The user's own missions carry a small person.
+ * it grows and adds the title above the hours. The user's own missions carry a small person. A pin
+ * that stands for [hidden] other missions at the same place carries a "+N" badge on its corner.
  */
 @Composable
-internal fun MissionPinMarker(pin: MissionPin, selected: Boolean) {
+internal fun MissionPinMarker(pin: MissionPin, selected: Boolean, hidden: Int = 0) {
   val colors = pin.phase.pinColors
   Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier.testTag(MapPinTestTags.missionPin(pin.phase)),
   ) {
-    Row(
+    // The room the badge hangs in, on both sides so the pointer stays under the pin's middle.
+    Box(
         modifier =
-            Modifier.background(colors.fill, SquircleShape(if (selected) 16.dp else 13.dp))
-                .padding(
-                    horizontal = if (selected) 14.dp else 10.dp,
-                    vertical = if (selected) 9.dp else 6.dp,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.padding(top = BADGE_OVERHANG, start = BADGE_OVERHANG, end = BADGE_OVERHANG)
     ) {
-      PhaseIcon(pin, colors.content, if (selected) 16.dp else 14.dp)
-      Column {
-        if (selected) {
+      Row(
+          modifier =
+              Modifier.background(colors.fill, SquircleShape(if (selected) 16.dp else 13.dp))
+                  .padding(
+                      horizontal = if (selected) 14.dp else 10.dp,
+                      vertical = if (selected) 9.dp else 6.dp,
+                  ),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        PhaseIcon(pin, colors.content, if (selected) 16.dp else 14.dp)
+        Column {
+          if (selected) {
+            Text(
+                text = pin.marker.title,
+                color = colors.content,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 190.dp).testTag(MapPinTestTags.PIN_TITLE),
+            )
+          }
           Text(
-              text = pin.marker.title,
-              color = colors.content,
-              fontSize = 15.sp,
-              lineHeight = 18.sp,
-              fontWeight = FontWeight.Bold,
+              text =
+                  when {
+                    selected -> stringResource(R.string.map_pin_hours, pin.startTime, pin.endTime)
+                    pin.phase == MissionPhase.LIVE -> stringResource(R.string.map_pin_live)
+                    else -> pin.startTime
+                  },
+              color = colors.content.copy(alpha = if (selected) 0.85f else 1f),
+              fontSize = 13.sp,
+              lineHeight = 16.sp,
+              fontWeight = if (selected) FontWeight.Medium else FontWeight.Bold,
               maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.widthIn(max = 190.dp).testTag(MapPinTestTags.PIN_TITLE),
           )
         }
-        Text(
-            text =
-                when {
-                  selected -> stringResource(R.string.map_pin_hours, pin.startTime, pin.endTime)
-                  pin.phase == MissionPhase.LIVE -> stringResource(R.string.map_pin_live)
-                  else -> pin.startTime
-                },
-            color = colors.content.copy(alpha = if (selected) 0.85f else 1f),
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Bold,
-            maxLines = 1,
-        )
       }
+      if (hidden > 0)
+          StackBadge(
+              hidden,
+              Modifier.align(Alignment.TopEnd).offset(x = BADGE_OVERHANG, y = -BADGE_OVERHANG),
+          )
     }
     Pointer(colors.fill)
   }
+}
+
+/** How far the badge hangs past the corner of the pin. */
+private val BADGE_OVERHANG = 10.dp
+
+/** The "+N" of a pin that hides [hidden] more missions, in the colours that stand out from any. */
+@Composable
+private fun StackBadge(hidden: Int, modifier: Modifier) {
+  Text(
+      text = stringResource(R.string.map_pin_badge, hidden),
+      color = MaterialTheme.colorScheme.inverseOnSurface,
+      fontSize = 11.sp,
+      lineHeight = 13.sp,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      modifier =
+          modifier
+              .background(MaterialTheme.colorScheme.inverseSurface, CircleShape)
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+              .testTag(MapPinTestTags.PIN_BADGE),
+  )
 }
 
 /**
@@ -165,11 +202,11 @@ private fun AssignedIcon(color: Color, size: Dp) {
 }
 
 /**
- * What TalkBack reads for a pin, which is drawn into a bitmap: its title, its phase and hours, and
- * whether it is the user's own mission.
+ * What TalkBack reads for a pin, which is drawn into a bitmap: its title, its phase and hours,
+ * whether it is the user's own mission, and how many other missions it hides.
  */
 @Composable
-internal fun missionPinDescription(pin: MissionPin): String {
+internal fun missionPinDescription(pin: MissionPin, hidden: Int = 0): String {
   val title = pin.marker.title
   val description =
       when (pin.phase) {
@@ -178,8 +215,11 @@ internal fun missionPinDescription(pin: MissionPin): String {
         else ->
             stringResource(R.string.map_pin_description_upcoming, title, pin.startTime, pin.endTime)
       }
-  return if (pin.isAssigned) stringResource(R.string.map_pin_description_yours, description)
-  else description
+  val yours =
+      if (pin.isAssigned) stringResource(R.string.map_pin_description_yours, description)
+      else description
+  return if (hidden > 0) stringResource(R.string.map_pin_description_stack, yours, hidden)
+  else yours
 }
 
 /** The pointer under a pin's bubble, its tip on the place; it tucks under the bubble's edge. */

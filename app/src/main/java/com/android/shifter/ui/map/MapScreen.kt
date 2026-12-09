@@ -257,19 +257,26 @@ fun MapContent(
               PaddingValues(top = if (showOverlay) overlayHeight else 0.dp, bottom = bottomPadding),
           satelliteZooms = SATELLITE_ZOOMS,
       ) {
-        uiState.missions.forEach { pin ->
+        val stacks =
+            remember(uiState.missions, uiState.selected?.id) {
+              pinStacks(uiState.missions, uiState.selected?.id)
+            }
+        stacks.forEach { stack ->
+          val pin = stack.top
+          val hidden = stack.others.size
           // Keyed so each pin keeps its own state when the missions change phase or order.
           key(pin.marker.id) {
             val isSelected = pin.marker.id == uiState.selected?.id
-            // Drawn once into a bitmap, redrawn only when the pin, its selection or the theme
-            // changes.
+            // Drawn once into a bitmap, redrawn only when the pin, its selection, the missions it
+            // hides or the theme changes.
             MarkerComposable(
                 pin,
                 isSelected,
+                hidden,
                 style,
                 state = rememberUpdatedMarkerState(pin.marker.position.toLatLng()),
                 // Not a title, which Maps would pop up in its own window over the pin.
-                contentDescription = missionPinDescription(pin),
+                contentDescription = missionPinDescription(pin, hidden),
                 zIndex = pin.zIndex(isSelected),
                 onClick = {
                   onMarkerClick(pin.marker)
@@ -277,7 +284,7 @@ fun MapContent(
                   false
                 },
             ) {
-              MissionPinMarker(pin, isSelected)
+              MissionPinMarker(pin, isSelected, hidden)
             }
           }
         }
