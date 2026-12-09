@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +41,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,10 +101,17 @@ fun SettingsRoute(
     onModeChanged: (UserMode) -> Unit,
     onOpenBlockedPeople: () -> Unit,
     viewModel: SettingsViewModel,
+    deletion: AccountDeletionViewModel,
+    onDeletionStarted: () -> Unit,
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsState()
+  val deletionState by deletion.state.collectAsState()
+  var asking by rememberSaveable { mutableStateOf(false) }
+  val snackbarHostState = remember { SnackbarHostState() }
+  val deletionFailed = stringResource(R.string.delete_account_failed)
+  val retry = stringResource(R.string.delete_account_retry)
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
@@ -120,6 +134,37 @@ fun SettingsRoute(
     }
   }
 
+  // The ViewModel Settings opens starts Idle, so every state below belongs to a deletion of its
+  // own: nothing of this screen has to outlive a recreation to know that.
+  LaunchedEffect(deletionState) {
+    when (val current = deletionState) {
+      // The account is gone and the session with it, so sign-in is all that is left.
+      is AccountDeletionState.Finished -> onSignedOut()
+      // The picker was closed by hand: nothing was asked of the server, and nothing is said.
+      is AccountDeletionState.Idle -> asking = false
+      // An attempt that destroyed nothing, which the user is told of and may make again.
+      is AccountDeletionState.Failed -> {
+        asking = false
+        asking =
+            snackbarHostState.showSnackbar(deletionFailed, retry) == SnackbarResult.ActionPerformed
+      }
+      // Started, or impossible to prove it did not: the app is closed to the account from here on.
+      is AccountDeletionState.MustFinish,
+      is AccountDeletionState.Unreachable -> onDeletionStarted()
+      // The events go first either way; a deletion already started is finished from its own screen.
+      is AccountDeletionState.OwnsEvents -> if (current.mustFinish) onDeletionStarted()
+      else -> Unit
+    }
+  }
+
+  if (asking) {
+    DeleteAccountDialog(
+        state = deletionState,
+        onConfirm = { deletion.start(context, credentialManager) },
+        onDismiss = { asking = false },
+    )
+  }
+
   SettingsScreen(
       state = uiState,
       onBack = onBack,
@@ -128,7 +173,9 @@ fun SettingsRoute(
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onOpenBlockedPeople = onOpenBlockedPeople,
-      onDeleteAccount = {},
+      onDeleteAccount = { asking = true },
+      deleting = deletionState is AccountDeletionState.Running,
+      snackbarHostState = snackbarHostState,
   )
 }
 
@@ -153,10 +200,12 @@ fun SettingsScreen(
     onDeleteAccount: () -> Unit = {},
     /** True while a deletion runs: every action that would leave or change the account waits. */
     deleting: Boolean = false,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   Scaffold(
       modifier = modifier.fillMaxSize().testTag(SettingsScreenTestTags.SCREEN),
       containerColor = MaterialTheme.colorScheme.background,
+      snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = { ShifterTopBar(title = stringResource(R.string.settings_title), onBack = onBack) },
   ) { padding ->
     Column(
