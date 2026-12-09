@@ -530,6 +530,44 @@ service cloud.firestore {
         allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);
       }
 
+      // cover/image: the cover photo of the event (#1011), a JPEG stored as bytes, since the
+      // project has no Cloud Storage. It is uploaded while the event is being created, before the
+      // event exists, so the rules cannot read the organizer from the event: the cover records who
+      // uploaded it (organizerId), and only that user writes and deletes it. Once the event exists,
+      // only its organizer writes it, and nobody while it is being deleted. Any signed-in user reads
+      // it, like the event itself.
+      match /cover/{coverId} {
+        function event() {
+          return /databases/$(database)/documents/events/$(eventId);
+        }
+
+        // The one cover of the event, with only its three fields, 1 byte to 700 KB of JPEG, uploaded
+        // now by the signed-in user, who organizes the event if it exists already.
+        function isOwnCover() {
+          let data = request.resource.data;
+          return coverId == 'image'
+            && data.keys().hasOnly(['jpeg', 'organizerId', 'updatedAt'])
+            && data.keys().hasAll(['jpeg', 'organizerId', 'updatedAt'])
+            && data.jpeg is bytes
+            && data.jpeg.size() > 0
+            && data.jpeg.size() <= 700000
+            && data.organizerId == request.auth.uid
+            && data.updatedAt == request.time
+            && (!exists(event())
+                || (get(event()).data.organizerId == request.auth.uid && isEventOpen(eventId)));
+        }
+
+        allow get: if signedIn();
+        // Like an event, none is created by a uid being deleted.
+        allow create: if signedIn() && isOwnCover() && !hasDeletionTombstone(request.auth.uid);
+        allow update: if signedIn() && resource.data.organizerId == request.auth.uid
+          && isOwnCover();
+        // Also while the event is being deleted, and once it is gone, so the cover can go with it.
+        // An absent cover deletes nothing, so deleting it again succeeds.
+        allow delete: if resource == null
+          || (signedIn() && resource.data.organizerId == request.auth.uid);
+      }
+
       // publicTeams/{teamId}: what any signed-in user may see of a team (#474), its name,
       // description and icon, under the team's id. Only the organizer writes it, always equal to
       // the team after the same commit, as publicProfiles is to users, and the app writes it in

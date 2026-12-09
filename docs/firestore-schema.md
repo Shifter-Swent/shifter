@@ -22,6 +22,7 @@ events/{eventId}
   ├── teams/{teamId}
   │     └── liveLocations/{uid}
   ├── publicTeams/{teamId}
+  ├── cover/image
   ├── shifts/{shiftId}
   ├── missions/{missionId}
   │     └── checkIns/{uid}
@@ -42,6 +43,7 @@ joinCodes/{code}
 | `events/{eventId}/teams/{teamId}` | A team of the event | `TeamSchema` |
 | `events/{eventId}/teams/{teamId}/liveLocations/{uid}` | Where a volunteer or the manager of the team is, keyed by their uid | `LiveLocationSchema` |
 | `events/{eventId}/publicTeams/{teamId}` | What any signed-in user may see of a team, under the team's id | `PublicTeamSchema` |
+| `events/{eventId}/cover/image` | The cover photo of the event, a JPEG | `EventCoverSchema` |
 | `events/{eventId}/managers/{uid}` | The teams of the event a user manages, keyed by their uid | `ManagerIndexSchema` |
 | `events/{eventId}/channels/general/messages/{messageId}` | A message of the event's general chat channel | `ChatMessageSchema` |
 | `events/{eventId}/channels/admin/messages/{messageId}` | A message of the event's admin chat channel, for its organizer and managers | `ChatMessageSchema` |
@@ -197,7 +199,7 @@ assignee — and only a check-in written in a transaction that reads the mission
 | `title` | string | |
 | `description` | string | |
 | `type` | string | `MUSIC`, `MARKET`, `NATURE`, `FOOD`, `SPORT`, `PARTY`, `OTHER`. An unknown value reads as `OTHER` |
-| `imageUrl` | string \| null | Download URL of the cover in Cloud Storage (see "Cloud Storage") |
+| `hasCover` | boolean | Whether the event has a cover photo, in `cover/image` (#1011). Absent reads as `false`. The `imageUrl` of #920 is no longer read |
 | `startAt`, `endAt` | timestamp | |
 | `location` | map | `address` (string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null) |
 | `emergencyContacts` | list of maps | `name`, `phoneNumber` (string), `role` (string \| null) |
@@ -362,6 +364,22 @@ deletes each team this way, then any card left without its team.
 A team created before the cards has none. `TeamRepository.ensurePublicCards` writes those
 missing, and those that differ from their team, without writing again a card equal to its team; the
 organizer's Team setup and Overview call it when they open, so no script writes them.
+
+### `events/{eventId}/cover/image`
+
+The cover photo of the event (#1011), written by `FirestoreEventCoverRepository`. The project has
+no Cloud Storage, which needs the Blaze plan, so the JPEG itself is stored as `bytes`, in a document
+of its own: reading an event or a list of events never downloads its photo.
+
+| Field | Type | Notes |
+|---|---|---|
+| `jpeg` | bytes | The JPEG, not empty and at most 700 KB: the app writes one of at most 1600 px, 150 to 350 KB, and a document holds at most 1 MiB |
+| `organizerId` | string | uid of the user who uploaded it, the event's organizer |
+| `updatedAt` | timestamp | Server timestamp, equal to `request.time` |
+
+The cover is uploaded while its event is being created, before the event document exists, under the
+id `EventRepository.newEventId` gives it, so the rules cannot read the organizer from the event: the
+cover records who uploaded it in `organizerId`. The event then sets `hasCover`.
 
 ### `events/{eventId}/managers/{uid}`
 
@@ -701,6 +719,7 @@ every access to it is denied.
 | `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit, unless the same commit leaves their public profile a tombstone, so a deleted account applies nowhere. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), by the volunteer whose account is being deleted for a `REJECTED` one, or by the organizer for a `PENDING` request, in the commit that deletes its team, and for any request while the event is `deleting` |
 | `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit. Delete by the organizer while the event is `deleting` |
 | `teams` | The event's organizer and participants, the team's manager (`managerId`) and its members (`memberIds`), so a manager or a member who is no participant still queries the teams by those fields. A candidate reads `publicTeams` instead (#474) | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. Created only with its public card, equal to it after the same commit, and deleted only once the card is gone after the same commit. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
+| `cover/image` | Any signed-in user, one document at a time (`get`), like the event | Create by the signed-in user as `organizerId`, unless their account is being deleted, update by the user already in `organizerId`, with only `jpeg` (bytes, 1 byte to 700 KB), `organizerId` and `updatedAt` equal to the request time, and no other document of `cover`. Once the event exists, only by its organizer and not while it is `deleting`. Delete by the user in `organizerId`, even while the event is `deleting` or once it is gone, or once the cover is gone, so deleting it again succeeds |
 | `publicTeams` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a team that exists after the same commit, with only `name`, `description` and `icon`, each equal to the team's after the same commit. Delete by the organizer only, once the team is gone after the same commit, so with the team or after it |
 | `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
@@ -745,30 +764,9 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 
 ## Cloud Storage
 
-The event covers are the only files, at `eventCovers/{organizerId}/{eventId}.jpg`, written by
-`FirebaseEventCoverRepository`. A cover is uploaded while its event is being created, before the
-event document exists, under the id `EventRepository.newEventId` gives it, so the path is keyed by
-the uploader rather than read from the event: the rules check the uid of the path with no read of
-Firestore. The organizer is on the event, so the path can always be rebuilt from it.
-
-Defined in `storage.rules` and loaded by the Storage emulator through `firebase.json`:
-
-| Path | Read | Write |
-|---|---|---|
-| `eventCovers/{userId}/{fileName}` | `get`: any signed-in user. `list`: the user `userId` only, so nobody collects the ids of other people's events | Create, update and delete by the user `userId` only. A create or update needs a `fileName` ending in `.jpg`, the `image/jpeg` content type and a size under 5 MB: any other type, such as an SVG that can carry a script, is refused |
-
-Anything else in the bucket is denied.
-
-**A download URL is a public link.** The URL in `imageUrl` carries a token that bypasses the
-rules: anyone it reaches can fetch the photo, signed in or not, member of the event or not, until
-the object itself is deleted. `imageUrl` is in the event, which every signed-in user can read by id,
-so a rule narrowing `get` to the event's members would only look stricter. This is acceptable for a
-photo its organizer chose to show, and the reason deleting an event or an account must delete the
-object itself (#923).
-
-The "Deploy Firestore" workflow does not deploy `storage.rules` (#1008): until it does, they reach
-production with `firebase deploy --only storage`, which has to be run before the app uploads its
-first cover (#921). Production otherwise keeps the bucket's default rules.
+Not used: the event covers live in Firestore, in `events/{eventId}/cover/image` (#1011), since a
+Storage bucket needs the Blaze plan, which the project does not use. `storage.rules` and the Storage
+emulator in `firebase.json` are left from #920 until they are removed.
 
 ## Known gaps
 
@@ -957,10 +955,12 @@ first cover (#921). Production otherwise keeps the bucket's default rules.
   client-side work; both are #882's, which has to draw a refused teammate as one whose position is
   unknown rather than as an error. And a block hides nothing from the team's manager or the event's
   organizer, nor a manager's own position from anyone (#888, #889).
-- **A cover can be left without its event.** The upload succeeds, then reading its download URL
-  fails, for example when the connection drops, or the organizer uploads a cover and then gives up
-  creating the event. No event names that cover, so deleting an event does not find it, and the
-  rules cannot limit how many `.jpg` files a user keeps under `eventCovers/{userId}/`. The cleanup
-  of #923 lists the organizer's whole folder rather than only the covers events name.
+- **A cover can be left without its event.** It is uploaded before its event is created, so an
+  organizer who uploads a cover and then gives up creating the event, or whose creation fails, leaves
+  a cover that no event marks with `hasCover`. Its `organizerId` lets its uploader delete it, but
+  only by the id of its event: the rules allow no `list`, so finding such covers needs a
+  collection-group query on `cover` by `organizerId`, with its rule and index, which the cleanup of
+  #923 has to add. The rules cannot limit how many covers a user uploads under event ids never
+  created.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.
