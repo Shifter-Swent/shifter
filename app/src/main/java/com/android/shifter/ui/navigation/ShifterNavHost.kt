@@ -42,6 +42,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.swent.shifter.R
 import com.swent.shifter.model.RepositoryProvider
+import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
@@ -234,21 +235,7 @@ private fun ShifterNavGraph(
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
   LaunchedEffect(auth, nav) { auth.authState.filter { it == null }.collect { nav.exitToSignIn() } }
-  // A back stack saved by the activity reopens the destination it was on, skipping the loading
-  // screen that decides whether the account may use the app. The same gate is read here, and only
-  // when that screen will not read it, so nothing is asked of an account merely rotating the phone:
-  // an ordinary one is never navigated and keeps the destination it was on.
-  LaunchedEffect(auth, nav) {
-    val uid = auth.currentUser()?.uid
-    if (uid == null || nav.isInApp(Starting)) return@LaunchedEffect
-    val localData = repositories.accountLocalData
-    val deleting = deletionStarted(uid, repositories.userRepository, localData, Dispatchers.IO)
-    // The session is read again: it may have ended while the gate was read, and the account signed
-    // in after it must never be sent to another account's deletion.
-    if (deleting && auth.currentUser()?.uid == uid && !nav.isInApp(FinishingDeletion)) {
-      nav.enterApp(FinishingDeletion)
-    }
-  }
+  LaunchedEffect(auth, nav) { leaveARestoredSessionBeingDeleted(auth, nav, repositories) }
 
   val channelNames =
       ChannelNames(
@@ -1216,6 +1203,30 @@ private fun AddMissionRoute(
       onMissionSaved = { onBack() },
       onBack = onBack,
   )
+}
+
+/**
+ * Sends a session whose deletion started to the screen that finishes it.
+ *
+ * A back stack saved by the activity reopens the destination it was on, skipping the loading screen
+ * that decides whether the account may use the app. The same gate is read here, and only when that
+ * screen will not read it, so nothing is asked of an account merely rotating the phone: an ordinary
+ * one is never navigated and keeps the destination it was on.
+ */
+private suspend fun leaveARestoredSessionBeingDeleted(
+    auth: AuthRepository,
+    nav: NavigationActions,
+    repositories: RepositoryProvider,
+) {
+  val uid = auth.currentUser()?.uid
+  if (uid == null || nav.isInApp(Starting)) return
+  val localData = repositories.accountLocalData
+  val deleting = deletionStarted(uid, repositories.userRepository, localData, Dispatchers.IO)
+  // The session is read again: it may have ended while the gate was read, and the account signed
+  // in after it must never be sent to another account's deletion.
+  if (deleting && auth.currentUser()?.uid == uid && !nav.isInApp(FinishingDeletion)) {
+    nav.enterApp(FinishingDeletion)
+  }
 }
 
 /** Stand-in for a screen that is not built yet: the padded page of its [content], if any. */
