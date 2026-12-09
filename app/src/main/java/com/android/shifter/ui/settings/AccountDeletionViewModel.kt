@@ -68,11 +68,11 @@ sealed interface AccountDeletionState {
 }
 
 /**
- * Deletes the signed-in account: the data first, through [AccountDeletion], then the authentication
- * account, then the files the phone keeps. The deletion is marked on the phone before anything
- * irreversible, so one the process dies in the middle of is found again at the next launch. It
- * starts in [AccountDeletionState.MustFinish]: the only screen that opens it is the one shown to an
- * account whose deletion has already started.
+ * Deletes the signed-in account: the data first, through [AccountDeletion], then the files the
+ * phone keeps, then the authentication account, and the mark last of all. The deletion is marked on
+ * the phone before anything irreversible, so one the process dies in the middle of is found again
+ * at the next launch. It starts in [AccountDeletionState.MustFinish]: the only screen that opens it
+ * is the one shown to an account whose deletion has already started.
  */
 class AccountDeletionViewModel(
     private val auth: AuthRepository,
