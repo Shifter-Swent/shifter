@@ -21,6 +21,7 @@ import com.swent.shifter.model.user.AccountDeletion
 import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -199,11 +200,30 @@ class AccountDeletionViewModel(
       }
 
   /**
+   * [deleteEverything], refused while the same account is already being deleted in this process: a
+   * recreation opens the screen that finishes a deletion as soon as the phone is marked, and its
+   * Resume would otherwise mark the phone again after this one has forgotten it, leaving a deletion
+   * owed for an account that is gone.
+   */
+  private suspend fun delete(
+      uid: String,
+      credential: Credential?,
+      before: AccountDeletionState,
+  ): AccountDeletionState {
+    if (!beingDeleted.add(uid)) return AccountDeletionState.MustFinish(needsCredential = false)
+    return try {
+      deleteEverything(uid, credential, before)
+    } finally {
+      beingDeleted.remove(uid)
+    }
+  }
+
+  /**
    * Deletes everything of [uid], the data on the server first. [before] is where the account stands
    * when nothing is written: the events it still owns, or [AccountDeletionState.Failed] for a
    * deletion that never started, which a refused proof then leaves whole.
    */
-  private suspend fun delete(
+  private suspend fun deleteEverything(
       uid: String,
       credential: Credential?,
       before: AccountDeletionState,
@@ -313,6 +333,13 @@ class AccountDeletionViewModel(
 
   companion object {
     private const val TAG = "AccountDeletionViewModel"
+
+    /**
+     * The accounts being deleted in this process. A recreation sends the restored session to the
+     * screen that finishes a deletion as soon as the phone is marked, where Resume would start a
+     * second one beside the first, which runs on uncancellable and in another ViewModel.
+     */
+    internal val beingDeleted: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** How long the data deletion, the tombstone read and each auth call are waited for. */
     private const val DELETE_TIMEOUT_MILLIS = 60_000L
