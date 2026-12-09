@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
 import androidx.compose.foundation.background
@@ -101,6 +102,14 @@ object OrganizerOverviewScreenTestTags {
   const val SNACKBAR = "OrganizerOverviewSnackbar"
   /** "No schedule yet…", above the missions while none of them has anyone. */
   const val NO_SCHEDULE = "OrganizerOverviewNoSchedule"
+  /** The "⋮" of the top bar, and its "Delete the event". */
+  const val MENU_BUTTON = "OrganizerOverviewMenuButton"
+  const val DELETE_EVENT_ITEM = "OrganizerOverviewDeleteEventItem"
+  /** The page that replaces the Overview once a deletion did not finish. */
+  const val DELETION_UNFINISHED = "OrganizerOverviewDeletionUnfinished"
+  const val FINISH_DELETION_BUTTON = "OrganizerOverviewFinishDeletionButton"
+  /** "It still didn't finish", after a second failure. */
+  const val FINISH_DELETION_ERROR = "OrganizerOverviewFinishDeletionError"
 
   fun teamChip(teamId: String) = "OrganizerOverviewTeamChip_$teamId"
 
@@ -134,11 +143,14 @@ object OrganizerOverviewScreenTestTags {
  * @param scheduleSaved how many people the proposed schedule just assigned, said once in a
  *   snackbar, or null when it was not just saved.
  * @param onScheduleSavedShown called once the snackbar has said it, so it is not said again.
+ * @param eventTitle the name of the event, which the confirmation of its deletion asks about.
+ * @param onDeleted called once the event is deleted, so the app leaves it.
  */
 @Composable
 fun OrganizerOverviewScreen(
     viewModel: OrganizerOverviewViewModel,
     clock: MinuteClock,
+    eventTitle: String,
     onAddMission: () -> Unit,
     onManageTeams: () -> Unit = {},
     onManageShifts: () -> Unit = {},
@@ -146,11 +158,13 @@ fun OrganizerOverviewScreen(
     onEditMission: (String) -> Unit = {},
     scheduleSaved: Int? = null,
     onScheduleSavedShown: () -> Unit = {},
+    onDeleted: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   OrganizerOverviewContent(
       state = uiState,
       now = rememberNow(clock),
+      eventTitle = eventTitle,
       scheduleSaved = scheduleSaved,
       actions =
           OrganizerOverviewActions(
@@ -169,6 +183,10 @@ fun OrganizerOverviewScreen(
               onDeletedMissionShown = viewModel::deletedMissionShown,
               onScheduleSavedShown = onScheduleSavedShown,
               onMissionRevealed = viewModel::missionRevealed,
+              onKeepEvent = viewModel::keepEvent,
+              onDeleteEvent = viewModel::deleteEvent,
+              onFinishDeletion = viewModel::finishDeletion,
+              onDeleted = onDeleted,
           ),
   )
 }
@@ -190,6 +208,14 @@ data class OrganizerOverviewActions(
     val onDeletedMissionShown: () -> Unit = {},
     val onScheduleSavedShown: () -> Unit = {},
     val onMissionRevealed: () -> Unit = {},
+    /** "No, keep it" and "Cancel" of the deletion's dialogs. */
+    val onKeepEvent: () -> Unit = {},
+    /** "Yes, delete it" and "Try again" of the deletion's dialogs. */
+    val onDeleteEvent: () -> Unit = {},
+    /** "Finish deleting", on the page of a deletion that did not finish. */
+    val onFinishDeletion: () -> Unit = {},
+    /** Called once the event is deleted, so the app leaves it. */
+    val onDeleted: () -> Unit = {},
 )
 
 /**
@@ -200,10 +226,15 @@ data class OrganizerOverviewActions(
  * opens on today (the first day before the event, the last one after it), and an event of one day
  * has no strip.
  *
+ * The deletion's dialogs come over the Overview. Once a deletion did not finish, a page replaces it
+ * and any dialog, as the event may be partly gone (see [EventDeletion]).
+ * [OrganizerOverviewActions.onDeleted] is called when the event is deleted.
+ *
  * @param now when the screen is read, which decides which day is today.
  * @param zone the time zone the days are counted in, the device's one in the app.
  * @param scheduleSaved how many people the proposed schedule just assigned, said once in a
  *   snackbar, or null when it was not just saved.
+ * @param eventTitle the name of the event, which the confirmation of its deletion asks about.
  */
 @Composable
 fun OrganizerOverviewContent(
@@ -212,6 +243,7 @@ fun OrganizerOverviewContent(
     now: Instant,
     zone: ZoneId = ZoneId.systemDefault(),
     scheduleSaved: Int? = null,
+    eventTitle: String = "",
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val savedText = scheduleSaved?.let {
@@ -240,8 +272,15 @@ fun OrganizerOverviewContent(
       }
     }
   }
+  LaunchedEffect(state.deletion) {
+    if (state.deletion == EventDeletion.DELETED) actions.onDeleted()
+  }
   Box(modifier = Modifier.fillMaxSize()) {
-    OverviewColumn(state, actions, now, zone)
+    if (state.deletion.isUnfinished) {
+      DeletionUnfinishedPage(state.deletion, actions.onFinishDeletion)
+    } else {
+      OverviewColumn(state, actions, now, zone)
+    }
     SnackbarHost(
         snackbarHostState,
         modifier =
@@ -249,15 +288,19 @@ fun OrganizerOverviewContent(
                 .testTag(OrganizerOverviewScreenTestTags.SNACKBAR),
     )
   }
-  state.assigning?.let {
-    AssignDialog(
-        assigning = it,
-        onToggle = actions.onToggleAssignee,
-        onRetry = actions.onRetryAssignees,
-        onSave = actions.onSaveAssignees,
-        onDismiss = actions.onDismissAssign,
-    )
+  // Its save would be refused once the event is being deleted, e.g. from another device.
+  if (!state.deletion.isUnfinished) {
+    state.assigning?.let {
+      AssignDialog(
+          assigning = it,
+          onToggle = actions.onToggleAssignee,
+          onRetry = actions.onRetryAssignees,
+          onSave = actions.onSaveAssignees,
+          onDismiss = actions.onDismissAssign,
+      )
+    }
   }
+  DeleteEventDialog(eventTitle, state.deletion, actions.onDeleteEvent, actions.onKeepEvent)
 }
 
 @Composable
