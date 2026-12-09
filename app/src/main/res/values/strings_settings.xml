@@ -49,10 +49,7 @@
     <string name="settings_delete_account">Delete my account</string>
     <string name="settings_delete_account_explanation">Deletes your profile and your data for good.</string>
     <string name="delete_account_title">Delete your account?</string>
-    <string name="delete_account_deleted">This deletes, for good:
-• Your profile and your choices
-• Your applications and unfinished mission assignments
-• Your position and your notifications</string>
+    <string name="delete_account_deleted">This deletes, for good:\n• Your profile and your choices\n• Your applications and unfinished mission assignments\n• Your position and your notifications</string>
     <string name="delete_account_kept">Missions you completed or checked in to, attendance and messages stay, under “Deleted user”.</string>
     <string name="delete_account_google">You’ll confirm with your Google account.</string>
     <string name="delete_account_confirm">Delete</string>
