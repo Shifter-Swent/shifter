@@ -97,6 +97,17 @@ class AndroidCoverPhotoCompressorTest {
   }
 
   @Test
+  fun compress_aPhotoTooHeavyAtEveryQuality_shrinksItUntilItFits() = runTest {
+    val small = AndroidCoverPhotoCompressor(context.contentResolver, maxBytes = 60_000)
+
+    val jpeg = small.compress(noisyPhoto(size = 800))
+
+    assertTrue(jpeg.size <= 60_000)
+    val (width, height) = sizeOf(jpeg)
+    assertTrue("expected a smaller photo, got $width × $height", width < 800 && width == height)
+  }
+
+  @Test
   fun compress_aPhotoThatNeverFits_throwsIOException() = runTest {
     val tiny = AndroidCoverPhotoCompressor(context.contentResolver, maxBytes = 1)
 

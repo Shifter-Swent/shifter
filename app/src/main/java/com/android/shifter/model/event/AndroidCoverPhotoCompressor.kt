@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
  * [ImageDecoder] downsamples while it decodes, so a photo of 4000 px never sits whole in memory,
  * and it turns the photo upright from its EXIF orientation, which a JPEG written back would lose. A
  * photo full of detail can still weigh more than [maxBytes] once shrunk, so its quality is then
- * lowered until it fits.
+ * lowered, and if even the lowest quality is too heavy, its size, until it fits.
  *
  * @param maxBytes the heaviest JPEG returned, [EventCoverRepository.MAX_COVER_BYTES] by default.
  */
@@ -54,12 +54,45 @@ class AndroidCoverPhotoCompressor(
               throw IOException("The photo $photoUri could not be read", e)
             }
         try {
-          JPEG_QUALITIES.firstNotNullOfOrNull { quality ->
-            jpegOf(bitmap, quality).takeIf { it.size <= maxBytes }
-          } ?: throw IOException("The photo $photoUri weighs more than $maxBytes bytes")
+          lightEnough(bitmap)
+              ?: throw IOException("The photo $photoUri weighs more than $maxBytes bytes")
         } finally {
           bitmap.recycle()
         }
+      }
+
+  /**
+   * [bitmap] as a JPEG of at most [maxBytes]: at the best of [JPEG_QUALITIES] that fits, else
+   * shrunk by [SHRINK] and tried again, down to [MIN_SIDE] pixels. Null when even that is too
+   * heavy. The bitmaps it shrinks are its own and recycled; [bitmap] is left to the caller.
+   */
+  private fun lightEnough(bitmap: Bitmap): ByteArray? {
+    var current = bitmap
+    try {
+      while (true) {
+        fittingJpegOf(current)?.let {
+          return it
+        }
+        if (max(current.width, current.height) * SHRINK < MIN_SIDE) return null
+        val smaller =
+            Bitmap.createScaledBitmap(
+                current,
+                (current.width * SHRINK).roundToInt().coerceAtLeast(1),
+                (current.height * SHRINK).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        if (current !== bitmap) current.recycle()
+        current = smaller
+      }
+    } finally {
+      if (current !== bitmap) current.recycle()
+    }
+  }
+
+  /** [bitmap] as a JPEG of the best of [JPEG_QUALITIES] that weighs at most [maxBytes], or null. */
+  private fun fittingJpegOf(bitmap: Bitmap): ByteArray? =
+      JPEG_QUALITIES.firstNotNullOfOrNull { quality ->
+        jpegOf(bitmap, quality).takeIf { it.size <= maxBytes }
       }
 
   /** [bitmap] written as a JPEG of [quality]. */
@@ -79,5 +112,11 @@ class AndroidCoverPhotoCompressor(
      * few hundred kilobytes; the others are for photos still too heavy.
      */
     val JPEG_QUALITIES = listOf(85, 70, 55, 40)
+
+    /** How much a photo still too heavy at the lowest quality is shrunk before trying again. */
+    const val SHRINK = 0.75f
+
+    /** The smallest longer side a cover is shrunk to: below it, the photo is refused. */
+    const val MIN_SIDE = 320
   }
 }
