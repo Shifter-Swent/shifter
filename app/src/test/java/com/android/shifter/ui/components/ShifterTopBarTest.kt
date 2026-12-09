@@ -1,10 +1,16 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,8 +31,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.location.LiveLocationSharingState
+import com.swent.shifter.model.location.LiveLocationTarget
+import com.swent.shifter.ui.location.LocalLocationSharing
+import com.swent.shifter.ui.location.LocationSharingTestTags
+import com.swent.shifter.ui.location.LocationSharingUi
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,11 +58,30 @@ class ShifterTopBarTest {
   private val backButton
     get() = composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON)
 
-  private fun setBar(text: String = "Title", onBack: () -> Unit = {}) {
+  private val bar
+    get() = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot()
+
+  private fun setBar(
+      text: String = "Title",
+      onBack: () -> Unit = {},
+      actions: (@Composable () -> Unit)? = null,
+  ) {
     composeTestRule.setContent {
       ShifterTheme {
-        ShifterTopBar(title = text, onBack = onBack, modifier = Modifier.testTag(BAR))
+        ShifterTopBar(
+            title = text,
+            onBack = onBack,
+            modifier = Modifier.testTag(BAR),
+            actions = actions,
+        )
       }
+    }
+  }
+
+  /** A menu button, as a screen passes it, counting its clicks in [onClick]. */
+  private fun menuButton(onClick: () -> Unit = {}): @Composable () -> Unit = {
+    IconButton(onClick = onClick, modifier = Modifier.testTag(ACTION)) {
+      Icon(Icons.Filled.MoreVert, contentDescription = "More actions")
     }
   }
 
@@ -136,6 +167,59 @@ class ShifterTopBarTest {
     val bar = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot()
     // The location indicator takes 48 dp at 16 dp from the right edge.
     assertTrue(title.getUnclippedBoundsInRoot().right <= bar.right - 64.dp)
+  }
+
+  @Test
+  fun shifterTopBar_withActions_showsThemInTheRightCorner() {
+    var clicks = 0
+    setBar(actions = menuButton(onClick = { clicks++ }))
+
+    // Their bubble takes 48 dp at 16 dp from the right edge, like the back bubble on the left, and
+    // centers them: its middle is 40 dp from the edge.
+    val action = composeTestRule.onNodeWithTag(ACTION).getUnclippedBoundsInRoot()
+    assertEquals((bar.right - 40.dp).value, ((action.left + action.right) / 2).value, 0.5f)
+    composeTestRule.onNodeWithTag(ACTION).performClick()
+
+    assertEquals(1, clicks)
+  }
+
+  @Test
+  fun shifterTopBar_withActions_keepsTheTitleCentered() {
+    setBar(actions = menuButton())
+
+    val text = title.getUnclippedBoundsInRoot()
+    assertEquals((bar.left + bar.right).value, (text.left + text.right).value, 0.5f)
+  }
+
+  @Test
+  fun shifterTopBar_withActionsAndALongTitle_leavesRoomForTheIndicatorAndThem() {
+    setBar(text = LONG_TITLE, actions = menuButton())
+
+    // The room of the indicator and of the actions: 48 dp each at 16 dp from the right edge.
+    assertTrue(title.getUnclippedBoundsInRoot().right <= bar.right - 112.dp)
+  }
+
+  @Test
+  fun shifterTopBar_withActionsAndTheIndicator_putsTheIndicatorOnTheirLeft() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        CompositionLocalProvider(LocalLocationSharing provides SHARING) {
+          ShifterTopBar(
+              title = "Title",
+              onBack = {},
+              modifier = Modifier.testTag(BAR),
+              actions = menuButton(),
+          )
+        }
+      }
+    }
+
+    // The actions keep the corner, and the indicator takes the 48 dp before their bubble.
+    val action = composeTestRule.onNodeWithTag(ACTION).getUnclippedBoundsInRoot()
+    val indicator =
+        composeTestRule.onNodeWithTag(LocationSharingTestTags.INDICATOR).getUnclippedBoundsInRoot()
+    assertEquals((bar.right - 40.dp).value, ((action.left + action.right) / 2).value, 0.5f)
+    assertEquals((bar.right - 64.dp).value, indicator.right.value, 0.5f)
   }
 
   @Test
@@ -256,9 +340,23 @@ class ShifterTopBarTest {
     const val BAR = "bar"
     const val SPACE = "space"
     const val PLAIN_SPACE = "plainSpace"
+    const val ACTION = "action"
     const val BACK_TO_EVENTS = "Back to events"
     // 48 dp bubbles with 12 dp above and below; the test draws no status bar.
     val BAR_HEIGHT = 72.dp
     val LONG_TITLE = "A very long event title ".repeat(10)
+    /** A running session, so the indicator shows. */
+    val SHARING =
+        LocationSharingUi(
+            states =
+                mapOf(
+                    LiveLocationTarget("marathon", "hydration", Instant.EPOCH, Instant.EPOCH) to
+                        LiveLocationSharingState.SHARED
+                ),
+            labels = emptyMap(),
+            onOpen = {},
+            onOpenSettings = {},
+            onRefreshStatus = {},
+        )
   }
 }
