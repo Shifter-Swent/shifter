@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -36,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +72,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
@@ -88,6 +92,10 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 object CreateEventScreenTestTags {
+  const val COVER = "CreateEventCover"
+  const val COVER_TYPE = "CreateEventCoverType"
+  const val COVER_TITLE = "CreateEventCoverTitle"
+  const val CHOOSE_PHOTO_BUTTON = "CreateEventChoosePhotoButton"
   const val TITLE_FIELD = "CreateEventTitleField"
   const val DESCRIPTION_FIELD = "CreateEventDescriptionField"
   const val ADDRESS_FIELD = "CreateEventAddressField"
@@ -212,6 +220,7 @@ fun CreateEventContent(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.shifterColors.mutedText,
       )
+      CoverSection(title = state.title, type = state.type)
       EventTextField(
           value = state.title,
           onValueChange = actions.onTitleChange,
@@ -354,6 +363,62 @@ private val PLACE_ON_MAP_TAGS =
         pick = CreateEventScreenTestTags.PICK_ON_MAP_BUTTON,
         remove = CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON,
     )
+
+/**
+ * The cover the event will get, drawn from its [type] and [title] as the organizer fills them in:
+ * before a type is chosen, the cover of [EventType.OTHER], and a placeholder until there is a
+ * title. Choosing a photo instead comes with #921, so its button stays disabled until then.
+ */
+@Composable
+private fun CoverSection(title: String, type: EventType?) {
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Read once, as "Cover, Optional".
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+    ) {
+      Text(
+          text = stringResource(R.string.create_event_cover_label).uppercase(),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f),
+      )
+      Text(
+          text = stringResource(R.string.create_event_cover_optional),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.shifterColors.mutedText,
+      )
+    }
+    EventCover(
+        type = type ?: EventType.OTHER,
+        title = title.trim().ifEmpty { stringResource(R.string.create_event_cover_placeholder) },
+        pillModifier = Modifier.testTag(CreateEventScreenTestTags.COVER_TYPE),
+        titleModifier = Modifier.testTag(CreateEventScreenTestTags.COVER_TITLE),
+        modifier =
+            Modifier.fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(MaterialTheme.shapes.large)
+                // One stop for TalkBack, the pill and the title, e.g. "Sport, Paléo Festival".
+                .semantics(mergeDescendants = true) {}
+                .testTag(CreateEventScreenTestTags.COVER),
+    )
+    OutlinedButton(
+        onClick = {},
+        enabled = false,
+        shape = MaterialTheme.shapes.medium,
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(48.dp)
+                .testTag(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON),
+    ) {
+      Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(20.dp))
+      Text(
+          text = stringResource(R.string.create_event_cover_choose_photo),
+          modifier = Modifier.padding(start = 8.dp),
+      )
+    }
+  }
+}
 
 /** A [FormTextField] showing the error of [field], disabled while the event is saved. */
 @Composable

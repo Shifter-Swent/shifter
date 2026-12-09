@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,8 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.theme.ShifterTheme
 
@@ -50,15 +54,21 @@ private val iconCenterFromTop = 40.dp
  * The default cover of an event without a photo: the colour of its [type], its icon in rings at the
  * top right, and its name in a pill at the bottom left. Stateless, its size set by [modifier].
  *
+ * @param title the event's title under the pill, or null to leave it out, as on a card that shows
+ *   it below the cover. It takes the theme's text colour, which reads on every cover: they are
+ *   light in the light theme and dark in the dark one.
  * @param pillModifier for the pill, such as its test tag.
+ * @param titleModifier for the title, such as its test tag.
  * @param dimmed fades the colour, the rings and the icon, as for an event that no longer matters;
- *   the pill stays readable.
+ *   the pill and the title stay readable.
  */
 @Composable
 fun EventCover(
     type: EventType,
     modifier: Modifier = Modifier,
+    title: String? = null,
     pillModifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
     dimmed: Boolean = false,
 ) {
   val colors = type.colors
@@ -87,11 +97,27 @@ fun EventCover(
                 .padding(top = iconCenterFromTop - 15.dp, end = iconCenterFromEnd - 15.dp)
                 .size(30.dp),
     )
-    Pill(
-        text = stringResource(type.label),
-        colors = PillColors(content = colors.onAccent, container = colors.accent),
-        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp, 10.dp).then(pillModifier),
-    )
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp, 10.dp),
+    ) {
+      Pill(
+          text = stringResource(type.label),
+          colors = PillColors(content = colors.onAccent, container = colors.accent),
+          modifier = pillModifier,
+      )
+      if (title != null) {
+        Text(
+            text = title,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = titleModifier,
+        )
+      }
+    }
   }
 }
 

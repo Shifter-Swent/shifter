@@ -3,7 +3,11 @@
 <resources>
     <!-- Event creation -->
     <string name="create_event_title">Create an event</string>
-    <string name="create_event_intro">Fill in your event. All fields are required.</string>
+    <string name="create_event_intro">Fill in your event. Fields are required unless marked optional.</string>
+    <string name="create_event_cover_label">Cover</string>
+    <string name="create_event_cover_optional">Optional</string>
+    <string name="create_event_cover_placeholder">Your event title</string>
+    <string name="create_event_cover_choose_photo">Choose a photo</string>
     <string name="create_event_field_title">Event title</string>
     <string name="create_event_field_description">Event description</string>
     <string name="create_event_description_hint">Present the goal and activities to volunteers.</string>

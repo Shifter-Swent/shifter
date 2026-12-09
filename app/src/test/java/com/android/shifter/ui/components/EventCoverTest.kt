@@ -14,6 +14,8 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.theme.DarkShifterColors
 import com.swent.shifter.ui.theme.LightShifterColors
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.theme.md_theme_dark_onSurface
+import com.swent.shifter.ui.theme.md_theme_light_onSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +54,20 @@ class EventCoverTest {
         assertTrue("$it: $ratio:1 is below 4.5:1", ratio >= 4.5f)
       }
     }
+  }
+
+  @Test
+  fun eventCover_titleReachesAAContrastOnItsCover() {
+    listOf(
+            DarkShifterColors to md_theme_dark_onSurface,
+            LightShifterColors to md_theme_light_onSurface,
+        )
+        .forEach { (theme, title) ->
+          EventType.entries.forEach {
+            val ratio = contrast(title, theme.eventCover(it).container)
+            assertTrue("$it: $ratio:1 is below 4.5:1", ratio >= 4.5f)
+          }
+        }
   }
 
   /** The WCAG contrast ratio between two opaque colors. */
