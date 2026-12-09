@@ -36,6 +36,8 @@ import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.LocalDate
+import java.time.ZoneId
 
 object ChatChannelsTestTags {
   const val LOADING = "chatChannelsLoading"
@@ -50,6 +52,15 @@ object ChatChannelsTestTags {
   const val TEAMS_HEADER = "chatChannelsTeamsHeader"
 
   fun channel(teamId: String) = "chatChannel_$teamId"
+
+  /** The last message under the row tagged [row]. */
+  fun preview(row: String) = "${row}_preview"
+
+  /** The time of the last message of the row tagged [row]. */
+  fun time(row: String) = "${row}_time"
+
+  /** The unread badge of the row tagged [row]. */
+  fun unread(row: String) = "${row}_unread"
 }
 
 /**
@@ -75,6 +86,9 @@ fun ChatChannelsScreen(
  * team channel, a card says why there: a volunteer is in no team yet, or the organizer has not
  * created any. The list is always shown, even with a single team channel, as the general channel is
  * always there too.
+ *
+ * @param zone the time zone the times of the last messages are shown in, replaceable in tests.
+ * @param today the day whose messages show their time rather than their day, replaceable in tests.
  */
 @Composable
 fun ChatChannelsContent(
@@ -82,6 +96,8 @@ fun ChatChannelsContent(
     onOpenChannel: OpenChannel,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
 ) {
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     when {
@@ -101,13 +117,18 @@ fun ChatChannelsContent(
               Text(stringResource(R.string.chat_retry), fontWeight = FontWeight.SemiBold)
             }
           }
-      else -> Channels(state, onOpenChannel)
+      else -> Channels(state, onOpenChannel, zone, today)
     }
   }
 }
 
 @Composable
-private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
+private fun Channels(
+    state: ChatChannelsUiState,
+    onOpenChannel: OpenChannel,
+    zone: ZoneId,
+    today: LocalDate,
+) {
   val general = stringResource(R.string.chat_channel_general)
   val admin = stringResource(R.string.chat_channel_admin)
   val colors = MaterialTheme.colorScheme
@@ -139,6 +160,9 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
           rememberVectorPainter(Icons.Outlined.Groups),
           ChannelTint(colors.primaryContainer, colors.primary),
           ChatChannelsTestTags.GENERAL,
+          state.general,
+          zone,
+          today,
       ) {
         onOpenChannel(ChannelKind.GENERAL, null, general)
       }
@@ -150,6 +174,9 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
             rememberVectorPainter(Icons.Outlined.Lock),
             ChannelTint(MaterialTheme.shifterColors.avatarBackground, colors.onSurfaceVariant),
             ChatChannelsTestTags.ADMIN,
+            state.admin,
+            zone,
+            today,
         ) {
           onOpenChannel(ChannelKind.ADMIN, null, admin)
         }
@@ -194,6 +221,9 @@ private fun Channels(state: ChatChannelsUiState, onOpenChannel: OpenChannel) {
               ?: rememberVectorPainter(Icons.Outlined.Groups),
           ChannelTint(tileBackground(MaterialTheme.colorScheme.surface, tint.soft), tint.strong),
           ChatChannelsTestTags.channel(channel.teamId),
+          channel.activity,
+          zone,
+          today,
       ) {
         onOpenChannel(ChannelKind.TEAM, channel.teamId, channel.name)
       }
