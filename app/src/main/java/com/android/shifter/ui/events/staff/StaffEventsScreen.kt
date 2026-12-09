@@ -112,10 +112,7 @@ fun StaffEventsContent(
         else EventCardAction(EventCardActionType.WITHDRAW) { onWithdraw(card.id) }
       },
       // An event opens once the application to it has been accepted, past ones included.
-      cardOpen = { card ->
-        if (card.badge == EventBadge.PENDING_APPROVAL || card.badge == EventBadge.REJECTED) null
-        else ({ onOpenEvent(card) })
-      },
+      cardOpen = { card -> if (card.opens) ({ onOpenEvent(card) }) else null },
       // The shifts can change until the organizer answers, and only on an event with shifts.
       cardChangeShifts = { card ->
         if (card.badge == EventBadge.PENDING_APPROVAL && card.canChangeShifts) {

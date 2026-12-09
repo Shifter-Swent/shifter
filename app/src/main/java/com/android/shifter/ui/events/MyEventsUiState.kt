@@ -69,7 +69,14 @@ data class EventCardUi(
     val type: EventType = EventType.OTHER,
     val canChangeShifts: Boolean = false,
     val hasCover: Boolean = false,
-)
+) {
+  /**
+   * Whether the user can enter the event: as its organizer, or once their application to it was
+   * accepted, not while it is pending nor after it was rejected.
+   */
+  val opens: Boolean
+    get() = badge != EventBadge.PENDING_APPROVAL && badge != EventBadge.REJECTED
+}
 
 /**
  * State of a My Events screen, shared by the staff and the organizer views.
@@ -99,4 +106,10 @@ data class MyEventsUiState(
           EventTab.UPCOMING -> upcoming
           EventTab.PAST -> past
         }
+
+  /**
+   * The upcoming events the user can enter, which the title of an event's tabs switches between.
+   */
+  val switchable: List<EventCardUi>
+    get() = upcoming.filter { it.opens }
 }

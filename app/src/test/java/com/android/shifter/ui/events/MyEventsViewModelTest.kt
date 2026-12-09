@@ -101,6 +101,18 @@ class MyEventsViewModelTest {
   }
 
   @Test
+  fun load_offersToSwitchOnlyToTheUpcomingEventsTheUserCanEnter() = runTest {
+    val rejected = card("rejected", EventBadge.REJECTED)
+    val viewModel = MyEventsViewModel {
+      listOf(confirmed, ended, pending, rejected, preparation, ongoing)
+    }
+    advanceUntilIdle()
+
+    // Neither a pending nor a rejected application lets the user in, and an ended event is past.
+    assertEquals(listOf(confirmed, preparation, ongoing), viewModel.uiState.value.switchable)
+  }
+
+  @Test
   fun selectTab_changesTheVisibleEvents() = runTest {
     val viewModel = viewModel { listOf(confirmed, ended) }
     advanceUntilIdle()
