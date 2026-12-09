@@ -214,6 +214,18 @@ class FirestoreEventRepositoryTest {
   }
 
   @Test
+  fun newEventId_returnsAFreshIdThatCreateEventThenUses() = emulatorTest {
+    val organizerId = uniqueOrganizerId()
+    val id = repository.newEventId()
+
+    val created = create(richEvent(organizerId).copy(id = id))
+
+    assertNotEquals(id, repository.newEventId())
+    assertEquals(id, created.id)
+    assertEquals(created, repository.getEvent(id))
+  }
+
+  @Test
   fun createEvent_neverReusesAnExistingJoinCode() = emulatorTest {
     val organizerId = uniqueOrganizerId()
     // Two repositories seeded identically draw the same first candidate, so the second create has

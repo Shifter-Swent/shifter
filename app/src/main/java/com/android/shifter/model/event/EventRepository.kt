@@ -2,6 +2,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
+import java.util.UUID
+
 /**
  * Read and write access to the events, independent of any backend.
  *
@@ -11,6 +13,15 @@ package com.swent.shifter.model.event
  * Every method throws an [EventRepositoryException] when the backend fails.
  */
 interface EventRepository {
+
+  /**
+   * Returns a fresh id for an event not created yet, which [createEvent] then uses as [Event.id].
+   * It lets something be stored under the event's id before the event exists, such as its cover
+   * ([EventCoverRepository]). It needs no connection.
+   *
+   * An implementation with no backend of its own draws a random UUID.
+   */
+  fun newEventId(): String = UUID.randomUUID().toString()
 
   /**
    * Persists [event] and returns it with the fields the backend assigns, such as its id and join

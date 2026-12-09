@@ -278,6 +278,8 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
+  // The cover photos of the events
+  implementation(libs.firebase.storage)
   implementation(libs.kotlinx.coroutines.play.services)
   implementation(libs.maps.compose)
   implementation(libs.play.services.maps)

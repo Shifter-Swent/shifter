@@ -197,7 +197,7 @@ assignee — and only a check-in written in a transaction that reads the mission
 | `title` | string | |
 | `description` | string | |
 | `type` | string | `MUSIC`, `MARKET`, `NATURE`, `FOOD`, `SPORT`, `PARTY`, `OTHER`. An unknown value reads as `OTHER` |
-| `imageUrl` | string \| null | |
+| `imageUrl` | string \| null | Download URL of the cover in Cloud Storage (see "Cloud Storage") |
 | `startAt`, `endAt` | timestamp | |
 | `location` | map | `address` (string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null) |
 | `emergencyContacts` | list of maps | `name`, `phoneNumber` (string), `role` (string \| null) |
@@ -743,6 +743,33 @@ An event being deleted is the other exception: while it is `deleting`, every wri
 allows under it, and to its `eventParticipants`, is refused, except those its deletion needs, which
 only its organizer makes, and a volunteer's delete of their own position (see "Deleting an event").
 
+## Cloud Storage
+
+The event covers are the only files, at `eventCovers/{organizerId}/{eventId}.jpg`, written by
+`FirebaseEventCoverRepository`. A cover is uploaded while its event is being created, before the
+event document exists, under the id `EventRepository.newEventId` gives it, so the path is keyed by
+the uploader rather than read from the event: the rules check the uid of the path with no read of
+Firestore. The organizer is on the event, so the path can always be rebuilt from it.
+
+Defined in `storage.rules` and loaded by the Storage emulator through `firebase.json`:
+
+| Path | Read | Write |
+|---|---|---|
+| `eventCovers/{userId}/{fileName}` | `get`: any signed-in user. `list`: the user `userId` only, so nobody collects the ids of other people's events | Create, update and delete by the user `userId` only. A create or update needs a `fileName` ending in `.jpg`, the `image/jpeg` content type and a size under 5 MB: any other type, such as an SVG that can carry a script, is refused |
+
+Anything else in the bucket is denied.
+
+**A download URL is a public link.** The URL in `imageUrl` carries a token that bypasses the
+rules: anyone it reaches can fetch the photo, signed in or not, member of the event or not, until
+the object itself is deleted. `imageUrl` is in the event, which every signed-in user can read by id,
+so a rule narrowing `get` to the event's members would only look stricter. This is acceptable for a
+photo its organizer chose to show, and the reason deleting an event or an account must delete the
+object itself (#923).
+
+The "Deploy Firestore" workflow does not deploy `storage.rules` (#1008): until it does, they reach
+production with `firebase deploy --only storage`, which has to be run before the app uploads its
+first cover (#921). Production otherwise keeps the bucket's default rules.
+
 ## Known gaps
 
 - **Anyone signed in can write in anyone's inbox.** Which actions concern whom cannot be checked
@@ -930,5 +957,10 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   client-side work; both are #882's, which has to draw a refused teammate as one whose position is
   unknown rather than as an error. And a block hides nothing from the team's manager or the event's
   organizer, nor a manager's own position from anyone (#888, #889).
+- **A cover can be left without its event.** The upload succeeds, then reading its download URL
+  fails, for example when the connection drops, or the organizer uploads a cover and then gives up
+  creating the event. No event names that cover, so deleting an event does not find it, and the
+  rules cannot limit how many `.jpg` files a user keeps under `eventCovers/{userId}/`. The cleanup
+  of #923 lists the organizer's whole folder rather than only the covers events name.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.

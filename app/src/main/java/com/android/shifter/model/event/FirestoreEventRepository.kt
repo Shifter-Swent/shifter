@@ -59,6 +59,9 @@ class FirestoreEventRepository(
    */
   private val deletions = Mutex()
 
+  /** The id Firestore generates on the device for a new document of `/events`. */
+  override fun newEventId(): String = events.document().id
+
   /**
    * Writes [event] under a freshly generated join code, and under [Event.id] when it is set or a
    * freshly generated document id otherwise.
