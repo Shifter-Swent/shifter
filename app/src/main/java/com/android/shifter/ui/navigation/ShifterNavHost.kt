@@ -245,6 +245,8 @@ private fun ShifterNavGraph(
   val currentUserId = { auth.currentUser()?.uid }
   val start = remember { startApp(isSignedIn) }
   val switching = remember(repositories, nav) { EventSwitching(repositories, currentUserId, nav) }
+  val tabsHost =
+      remember(nav, navController, switching) { EventTabsHost(nav, navController, switching) }
   // Returns to sign-in whenever the SDK reports no session: signed out, an account disabled or
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
@@ -484,9 +486,7 @@ private fun ShifterNavGraph(
       navigation<VolunteerEvent>(startDestination = VolunteerTabs.home) {
         tab<VolunteerTabs.Overview, VolunteerEventScreen.Overview, VolunteerEvent>(
             VolunteerTabs.Overview,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             // The Overview lays out its own content, so it is not put in the stand-in page.
             built = true,
             content = { entry, event ->
@@ -616,9 +616,7 @@ private fun ShifterNavGraph(
         }
         mapTab<VolunteerTabs.Map, VolunteerEventScreen.Map, VolunteerEvent>(
             VolunteerTabs.Map,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             repositories,
             currentUserId,
             locationProvider,
@@ -634,9 +632,7 @@ private fun ShifterNavGraph(
         >(
             VolunteerTabs.Chat,
             asOrganizer = false,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             repositories,
             currentUserId,
             channel = VolunteerEventScreen::Channel,
@@ -742,9 +738,7 @@ private fun ShifterNavGraph(
       navigation<OrganizerEvent>(startDestination = OrganizerTabs.home) {
         tab<OrganizerTabs.Overview, OrganizerEventScreen.Overview, OrganizerEvent>(
             OrganizerTabs.Overview,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             content = { entry, event ->
               val eventId = event.eventId
               val viewModel: OrganizerOverviewViewModel =
@@ -978,9 +972,7 @@ private fun ShifterNavGraph(
         }
         mapTab<OrganizerTabs.Map, OrganizerEventScreen.Map, OrganizerEvent>(
             OrganizerTabs.Map,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             repositories,
             currentUserId,
             // Shows the organizer where they are, to them alone: the map shares nothing.
@@ -994,18 +986,14 @@ private fun ShifterNavGraph(
         >(
             OrganizerTabs.Chat,
             asOrganizer = true,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             repositories,
             currentUserId,
             channel = OrganizerEventScreen::Channel,
         )
         tab<OrganizerTabs.Sharing, OrganizerEventScreen.Sharing, OrganizerEvent>(
             OrganizerTabs.Sharing,
-            nav,
-            navController,
-            switching,
+            tabsHost,
             built = true,
             content = { _, event ->
               SharingScreen(
@@ -1034,18 +1022,18 @@ private fun ShifterNavGraph(
 private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
     .tab(
     tab: Tab,
-    nav: NavigationActions,
-    navController: NavHostController,
-    switching: EventSwitching,
+    host: EventTabsHost,
     built: Boolean = false,
     noinline content: @Composable (NavBackStackEntry, E) -> Unit = { _, _ -> },
     crossinline screens: NavGraphBuilder.() -> Unit = {},
 ) {
+  val nav = host.nav
+  val navController = host.navController
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
       val event = eventRoute<E>(navController, entry)
-      TabPage(tab, nav, event.eventTitle, switching.switcherOf<E>(navController, entry)) { padding
-        ->
+      TabPage(tab, nav, event.eventTitle, host.switching.switcherOf<E>(navController, entry)) {
+          padding ->
         // Consumed, so the content, e.g. its imePadding, does not leave room for the bars again.
         Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
           if (built) content(entry, event) else PlaceholderPage { content(entry, event) }
@@ -1085,14 +1073,14 @@ private const val SCHEDULE_SAVED_KEY = "scheduleSaved"
 private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
     .mapTab(
     tab: Tab,
-    nav: NavigationActions,
-    navController: NavHostController,
-    switching: EventSwitching,
+    host: EventTabsHost,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     locationProvider: LocationProvider,
     audience: MapAudienceSource? = null,
 ) {
+  val nav = host.nav
+  val navController = host.navController
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
       val event = eventRoute<E>(navController, entry)
@@ -1121,8 +1109,8 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
           handle[OPEN_MISSION_KEY] = null
         }
       }
-      TabPage(tab, nav, event.eventTitle, switching.switcherOf<E>(navController, entry)) { padding
-        ->
+      TabPage(tab, nav, event.eventTitle, host.switching.switcherOf<E>(navController, entry)) {
+          padding ->
         MapScreen(viewModel = viewModel, contentPadding = padding)
       }
     }
@@ -1143,18 +1131,16 @@ private inline fun <
 > NavGraphBuilder.chatTab(
     tab: Tab,
     asOrganizer: Boolean,
-    nav: NavigationActions,
-    navController: NavHostController,
-    switching: EventSwitching,
+    host: EventTabsHost,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     noinline channel: (kind: ChannelKind, teamId: String?, name: String?) -> C,
 ) {
+  val nav = host.nav
+  val navController = host.navController
   tab<T, S, E>(
       tab,
-      nav,
-      navController,
-      switching,
+      host,
       built = true,
       content = { _, event ->
         ChatChannelsScreen(
@@ -1327,6 +1313,16 @@ private fun TabPage(
     }
   }
 }
+
+/**
+ * What every tab of an event is given: the [nav]igation, its [navController], and the [switching]
+ * to the user's other events from the title of its bar.
+ */
+private class EventTabsHost(
+    val nav: NavigationActions,
+    val navController: NavHostController,
+    val switching: EventSwitching,
+)
 
 /**
  * Lets the title of an event's tabs switch to another of the user's events (#895): they are the
