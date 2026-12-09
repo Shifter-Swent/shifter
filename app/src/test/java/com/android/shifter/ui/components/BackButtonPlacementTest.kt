@@ -21,38 +21,41 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The circle of the back button starts 24 dp from the edge, whatever the screen drawing it. */
+/**
+ * The circle of the back button starts 20 dp from the edge, 4 dp inside its bubble at 16 dp,
+ * whatever the screen drawing it.
+ */
 @RunWith(AndroidJUnit4::class)
 class BackButtonPlacementTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
-  private fun assertCircleStartsAt24Dp() {
+  private fun assertCircleStartsAt20Dp() {
     composeTestRule
         .onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true)
-        .assertLeftPositionInRootIsEqualTo(24.dp)
+        .assertLeftPositionInRootIsEqualTo(20.dp)
   }
 
   @Test
-  fun shifterTopBar_placesTheCircleAt24Dp() {
+  fun shifterTopBar_placesTheCircleAt20Dp() {
     composeTestRule.setContent { ShifterTheme { ShifterTopBar(title = "Title", onBack = {}) } }
 
-    assertCircleStartsAt24Dp()
+    assertCircleStartsAt20Dp()
   }
 
   @Test
-  fun settingsScreen_placesTheCircleAt24Dp() {
+  fun settingsScreen_placesTheCircleAt20Dp() {
     composeTestRule.setContent {
       ShifterTheme {
         SettingsScreen(state = SettingsUiState(), onBack = {}, onChangeMode = {}, onSignOut = {})
       }
     }
 
-    assertCircleStartsAt24Dp()
+    assertCircleStartsAt20Dp()
   }
 
   @Test
-  fun eventDetailsContent_placesTheCircleAt24Dp() {
+  fun eventDetailsContent_placesTheCircleAt20Dp() {
     composeTestRule.setContent {
       ShifterTheme {
         EventDetailsContent(
@@ -71,7 +74,7 @@ class BackButtonPlacementTest {
       }
     }
 
-    assertCircleStartsAt24Dp()
+    assertCircleStartsAt20Dp()
   }
 
   @Test
@@ -90,8 +93,8 @@ class BackButtonPlacementTest {
       }
     }
 
-    assertCircleStartsAt24Dp()
-    // 12 dp above the button in the 72 dp bar, plus 4 dp around the circle.
+    assertCircleStartsAt20Dp()
+    // 12 dp above the bubble of the bar, plus 4 dp around the circle.
     composeTestRule
         .onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true)
         .assertTopPositionInRootIsEqualTo(16.dp)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
 import com.swent.shifter.model.report.ReportSubject
+import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.UnderlinedTab
@@ -148,7 +151,18 @@ fun PeopleScreen(
   Scaffold(
       modifier = modifier,
       containerColor = colors.background,
-      topBar = { ShifterTopBar(eventTitle, onBack) },
+      // Back leads to the list of events, as from the other tabs of the event.
+      topBar = {
+        ShifterTopBar(
+            eventTitle,
+            onBack,
+            back =
+                BackTarget(
+                    Icons.AutoMirrored.Outlined.List,
+                    stringResource(R.string.content_description_back_to_events),
+                ),
+        )
+      },
       bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -31,16 +32,29 @@ object BackButtonTestTags {
 @Composable
 fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
-  // IconButton keeps the 48 dp touch target itself, with a 40 dp container inside.
-  IconButton(
+  BackButton(
       onClick = onClick,
-      modifier = modifier.testTag(NavigationTestTags.GO_BACK_BUTTON),
-      shape = CircleShape,
+      modifier = modifier,
       colors =
           IconButtonDefaults.iconButtonColors(
               containerColor = colors.secondaryContainer,
               contentColor = colors.onSecondaryContainer,
           ),
+  )
+}
+
+/**
+ * The [BackButton] with other [colors], for a bubble that already draws a surface: the circle then
+ * takes the bubble's colors.
+ */
+@Composable
+internal fun BackButton(onClick: () -> Unit, modifier: Modifier, colors: IconButtonColors) {
+  // IconButton keeps the 48 dp touch target itself, with a 40 dp container inside.
+  IconButton(
+      onClick = onClick,
+      modifier = modifier.testTag(NavigationTestTags.GO_BACK_BUTTON),
+      shape = CircleShape,
+      colors = colors,
   ) {
     Box(
         modifier = Modifier.fillMaxSize().testTag(BackButtonTestTags.CIRCLE),

@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.JoinCode
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.ui.components.BackButton
+import com.swent.shifter.ui.components.BackBubble
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.membershipStatusColors
@@ -154,8 +154,8 @@ fun JoinEventContent(
     if (event == null) {
       Box(Modifier.statusBarsPadding()) {
         JoinCodeStep(uiState, onJoinCodeChange, onFindEvent, onScanQrCode)
-        // The circle alone, where the shared top bar puts it: the step keeps its own title.
-        BackButton(onClick = onLeave, modifier = Modifier.padding(start = 20.dp, top = 12.dp))
+        // The back bubble alone, where the shared top bar puts it: the step keeps its own title.
+        BackBubble(onBack = onLeave, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
       }
     } else {
       BackHandler(onBack = onBack)

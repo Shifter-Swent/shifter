@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -60,6 +62,7 @@ import com.swent.shifter.ui.chat.ChatChannelsViewModel
 import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.event.CreateEventScreen
@@ -1183,7 +1186,18 @@ private fun TabPage(
 ) {
   BackHandler { nav.leaveEvent(current.set) }
   Scaffold(
-      topBar = { ShifterTopBar(eventTitle, onBack = { nav.leaveEvent(current.set) }) },
+      topBar = {
+        // Back from an event leads to the list of events, so the button shows a list.
+        ShifterTopBar(
+            eventTitle,
+            onBack = { nav.leaveEvent(current.set) },
+            back =
+                BackTarget(
+                    Icons.AutoMirrored.Outlined.List,
+                    stringResource(R.string.content_description_back_to_events),
+                ),
+        )
+      },
       bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },
   ) { padding ->
     content(padding)
