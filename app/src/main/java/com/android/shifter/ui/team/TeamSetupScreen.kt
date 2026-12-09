@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -300,7 +301,7 @@ fun TeamSetupContent(
             }
         teamsUnknown -> LoadError(onRetry)
         else -> {
-          SectionHeading()
+          SectionHeading(mode, teamCount = state.teams.size)
           state.teams.forEach { team ->
             key(team.id) {
               val deleting = team.id in state.deletingTeamIds
@@ -339,12 +340,12 @@ fun TeamSetupContent(
       }
 }
 
-/** The heading of the step, over what it is for. */
+/** The heading of the step, which says how many teams the event has, over what it is for. */
 @Composable
-private fun SectionHeading() {
+private fun SectionHeading(mode: TeamSetupMode, teamCount: Int) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(
-        text = stringResource(R.string.team_setup_section_title),
+        text = sectionTitle(mode, teamCount),
         // The 18sp semibold of the designs, between the theme's 16sp and 22sp titles.
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
         fontWeight = FontWeight.SemiBold,
@@ -357,6 +358,22 @@ private fun SectionHeading() {
         color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(TeamSetupScreenTestTags.SUBTITLE),
     )
+  }
+}
+
+/**
+ * "Team creation", then the number of teams once there is one, while the event is created. Managing
+ * them later, the top bar already says so: the heading is the number of teams alone.
+ */
+@Composable
+private fun sectionTitle(mode: TeamSetupMode, teamCount: Int): String {
+  val count = pluralStringResource(R.plurals.team_setup_team_count, teamCount, teamCount)
+  return when (mode) {
+    TeamSetupMode.CREATION ->
+        if (teamCount == 0) stringResource(R.string.team_setup_section_title)
+        else stringResource(R.string.team_setup_section_title_count, count)
+    TeamSetupMode.MANAGEMENT ->
+        if (teamCount == 0) stringResource(R.string.team_setup_manage_no_team) else count
   }
 }
 

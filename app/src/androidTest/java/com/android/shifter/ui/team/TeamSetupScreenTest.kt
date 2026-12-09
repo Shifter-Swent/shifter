@@ -1061,12 +1061,69 @@ class TeamSetupScreenTest {
   fun opening_saysWhatTheStepIsAbout() {
     open(FakeTeams())
 
-    composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE)
-        .assertTextEquals(context.getString(R.string.team_setup_section_title))
+    assertHeading(context.getString(R.string.team_setup_section_title))
     composeTestRule
         .onNodeWithTag(TeamSetupScreenTestTags.SUBTITLE)
         .assertTextEquals(context.getString(R.string.team_setup_subtitle))
+  }
+
+  @Test
+  fun creatingATeam_countsItInTheHeading() {
+    open(FakeTeams())
+
+    createTeam("Logistics")
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.SECTION_TITLE)
+          .fetchSemanticsNodes()
+          .any {
+            it.config.getOrNull(SemanticsProperties.Text)?.joinToString() == creationHeading(1)
+          }
+    }
+  }
+
+  @Test
+  fun creation_withSeveralTeams_countsThemInTheHeading() {
+    show(
+        TeamSetupUiState(
+            isLoading = false,
+            teams = listOf(team("t1", "Logistics"), team("t2", "Bar"), team("t3", "Kitchen")),
+        )
+    )
+
+    assertHeading(creationHeading(3))
+  }
+
+  @Test
+  fun management_withNoTeam_saysThereIsNone() {
+    show(TeamSetupUiState(isLoading = false), TeamSetupMode.MANAGEMENT)
+
+    assertHeading(context.getString(R.string.team_setup_manage_no_team))
+  }
+
+  @Test
+  fun management_headsTheTeamsWithTheirCountAlone() {
+    show(
+        TeamSetupUiState(isLoading = false, teams = listOf(team("t1", "Logistics"))),
+        TeamSetupMode.MANAGEMENT,
+    )
+
+    assertHeading(teamCount(1))
+    // The top bar says "Manage teams": the heading no longer reads "Team creation".
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_section_title), substring = true)
+        .assertDoesNotExist()
+  }
+
+  private fun teamCount(count: Int) =
+      context.resources.getQuantityString(R.plurals.team_setup_team_count, count, count)
+
+  private fun creationHeading(count: Int) =
+      context.getString(R.string.team_setup_section_title_count, teamCount(count))
+
+  private fun assertHeading(text: String) {
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertTextEquals(text)
   }
 
   private companion object {
