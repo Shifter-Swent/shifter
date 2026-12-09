@@ -60,7 +60,7 @@ private val iconCenterFromTop = 40.dp
  * @param pillModifier for the pill, such as its test tag.
  * @param titleModifier for the title, such as its test tag.
  * @param dimmed fades the colour, the rings and the icon, as for an event that no longer matters;
- *   the pill stays readable.
+ *   the pill and the title stay readable.
  */
 @Composable
 fun EventCover(
