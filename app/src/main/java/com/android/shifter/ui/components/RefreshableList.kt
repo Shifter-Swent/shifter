@@ -94,12 +94,15 @@ fun RefreshableList(
   // over a reload the screen no longer knows about.
   val state = remember { PullToRefreshState() }
   val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+  // A first load with nothing to keep leaves the saying of it to the screen's own spinner: no
+  // bubble, no stretch of the list and no tick, since letting go would reload nothing.
+  val quiet by rememberUpdatedState(isLoading && !hasContent)
   // One tick each time the pull crosses the point of reloading, either way, and none while it stays
   // on one side. Past it strictly, as the reload itself is; and nothing at all while an animation
   // moves the bubble, so only two readings in a row that the finger made can count as a crossing.
   LaunchedEffect(state) {
     var wasPast: Boolean? = null
-    snapshotFlow { if (state.isAnimating) null else state.distanceFraction > 1f }
+    snapshotFlow { if (quiet || state.isAnimating) null else state.distanceFraction > 1f }
         .collect { past ->
           if (past != null && wasPast != null && past != wasPast) {
             haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
@@ -114,12 +117,12 @@ fun RefreshableList(
       // Clips what the pull pushes past the edges: the bubble above, the end of the list below.
       modifier = modifier.clipToBounds(),
       state = state,
-      // A first load with nothing to keep leaves the saying of it to the screen's own spinner.
-      indicator = { if (hasContent || !isLoading) PullBubble(state, spinning) },
+      indicator = { if (!quiet) PullBubble(state, spinning) },
   ) {
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-          translationY = state.distanceFraction * PULL_DISTANCE.toPx() * CONTENT_FOLLOW
+          translationY =
+              if (quiet) 0f else state.distanceFraction * PULL_DISTANCE.toPx() * CONTENT_FOLLOW
         }
     ) {
       CompositionLocalProvider(LocalRefreshAction provides refresh) { content() }

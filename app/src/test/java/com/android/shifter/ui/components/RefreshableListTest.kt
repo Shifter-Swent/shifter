@@ -174,15 +174,21 @@ class RefreshableListTest {
   }
 
   @Test
-  fun pull_withoutContent_showsTheBubbleOnlyOnceTheFirstLoadIsOver() {
+  fun pull_withoutContent_staysStillAndSilentUntilTheFirstLoadIsOver() {
     show(hasContent = false)
     loading = true
 
-    hold(PART_WAY)
+    hold(PAST)
 
     composeTestRule.onNode(isBubble).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(LIST).assertTopPositionInRootIsEqualTo(0.dp)
+    composeTestRule.runOnIdle { assertEquals(emptyList<HapticFeedbackType>(), felt) }
+
     loading = false
-    composeTestRule.onNode(isFillingRing).assertExists()
+
+    // The load ending is no crossing of its own.
+    composeTestRule.onNode(isBubble).assertExists()
+    composeTestRule.runOnIdle { assertEquals(emptyList<HapticFeedbackType>(), felt) }
     // Let go: a finger still down at teardown crashes the nested scroll chain.
     release()
   }
