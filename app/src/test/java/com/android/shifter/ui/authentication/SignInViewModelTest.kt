@@ -21,6 +21,7 @@ import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -434,6 +435,8 @@ class SignInViewModelTest {
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
     assertTrue(viewModel.uiState.value.deleting)
+    // The screen navigates on signedIn alone, so a deletion that does not raise it is never shown.
+    assertTrue(viewModel.uiState.value.signedIn)
     assertFalse("a tombstone is never a new account", viewModel.uiState.value.noProfile)
   }
 
@@ -504,6 +507,34 @@ class SignInViewModelTest {
 
     assertTrue("another account's data is never cleared", owed.cleared.isEmpty())
     assertEquals(setOf("uid-gone"), owed.pendingDeletions())
+  }
+
+  @Test
+  fun init_whenThePhoneHoldsNoTombstone_leavesTheOwedCleanupAlone() {
+    val owed = FakeAccountLocalData(pending = setOf("uid-whole"))
+
+    SignInViewModel(FakeAuthRepository(), userRepository, owed, Dispatchers.Unconfined)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    // A mark that outlived a deletion which wrote nothing belongs to an account still whole.
+    assertTrue("an account with no tombstone keeps its files", owed.cleared.isEmpty())
+    assertEquals(setOf("uid-whole"), owed.pendingDeletions())
+  }
+
+  @Test
+  fun init_whenTheSweepIsCancelled_stopsInsteadOfGoingOn() {
+    val owed = FakeAccountLocalData(pending = setOf("uid-gone", "uid-other"))
+    val cancelled =
+        object : UserRepository by userRepository {
+          override suspend fun hasCachedDeletionTombstone(uid: String): Boolean =
+              throw CancellationException("the screen left")
+        }
+
+    SignInViewModel(FakeAuthRepository(), cancelled, owed, Dispatchers.Unconfined)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    // The cancellation ends the sweep rather than being logged for every account in turn.
+    assertTrue(owed.cleared.isEmpty())
   }
 
   // Helper method to stub the CredentialManager to return a specific credential
