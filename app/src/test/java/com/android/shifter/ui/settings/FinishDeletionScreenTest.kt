@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -110,6 +111,16 @@ class FinishDeletionScreenTest {
 
     verify { model.resume(any(), any()) }
     verify { model.signOut() }
+  }
+
+  @Test
+  fun route_withoutACredentialManager_buildsOneOfItsOwn() {
+    val model = mockk<AccountDeletionViewModel>(relaxed = true)
+    every { model.state } returns MutableStateFlow(AccountDeletionState.MustFinish(true))
+
+    composeTestRule.setContent { FinishDeletionRoute(model, onFinished = {}, onAccountKept = {}) }
+
+    composeTestRule.onNodeWithTag(FinishDeletionTestTags.RESUME).assertIsEnabled()
   }
 
   /** The route on a ViewModel held in [state], so each state's own way out is checked. */
