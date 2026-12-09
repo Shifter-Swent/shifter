@@ -23,11 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** What the volunteer reads about a target: the event, the team, and the team's manager. */
+/** What the user reads about a target: the event, the team, and the team's manager. */
 data class SharingTargetLabel(
     val eventTitle: String,
-    val teamName: String,
-    /** `null` when the team has no manager or their name cannot be read. */
+    /** `null` for the event's staff channel, which is no team (#889). */
+    val teamName: String?,
+    /** `null` when the team has no manager or their name cannot be read, and for the staff. */
     val managerName: String?,
 )
 
@@ -74,7 +75,8 @@ class LocationSharingViewModel(
   }
 
   /**
-   * Reads the names of the current targets that have none yet, all in parallel.
+   * Reads the names of the current targets that have none yet, all in parallel. The staff channel
+   * of an event has no team to read: its label only names the event.
    *
    * A target whose event or team cannot be read keeps no label, so it is shown without names and
    * read again the next time the sheet opens: a one-off read, so a failure never stops a later one.
@@ -93,24 +95,28 @@ class LocationSharingViewModel(
               .map { it.eventId }
               .toSet()
               .associateWith { eventId -> async { orNull { eventRepository.getEvent(eventId) } } }
-      val teams = missing.associateWith { target ->
-        async { orNull { teamRepository.getTeam(target.eventId, target.teamId) } }
-      }
+      val teams =
+          missing
+              .filterNot { it.isStaffChannel }
+              .associateWith { target ->
+                async { orNull { teamRepository.getTeam(target.eventId, target.teamId) } }
+              }
       val found = missing.mapNotNull { target ->
         val event = events.getValue(target.eventId).await()
-        val team = teams.getValue(target).await()
-        if (event != null && team != null) Triple(target, event, team) else null
+        val team = teams[target]?.await()
+        if (event != null && (team != null || target.isStaffChannel)) Triple(target, event, team)
+        else null
       }
       val managers =
-          userRepository.displayNames(found.mapNotNull { (_, _, team) -> team.managerId })
+          userRepository.displayNames(found.mapNotNull { (_, _, team) -> team?.managerId })
       val followed = _sharingStates.value
       _labels.update { labels ->
         labels +
             found
                 .filter { (target, _, _) -> target in followed }
                 .associate { (target, event, team) ->
-                  val manager = team.managerId?.let { managers[it] }
-                  target to SharingTargetLabel(event.title, team.name, manager)
+                  val manager = team?.managerId?.let { managers[it] }
+                  target to SharingTargetLabel(event.title, team?.name, manager)
                 }
       }
     }

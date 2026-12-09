@@ -600,6 +600,85 @@ class LiveLocationRulesTest {
     locationRef(volunteer).delete().await()
   }
 
+  // ── The staff channel (#889) ──
+
+  @Test
+  fun staff_shareByTheOrganizer_isReadByTheEventsManagers() = emulatorTest {
+    signIn(organizer)
+    staffRef(organizer).set(location()).await()
+    staffRef(organizer).set(location(LAUSANNE_LATITUDE, LAUSANNE_LONGITUDE)).await()
+    makeEventManagers(mapOf(manager to TEAM_ID, otherManager to OTHER_TEAM_ID))
+
+    for (user in listOf(manager, otherManager, organizer)) {
+      signIn(user)
+      val stored = staffRef(organizer).get(Source.SERVER).await()
+      assertEquals(LAUSANNE_LATITUDE, stored.getDouble("position.latitude"))
+      assertEquals(
+          setOf(organizer.uid),
+          liveLocations(STAFF).get(Source.SERVER).await().documents.map { it.id }.toSet(),
+      )
+    }
+  }
+
+  @Test
+  fun staff_write_byAnyoneButTheOrganizer_isDenied() = emulatorTest {
+    makeEventManagers(mapOf(manager to TEAM_ID), alsoTakingPart = listOf(volunteer))
+
+    // Each one with sharing on and under their own uid: only being the organizer is missing.
+    for (user in listOf(manager, volunteer, outsider)) {
+      signIn(user)
+      assertDenied { staffRef(user).set(location()).await() }
+    }
+  }
+
+  @Test
+  fun staff_write_byTheOrganizerWithoutTheConsent_isDenied() = emulatorTest {
+    setSharing(organizer, false)
+
+    assertDenied { staffRef(organizer).set(location()).await() }
+  }
+
+  @Test
+  fun staff_read_byAVolunteerAManagerNotParticipatingOrAnOutsider_isDenied() = emulatorTest {
+    signIn(organizer)
+    staffRef(organizer).set(location()).await()
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(volunteer.uid))
+    // In the managers index without taking part, as a manager who withdrew would be.
+    val entry = "events/$eventId/managers/${otherManager.uid}"
+    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(OTHER_TEAM_ID)))
+    paths += entry
+
+    for (user in listOf(volunteer, otherManager, outsider)) {
+      signIn(user)
+      assertDenied { staffRef(organizer).get(Source.SERVER).await() }
+      assertDenied { liveLocations(STAFF).get(Source.SERVER).await() }
+    }
+  }
+
+  @Test
+  fun staff_access_afterTheEventEnds_isDeniedExceptTheOrganizersDelete() = emulatorTest {
+    signIn(organizer)
+    staffRef(organizer).set(location()).await()
+    makeEventManager(manager, TEAM_ID)
+    setEventPeriod(minutesFromNow(-240), minutesFromNow(-120))
+
+    signIn(manager)
+    assertDenied { staffRef(organizer).get(Source.SERVER).await() }
+    signIn(organizer)
+    assertDenied { staffRef(organizer).set(location(measuredAt = LATER_MEASURE)).await() }
+    staffRef(organizer).delete().await()
+  }
+
+  @Test
+  fun createTeam_underTheIdOfTheStaffChannel_isDenied() = emulatorTest {
+    signIn(organizer)
+
+    // With its public card, as the rules require of any team (#474), so only the id is refused.
+    assertDenied {
+      teamRef(STAFF).setTeam(mapOf("managerId" to manager.uid, "memberIds" to emptyList<String>()))
+    }
+  }
+
   @Test
   fun create_withMalformedOrUnexpectedFields_isDenied() = emulatorTest {
     signIn(volunteer)
@@ -671,11 +750,25 @@ class LiveLocationRulesTest {
    * in the managers index lists [teamId]. Both are written by the admin API, whatever the rules
    * say.
    */
-  private suspend fun makeEventManager(user: Account, teamId: String) {
-    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(user.uid))
-    val entry = "events/$eventId/managers/${user.uid}"
-    FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(teamId)))
-    paths += entry
+  private suspend fun makeEventManager(user: Account, teamId: String) =
+      makeEventManagers(mapOf(user to teamId))
+
+  /**
+   * Makes each user of [teamIds] a manager of the event, as [makeEventManager] does, and the users
+   * of [alsoTakingPart] its participants. The event has one participants document, so a test writes
+   * them all at once rather than calling [makeEventManager] twice, which would create it twice.
+   */
+  private suspend fun makeEventManagers(
+      teamIds: Map<Account, String>,
+      alsoTakingPart: List<Account> = emptyList(),
+  ) {
+    val participants = (teamIds.keys + alsoTakingPart).map { it.uid }
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, participants)
+    for ((user, teamId) in teamIds) {
+      val entry = "events/$eventId/managers/${user.uid}"
+      FirestoreEmulatorAdmin.createDocument(entry, mapOf("teamIds" to listOf(teamId)))
+      paths += entry
+    }
   }
 
   /** Moves the event's period, the way a test places itself before, during or after it. */
@@ -717,6 +810,9 @@ class LiveLocationRulesTest {
 
   private fun locationRef(user: Account, teamId: String = TEAM_ID): DocumentReference =
       liveLocations(teamId).document(user.uid).also { paths += it.path }
+
+  /** [user]'s position in the staff channel, under no team document. */
+  private fun staffRef(user: Account): DocumentReference = locationRef(user, STAFF)
 
   private fun location(
       latitude: Double = GENEVA_LATITUDE,
@@ -839,6 +935,7 @@ class LiveLocationRulesTest {
     const val LOCATION_SHARING_ENABLED = "locationSharingEnabled"
     const val TEAM_ID = "team-bar"
     const val OTHER_TEAM_ID = "team-logistics"
+    const val STAFF = LiveLocationTarget.STAFF_CHANNEL
     const val GENEVA_LATITUDE = 46.2044
     const val GENEVA_LONGITUDE = 6.1432
     const val LAUSANNE_LATITUDE = 46.5197

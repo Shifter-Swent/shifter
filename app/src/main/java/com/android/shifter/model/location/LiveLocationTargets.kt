@@ -17,7 +17,8 @@ import kotlinx.coroutines.coroutineScope
 
 /**
  * A team of an event the signed-in user may share their position with, as a volunteer of it or as
- * its manager, as [LiveLocationRepository] addresses it, together with the event's period.
+ * its manager, or the event's [STAFF_CHANNEL] as its organizer, as [LiveLocationRepository]
+ * addresses it, together with the event's period.
  *
  * Whose position it is never appears: a user can only ever write their own.
  *
@@ -32,7 +33,22 @@ data class LiveLocationTarget(
     val teamId: String,
     val startAt: Instant,
     val endAt: Instant,
-)
+) {
+
+  /** Whether this is the [STAFF_CHANNEL] of its event rather than one of its teams. */
+  val isStaffChannel: Boolean
+    get() = teamId == STAFF_CHANNEL
+
+  companion object {
+    /**
+     * The channel where the organizer of an event shares their position, read by the event's
+     * managers (#889), used in place of a team id: the organizer belongs to no team. No team has
+     * this id: teams get Firestore's 20-character ids, and `firestore.rules` refuse a team created
+     * under it.
+     */
+    const val STAFF_CHANNEL = "staff"
+  }
+}
 
 /**
  * Where the signed-in user may share their position, which is half of the sharing: it reads nothing
@@ -62,7 +78,8 @@ fun interface LiveLocationTargets {
 
 /**
  * The eligible targets read from the repositories: the teams the signed-in user belongs to or
- * manages, in the events they were accepted into, while those events are running.
+ * manages, in the events they were accepted into, and the [LiveLocationTarget.STAFF_CHANNEL] of the
+ * events they organize, while those events are running.
  *
  * Each condition comes from the one place that can answer it:
  * - **The event**, from an accepted [com.swent.shifter.model.membership.MembershipRequest]: a
@@ -86,6 +103,12 @@ fun interface LiveLocationTargets {
  * volunteers, so their own accepted request still names the event. A document where the two overlap
  * gives one target, not two.
  *
+ * **The staff channel of the events they organize** (#889). An organizer belongs to no team, so
+ * they share in their event's [LiveLocationTarget.STAFF_CHANNEL], which the event's managers read.
+ * Their events come from [EventRepository.getEventsByOrganizer], the [Event.organizerId] the rules
+ * check, with the same period as the teams. An organizer who also staffs another organizer's event
+ * gets the targets of both.
+ *
  * An event or a team deleted since the request was sent simply has no target: Firestore keeps the
  * request under the deleted event.
  *
@@ -101,23 +124,45 @@ class RepositoryLiveLocationTargets(
 ) : LiveLocationTargets {
 
   /**
-   * Reads the accepted requests, then each event and its teams in parallel.
+   * Reads the accepted requests, then each event and its teams in parallel, and meanwhile the
+   * events the user organizes.
    *
    * A failure to read the requests propagates: there is no list of events to work from at all, and
-   * the caller decides whether to try again.
+   * the caller decides whether to try again. A failure to read the organized events only loses the
+   * staff channels, as one event does its own teams in [targetsIn].
    */
   override suspend fun eligible(): List<LiveLocationTarget> = coroutineScope {
     val userId = currentUserId() ?: return@coroutineScope emptyList()
     val now = now()
-    membershipRequestRepository
-        .getMembershipRequestsByUId(userId)
-        .filterValues { it.status == MembershipRequestStatus.ACCEPTED }
-        .map { (eventId, _) -> async { targetsIn(eventId, userId, now) } }
-        .awaitAll()
-        .flatten()
+    val organized = async { staffChannelsOf(userId, now) }
+    val staffed =
+        membershipRequestRepository
+            .getMembershipRequestsByUId(userId)
+            .filterValues { it.status == MembershipRequestStatus.ACCEPTED }
+            .map { (eventId, _) -> async { targetsIn(eventId, userId, now) } }
+            .awaitAll()
+            .flatten()
+    (staffed + organized.await())
         // Guards against the same pair arriving twice, which two sessions would publish twice over:
         // a backend answering a team twice, or a team listing its manager among its members.
         .distinct()
+  }
+
+  /**
+   * The staff channels of the events [userId] organizes that are running at [now], and none when
+   * those events cannot be read. As in [targetsIn], only the repository's own failures are
+   * swallowed.
+   */
+  private suspend fun staffChannelsOf(userId: String, now: Instant): List<LiveLocationTarget> {
+    val events =
+        try {
+          eventRepository.getEventsByOrganizer(userId)
+        } catch (_: EventRepositoryException) {
+          emptyList()
+        }
+    return events
+        .filter { it.isRunning(now) }
+        .map { LiveLocationTarget(it.id, LiveLocationTarget.STAFF_CHANNEL, it.startAt, it.endAt) }
   }
 
   /**

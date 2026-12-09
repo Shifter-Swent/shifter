@@ -406,6 +406,81 @@ class RepositoryLiveLocationTargetsTest {
     assertEquals(listOf(target(EVENT, TEAM)), failing.eligible())
   }
 
+  // ── The organizer's staff channel (#889) ──
+
+  @Test
+  fun eligible_forTheOrganizerOfARunningEvent_isItsStaffChannel() = runTest {
+    event(EVENT, organizerId = VOLUNTEER)
+
+    assertEquals(listOf(target(EVENT, LiveLocationTarget.STAFF_CHANNEL)), targets.eligible())
+  }
+
+  @Test
+  fun eligible_forTheOrganizerOfAnEventNotRunning_isEmpty() = runTest {
+    event(EVENT, startAt = NOW + Duration.ofHours(1), organizerId = VOLUNTEER)
+    event(OTHER_EVENT, endAt = NOW - Duration.ofMinutes(1), organizerId = VOLUNTEER)
+
+    assertEquals(emptyList<LiveLocationTarget>(), targets.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheyOrganizeOneEventAndStaffAnother_isBoth() = runTest {
+    event(EVENT, organizerId = VOLUNTEER)
+    event(OTHER_EVENT)
+    team(OTHER_EVENT, TEAM, members = listOf(VOLUNTEER))
+    accepted(OTHER_EVENT, TEAM)
+
+    assertEquals(
+        setOf(target(EVENT, LiveLocationTarget.STAFF_CHANNEL), target(OTHER_EVENT, TEAM)),
+        targets.eligible().toSet(),
+    )
+  }
+
+  @Test
+  fun eligible_forAnotherOrganizersEvent_hasNoStaffChannel() = runTest {
+    event(EVENT)
+    team(EVENT, TEAM, managerId = VOLUNTEER)
+    accepted(EVENT, TEAM)
+
+    assertEquals(listOf(target(EVENT, TEAM)), targets.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheOrganizedEventsCannotBeRead_keepsTheTeams() = runTest {
+    event(EVENT, organizerId = VOLUNTEER)
+    event(OTHER_EVENT)
+    team(OTHER_EVENT, TEAM, members = listOf(VOLUNTEER))
+    accepted(OTHER_EVENT, TEAM)
+    val unreadableOrganized =
+        object : EventRepository by events {
+          override suspend fun getEventsByOrganizer(organizerId: String): List<Event> =
+              throw EventRepositoryException.Unavailable()
+        }
+    val resolver =
+        RepositoryLiveLocationTargets(
+            unreadableOrganized,
+            requests,
+            teams,
+            { VOLUNTEER },
+            { clock },
+        )
+
+    assertEquals(listOf(target(OTHER_EVENT, TEAM)), resolver.eligible())
+  }
+
+  @Test
+  fun eligible_whenTheOrganizedEventsFailUnexpectedly_fails() {
+    // A bug, not a repository failure: it must not pass for an organizer with nothing to share.
+    val broken =
+        object : EventRepository by events {
+          override suspend fun getEventsByOrganizer(organizerId: String): List<Event> =
+              throw IllegalStateException("A bug, not an organizer without events")
+        }
+    val resolver = RepositoryLiveLocationTargets(broken, requests, teams, { VOLUNTEER }, { clock })
+
+    assertThrows(IllegalStateException::class.java) { runBlocking { resolver.eligible() } }
+  }
+
   @Test
   fun eligible_whenAnEventReadFailsUnexpectedly_fails() {
     // A bug, not a repository failure: it must not pass for a volunteer with nothing to share.
@@ -444,8 +519,11 @@ class RepositoryLiveLocationTargetsTest {
       startAt: Instant = NOW - Duration.ofHours(1),
       endAt: Instant = NOW + Duration.ofHours(3),
       status: EventStatus = EventStatus.ONGOING,
+      organizerId: String = "organizer",
   ) {
-    events.createEvent(runningEvent(eventId, startAt, endAt, status))
+    events.createEvent(
+        runningEvent(eventId, startAt, endAt, status).copy(organizerId = organizerId)
+    )
   }
 
   /** Stores a team of [eventId] with the given manager and members. */

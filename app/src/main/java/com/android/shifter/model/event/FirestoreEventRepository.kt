@@ -11,6 +11,8 @@ import com.swent.shifter.model.chat.ChatMessageSchema
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import com.swent.shifter.model.firestore.deleteAllOnServer
+import com.swent.shifter.model.location.LiveLocationSchema
+import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.model.membership.EventParticipantsSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -127,7 +129,9 @@ class FirestoreEventRepository(
    *    its deletion, so nothing arrives once a collection was read. Every collection is read after
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
    * 2. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
-   *    messages, shared positions and pending applications, then any card left without its team.
+   *    messages, shared positions and pending applications, then any card left without its team,
+   *    then the organizer's position in the staff channel (#889), which has no team document to
+   *    list it.
    * 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
    * 4. The shifts: emptied first, since the rules only delete a shift nobody is in before the
    *    commit, then deleted, each with its public slot, then any slot left without its shift.
@@ -163,7 +167,8 @@ class FirestoreEventRepository(
   }
 
   private suspend fun deleteWithEverythingUnder(event: DocumentReference) {
-    if (!event.get(Source.SERVER).await().exists()) return
+    val found = event.get(Source.SERVER).await()
+    if (!found.exists()) return
     event.update(EventSchema.DELETING, true).await()
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
@@ -171,6 +176,17 @@ class FirestoreEventRepository(
     deleteTeams(event)
     // Each went with its team: these are the cards of teams deleted outside the repositories.
     event.collection(PublicTeamSchema.COLLECTION).deleteAllOnServer()
+    // Only the organizer shares in the staff channel, so theirs is the one position to delete. By
+    // its id rather than by listing the channel, which the rules allow only within the period.
+    (found.get(EventSchema.ORGANIZER_ID) as? String)?.let { organizerId ->
+      event
+          .collection(TeamSchema.COLLECTION)
+          .document(LiveLocationTarget.STAFF_CHANNEL)
+          .collection(LiveLocationSchema.COLLECTION)
+          .document(organizerId)
+          .delete()
+          .await()
+    }
     deleteMissions(event)
     deleteShifts(event)
     val channels = event.collection(ChatMessageSchema.CHANNELS)

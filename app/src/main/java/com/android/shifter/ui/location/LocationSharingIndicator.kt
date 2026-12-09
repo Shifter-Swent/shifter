@@ -263,7 +263,10 @@ private fun LocationSharingSheet(
   }
 }
 
-/** One team the position goes to: its event, the team and its manager, and its state. */
+/**
+ * One team the position goes to: its event, the team and its manager, and its state. The staff
+ * channel of an event names its managers instead of a team.
+ */
 @Composable
 private fun TargetRow(
     target: LiveLocationTarget,
@@ -293,13 +296,16 @@ private fun TargetRow(
       if (label != null) {
         Text(
             text =
-                label.managerName?.let {
-                  stringResource(
-                      R.string.location_sharing_target_team_and_manager,
-                      label.teamName,
-                      it,
-                  )
-                } ?: label.teamName,
+                when {
+                  label.teamName == null -> stringResource(R.string.location_sharing_target_staff)
+                  label.managerName != null ->
+                      stringResource(
+                          R.string.location_sharing_target_team_and_manager,
+                          label.teamName,
+                          label.managerName,
+                      )
+                  else -> label.teamName
+                },
             color = colors.onSurfaceVariant,
             fontSize = 12.sp,
             maxLines = 1,

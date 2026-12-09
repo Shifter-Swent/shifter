@@ -64,7 +64,11 @@ class LocationSharingIndicatorTest {
   private fun ui(states: Map<LiveLocationTarget, LiveLocationSharingState>) =
       LocationSharingUi(
           states = states,
-          labels = mapOf(HYDRATION to SharingTargetLabel("City Marathon", "Hydration", "Alex")),
+          labels =
+              mapOf(
+                  HYDRATION to SharingTargetLabel("City Marathon", "Hydration", "Alex"),
+                  STAFF to SharingTargetLabel("City Marathon", null, null),
+              ),
           onOpen = { opened++ },
           onOpenSettings = { settingsOpened++ },
           onRefreshStatus = { statusRefreshed++ },
@@ -136,14 +140,24 @@ class LocationSharingIndicatorTest {
 
     assertEquals(1, opened)
     compose.onNodeWithText("Waiting to share your position").assertIsDisplayed()
-    compose.onNodeWithText("Your teams right now").assertIsDisplayed()
+    compose.onNodeWithText("Shared with right now").assertIsDisplayed()
     compose.onNodeWithText("Hydration · Manager: Alex").assertIsDisplayed()
     compose.onNode(hasTestTag(LocationSharingTestTags.targetRow(HYDRATION))).assertExists()
     compose.onNodeWithText("Shared").assertIsDisplayed()
     // A target whose names could not be read is still listed, with its state.
-    compose.onNodeWithText("Event and team not available").assertIsDisplayed()
+    compose.onNodeWithText("Details not available").assertIsDisplayed()
     compose.onNodeWithText("Waiting").assertIsDisplayed()
     compose.onNodeWithText("You can turn sharing off in Settings.").assertIsDisplayed()
+  }
+
+  @Test
+  fun theStaffChannel_isListedAsTheEventsManagers() {
+    show(mapOf(STAFF to SHARED))
+
+    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
+
+    compose.onNodeWithText("The event's managers").assertIsDisplayed()
+    compose.onNode(hasTestTag(LocationSharingTestTags.targetRow(STAFF))).assertExists()
   }
 
   @Test
@@ -163,7 +177,7 @@ class LocationSharingIndicatorTest {
     compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
 
     compose.onNodeWithText("Location sharing is off").assertIsDisplayed()
-    compose.onNodeWithText("Your teams right now").assertDoesNotExist()
+    compose.onNodeWithText("Shared with right now").assertDoesNotExist()
     compose.onNodeWithText("You can turn sharing on in Settings.").assertIsDisplayed()
   }
 
@@ -294,5 +308,6 @@ class LocationSharingIndicatorTest {
     val END: Instant = START.plusSeconds(3600)
     val HYDRATION = LiveLocationTarget("marathon", "hydration", START, END)
     val FINISH = LiveLocationTarget("marathon", "finish", START, END)
+    val STAFF = LiveLocationTarget("marathon", LiveLocationTarget.STAFF_CHANNEL, START, END)
   }
 }

@@ -176,12 +176,13 @@ class SettingsViewModel(
    *
    * Turning it off deletes the position shared in every team the user is in, as a volunteer or as
    * its manager (#888), in the same commit as the setting (see
-   * [UserRepository.setLocationSharing]). The teams are those of every event they were accepted to,
-   * not only the running ones: deleting a position that is not there is harmless, and reading each
-   * event's period would cost as many reads as it saves. Offline, they come from the cache, so a
-   * team never opened on this device is missed: the publisher removes that position if a session
-   * starts in that team before the event ends (#377), and otherwise it stays readable until the
-   * event's period is over.
+   * [UserRepository.setLocationSharing]), which also deletes the one in the staff channel of the
+   * events they organize (#889). The teams are those of every event they were accepted to, not only
+   * the running ones: deleting a position that is not there is harmless, and reading each event's
+   * period would cost as many reads as it saves. Offline, they come from the cache, so a team never
+   * opened on this device is missed: the publisher removes that position if a session starts in
+   * that team before the event ends (#377), and otherwise it stays readable until the event's
+   * period is over.
    *
    * Offline, the server does not confirm the change before [SAVE_TIMEOUT_MILLIS]: it is then kept
    * as saved, since Firestore sends it when the device reconnects, and the volunteer is told so.

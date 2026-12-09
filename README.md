@@ -59,8 +59,8 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   the attendance of each mission.
 - Live map: the missions and the venue, and one's own position. While the event runs and the app
   is open, a volunteer who turned sharing on in Settings shares their position with their team's
-  manager, who sees it on the map. An icon in the top bar says whether one's position is being
-  shared.
+  manager, who sees it on the map, and an organizer shares theirs with the event's managers. An
+  icon in the top bar says whether one's position is being shared.
 
 **Communication**
 - A chat per team, a general channel for the whole event and an admin channel for organizers and

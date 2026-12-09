@@ -187,8 +187,8 @@ class EventDeletionTest {
    * card of a team already gone; a mission of no team with a check-in; a shift a volunteer is in; a
    * message in each event channel; a report; an accepted, a pending and a rejected request, and
    * [STRANDED_REQUESTS] pending to teams already gone; its managers index, its participants and its
-   * join code; and a team the current rules refuse, led by one of its members, with a shared
-   * position.
+   * join code; a team the current rules refuse, led by one of its members, with a shared position;
+   * and the organizer's position in the staff channel (#889), under no team document.
    */
   private suspend fun storeEvent(): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
@@ -275,6 +275,11 @@ class EventDeletionTest {
                     "measuredAt" to now,
                 ),
             "$event/managers/${volunteer.uid}" to mapOf("teamIds" to listOf("team-legacy")),
+            "$event/teams/staff/liveLocations/${organizer.uid}" to
+                mapOf(
+                    "position" to mapOf("latitude" to 46.2, "longitude" to 6.1),
+                    "measuredAt" to now,
+                ),
             "eventParticipants/$eventId" to
                 mapOf("participantIds" to listOf(volunteer.uid, manager)),
             "joinCodes/$joinCode" to mapOf(JoinCodeSchema.EVENT_ID to eventId),
