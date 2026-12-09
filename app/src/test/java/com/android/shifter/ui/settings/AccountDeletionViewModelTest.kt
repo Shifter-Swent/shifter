@@ -14,6 +14,7 @@ import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
 import com.swent.shifter.model.authentication.RecentLoginRequiredException
 import com.swent.shifter.model.user.AccountDeletion
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
@@ -25,6 +26,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -59,15 +61,7 @@ class AccountDeletionViewModelTest {
   private val localData = FakeAccountLocalData(pending = setOf(UID))
   /** Shared by the ViewModels of one test, as the process-wide one is in production. */
   private val beingDeleted = mutableSetOf<String>()
-  private val viewModel =
-      AccountDeletionViewModel(
-          auth,
-          users,
-          accountDeletion,
-          localData,
-          Dispatchers.Unconfined,
-          beingDeleted = beingDeleted,
-      )
+  private val viewModel = viewModelWith()
 
   init {
     every { context.getString(R.string.default_web_client_id) } returns "web-client-id"
@@ -81,15 +75,7 @@ class AccountDeletionViewModelTest {
   fun resume_deletesTheDataThenThePhoneThenTheAccount() {
     // No mark to begin with, so the one seen below can only have been written by the deletion.
     val unmarked = FakeAccountLocalData()
-    val model =
-        AccountDeletionViewModel(
-            auth,
-            users,
-            accountDeletion,
-            unmarked,
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
-        )
+    val model = viewModelWith(localData = unmarked)
     // Read as the first irreversible write runs, and asserted outside: an assertion thrown in
     // there would be caught as a failed deletion instead of failing this test.
     var markedWhileDeleting: Set<String>? = null
@@ -139,15 +125,7 @@ class AccountDeletionViewModelTest {
     // A mark can outlive a deletion that never wrote anything; finishing it would then destroy an
     // account nobody deleted, so the server is asked before anything is touched.
     val whole = FakeUserRepository(listOf(PROFILE))
-    val model =
-        AccountDeletionViewModel(
-            auth,
-            whole,
-            accountDeletion,
-            localData,
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
-        )
+    val model = viewModelWith(users = whole)
     coEvery { accountDeletion.delete(any()) } returns Unit
 
     resume(model)
@@ -298,15 +276,7 @@ class AccountDeletionViewModelTest {
     // nothing is there, so nothing was written and the account is whole.
     val server = mockk<UserRepository>()
     coEvery { server.hasDeletionTombstone(UID) } returnsMany listOf(true, false)
-    val model =
-        AccountDeletionViewModel(
-            auth,
-            server,
-            accountDeletion,
-            localData,
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
-        )
+    val model = viewModelWith(users = server)
 
     resume(model)
 
@@ -515,13 +485,9 @@ class AccountDeletionViewModelTest {
     coEvery { accountDeletion.delete(any()) } returns Unit
 
     val model =
-        AccountDeletionViewModel(
-            auth,
-            FakeUserRepository(listOf(PROFILE)),
-            accountDeletion,
-            FakeAccountLocalData(),
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
+        viewModelWith(
+            users = FakeUserRepository(listOf(PROFILE)),
+            localData = FakeAccountLocalData(),
         )
 
     model.start(context, credentialManager)
@@ -536,14 +502,10 @@ class AccountDeletionViewModelTest {
       phone: FakeAccountLocalData = FakeAccountLocalData()
   ): AccountDeletionViewModel {
     val model =
-        AccountDeletionViewModel(
-            auth,
-            FakeUserRepository(listOf(PROFILE)),
-            accountDeletion,
-            phone,
-            Dispatchers.Unconfined,
-            AccountDeletionState.Idle,
-            beingDeleted,
+        viewModelWith(
+            users = FakeUserRepository(listOf(PROFILE)),
+            localData = phone,
+            initial = AccountDeletionState.Idle,
         )
     model.start(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -569,30 +531,13 @@ class AccountDeletionViewModelTest {
     val phone = FakeAccountLocalData()
     val firstRun = CompletableDeferred<Unit>()
     coEvery { accountDeletion.delete(UID) } coAnswers { firstRun.await() }
-    val fromSettings =
-        AccountDeletionViewModel(
-            auth,
-            users,
-            accountDeletion,
-            phone,
-            Dispatchers.Unconfined,
-            AccountDeletionState.Idle,
-            beingDeleted,
-        )
+    val fromSettings = viewModelWith(localData = phone, initial = AccountDeletionState.Idle)
     fromSettings.start(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
     // A recreation sends the restored session to the screen that finishes a deletion, which builds
     // a ViewModel of its own while the first one runs on uncancellable.
-    val fromRecovery =
-        AccountDeletionViewModel(
-            auth,
-            users,
-            accountDeletion,
-            phone,
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
-        )
+    val fromRecovery = viewModelWith(localData = phone)
     resume(fromRecovery)
 
     coVerify(exactly = 1) { accountDeletion.delete(UID) }
@@ -623,16 +568,7 @@ class AccountDeletionViewModelTest {
             return false
           }
         }
-    resume(
-        AccountDeletionViewModel(
-            auth,
-            whole,
-            accountDeletion,
-            phone,
-            Dispatchers.Unconfined,
-            beingDeleted = beingDeleted,
-        )
-    )
+    resume(viewModelWith(users = whole, localData = phone))
 
     // Read inside the guard, so a refused resume never answers from a read that is already stale.
     assertEquals("the server is not read at all", 0, reads)
@@ -656,20 +592,33 @@ class AccountDeletionViewModelTest {
 
     // A deletion that needs no new proof: nothing else reads the account before the mark.
     resume(
-        AccountDeletionViewModel(
-            auth,
-            endsTheSession,
-            accountDeletion,
-            localData,
-            Dispatchers.Unconfined,
-            AccountDeletionState.MustFinish(needsCredential = false),
-            beingDeleted,
+        viewModelWith(
+            users = endsTheSession,
+            initial = AccountDeletionState.MustFinish(needsCredential = false),
         )
     )
 
     coVerify(exactly = 0) { accountDeletion.delete(any()) }
     assertEquals(setOf(UID), localData.pendingDeletions())
   }
+
+  /** A ViewModel on this test's own guard, so nothing of one test refuses another's deletion. */
+  private fun viewModelWith(
+      users: UserRepository = this.users,
+      localData: AccountLocalData = this.localData,
+      initial: AccountDeletionState = AccountDeletionState.MustFinish(true),
+      auth: AuthRepository = this.auth,
+      dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+  ) =
+      AccountDeletionViewModel(
+          auth,
+          users,
+          accountDeletion,
+          localData,
+          dispatcher,
+          initial,
+          beingDeleted,
+      )
 
   private fun resume(viewModel: AccountDeletionViewModel = this.viewModel) {
     viewModel.resume(context, credentialManager)
@@ -688,18 +637,7 @@ class AccountDeletionViewModelTest {
     val clock = StandardTestDispatcher()
     Dispatchers.setMain(clock)
     try {
-      runTest(clock) {
-        body(
-            AccountDeletionViewModel(
-                session,
-                users,
-                accountDeletion,
-                localData,
-                clock,
-                beingDeleted = beingDeleted,
-            )
-        )
-      }
+      runTest(clock) { body(viewModelWith(auth = session, dispatcher = clock)) }
     } finally {
       Dispatchers.resetMain()
     }
