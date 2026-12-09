@@ -112,8 +112,17 @@ class AccountDeletionViewModel(
       // destroyed again. Starting one is another entry point's business and skips this.
       when (startedOnTheServer(uid)) {
         false -> {
-          withContext(fileDispatcher) { forget(uid) }
-          _state.value = AccountDeletionState.Failed
+          // Dropping the mark is a write, so it takes the guard one deletion at a time
+          // holds: a tombstone still on its way is not an absence, and the mark outlives it.
+          _state.value =
+              if (beingDeleted.add(uid)) {
+                try {
+                  withContext(fileDispatcher) { forget(uid) }
+                  AccountDeletionState.Failed
+                } finally {
+                  beingDeleted.remove(uid)
+                }
+              } else AccountDeletionState.MustFinish(needsCredential = asks)
           return@launch
         }
         null -> {
