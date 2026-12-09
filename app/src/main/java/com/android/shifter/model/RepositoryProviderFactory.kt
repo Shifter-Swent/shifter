@@ -18,10 +18,13 @@ import com.swent.shifter.model.event.FirestoreEventRepository
 import com.swent.shifter.model.location.FirestoreLiveLocationRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.mission.FirestoreMissionRepository
+import com.swent.shifter.model.notification.DeviceNotifications
 import com.swent.shifter.model.notification.FirestoreNotificationInbox
 import com.swent.shifter.model.report.FirestoreReportRepository
 import com.swent.shifter.model.shift.FirestoreShiftRepository
 import com.swent.shifter.model.team.FirestoreTeamRepository
+import com.swent.shifter.model.user.AccountLocalData
+import com.swent.shifter.model.user.AndroidAccountLocalData
 import com.swent.shifter.model.user.UserRepositoryFirestore
 
 /**
@@ -54,11 +57,18 @@ object RepositoryProviderFactory {
       process
           ?: synchronized(this) {
             process
-                ?: create(
-                        Firebase.firestore,
-                        Firebase.auth,
-                        DataStoreReadMarkerRepository.of(context),
-                    )
+                ?: context.applicationContext
+                    .let { app ->
+                      val markers = DataStoreReadMarkerRepository.of(app)
+                      create(
+                          Firebase.firestore,
+                          Firebase.auth,
+                          markers,
+                          AndroidAccountLocalData(app, markers) { uid, cleanup ->
+                            DeviceNotifications.of(app).engine.forget(uid, cleanup)
+                          },
+                      )
+                    }
                     .also { process = it }
           }
 
@@ -67,13 +77,14 @@ object RepositoryProviderFactory {
    * batch or a transaction span two of them, and the authentication repository uses [auth].
    *
    * Both are parameters rather than read from `Firebase`, so a test can point the whole container
-   * at the emulators. [readMarkerRepository] is kept on the phone, not in Firebase, so it is given
-   * as it is: the app passes [DataStoreReadMarkerRepository.of].
+   * at the emulators. [readMarkerRepository] and [accountLocalData] are kept on the phone rather
+   * than in Firebase, so they are given as they are: the app builds them over its own files.
    */
   fun create(
       firestore: FirebaseFirestore,
       auth: FirebaseAuth,
       readMarkerRepository: ReadMarkerRepository,
+      accountLocalData: AccountLocalData,
   ): RepositoryProvider {
     // The event's deletion deletes its teams through this one.
     val teamRepository = FirestoreTeamRepository(firestore, auth)
@@ -92,6 +103,7 @@ object RepositoryProviderFactory {
         blockRepository = FirestoreBlockRepository(firestore, auth),
         reportRepository = FirestoreReportRepository(firestore, auth),
         readMarkerRepository = readMarkerRepository,
+        accountLocalData = accountLocalData,
     )
   }
 }

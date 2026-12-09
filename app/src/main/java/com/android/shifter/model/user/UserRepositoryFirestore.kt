@@ -24,6 +24,7 @@ import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamSchema
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
@@ -294,6 +295,17 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         .takeIf { it.exists() }
         ?.let { publicProfileFromFirestoreOrThrow(it) }
   }
+
+  override suspend fun hasCachedDeletionTombstone(uid: String): Boolean =
+      try {
+        profileOf(PUBLIC_PROFILES_COLLECTION, uid).get(Source.CACHE).await().getBoolean(DELETED) ==
+            true
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Nothing held for this account, which is not knowing rather than knowing it is whole.
+        false
+      }
 
   override suspend fun hasDeletionTombstone(uid: String): Boolean = translatingErrors {
     // Settled before the read: Source.SERVER still merges this device's unconfirmed writes, so a

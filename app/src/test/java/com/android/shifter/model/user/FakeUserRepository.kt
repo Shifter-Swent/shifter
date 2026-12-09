@@ -31,6 +31,9 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
 
   var failure: Exception? = null
 
+  /** When set, only [getOrCreateUser] fails with it, as the one call that reads the tombstone. */
+  var getOrCreateFailure: Exception? = null
+
   /** When set, [observeLocationSharing] fails with it, to test the fail-safe. */
   var observeFailure: UserRepositoryException? = null
 
@@ -53,6 +56,7 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
       mode: UserMode?,
   ): User {
     failure?.let { throw it }
+    getOrCreateFailure?.let { throw it }
     if (uid in deleted) throw UserRepositoryException.DeletionInProgress()
     // Like the rules, which refuse a new profile without the terms accepted.
     if (uid !in users && acceptedTermsVersion == null) {
@@ -159,10 +163,13 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
     emitAll(disabledNotificationsFlow(uid))
   }
 
+  /** What this phone holds, which [failure] never touches: a cache needs no network. */
+  override suspend fun hasCachedDeletionTombstone(uid: String): Boolean = uid in deleted
+
   override suspend fun getPublicProfile(uid: String): PublicProfile? {
     failure?.let { throw it }
+    if (uid in deleted) return PublicProfile(uid, DELETED_NAME, deleted = true)
     return users[uid]?.let { PublicProfile(it.uid, it.displayName) }
-        ?: PublicProfile(uid, DELETED_NAME, deleted = true).takeIf { uid in deleted }
   }
 
   override suspend fun deleteAccountData(uid: String) {

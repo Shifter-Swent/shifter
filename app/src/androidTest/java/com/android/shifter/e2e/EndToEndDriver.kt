@@ -35,6 +35,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
@@ -82,6 +83,7 @@ class EndToEndDriver(
           FirestoreEmulator.firestore,
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
+          TestAccountLocalData(),
       )
 
   val context: Context

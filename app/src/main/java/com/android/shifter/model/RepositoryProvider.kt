@@ -19,6 +19,8 @@ import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.time.DeviceMinuteClock
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.model.user.AccountDeletion
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.UserRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +57,8 @@ class RepositoryProvider(
     val reportRepository: ReportRepository,
     /** How far each user has read each chat channel, kept on the phone rather than in Firestore. */
     val readMarkerRepository: ReadMarkerRepository,
+    /** What this phone keeps for the signed-in account, and the deletion it may still owe. */
+    val accountLocalData: AccountLocalData,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a
@@ -76,4 +80,18 @@ class RepositoryProvider(
     val notificationPreferences: NotificationPreferences = NotificationPreferences { userId ->
       userRepository.observeDisabledNotifications(userId)
     },
-)
+) {
+  /**
+   * Deletes everything of an account the client can reach, in the order the rules need. Built from
+   * the repositories above, so no caller can wire it with a different set.
+   */
+  val accountDeletion: AccountDeletion =
+      AccountDeletion(
+          userRepository,
+          eventRepository,
+          membershipRequestRepository,
+          missionRepository,
+          notificationInbox,
+          blockRepository,
+      )
+}

@@ -45,4 +45,17 @@
     <string name="blocked_people_unblock">Unblock</string>
     <string name="blocked_people_unblock_named">Unblock %1$s</string>
     <string name="blocked_people_unblock_failed">%1$s could not be unblocked. Try again.</string>
+
+    <string name="finish_deletion_title">Finish deleting your account</string>
+    <string name="finish_deletion_explanation">Your account is partly deleted. Shifter cannot be used until the deletion is finished. You will confirm with your Google account.</string>
+    <string name="finish_deletion_retry">Your account is partly deleted. The last attempt did not finish it. Shifter cannot be used until it is done.</string>
+    <string name="finish_deletion_running">Deleting your account. This can take a moment.</string>
+    <string name="finish_deletion_slow">Closing Shifter is safe: the deletion is picked up again the next time you open the app.</string>
+    <string name="finish_deletion_unreachable">Shifter could not reach the server, so nothing was deleted. Check your connection and try again.</string>
+    <string name="finish_deletion_resume">Resume</string>
+    <string name="finish_deletion_sign_out">Sign out</string>
+    <plurals name="finish_deletion_owns_events">
+        <item quantity="one">You still organize %1$d event, so your account cannot be deleted yet. Ask the association to delete it, then resume.</item>
+        <item quantity="other">You still organize %1$d events, so your account cannot be deleted yet. Ask the association to delete them, then resume.</item>
+    </plurals>
 </resources>

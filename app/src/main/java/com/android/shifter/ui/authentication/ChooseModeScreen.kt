@@ -50,7 +50,11 @@ object ChooseModeTestTags {
  * [onModeChosen] enters the mode saved on the profile [viewModel] creates.
  */
 @Composable
-fun ChooseModeScreen(viewModel: ChooseModeViewModel, onModeChosen: (UserMode) -> Unit) {
+fun ChooseModeScreen(
+    viewModel: ChooseModeViewModel,
+    onModeChosen: (UserMode) -> Unit,
+    onDeleting: () -> Unit = {},
+) {
   val context = LocalContext.current
   val colors = MaterialTheme.colorScheme
   val uiState by viewModel.uiState.collectAsState()
@@ -61,6 +65,7 @@ fun ChooseModeScreen(viewModel: ChooseModeViewModel, onModeChosen: (UserMode) ->
       viewModel.onEnteredHandled()
     }
   }
+  LaunchedEffect(uiState.deleting) { if (uiState.deleting) onDeleting() }
   // Shown before signing out, which takes the user back to sign-in.
   LaunchedEffect(uiState.error) {
     uiState.error?.let {

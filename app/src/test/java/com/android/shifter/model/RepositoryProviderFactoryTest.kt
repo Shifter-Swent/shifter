@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model
 
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -22,7 +23,9 @@ import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.InboxSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
+import com.swent.shifter.ui.settings.AccountDeletionViewModel
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -63,7 +66,8 @@ class RepositoryProviderFactoryTest {
   private val absent = mockk<DocumentSnapshot>()
   private val empty = mockk<QuerySnapshot>()
 
-  private val provider = RepositoryProviderFactory.create(firestore, auth, mockk())
+  private val provider =
+      RepositoryProviderFactory.create(firestore, auth, mockk(), FakeAccountLocalData())
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before
@@ -143,6 +147,19 @@ class RepositoryProviderFactoryTest {
     // Nobody is signed in on the supplied auth, so there is no position of theirs to remove.
     assertTrue(removal.exceptionOrNull() is LiveLocationRepositoryException.PermissionDenied)
     verify { auth.currentUser }
+  }
+
+  @Test
+  fun factory_buildsTheDeletionViewModelOnTheSuppliedAuth() {
+    every { auth.signOut() } just runs
+    val model =
+        AccountDeletionViewModel.factory(provider)
+            .create(AccountDeletionViewModel::class.java, CreationExtras.Empty)
+
+    model.signOut()
+
+    // On the provider's own auth: another instance would reach an uninitialized Firebase.
+    verify { auth.signOut() }
   }
 
   @Test

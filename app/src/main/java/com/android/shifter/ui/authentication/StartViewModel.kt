@@ -8,15 +8,21 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.authentication.AuthRepository
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.hasAcceptedCurrentTerms
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the app opens once [StartViewModel] has read the profile. */
@@ -35,7 +41,54 @@ sealed interface StartState {
    * asked again.
    */
   data object NoProfile : StartState
+
+  /** The account's deletion started: it can only be finished, never used again. */
+  data object Deleting : StartState
 }
+
+/** How long what the phone already holds is waited for, before the server is asked instead. */
+private const val CACHE_TIMEOUT_MILLIS = 1_000L
+
+/**
+ * The deletions this phone owes, read on [fileDispatcher] since they are a file. One it cannot read
+ * answers none, so the caller goes on to the server and no screen is brought down by it.
+ */
+internal suspend fun owedDeletions(
+    localData: AccountLocalData,
+    fileDispatcher: CoroutineDispatcher,
+): Set<String> =
+    try {
+      withContext(fileDispatcher) { localData.pendingDeletions() }
+    } catch (e: Exception) {
+      if (e is CancellationException) throw e
+      Log.w("DeletionGate", "Could not read the deletions this phone owes", e)
+      emptySet()
+    }
+
+/**
+ * Whether [uid]'s deletion started: this phone marked one, or the public profile is a tombstone.
+ * Read before the profile everywhere, so no failure or timeout there can let the account in, and
+ * only what is known counts, so an unreadable profile still leaves an ordinary account its launch.
+ * The phone's own mark is a file, so it is read on [fileDispatcher].
+ */
+internal suspend fun deletionStarted(
+    uid: String,
+    users: UserRepository,
+    localData: AccountLocalData,
+    fileDispatcher: CoroutineDispatcher,
+): Boolean =
+    try {
+      uid in owedDeletions(localData, fileDispatcher) ||
+          withTimeoutOrNull(StartViewModel.READ_TIMEOUT_MILLIS) {
+            withTimeoutOrNull(CACHE_TIMEOUT_MILLIS) { users.hasCachedDeletionTombstone(uid) } ==
+                true || users.getPublicProfile(uid)?.deleted == true
+          } == true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w("DeletionGate", "Could not read whether the account is being deleted", e)
+      false
+    }
 
 /**
  * Reads, at launch with a session, the mode the user enters: the one saved on their profile, read
@@ -50,6 +103,9 @@ sealed interface StartState {
 class StartViewModel(
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
+    private val localData: AccountLocalData,
+    /** Where the phone's own marks are read; a test passes one it can drain. */
+    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
   private val _state = MutableStateFlow<StartState>(StartState.Reading)
@@ -64,17 +120,19 @@ class StartViewModel(
     }
   }
 
-  private suspend fun read(uid: String): StartState {
-    val read =
-        try {
-          withTimeoutOrNull(READ_TIMEOUT_MILLIS) { Read(userRepository.getUser(uid)) }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          Log.w(TAG, "Could not read the mode, entering Volunteer", e)
-          null
-        }
-    return when {
+  private suspend fun read(uid: String): StartState = coroutineScope {
+    // Together, so the gate costs no second wait, and each answers on its own: a profile that
+    // fails or runs out of time can never override a deletion this phone or the server knows of.
+    val deleting = async { deletionStarted(uid, userRepository, localData, fileDispatcher) }
+    val profile = async { profileOf(uid) }
+    if (deleting.await()) {
+      // The mode is of no use to an account that can only be deleted, and waiting for it
+      // would hold this answer back for as long as the read takes.
+      profile.cancel()
+      return@coroutineScope StartState.Deleting
+    }
+    val read = profile.await()
+    when {
       read == null -> StartState.Enter(UserMode.VOLUNTEER)
       read.profile == null -> StartState.NoProfile
       !read.profile.hasAcceptedCurrentTerms() ->
@@ -83,20 +141,33 @@ class StartViewModel(
     }
   }
 
+  /** The profile read in time, `null` when it failed or took too long. */
+  private suspend fun profileOf(uid: String): Read? =
+      try {
+        withTimeoutOrNull(READ_TIMEOUT_MILLIS) { Read(userRepository.getUser(uid)) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not read the mode, entering Volunteer", e)
+        null
+      }
+
   /** A profile read in time, null when it does not exist: a timeout gives no [Read] at all. */
   private class Read(val profile: User?)
 
   companion object {
     private const val TAG = "StartViewModel"
 
-    /** How long the profile is waited for before entering Volunteer. */
+    /** How long the profile and the deletion gate are each waited for, at launch and sign-in. */
     const val READ_TIMEOUT_MILLIS = 5_000L
 
     fun factory(
         authRepository: AuthRepository,
         userRepository: UserRepository,
+        localData: AccountLocalData,
+        fileDispatcher: CoroutineDispatcher,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { StartViewModel(authRepository, userRepository) }
+      initializer { StartViewModel(authRepository, userRepository, localData, fileDispatcher) }
     }
   }
 }

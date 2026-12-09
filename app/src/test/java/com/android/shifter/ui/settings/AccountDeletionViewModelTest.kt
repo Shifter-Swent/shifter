@@ -68,7 +68,7 @@ class AccountDeletionViewModelTest {
   }
 
   @Test
-  fun resume_deletesTheDataThenTheAccountThenThePhone() {
+  fun resume_deletesTheDataThenThePhoneThenTheAccount() {
     // No mark to begin with, so the one seen below can only have been written by the deletion.
     val unmarked = FakeAccountLocalData()
     val model =
@@ -195,7 +195,11 @@ class AccountDeletionViewModelTest {
 
     assertEquals(AccountDeletionState.MustFinish(needsCredential = true), viewModel.state.value)
     assertEquals(setOf(UID), localData.pendingDeletions())
-    assertTrue("nothing of the phone goes before the account does", localData.cleared.isEmpty())
+    assertEquals(
+        "the phone went first, so the account is left to retry",
+        listOf(UID),
+        localData.cleared,
+    )
   }
 
   @Test
@@ -206,9 +210,9 @@ class AccountDeletionViewModelTest {
     resume()
 
     assertEquals(AccountDeletionState.MustFinish(needsCredential = false), viewModel.state.value)
-    // The outcome is unknown, so the phone keeps what it has and the deletion stays owed.
+    // The outcome is unknown, so the deletion stays owed and the account is left to retry.
     assertEquals(setOf(UID), localData.pendingDeletions())
-    assertTrue(localData.cleared.isEmpty())
+    assertEquals(listOf(UID), localData.cleared)
   }
 
   @Test
@@ -225,14 +229,15 @@ class AccountDeletionViewModelTest {
   }
 
   @Test
-  fun resume_whenThePhoneCannotBeCleared_leavesTheCleanupOwed() {
+  fun resume_whenThePhoneCannotBeCleared_keepsTheAccountToResumeWith() {
     coEvery { accountDeletion.delete(UID) } returns Unit
     localData.clearFailure = IllegalStateException("The file is locked")
 
     resume()
 
-    // The account is gone, which is what the user is told; the phone is cleared at a later launch.
-    assertEquals(AccountDeletionState.Finished, viewModel.state.value)
+    // The account outlives the failure, so the deletion can still be finished.
+    assertEquals(AccountDeletionState.MustFinish(needsCredential = false), viewModel.state.value)
+    assertEquals(ACCOUNT, auth.currentUser())
     assertEquals(setOf(UID), localData.pendingDeletions())
   }
 
@@ -342,7 +347,7 @@ class AccountDeletionViewModelTest {
   }
 
   @Test
-  fun resume_whenTheAuthDeletionNeverAnswers_leavesItOwedAndThePhoneAsItIs() {
+  fun resume_whenTheAuthDeletionNeverAnswers_leavesItOwedWithTheAccountThere() {
     coEvery { accountDeletion.delete(UID) } returns Unit
     val hung =
         object : AuthRepository by auth {
@@ -355,7 +360,7 @@ class AccountDeletionViewModelTest {
 
       assertEquals(AccountDeletionState.MustFinish(needsCredential = false), it.state.value)
       assertEquals(setOf(UID), localData.pendingDeletions())
-      assertTrue("the phone keeps its files", localData.cleared.isEmpty())
+      assertEquals("the phone went first", listOf(UID), localData.cleared)
     }
   }
 

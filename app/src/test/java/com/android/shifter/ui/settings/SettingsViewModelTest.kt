@@ -23,6 +23,7 @@ import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -723,6 +724,7 @@ class SettingsViewModelTest {
           mockk(),
           mockk(),
           mockk(),
+          FakeAccountLocalData(),
       )
 
   /** Builds [viewModel] and lets it read the profile. */

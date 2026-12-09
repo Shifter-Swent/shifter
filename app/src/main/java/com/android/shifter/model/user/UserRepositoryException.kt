@@ -22,10 +22,8 @@ sealed class UserRepositoryException(message: String, cause: Throwable? = null) 
    * tombstone and the private one is gone. Signing in cannot create a profile again, so the user is
    * asked to finish the deletion instead.
    *
-   * Sign-in does not reach this yet: `SignInViewModel` reads the profile with
-   * [UserRepository.getUser] first, and a missing one sends the user to the choice of a mode, where
-   * `ChooseModeViewModel` calls [UserRepository.getOrCreateUser] and this is thrown. #690 moves the
-   * check before that, so the deletion is offered to be finished instead.
+   * Sign-in and launch now read the tombstone before the profile, so this is the last of the three
+   * checks rather than the first one reached.
    */
   class DeletionInProgress(cause: Throwable? = null) :
       UserRepositoryException("This account is being deleted", cause)

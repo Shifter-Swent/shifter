@@ -21,11 +21,15 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.authentication.AuthUser
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.model.user.hasAcceptedCurrentTerms
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,10 +53,15 @@ data class AuthUIState(
      * before entering this mode. Reset once the screen has navigated.
      */
     val termsChangedFor: UserMode? = null,
+    /**
+     * One-shot event: the account's deletion started, so it can only be finished. Reset once the
+     * screen has navigated.
+     */
+    val deleting: Boolean = false,
 ) {
   /** Whether the sign-in event is waiting to be handled. */
   val signedIn: Boolean
-    get() = signedInAs != null || noProfile || termsChangedFor != null
+    get() = signedInAs != null || noProfile || termsChangedFor != null || deleting
 }
 
 /**
@@ -63,9 +72,32 @@ data class AuthUIState(
 class SignInViewModel(
     private val repository: AuthRepository,
     private val userRepository: UserRepository,
+    private val localData: AccountLocalData,
+    /** Where the phone's files are cleared; a test passes one it can drain. */
+    private val fileDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(AuthUIState())
   val uiState: StateFlow<AuthUIState> = _uiState.asStateFlow()
+
+  init {
+    viewModelScope.launch(fileDispatcher) {
+      // Read here, not in the constructor: this is built in a composition. Nobody is signed
+      // in, so what is still marked only needs the phone cleared.
+      if (repository.currentUser() != null) return@launch
+      owedDeletions(localData, fileDispatcher).forEach { uid ->
+        try {
+          // Only an account this phone holds a tombstone for: a mark that outlived a deletion
+          // which wrote nothing belongs to an account still whole. The mark stays either way.
+          if (!userRepository.hasCachedDeletionTombstone(uid)) return@forEach
+          localData.clear(uid)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Could not clear the phone of a deleted account", e)
+        }
+      }
+    }
+  }
 
   /** Clears the current authentication error, once it is shown. */
   fun clearError() {
@@ -74,7 +106,9 @@ class SignInViewModel(
 
   /** Marks the sign-in event as handled, so the screen does not navigate again. */
   fun onSignedInHandled() {
-    _uiState.update { it.copy(signedInAs = null, noProfile = false, termsChangedFor = null) }
+    _uiState.update {
+      it.copy(signedInAs = null, noProfile = false, termsChangedFor = null, deleting = false)
+    }
   }
 
   /** Starts Google sign-in and updates the state with the result. */
@@ -125,6 +159,12 @@ class SignInViewModel(
   private suspend fun loadProfile(user: AuthUser) {
     val profile: User?
     try {
+      // Before the profile, so a tombstoned account is never taken for a new one. Inside the
+      // try, so a cancellation here still closes the session this screen must not leave open.
+      if (deletionStarted(user.uid, userRepository, localData, fileDispatcher)) {
+        _uiState.value = AuthUIState(user = user, deleting = true)
+        return
+      }
       profile =
           userRepository.getUser(user.uid)?.let {
             userRepository.getOrCreateUser(
@@ -139,6 +179,10 @@ class SignInViewModel(
       signOutWithoutProfile()
       _uiState.update { it.copy(isLoading = false) }
       throw e
+    } catch (e: UserRepositoryException.DeletionInProgress) {
+      // The account is a tombstone the gate did not see, so it is finished, not signed out of.
+      _uiState.value = AuthUIState(user = user, deleting = true)
+      return
     } catch (e: Exception) {
       // The same message whether the sign-out worked or not: either way the user can only sign in
       // again, and a failed sign-out is logged.
@@ -178,8 +222,10 @@ class SignInViewModel(
     fun factory(
         repository: AuthRepository,
         userRepository: UserRepository,
+        localData: AccountLocalData,
+        fileDispatcher: CoroutineDispatcher,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { SignInViewModel(repository, userRepository) }
+      initializer { SignInViewModel(repository, userRepository, localData, fileDispatcher) }
     }
   }
 }

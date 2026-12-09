@@ -13,6 +13,7 @@ import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
+import com.swent.shifter.model.user.UserRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,12 +32,15 @@ import kotlinx.coroutines.launch
  *   screen has navigated.
  * @property error why the profile could not be created, as a string resource; the user is signed
  *   out once it is shown.
+ * @property deleting one-shot event: the account's deletion started, so no profile is created and
+ *   the deletion is offered to be finished instead.
  */
 data class ChooseModeUiState(
     val confirming: UserMode? = null,
     val saving: Boolean = false,
     val entered: UserMode? = null,
     @StringRes val error: Int? = null,
+    val deleting: Boolean = false,
 )
 
 /**
@@ -92,6 +96,9 @@ class ChooseModeViewModel(
       } catch (e: CancellationException) {
         _uiState.update { it.copy(saving = false) }
         throw e
+      } catch (e: UserRepositoryException.DeletionInProgress) {
+        // The account is a tombstone: it is never signed out of here, it is finished instead.
+        _uiState.value = ChooseModeUiState(deleting = true)
       } catch (e: Exception) {
         // The exception's text is technical: logged, never shown.
         Log.w(TAG, "Could not create the profile", e)

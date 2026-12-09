@@ -2,9 +2,12 @@
 package com.swent.shifter.ui.authentication
 
 import android.os.Looper
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
+import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -14,7 +17,10 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -28,10 +34,96 @@ class StartViewModelTest {
 
   private val session = FakeAuthRepository(AuthUser(uid = UID, email = null, displayName = null))
 
-  private fun stateRead(users: UserRepository, auth: FakeAuthRepository = session): StartState {
-    val viewModel = StartViewModel(auth, users)
+  private fun stateRead(
+      users: UserRepository,
+      auth: FakeAuthRepository = session,
+      localData: AccountLocalData = FakeAccountLocalData(),
+  ): StartState {
+    val viewModel = StartViewModel(auth, users, localData, Dispatchers.Unconfined)
     shadowOf(Looper.getMainLooper()).idle()
     return viewModel.state.value
+  }
+
+  @Test
+  fun deletion_startedOnThisPhone_keepsTheAccountOutEvenWhenNothingCanBeRead() {
+    val unreadable = FakeUserRepository().apply { failure = UserRepositoryException.Unavailable() }
+
+    assertEquals(
+        StartState.Deleting,
+        stateRead(unreadable, localData = FakeAccountLocalData(pending = setOf(UID))),
+    )
+  }
+
+  @Test
+  fun deletion_whenThePhoneCannotBeRead_isStillKnownFromTheServer() {
+    val unreadable =
+        object : AccountLocalData by FakeAccountLocalData() {
+          override fun pendingDeletions(): Set<String> = error("Unreadable")
+        }
+    val deleted = FakeUserRepository(listOf(user(UserMode.ORGANIZER)))
+    runBlocking { deleted.deleteAccountData(UID) }
+
+    // Losing the phone's own answer must never silence the server's.
+    assertEquals(StartState.Deleting, stateRead(deleted, localData = unreadable))
+  }
+
+  @Test
+  fun deletion_knownFromTheCache_decidesWithoutWaitingForTheNetwork() {
+    // The public profile read never answers, as a slow connection: what the phone holds decides.
+    val slow =
+        object : UserRepository by FakeUserRepository(listOf(user(UserMode.ORGANIZER))) {
+          override suspend fun hasCachedDeletionTombstone(uid: String) = true
+
+          override suspend fun getPublicProfile(uid: String) = awaitCancellation()
+
+          override suspend fun getUser(uid: String) = awaitCancellation()
+        }
+
+    // The mode read is cancelled with it, which must not be taken for a failed read.
+    assertEquals(StartState.Deleting, stateRead(slow))
+  }
+
+  @Test
+  fun deletion_whenTheCachedReadHangs_isStillDecidedByTheServer() {
+    val users = FakeUserRepository(listOf(user(UserMode.ORGANIZER)))
+    runBlocking { users.deleteAccountData(UID) }
+    // The phone holds nothing and never answers, which is what CACHE_TIMEOUT_MILLIS is for.
+    val hanging =
+        object : UserRepository by users {
+          override suspend fun hasCachedDeletionTombstone(uid: String): Boolean =
+              awaitCancellation()
+        }
+
+    val viewModel = StartViewModel(session, hanging, FakeAccountLocalData(), Dispatchers.Unconfined)
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+
+    assertEquals(StartState.Deleting, viewModel.state.value)
+  }
+
+  @Test
+  fun deletion_withATombstone_isNotOverriddenByTheProfileStillInTheCache() {
+    // The private profile is gone on the server but still answered from the cache, as Firestore
+    // does offline: the tombstone is what decides, so the account never enters the app.
+    val users = FakeUserRepository(listOf(user(UserMode.ORGANIZER)))
+    runBlocking { users.deleteAccountData(UID) }
+    users.users[UID] = user(UserMode.ORGANIZER)
+
+    assertEquals(StartState.Deleting, stateRead(users))
+  }
+
+  @Test
+  fun deletion_whenTheMarksAreCancelledMidRead_neverLetsTheAccountIn() {
+    val cancelled =
+        object : AccountLocalData by FakeAccountLocalData() {
+          override fun pendingDeletions(): Set<String> =
+              throw CancellationException("the screen left")
+        }
+
+    // Swallowed into "this phone owes nothing", a cancellation would read as a free account.
+    assertEquals(
+        StartState.Reading,
+        stateRead(FakeUserRepository(listOf(user(UserMode.ORGANIZER))), localData = cancelled),
+    )
   }
 
   @Test
@@ -82,13 +174,28 @@ class StartViewModelTest {
   fun mode_profileNotAnswering_entersVolunteerAfterTheTimeout() {
     val users = mockk<UserRepository>()
     coEvery { users.getUser(UID) } coAnswers { awaitCancellation() }
-    val viewModel = StartViewModel(session, users)
+    val viewModel = StartViewModel(session, users, FakeAccountLocalData(), Dispatchers.Unconfined)
 
     shadowOf(Looper.getMainLooper()).idle()
     assertEquals(StartState.Reading, viewModel.state.value)
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(StartViewModel.READ_TIMEOUT_MILLIS))
 
     assertEquals(StartState.Enter(UserMode.VOLUNTEER), viewModel.state.value)
+  }
+
+  @Test
+  fun factory_buildsOnTheGivenRepositories() {
+    val built =
+        StartViewModel.factory(
+                session,
+                FakeUserRepository(),
+                FakeAccountLocalData(),
+                Dispatchers.Unconfined,
+            )
+            .create(StartViewModel::class.java, CreationExtras.Empty)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(StartState.NoProfile, built.state.value)
   }
 
   @Test

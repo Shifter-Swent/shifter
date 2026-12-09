@@ -7,9 +7,13 @@ import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.swent.shifter.R
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.authentication.RecentLoginRequiredException
 import com.swent.shifter.model.user.AccountDeletion
@@ -19,6 +23,7 @@ import com.swent.shifter.model.user.UserRepositoryException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,11 +68,11 @@ sealed interface AccountDeletionState {
 }
 
 /**
- * Deletes the signed-in account: the data first, through [AccountDeletion], then the authentication
- * account, then the files the phone keeps. The deletion is marked on the phone before anything
- * irreversible, so one the process dies in the middle of is found again at the next launch. It
- * starts in [AccountDeletionState.MustFinish]: the only screen that opens it is the one shown to an
- * account whose deletion has already started.
+ * Deletes the signed-in account: the data first, through [AccountDeletion], then the files the
+ * phone keeps, then the authentication account, and the mark last of all. The deletion is marked on
+ * the phone before anything irreversible, so one the process dies in the middle of is found again
+ * at the next launch. It starts in [AccountDeletionState.MustFinish]: the only screen that opens it
+ * is the one shown to an account whose deletion has already started.
  */
 class AccountDeletionViewModel(
     private val auth: AuthRepository,
@@ -213,6 +218,12 @@ class AccountDeletionViewModel(
       }
 
   private suspend fun deleteTheAuthAccount(uid: String): AccountDeletionState {
+    // Before the account goes: once it is deleted, the sign-in sweep is all that could still clear
+    // the phone, and it clears a uid only while this device holds its tombstone in the Firestore
+    // cache, which may be evicted or never written here. A phone that can never be cleared never
+    // finishes its deletion, which is the cost of an order that always ends with the phone clean.
+    orNull("The phone could not be cleared of the deleted account") { localData.clear(uid) }
+        ?: return AccountDeletionState.MustFinish(needsCredential = false)
     val deleted =
         withTimeoutOrNull(AUTH_TIMEOUT_MILLIS) { auth.deleteAccount(uid) }
             // The request may still be on its way, so the deletion stays owed rather than finished.
@@ -221,11 +232,7 @@ class AccountDeletionViewModel(
       Log.w(TAG, "The authentication account could not be deleted", it)
       return AccountDeletionState.MustFinish(it is RecentLoginRequiredException)
     }
-    // A phone that keeps something leaves the deletion marked, so a later launch clears it.
-    orNull("The phone could not be cleared of the deleted account") {
-      localData.clear(uid)
-      forget(uid)
-    }
+    forget(uid) // Last of all: until the account is gone, a launch must find the deletion.
     // Deleting the account already ended its session; another account's must never be ended.
     if (auth.currentUser()?.uid == uid) signOut()
     return AccountDeletionState.Finished
@@ -246,5 +253,17 @@ class AccountDeletionViewModel(
     private const val DELETE_TIMEOUT_MILLIS = 60_000L
     private const val CONFIRM_TIMEOUT_MILLIS = 10_000L
     private const val AUTH_TIMEOUT_MILLIS = 30_000L
+
+    fun factory(repositories: RepositoryProvider): ViewModelProvider.Factory = viewModelFactory {
+      initializer {
+        AccountDeletionViewModel(
+            repositories.authRepository,
+            repositories.userRepository,
+            repositories.accountDeletion,
+            repositories.accountLocalData,
+            Dispatchers.IO,
+        )
+      }
+    }
   }
 }

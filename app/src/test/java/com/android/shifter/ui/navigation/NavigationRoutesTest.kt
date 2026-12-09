@@ -47,6 +47,7 @@ class NavigationRoutesTest {
     assertEquals(ChoosingMode.Choice, ChoosingMode.start)
     assertEquals(Volunteer.Events, Volunteer.start)
     assertEquals(Organizer.Events, Organizer.start)
+    assertEquals(FinishingDeletion.Finish, FinishingDeletion.start)
   }
 
   @Test
