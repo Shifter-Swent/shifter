@@ -37,6 +37,7 @@ class RepositoryProviderTest {
             mockk(),
             mockk(),
             FakeAccountLocalData(),
+            mockk(),
         )
 
     assertEquals(

@@ -725,6 +725,7 @@ class SettingsViewModelTest {
           mockk(),
           mockk(),
           FakeAccountLocalData(),
+          mockk(),
       )
 
   /** Builds [viewModel] and lets it read the profile. */

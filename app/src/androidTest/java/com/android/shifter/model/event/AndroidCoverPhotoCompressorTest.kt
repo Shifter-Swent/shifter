@@ -1,0 +1,126 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.model.event
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.IOException
+import kotlin.random.Random
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Checks [AndroidCoverPhotoCompressor] on the device's own decoder, with photos written as files,
+ * which the content resolver reads like the URIs of the photo picker.
+ */
+@RunWith(AndroidJUnit4::class)
+class AndroidCoverPhotoCompressorTest {
+
+  private val context = InstrumentationRegistry.getInstrumentation().targetContext
+  private val compressor = AndroidCoverPhotoCompressor(context.contentResolver)
+  private val files = mutableListOf<File>()
+
+  @After fun tearDown() = files.forEach { it.delete() }
+
+  /** Writes a [width] × [height] photo as a PNG, so the JPEG returned is the compressor's own. */
+  private fun photo(width: Int, height: Int): String {
+    val file = File.createTempFile("cover", ".png", context.cacheDir).also { files += it }
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    return Uri.fromFile(file).toString()
+  }
+
+  /** Writes a [size] × [size] photo of random pixels, which JPEG compresses worst. */
+  private fun noisyPhoto(size: Int): String {
+    val file = File.createTempFile("noise", ".png", context.cacheDir).also { files += it }
+    val random = Random(seed = 921)
+    val pixels = IntArray(size * size) { random.nextInt() or (0xFF shl 24) }
+    val bitmap = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    return Uri.fromFile(file).toString()
+  }
+
+  /** The width and height of [jpeg], read without decoding it. */
+  private fun sizeOf(jpeg: ByteArray): Pair<Int, Int> {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options)
+    assertEquals("image/jpeg", options.outMimeType)
+    return options.outWidth to options.outHeight
+  }
+
+  @Test
+  fun compress_aLargePhoto_shrinksItsLongerSideTo1600() = runTest {
+    val jpeg = compressor.compress(photo(width = 4000, height = 3000))
+
+    assertEquals(1600 to 1200, sizeOf(jpeg))
+  }
+
+  @Test
+  fun compress_aPortraitPhoto_shrinksItsHeight() = runTest {
+    val jpeg = compressor.compress(photo(width = 900, height = 3200))
+
+    assertEquals(450 to 1600, sizeOf(jpeg))
+  }
+
+  @Test
+  fun compress_aSmallPhoto_keepsItsSize() = runTest {
+    val jpeg = compressor.compress(photo(width = 800, height = 450))
+
+    assertEquals(800 to 450, sizeOf(jpeg))
+  }
+
+  @Test
+  fun compress_aLargePhoto_staysUnderTheCoverLimit() = runTest {
+    val jpeg = compressor.compress(noisyPhoto(size = 1600))
+
+    assertTrue(jpeg.size <= EventCoverRepository.MAX_COVER_BYTES)
+  }
+
+  @Test
+  fun compress_aPhotoTooHeavyAtFullQuality_lowersItsQuality() = runTest {
+    val uri = noisyPhoto(size = 300)
+    val fullQuality = AndroidCoverPhotoCompressor(context.contentResolver).compress(uri).size
+
+    val jpeg =
+        AndroidCoverPhotoCompressor(context.contentResolver, maxBytes = fullQuality - 1)
+            .compress(uri)
+
+    assertTrue(jpeg.size < fullQuality)
+    assertEquals(300 to 300, sizeOf(jpeg))
+  }
+
+  @Test
+  fun compress_aPhotoThatNeverFits_throwsIOException() = runTest {
+    val tiny = AndroidCoverPhotoCompressor(context.contentResolver, maxBytes = 1)
+
+    val failure = runCatching { tiny.compress(photo(width = 100, height = 100)) }
+
+    assertTrue("expected an IOException, got $failure", failure.exceptionOrNull() is IOException)
+  }
+
+  @Test
+  fun compress_aFileThatIsNotAnImage_throwsIOException() = runTest {
+    val file = File.createTempFile("cover", ".txt", context.cacheDir).also { files += it }
+    file.writeText("not a photo")
+
+    val failure = runCatching { compressor.compress(Uri.fromFile(file).toString()) }
+
+    assertTrue("expected an IOException, got $failure", failure.exceptionOrNull() is IOException)
+  }
+
+  @Test
+  fun compress_aMissingPhoto_throwsIOException() = runTest {
+    val missing = Uri.fromFile(File(context.cacheDir, "missing.jpg")).toString()
+
+    val failure = runCatching { compressor.compress(missing) }
+
+    assertTrue("expected an IOException, got $failure", failure.exceptionOrNull() is IOException)
+  }
+}

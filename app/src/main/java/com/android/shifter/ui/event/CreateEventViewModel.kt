@@ -7,7 +7,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventCoverRepository
+import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
@@ -17,8 +20,8 @@ import com.swent.shifter.ui.map.LocationPicking
 import com.swent.shifter.ui.map.LocationPickingForm
 import java.time.Clock
 import java.time.Instant
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +54,15 @@ enum class EventFormError(val field: EventFormField) {
 }
 
 /**
+ * The photo the organizer chose as the cover of the event (#921), already compressed by
+ * [CoverPhotoCompressor]: the JPEG uploaded with the event and shown on the form.
+ *
+ * A plain class rather than a data class, so two choices of the same photo stay two choices: the
+ * one uploaded is told apart from one chosen since by identity.
+ */
+class ChosenCover(val jpeg: ByteArray)
+
+/**
  * State of the event creation screen.
  *
  * The dates are kept as the text the date cards show, written by the pickers in
@@ -72,6 +84,13 @@ enum class EventFormError(val field: EventFormField) {
  *   (#747). The address stays mandatory on its own.
  * @property isPickingLocation whether the map to pick the point on is open.
  * @property locationDraft the point picked on the open map, not used until it is confirmed.
+ * @property cover the photo chosen as the cover, null for the default cover drawn from the type.
+ * @property isPreparingCover whether a photo just chosen is still being read and compressed: the
+ *   event is not created meanwhile, so it does not go without it.
+ * @property coverUnreadable the last photo chosen could not be read, so the cover did not change.
+ * @property coverUploadFailed the last save could not upload the cover for another reason than
+ *   being offline (e.g. refused), so the event was not created. Removing the cover is then how the
+ *   organizer creates the event anyway; offline, [offline] is set instead.
  */
 data class CreateEventUiState(
     val title: String = "",
@@ -91,6 +110,10 @@ data class CreateEventUiState(
     val saveUnconfirmed: Boolean = false,
     val createdEvent: Event? = null,
     val createdEventHandled: Boolean = false,
+    val cover: ChosenCover? = null,
+    val isPreparingCover: Boolean = false,
+    val coverUnreadable: Boolean = false,
+    val coverUploadFailed: Boolean = false,
 ) : LocationPickingForm<CreateEventUiState> {
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: EventFormField): EventFormError? = errors.firstOrNull { it.field == field }
@@ -104,6 +127,13 @@ data class CreateEventUiState(
 /**
  * Holds the event creation form, validates it and creates the event through [repository].
  *
+ * With a cover photo, the event is created in three steps (#921): its id is taken from
+ * [EventRepository.newEventId], the photo is uploaded under that id through [covers], then the
+ * event is created with that id and [Event.hasCover] set. A failed upload creates no event, so an
+ * event never says it has a cover it does not have.
+ *
+ * @param covers where the cover photo is uploaded.
+ * @param coverPhotos reads and compresses the photo the organizer picks.
  * @param currentUserId returns the signed-in user's id, who becomes the organizer of the event, or
  *   null when nobody is signed in.
  * @param clock source of the current time, used to reject events starting in the past and to stamp
@@ -111,6 +141,8 @@ data class CreateEventUiState(
  */
 class CreateEventViewModel(
     private val repository: EventRepository,
+    private val covers: EventCoverRepository,
+    private val coverPhotos: CoverPhotoCompressor,
     private val currentUserId: () -> String?,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
@@ -123,9 +155,19 @@ class CreateEventViewModel(
 
   /**
    * Id of the event this form creates, kept across retries: a save that timed out may still reach
-   * the backend later, so a retry must overwrite that event instead of creating a duplicate.
+   * the backend later, so a retry must overwrite that event instead of creating a duplicate. Its
+   * cover is uploaded under it before the event exists.
    */
-  private val eventId = UUID.randomUUID().toString()
+  private val eventId = repository.newEventId()
+
+  /** The photo being read and compressed, cancelled when another one is chosen or it is removed. */
+  private var preparingCover: Job? = null
+
+  /**
+   * The cover already uploaded, so a retry after a failed or unconfirmed save does not upload it
+   * again. Compared by identity with [CreateEventUiState.cover].
+   */
+  private var uploaded: ChosenCover? = null
 
   /** The map picker's lifecycle, shared with the mission form (see [LocationPicking]). */
   private val picking = LocationPicking(_uiState)
@@ -161,12 +203,48 @@ class CreateEventViewModel(
   fun onEndAtChange(endAt: String) = edit { it.copy(endAt = endAt) }
 
   /**
-   * Validates the form and, when it is valid, creates the event. Ignored while saving and once the
-   * event has been created, so a second tap cannot create it twice.
+   * Reads and compresses the photo at [photoUri], picked by the organizer, and makes it the cover,
+   * in place of the one chosen before, if any. A photo that cannot be read leaves the cover as it
+   * was. Ignored while saving, so the event is not created with a cover it does not show.
+   */
+  fun onCoverPhotoPicked(photoUri: String) {
+    if (_uiState.value.isSaving) return
+    preparingCover?.cancel()
+    edit { it.copy(isPreparingCover = true, coverUnreadable = false) }
+    preparingCover = viewModelScope.launch {
+      val jpeg =
+          try {
+            coverPhotos.compress(photoUri)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = true) }
+            return@launch
+          }
+      edit { it.copy(cover = ChosenCover(jpeg), isPreparingCover = false) }
+    }
+  }
+
+  /**
+   * Removes the cover photo: the event gets the default cover of its type. Ignored while saving.
+   */
+  fun onRemoveCoverPhoto() {
+    if (_uiState.value.isSaving) return
+    preparingCover?.cancel()
+    edit { it.copy(cover = null, isPreparingCover = false, coverUnreadable = false) }
+  }
+
+  /**
+   * Validates the form and, when it is valid, creates the event, after uploading its cover photo if
+   * it has one. Ignored while saving and once the event has been created, so a second tap cannot
+   * create it twice, and while a photo is being prepared, so the event does not go without it.
+   *
+   * Only the creation of the event is bounded by [SAVE_TIMEOUT_MILLIS]: the upload gives up on its
+   * own when the backend cannot be reached, but not while it is progressing, however slowly.
    */
   fun createEvent() {
     val form = _uiState.value
-    if (form.isSaving || form.createdEvent != null) return
+    if (form.isSaving || form.isPreparingCover || form.createdEvent != null) return
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {
@@ -203,14 +281,27 @@ class CreateEventViewModel(
           notSignedIn = false,
           offline = false,
           saveUnconfirmed = false,
+          coverUploadFailed = false,
       )
     }
     viewModelScope.launch {
+      val cover = form.cover
+      when (cover?.let { upload(it) }) {
+        CoverUpload.OFFLINE ->
+            return@launch _uiState.update { it.copy(isSaving = false, offline = true) }
+        CoverUpload.FAILED ->
+            return@launch _uiState.update { it.copy(isSaving = false, coverUploadFailed = true) }
+        CoverUpload.STORED,
+        null -> Unit
+      }
       try {
         // On a slow connection, the backend may neither confirm nor reject the write, so stop
         // waiting at some point instead of leaving the screen saving forever. The write is not
         // refused, only unconfirmed: it may still have gone through.
-        val created = withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) { repository.createEvent(event) }
+        val created =
+            withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
+              repository.createEvent(event.copy(hasCover = cover != null))
+            }
         _uiState.update {
           it.copy(isSaving = false, saveUnconfirmed = created == null, createdEvent = created)
         }
@@ -225,6 +316,33 @@ class CreateEventViewModel(
   }
 
   /**
+   * Uploads [cover] under the event's id, unless it already was. An upload waits for the server for
+   * about half a minute, then gives up as [CoverUpload.OFFLINE]: the event could not be created
+   * offline either, so the caller shows the offline error, and submitting again retries both.
+   */
+  private suspend fun upload(cover: ChosenCover): CoverUpload {
+    if (uploaded === cover) return CoverUpload.STORED
+    return try {
+      covers.upload(eventId, cover.jpeg)
+      uploaded = cover
+      CoverUpload.STORED
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: EventCoverRepositoryException.Unavailable) {
+      CoverUpload.OFFLINE
+    } catch (_: Exception) {
+      CoverUpload.FAILED
+    }
+  }
+
+  /** How the upload of the cover ended. */
+  private enum class CoverUpload {
+    STORED,
+    OFFLINE,
+    FAILED,
+  }
+
+  /**
    * Marks [CreateEventUiState.createdEvent] as handled once the screen reacted to it. The event
    * itself is kept, so the form still cannot create it a second time.
    */
@@ -234,7 +352,14 @@ class CreateEventViewModel(
 
   private fun edit(change: (CreateEventUiState) -> CreateEventUiState) {
     _uiState.update { state ->
-      val edited = change(state).copy(saveFailed = false, notSignedIn = false, offline = false)
+      val edited =
+          change(state)
+              .copy(
+                  saveFailed = false,
+                  notSignedIn = false,
+                  offline = false,
+                  coverUploadFailed = false,
+              )
       if (submitAttempted) edited.copy(errors = validate(edited)) else edited
     }
   }
@@ -290,10 +415,12 @@ class CreateEventViewModel(
      */
     fun factory(
         repository: EventRepository,
+        covers: EventCoverRepository,
+        coverPhotos: CoverPhotoCompressor,
         currentUserId: () -> String?,
         clock: Clock = Clock.systemDefaultZone(),
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateEventViewModel(repository, currentUserId, clock) }
+      initializer { CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock) }
     }
   }
 }

@@ -68,6 +68,7 @@ class DeviceNotificationsTest {
           mockk(),
           mockk(),
           FakeAccountLocalData(),
+          mockk(),
       )
 
   @Before

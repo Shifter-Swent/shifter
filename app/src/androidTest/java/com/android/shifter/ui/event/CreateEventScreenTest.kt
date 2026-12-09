@@ -4,6 +4,7 @@
 package com.swent.shifter.ui.event
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.icu.text.DateFormat
 import android.icu.text.DisplayContext
 import android.icu.util.TimeZone
@@ -41,13 +42,19 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
+import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventCoverRepository
+import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.map.LocationPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -59,6 +66,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -93,18 +101,76 @@ class CreateEventScreenTest {
     override suspend fun deleteEvent(eventId: String) = throw UnsupportedOperationException()
   }
 
+  /** Stores the covers uploaded, or fails every upload with [failure]. */
+  private class RecordingCovers : EventCoverRepository {
+    val uploaded = mutableListOf<String>()
+    var failure: Exception? = null
+
+    override suspend fun upload(eventId: String, image: ByteArray) {
+      failure?.let { throw it }
+      uploaded += eventId
+    }
+
+    override suspend fun getCover(eventId: String): ByteArray? = null
+
+    override suspend fun delete(eventId: String) = Unit
+  }
+
+  /** A real JPEG, so the form can draw it: a small photo of [color]. */
+  private fun jpegOf(color: Int): ByteArray {
+    val bitmap = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+    return ByteArrayOutputStream().use {
+      bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)
+      it.toByteArray()
+    }
+  }
+
+  /** The photo the fake picker returns next; null leaves it without a photo. */
+  private var nextPhoto: String? = "content://photo/blue"
+
+  /** How many times the picker was opened. */
+  private var pickerOpenings = 0
+
+  /** When set, compressing a photo waits for it, to hold the photo while it is prepared. */
+  private var compressing: CompletableDeferred<Unit>? = null
+
+  /** Compresses the two photos the fake picker knows; any other cannot be read. */
+  private val coverPhotos = CoverPhotoCompressor { uri ->
+    compressing?.await()
+    when (uri) {
+      "content://photo/blue" -> jpegOf(android.graphics.Color.BLUE)
+      "content://photo/red" -> jpegOf(android.graphics.Color.RED)
+      else -> throw IOException("unreadable $uri")
+    }
+  }
+
+  private fun newViewModel(
+      repository: EventRepository,
+      covers: EventCoverRepository = RecordingCovers(),
+  ) = CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock)
+
   private fun setScreen(
       repository: EventRepository,
       onEventCreated: (Event) -> Unit = {},
       onBack: () -> Unit = {},
       locale: Locale? = null,
+      covers: EventCoverRepository = RecordingCovers(),
   ): CreateEventViewModel {
-    val viewModel =
-        CreateEventViewModel(repository, currentUserId = { "organizer-1" }, clock = clock)
+    val viewModel = newViewModel(repository, covers)
     composeTestRule.setContent {
       InLocale(locale) {
         ShifterTheme {
-          CreateEventScreen(viewModel, onEventCreated = onEventCreated, onBack = onBack)
+          CreateEventScreen(
+              viewModel,
+              onEventCreated = onEventCreated,
+              onBack = onBack,
+              photoPicker = { onPicked ->
+                PhotoPicker {
+                  pickerOpenings++
+                  nextPhoto?.let(onPicked)
+                }
+              },
+          )
         }
       }
     }
@@ -223,7 +289,8 @@ class CreateEventScreenTest {
         .assertTextEquals(string(R.string.event_type_other))
     coverNode(CreateEventScreenTestTags.COVER_TITLE)
         .assertTextEquals(string(R.string.create_event_cover_placeholder))
-    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsDisplayed().assertIsNotEnabled()
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsDisplayed().assertIsEnabled()
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertDoesNotExist()
   }
 
   @Test
@@ -251,6 +318,142 @@ class CreateEventScreenTest {
 
     coverNode(CreateEventScreenTestTags.COVER_TITLE)
         .assertTextEquals(string(R.string.create_event_cover_placeholder))
+  }
+
+  @Test
+  fun choosingAPhoto_showsItWithChangeAndRemoveInsteadOfChoose() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    assertEquals(1, pickerOpenings)
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertIsDisplayed()
+    node(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON).assertIsDisplayed().assertIsEnabled()
+    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON)
+        .assert(hasContentDescription(string(R.string.create_event_cover_remove_photo)))
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertDoesNotExist()
+    coverNode(CreateEventScreenTestTags.COVER_TITLE).assertDoesNotExist()
+  }
+
+  @Test
+  fun whileAPhotoIsPrepared_showsTheSpinnerAndHoldsTheSubmit() {
+    compressing = CompletableDeferred()
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.COVER_PREPARING).assertIsDisplayed()
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsNotEnabled()
+
+    compressing?.complete(Unit)
+    composeTestRule.waitForIdle()
+
+    node(CreateEventScreenTestTags.COVER_PREPARING).assertDoesNotExist()
+    node(CreateEventScreenTestTags.COVER_PHOTO).performScrollTo().assertIsDisplayed()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsEnabled()
+  }
+
+  @Test
+  fun changingThePhoto_opensThePickerAgainAndKeepsAPhoto() {
+    setScreen(RecordingRepository())
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    nextPhoto = "content://photo/red"
+    node(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON).performClick()
+
+    assertEquals(2, pickerOpenings)
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertIsDisplayed()
+  }
+
+  @Test
+  fun leavingThePickerWithoutAPhoto_keepsTheDefaultCover() {
+    nextPhoto = null
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertDoesNotExist()
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun removingThePhoto_bringsBackTheDefaultCover() {
+    setScreen(RecordingRepository())
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).performClick()
+
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertDoesNotExist()
+    coverNode(CreateEventScreenTestTags.COVER_TITLE)
+        .assertTextEquals(string(R.string.create_event_cover_placeholder))
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun choosingAnUnreadablePhoto_showsTheErrorAndKeepsTheDefaultCover() {
+    nextPhoto = "content://photo/broken"
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.COVER_UNREADABLE_ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals(string(R.string.create_event_error_cover_unreadable))
+    node(CreateEventScreenTestTags.COVER_PHOTO).assertDoesNotExist()
+  }
+
+  @Test
+  fun submittingWithAPhoto_uploadsItAndCreatesTheEventWithIt() {
+    val repository = RecordingRepository()
+    val covers = RecordingCovers()
+    setScreen(repository, covers = covers)
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+    fillValidForm()
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, covers.uploaded.size)
+    assertTrue(repository.created.single().hasCover)
+  }
+
+  @Test
+  fun aFailedUpload_showsTheErrorThenRemovingThePhotoCreatesTheEvent() {
+    val repository = RecordingRepository()
+    val covers =
+        RecordingCovers().apply { failure = EventCoverRepositoryException.PermissionDenied() }
+    setScreen(repository, covers = covers)
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+    fillValidForm()
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.COVER_UPLOAD_ERROR)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertTextEquals(string(R.string.create_event_error_cover_upload))
+    assertTrue(repository.created.isEmpty())
+
+    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertFalse(repository.created.single().hasCover)
+  }
+
+  @Test
+  fun whileSaving_disablesChangeAndRemove() {
+    val repository = RecordingRepository().apply { gate = CompletableDeferred() }
+    setScreen(repository)
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+    fillValidForm()
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).assertIsNotEnabled()
+    repository.gate?.complete(Unit)
   }
 
   @Test
@@ -381,7 +584,7 @@ class CreateEventScreenTest {
   @Test
   fun createdEvent_isNotReportedAgainAfterRecreation() {
     var reports = 0
-    val viewModel = CreateEventViewModel(RecordingRepository(), { "organizer-1" }, clock)
+    val viewModel = newViewModel(RecordingRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
     restorationTester.setContent {
       ShifterTheme { CreateEventScreen(viewModel, onEventCreated = { reports++ }, onBack = {}) }
@@ -638,12 +841,7 @@ class CreateEventScreenTest {
 
   @Test
   fun restoringWhileTheTimePickerIsOpen_keepsThePickedDay() {
-    val viewModel =
-        CreateEventViewModel(
-            RecordingRepository(),
-            currentUserId = { "organizer-1" },
-            clock = clock,
-        )
+    val viewModel = newViewModel(RecordingRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
     restorationTester.setContent {
       ShifterTheme { CreateEventScreen(viewModel, onEventCreated = {}, onBack = {}) }

@@ -14,6 +14,7 @@ import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
 import com.swent.shifter.model.chat.FirestoreChatRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.checkin.FirestoreCheckInRepository
+import com.swent.shifter.model.event.FirestoreEventCoverRepository
 import com.swent.shifter.model.event.FirestoreEventRepository
 import com.swent.shifter.model.location.FirestoreLiveLocationRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
@@ -104,6 +105,7 @@ object RepositoryProviderFactory {
         reportRepository = FirestoreReportRepository(firestore, auth),
         readMarkerRepository = readMarkerRepository,
         accountLocalData = accountLocalData,
+        eventCoverRepository = FirestoreEventCoverRepository(firestore, auth),
     )
   }
 }

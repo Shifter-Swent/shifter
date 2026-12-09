@@ -87,6 +87,13 @@ data class ShifterColors(
     val coverOtherAccent: Color,
     /** The name of the type in a cover's pill, on every cover accent. */
     val onCoverAccent: Color,
+    /**
+     * Behind the buttons drawn over a cover photo ("Change", the bin): dark in both themes, so they
+     * read on any photo, light or dark.
+     */
+    val photoActionBackground: Color,
+    /** The label and icon of the buttons on [photoActionBackground]. */
+    val onPhotoAction: Color,
 )
 
 private val chatTintPink = Color(0xFFF4B4B4)
@@ -162,6 +169,8 @@ val DarkShifterColors =
         coverPartyAccent = Color(0xFFB78AF0),
         coverOtherAccent = Color(0xFF95A4BB),
         onCoverAccent = md_theme_dark_surface,
+        photoActionBackground = Color(0x99000000),
+        onPhotoAction = Color(0xFFFFFFFF),
     )
 
 /** The amber of warnings in light, darker so it reads on a light surface and on its containers. */
@@ -228,6 +237,8 @@ val LightShifterColors =
         coverPartyAccent = Color(0xFF7246BF),
         coverOtherAccent = Color(0xFF4F5F75),
         onCoverAccent = Color(0xFFFFFFFF),
+        photoActionBackground = Color(0x99000000),
+        onPhotoAction = Color(0xFFFFFFFF),
     )
 
 /** The [ShifterColors] of the theme around, dark outside a [ShifterTheme]. */
