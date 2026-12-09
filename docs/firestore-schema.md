@@ -866,6 +866,16 @@ emulator in `firebase.json` are left from #920 until they are removed.
   lets them put themself back before it starts; the organizer can still reject them. The organizer
   may remove any volunteer from a shift, since a rule cannot check several removed at once, which
   deleting a team needs; they may reject anyone anyway.
+- **A write that changes nothing tells who chose a shift.** A volunteer's write of a shift that
+  leaves `volunteerIds` as it is passes, so a withdrawal still commits when the organizer already
+  took them out of one of its shifts. Anyone signed in can use it without reading the shift: an
+  `arrayUnion` of someone else's uid passes when that uid is already in it, and is refused
+  otherwise. #1022 is to limit that write to those whose request names the shift.
+- **Leaving a shift can fail once if the organizer takes the volunteer out meanwhile.** Leaving
+  shifts finds those that list the volunteer with an `array-contains` query, which a transaction
+  cannot run, then reads them in the transaction. If the organizer takes a pending volunteer out
+  of one of them in between, that read is refused, since the shift no longer lists them, and the
+  withdrawal or the change of shifts fails. Trying again works: the query no longer finds it.
 - **The organizer can close a slot volunteers chose, in two writes.** They may take every
   volunteer out of it, then close it once empty. In the app they only do so by rejecting those
   volunteers, but a pending request could then list a shift that no longer exists: the app skips

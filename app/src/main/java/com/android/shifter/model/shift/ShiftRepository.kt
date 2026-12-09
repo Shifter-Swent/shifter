@@ -17,7 +17,8 @@ interface ShiftRepository {
 
   /**
    * Returns the shifts of [eventId] sorted by start, or an empty list when none is open: a single
-   * read, for a screen that does not need to follow the changes, e.g. when a volunteer applies.
+   * read, for a screen that does not need to follow the changes. Only the event's organizer and
+   * participants may read them all; a candidate reads [getShiftSlots] instead (#474).
    */
   suspend fun getShifts(eventId: String): List<Shift>
 
