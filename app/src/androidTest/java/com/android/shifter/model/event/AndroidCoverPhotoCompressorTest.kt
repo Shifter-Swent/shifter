@@ -127,6 +127,17 @@ class AndroidCoverPhotoCompressorTest {
   }
 
   @Test
+  fun compress_aPhotoTheAppMayNotRead_throwsIOException() = runTest {
+    // The contacts' photos need READ_CONTACTS, which the app does not have: a SecurityException.
+    val forbidden = "content://com.android.contacts/display_photo/1"
+
+    val failure = runCatching { compressor.compress(forbidden) }.exceptionOrNull()
+
+    assertTrue("expected an IOException, got $failure", failure is IOException)
+    assertTrue("expected the refusal as its cause", failure?.cause is SecurityException)
+  }
+
+  @Test
   fun compress_aMissingPhoto_throwsIOException() = runTest {
     val missing = Uri.fromFile(File(context.cacheDir, "missing.jpg")).toString()
 

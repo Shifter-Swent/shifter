@@ -725,6 +725,8 @@ class CreateEventViewModelTest {
   fun removeCoverPhoto_whilePreparing_dropsThePhoto() {
     compressing = CompletableDeferred()
     viewModel.onCoverPhotoPicked("content://photo/1")
+    // The compression has started and waits, so removing the photo cancels it midway.
+    dispatcher.scheduler.runCurrent()
 
     viewModel.onRemoveCoverPhoto()
     compressing?.complete(Unit)
@@ -732,6 +734,8 @@ class CreateEventViewModelTest {
 
     assertNull(state.cover)
     assertFalse(state.isPreparingCover)
+    // A cancelled compression is not a photo that could not be read.
+    assertFalse(state.coverUnreadable)
   }
 
   @Test
