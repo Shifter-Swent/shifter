@@ -114,7 +114,7 @@ class AccountDeletionViewModel(
         true -> Unit
       }
       // Outside the uncancellable block: a picker the user walks away from must stay cancellable.
-      val credential = if (asks) credential(context, credentialManager) else null
+      val credential = if (asks) credential(context, credentialManager).getOrNull() else null
       if (asks && credential == null) {
         // The server answered, so the account is owed a proof rather than shown a stale failure.
         _state.value = AccountDeletionState.MustFinish(needsCredential = true)
@@ -139,15 +139,20 @@ class AccountDeletionViewModel(
   private suspend fun credential(
       context: Context,
       credentialManager: CredentialManager,
-  ): Credential? =
-      orNull("The account was not proved again") {
+  ): Result<Credential> =
+      try {
         val option =
             GetSignInWithGoogleOption.Builder(
                     serverClientId = context.getString(R.string.default_web_client_id)
                 )
                 .build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        credentialManager.getCredential(context, request).credential
+        Result.success(credentialManager.getCredential(context, request).credential)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "The account was not proved again", e)
+        Result.failure(e)
       }
 
   private suspend fun delete(
