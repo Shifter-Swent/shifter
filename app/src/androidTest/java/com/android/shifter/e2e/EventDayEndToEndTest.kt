@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
+import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.location.GeoPosition
@@ -44,6 +45,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
@@ -58,7 +60,9 @@ import org.junit.runner.RunWith
  * volunteer apply to the team with its code. The organizer accepts both, appoints the manager, and
  * adds a mission assigned to the volunteer, then places it at the desk. The volunteer then finds
  * the mission in their Planning, and is checked in automatically once their position reaches it,
- * but not while they are still away. The manager finally sees them present in the Attendance.
+ * but not while they are still away. The manager finally sees them present in the Attendance. The
+ * same day is also played with the volunteer offline when they reach the mission: the check-in is
+ * kept on the phone and reaches the manager once the connection is back.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Only the position is a fake, [MovableLocationProvider], as
@@ -87,6 +91,91 @@ class EventDayEndToEndTest {
 
   @Test
   fun eventDay_fromAssignmentToAttendance_showsTheVolunteerPresent() {
+    val day = prepareEventDay()
+
+    // ── 5. The volunteer finds the mission in their Planning, and is checked in on arrival ──
+    openPlanningAsVolunteer(day)
+
+    // Away from the desk, the positions read leave the volunteer unchecked.
+    val readAway = location.emitted.get()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) { location.emitted.get() >= readAway + 3 }
+    assertNoNode(PlanningTestTags.checkIn(day.missionId))
+    assertEquals(emptyList<CheckIn>(), checkInsOf(day.eventId, day.volunteerId))
+
+    // At the desk, they are checked in on their own, and the Planning and the now card say so.
+    location.position = accurate(DESK.position)
+    app.waitForNode(PlanningTestTags.checkIn(day.missionId), useUnmergedTree = true)
+    val checkedInAt = context.getString(R.string.now_card_checked_in_at, "").trim()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodes(
+              hasText(checkedInAt, substring = true) and
+                  hasAnyAncestor(hasTestTag(NowCardTestTags.CARD)),
+              useUnmergedTree = true,
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertConfirmedCheckIn(day)
+    app.backTo(MyEventsTestTags.STAFF_SCREEN)
+    app.signOut()
+
+    // ── 6. The manager sees the volunteer present in the Attendance ──
+    assertPresentForTheManager(day)
+  }
+
+  @Test
+  fun eventDay_checkInOffline_reachesTheManagerOnceBackOnline() {
+    val day = prepareEventDay()
+
+    // ── 5. The volunteer opens their Planning, then loses the connection on the way to the desk ──
+    openPlanningAsVolunteer(day)
+    app.withoutConnection {
+      location.position = accurate(DESK.position)
+      // The check-in is kept on the phone: the Planning shows it, but the backend has nothing yet.
+      app.waitForNode(PlanningTestTags.checkIn(day.missionId), useUnmergedTree = true)
+      val kept = checkInsOf(day.eventId, day.volunteerId).single()
+      assertEquals(day.missionId, kept.missionId)
+      assertTrue("The check-in was confirmed while offline", kept.pending)
+      assertFalse(
+          "The check-in reached the backend offline",
+          runBlocking { FirestoreEmulatorAdmin.documentExists(day.checkInPath) },
+      )
+      // The volunteer walks on before the connection is back: had the offline check-in been lost,
+      // no position at the desk could make a new one, online, in its place.
+      location.position = accurate(AWAY)
+      val readAway = location.emitted.get()
+      composeTestRule.waitUntil(TIMEOUT_MILLIS) { location.emitted.get() >= readAway + 3 }
+    }
+
+    // ── 6. Back online, the check-in reaches the backend on its own ──
+    // Firestore only sends a user's pending writes while they are signed in: the volunteer stays
+    // signed in until it is confirmed.
+    assertConfirmedCheckIn(day)
+    assertTrue(
+        "The confirmed check-in is not on the backend",
+        runBlocking { FirestoreEmulatorAdmin.documentExists(day.checkInPath) },
+    )
+    app.backTo(MyEventsTestTags.STAFF_SCREEN)
+    app.signOut()
+
+    // ── 7. The manager sees the volunteer present in the Attendance ──
+    assertPresentForTheManager(day)
+  }
+
+  /** What [prepareEventDay] set up, for the steps that follow. */
+  private class EventDay(val eventId: String, val missionId: String, val volunteerId: String) {
+    /** Where the volunteer's check-in to the mission is stored. */
+    val checkInPath = "events/$eventId/missions/$missionId/checkIns/$volunteerId"
+  }
+
+  /**
+   * Launches the app and goes through the steps every event day starts with: the organizer creates
+   * an event starting soon and its team, the manager and the volunteer apply to it, the organizer
+   * accepts both, appoints the manager, and adds a mission assigned to the volunteer, then places
+   * it at the [DESK]. Leaves the app signed out.
+   */
+  private fun prepareEventDay(): EventDay {
     // Near the start of an event day (DAY_STARTS_AT_HOUR), the mission falls on the next day and
     // the card has nothing to show for it.
     assumeFalse(LocalTime.now() in LocalTime.of(3, 30)..LocalTime.of(4, 0))
@@ -169,7 +258,6 @@ class EventDayEndToEndTest {
     }
     // Deleted before its event, and its check-ins before it.
     app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
-    app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}/checkIns/$volunteerId")
     assertEquals("Welcome desk", mission.title)
     // The form gives no place: it is chosen on a map, which a Compose test cannot tap (#747). The
     // organizer places it through the repository instead, while still signed in, which also tells
@@ -186,78 +274,69 @@ class EventDayEndToEndTest {
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
     app.backTo(MyEventsTestTags.ORGANIZER_SCREEN)
     app.signOut()
+    return EventDay(event.id, mission.id, volunteerId).also {
+      app.createdPaths.add(0, it.checkInPath)
+    }
+  }
 
-    // ── 5. The volunteer finds the mission in their Planning, and is checked in on arrival ──
+  /** Signs the volunteer in and opens the event, where their Planning shows the mission. */
+  private fun openPlanningAsVolunteer(day: EventDay) {
     app.signInAs(volunteer)
-    app.click(MyEventsTestTags.eventCard(event.id))
-    app.waitForNode(PlanningTestTags.mission(mission.id))
+    app.click(MyEventsTestTags.eventCard(day.eventId))
+    app.waitForNode(PlanningTestTags.mission(day.missionId))
     composeTestRule
-        .onNodeWithTag(PlanningTestTags.address(mission.id), useUnmergedTree = true)
+        .onNodeWithTag(PlanningTestTags.address(day.missionId), useUnmergedTree = true)
         .assertTextContains(DESK.address)
     app.waitForNode(NowCardTestTags.CARD)
+  }
 
-    // Away from the desk, the positions read leave the volunteer unchecked.
-    val readAway = location.emitted.get()
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) { location.emitted.get() >= readAway + 3 }
-    assertNoNode(PlanningTestTags.checkIn(mission.id))
-    assertEquals(emptyList<CheckIn>(), checkInsOf(event.id, volunteerId))
-
-    // At the desk, they are checked in on their own, and the Planning and the now card say so.
-    location.position = accurate(DESK.position)
-    app.waitForNode(PlanningTestTags.checkIn(mission.id), useUnmergedTree = true)
-    val checkedInAt = context.getString(R.string.now_card_checked_in_at, "").trim()
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule
-          .onAllNodes(
-              hasText(checkedInAt, substring = true) and
-                  hasAnyAncestor(hasTestTag(NowCardTestTags.CARD)),
-              useUnmergedTree = true,
-          )
-          .fetchSemanticsNodes()
-          .isNotEmpty()
-    }
+  /**
+   * Waits until the backend has confirmed the volunteer's check-in to the mission, and checks it is
+   * the one they made themselves.
+   */
+  private fun assertConfirmedCheckIn(day: EventDay) {
     val checkIn = runBlocking {
       withTimeout(TIMEOUT_MILLIS) {
         repositories.checkInRepository
-            .observeMyCheckIns(event.id, volunteerId)
+            .observeMyCheckIns(day.eventId, day.volunteerId)
             .first { checkIns -> checkIns.any { !it.pending } }
             .single()
       }
     }
-    assertEquals(mission.id, checkIn.missionId)
+    assertEquals(day.missionId, checkIn.missionId)
     assertEquals(CheckInMethod.SELF, checkIn.method)
-    assertEquals(volunteerId, checkIn.checkedInBy)
-    app.backTo(MyEventsTestTags.STAFF_SCREEN)
-    app.signOut()
+    assertEquals(day.volunteerId, checkIn.checkedInBy)
+  }
 
-    // ── 6. The manager sees the volunteer present in the Attendance ──
+  /** Signs the manager in, who sees the volunteer present at the mission in the Attendance. */
+  private fun assertPresentForTheManager(day: EventDay) {
     app.signInAs(manager)
-    app.click(MyEventsTestTags.eventCard(event.id))
+    app.click(MyEventsTestTags.eventCard(day.eventId))
     app.waitForNode(ManagerOverviewTestTags.SCREEN)
     // The now card, drawn above the missions as soon as they arrive, leaves the mission below the
     // fold, where the lazy list has not composed it: its counter is read once scrolled to.
     app.waitForNode(NowCardTestTags.CARD)
     composeTestRule
         .onNodeWithTag(ManagerOverviewTestTags.SCREEN)
-        .performScrollToNode(hasTestTag(ManagerOverviewTestTags.missionHeader(mission.id)))
+        .performScrollToNode(hasTestTag(ManagerOverviewTestTags.missionHeader(day.missionId)))
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       // The card's header merges its counter into itself.
-      app.textOrNull(ManagerOverviewTestTags.counter(mission.id), useUnmergedTree = true) ==
+      app.textOrNull(ManagerOverviewTestTags.counter(day.missionId), useUnmergedTree = true) ==
           context.getString(R.string.attendance_counter, "1", 1)
     }
-    app.click(ManagerOverviewTestTags.missionHeader(mission.id))
-    app.waitForNode(ManagerOverviewTestTags.present(mission.id))
+    app.click(ManagerOverviewTestTags.missionHeader(day.missionId))
+    app.waitForNode(ManagerOverviewTestTags.present(day.missionId))
     composeTestRule
         .onNode(
             hasText(volunteer.name) and
-                hasAnyAncestor(hasTestTag(ManagerOverviewTestTags.present(mission.id))),
+                hasAnyAncestor(hasTestTag(ManagerOverviewTestTags.present(day.missionId))),
             useUnmergedTree = true,
         )
         .assertExists()
-    assertNoNode(ManagerOverviewTestTags.expected(mission.id))
-    assertNoNode(ManagerOverviewTestTags.missing(mission.id))
+    assertNoNode(ManagerOverviewTestTags.expected(day.missionId))
+    assertNoNode(ManagerOverviewTestTags.missing(day.missionId))
     composeTestRule
-        .onNodeWithTag(ManagerOverviewTestTags.counter(mission.id), useUnmergedTree = true)
+        .onNodeWithTag(ManagerOverviewTestTags.counter(day.missionId), useUnmergedTree = true)
         .assertTextEquals(context.getString(R.string.attendance_counter, "1", 1))
   }
 
@@ -276,7 +355,10 @@ class EventDayEndToEndTest {
     return id
   }
 
-  /** The check-ins of [userId] in [eventId], as Firestore has them now. */
+  /**
+   * The check-ins of [userId] in [eventId], as this phone's Firestore has them now: from its cache,
+   * pending ones included, while offline.
+   */
   private fun checkInsOf(eventId: String, userId: String): List<CheckIn> = runBlocking {
     withTimeout(TIMEOUT_MILLIS) {
       repositories.checkInRepository.observeMyCheckIns(eventId, userId).first()

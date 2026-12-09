@@ -60,6 +60,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Drives the whole app through its screens for the end-to-end tests, as several people use it on
@@ -121,9 +123,34 @@ class EndToEndDriver(
     }
   }
 
+  /**
+   * Runs [steps] with the app cut from the backend, as on a phone without network, then connects it
+   * again, even when [steps] fail. Only this phone's Firestore client is cut, not the emulator, and
+   * not Auth: its writes stay on the phone until then, and its reads come from the phone's cache.
+   * Each switch waits until Firestore has made it, so the steps start offline and what follows
+   * starts online.
+   */
+  fun withoutConnection(steps: () -> Unit) {
+    runBlocking { FirestoreEmulator.firestore.disableNetwork().await() }
+    try {
+      steps()
+    } finally {
+      runBlocking { FirestoreEmulator.firestore.enableNetwork().await() }
+    }
+  }
+
   /** Deletes what the test wrote, then signs out and removes the accounts. */
   fun cleanUp() {
     try {
+      // The one Firestore client is shared by every test of the run: none may start offline.
+      runBlocking {
+        FirestoreEmulator.firestore.enableNetwork().await()
+        // A test that failed offline leaves the signed-in user's writes queued: they must reach
+        // the emulator before the deletion, not after it.
+        withTimeoutOrNull(TIMEOUT_MILLIS) {
+          FirestoreEmulator.firestore.waitForPendingWrites().await()
+        }
+      }
       runBlocking { createdPaths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) } }
     } finally {
       // Even when a deletion fails, so the next tests do not find these accounts.
