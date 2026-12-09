@@ -4,7 +4,8 @@ package com.swent.shifter.model.event
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.net.Uri
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.max
@@ -32,7 +33,7 @@ class AndroidCoverPhotoCompressor(
 
   override suspend fun compress(photoUri: String): ByteArray =
       withContext(dispatcher) {
-        val source = ImageDecoder.createSource(contentResolver, Uri.parse(photoUri))
+        val source = ImageDecoder.createSource(contentResolver, photoUri.toUri())
         val bitmap =
             try {
               ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -75,11 +76,9 @@ class AndroidCoverPhotoCompressor(
         }
         if (max(current.width, current.height) * SHRINK < MIN_SIDE) return null
         val smaller =
-            Bitmap.createScaledBitmap(
-                current,
+            current.scale(
                 (current.width * SHRINK).roundToInt().coerceAtLeast(1),
                 (current.height * SHRINK).roundToInt().coerceAtLeast(1),
-                true,
             )
         if (current !== bitmap) current.recycle()
         current = smaller
