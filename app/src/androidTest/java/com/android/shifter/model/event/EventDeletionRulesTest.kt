@@ -11,8 +11,11 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.deleteShift
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.publicSlot
+import com.swent.shifter.firebase.setShift
 import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
@@ -450,8 +453,11 @@ class EventDeletionRulesTest {
         signIn(outsider)
         assertDenied { shift.update(VOLUNTEER_IDS, FieldValue.arrayUnion(outsider.uid)).await() }
         signIn(organizer)
-        shift.delete().await()
+        // Alone, it would leave its public slot (#474).
+        assertDenied { shift.delete().await() }
+        shift.deleteShift()
         assertFalse(FirestoreEmulatorAdmin.documentExists(shift.path))
+        assertFalse(FirestoreEmulatorAdmin.documentExists(shift.publicSlot().path))
       }
 
   @Test
@@ -632,18 +638,16 @@ class EventDeletionRulesTest {
     signIn(organizer)
     val startSeconds = (Instant.now().epochSecond / QUARTER_SECONDS + 2) * QUARTER_SECONDS
     val shift = eventRef().collection(SHIFTS).document((startSeconds * 1000).toString())
-    paths += shift.path
+    paths += listOf(shift.path, shift.publicSlot().path)
     step("open shift") {
-      shift
-          .set(
-              mapOf(
-                  VOLUNTEER_IDS to emptyList<String>(),
-                  "startAt" to Timestamp(startSeconds, 0),
-                  "endAt" to Timestamp(startSeconds + 2 * 3600, 0),
-                  "createdAt" to FieldValue.serverTimestamp(),
-              )
+      shift.setShift(
+          mapOf(
+              VOLUNTEER_IDS to emptyList<String>(),
+              "startAt" to Timestamp(startSeconds, 0),
+              "endAt" to Timestamp(startSeconds + 2 * 3600, 0),
+              "createdAt" to FieldValue.serverTimestamp(),
           )
-          .await()
+      )
     }
     return shift
   }

@@ -25,17 +25,30 @@ import kotlinx.coroutines.tasks.await
  */
 class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : ShiftRepository {
 
-  private fun shiftsOf(eventId: String) =
-      firestore
-          .collection(EventSchema.COLLECTION)
-          .document(eventId)
-          .collection(ShiftSchema.COLLECTION)
+  private fun eventDocument(eventId: String) =
+      firestore.collection(EventSchema.COLLECTION).document(eventId)
+
+  private fun shiftsOf(eventId: String) = eventDocument(eventId).collection(ShiftSchema.COLLECTION)
+
+  private fun publicSlotOf(eventId: String, shiftId: String) =
+      eventDocument(eventId).collection(PublicShiftSchema.COLLECTION).document(shiftId)
 
   private fun shiftsByStart(eventId: String): Query =
       shiftsOf(eventId).orderBy(ShiftSchema.START_AT)
 
   override suspend fun getShifts(eventId: String): List<Shift> = translatingErrors {
     shiftsByStart(eventId).get().await().documents.map { it.toShiftOrThrow() }
+  }
+
+  /** Reads the public slots, `/events/{eventId}/publicShifts`, which any signed-in user may. */
+  override suspend fun getShiftSlots(eventId: String): List<ShiftSlot> = translatingErrors {
+    eventDocument(eventId)
+        .collection(PublicShiftSchema.COLLECTION)
+        .orderBy(ShiftSchema.START_AT)
+        .get()
+        .await()
+        .documents
+        .map { it.toShiftSlotOrThrow() }
   }
 
   /** A listener error or a malformed shift ends the flow with a [ShiftRepositoryException]. */
@@ -51,7 +64,9 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
   /**
    * Creates the shift of [slot] in a transaction, unless it exists: the security rules refuse any
    * update, so a plain write of a slot already open would fail rather than leave it as it is. A
-   * transaction needs the backend, so a slot cannot be opened offline.
+   * transaction needs the backend, so a slot cannot be opened offline. The shift's public slot
+   * (#474) is written in the same transaction, as the rules require. A shift already open keeps
+   * what it has: one opened before the public slots existed gets none.
    *
    * The shift is then read back from the server, the only one to know its [Shift.createdAt]. Being
    * a transaction, the write never reaches the local cache before the server has set that time, so
@@ -63,7 +78,7 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
    */
   override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift = translatingErrors {
     val document = shiftsOf(eventId).document(slot.shiftId)
-    createIfAbsent(document, slot)
+    createIfAbsent(document, publicSlotOf(eventId, slot.shiftId), slot)
     val stored = document.get(Source.SERVER).await()
     if (!stored.exists()) {
       throw ShiftRepositoryException.Unknown(
@@ -75,12 +90,20 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
     stored.toShiftOrThrow()
   }
 
-  /** Creates the shift of [slot] at [document] unless it exists, in one transaction. */
-  private suspend fun createIfAbsent(document: DocumentReference, slot: ShiftSlot) {
+  /**
+   * Creates the shift of [slot] at [document] with its public slot at [publicSlot] unless the shift
+   * exists, in one transaction.
+   */
+  private suspend fun createIfAbsent(
+      document: DocumentReference,
+      publicSlot: DocumentReference,
+      slot: ShiftSlot,
+  ) {
     firestore
         .runTransaction { transaction ->
           if (!transaction.get(document).exists()) {
             transaction.set(document, slot.toNewShiftFields())
+            transaction.set(publicSlot, slot.toPublicSlotFields())
           }
           null
         }
@@ -88,17 +111,33 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
   }
 
   /**
-   * Deletes the shift. The security rules refuse it while volunteers chose the slot, and accept it
-   * when the shift is already gone, so closing again after a lost answer succeeds.
+   * Deletes the shift with its public slot, in one batch. The security rules refuse it while
+   * volunteers chose the slot, which keeps both, and accept it when the shift is already gone, so
+   * closing again after a lost answer succeeds.
    */
   override suspend fun closeSlot(eventId: String, shiftId: String) {
-    translatingErrors { shiftsOf(eventId).document(shiftId).delete().await() }
+    translatingErrors {
+      firestore
+          .batch()
+          .delete(shiftsOf(eventId).document(shiftId))
+          .delete(publicSlotOf(eventId, shiftId))
+          .commit()
+          .await()
+    }
   }
 
   /** Maps this document, reporting a malformed one as [ShiftRepositoryException.Unknown]. */
   private fun DocumentSnapshot.toShiftOrThrow(): Shift =
       try {
         toShift()
+      } catch (e: IllegalStateException) {
+        throw ShiftRepositoryException.Unknown(e)
+      }
+
+  /** Maps this public slot, reporting a malformed one as [ShiftRepositoryException.Unknown]. */
+  private fun DocumentSnapshot.toShiftSlotOrThrow(): ShiftSlot =
+      try {
+        toShiftSlot()
       } catch (e: IllegalStateException) {
         throw ShiftRepositoryException.Unknown(e)
       }

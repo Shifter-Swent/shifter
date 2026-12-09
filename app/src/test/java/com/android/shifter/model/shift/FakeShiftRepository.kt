@@ -56,6 +56,13 @@ class FakeShiftRepository(
     emitAll(state.map { it.of(eventId) }.distinctUntilChanged())
   }
 
+  /**
+   * The slots of the shifts of [eventId], sorted by start, as their public slots show them: one per
+   * shift, whoever chose it.
+   */
+  override suspend fun getShiftSlots(eventId: String): List<ShiftSlot> =
+      getShifts(eventId).map { it.slot }
+
   override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
     failure?.let { throw it }
     val existing = shifts.firstOrNull { it.eventId == eventId && it.id == slot.shiftId }

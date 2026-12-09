@@ -242,6 +242,17 @@ class EventDeletionTest {
                     "endAt" to Instant.ofEpochMilli(4102488000000),
                     "createdAt" to Instant.EPOCH,
                 ),
+            "$event/publicShifts/$SHIFT_ID" to
+                mapOf(
+                    "startAt" to Instant.ofEpochMilli(4102480800000),
+                    "endAt" to Instant.ofEpochMilli(4102488000000),
+                ),
+            // The slot of a shift deleted outside the repositories, left without its shift.
+            "$event/publicShifts/4102488000000" to
+                mapOf(
+                    "startAt" to Instant.ofEpochMilli(4102488000000),
+                    "endAt" to Instant.ofEpochMilli(4102495200000),
+                ),
             "$event/channels/general/messages/general-message" to message(volunteer.uid),
             "$event/channels/admin/messages/admin-message" to message(organizer.uid),
             "$event/reports/report" to mapOf("reporterId" to volunteer.uid),

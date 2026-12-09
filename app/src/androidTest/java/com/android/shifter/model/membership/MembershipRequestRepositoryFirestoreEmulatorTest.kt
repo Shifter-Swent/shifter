@@ -15,6 +15,7 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.publicSlot
 import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
@@ -1449,23 +1450,26 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
 
   /**
    * Opens the shifts [shiftIds] of [eventId] as an admin, since [event] gives the event no period,
-   * which the rules need to open one.
+   * which the rules need to open one, each with its public slot (#474), which tells the repository
+   * the shift is open.
    */
   private suspend fun openShifts(eventId: String, vararg shiftIds: String) {
     for (shiftId in shiftIds) {
-      val path = shift(eventId, shiftId).path
-      paths += path
+      val shift = shift(eventId, shiftId)
+      paths += listOf(shift.path, shift.publicSlot().path)
       val startAt = Instant.ofEpochMilli(shiftId.toLong())
+      val slot =
+          mapOf(ShiftSchema.START_AT to startAt, ShiftSchema.END_AT to startAt.plusSeconds(7200))
       step("open shift") {
         FirestoreEmulatorAdmin.createDocument(
-            path,
-            mapOf(
-                ShiftSchema.VOLUNTEER_IDS to emptyList<String>(),
-                ShiftSchema.START_AT to startAt,
-                ShiftSchema.END_AT to startAt.plusSeconds(7200),
-                ShiftSchema.CREATED_AT to Instant.EPOCH,
-            ),
+            shift.path,
+            slot +
+                mapOf(
+                    ShiftSchema.VOLUNTEER_IDS to emptyList<String>(),
+                    ShiftSchema.CREATED_AT to Instant.EPOCH,
+                ),
         )
+        FirestoreEmulatorAdmin.createDocument(shift.publicSlot().path, slot)
       }
     }
   }
@@ -1479,8 +1483,12 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     }
   }
 
+  /** Closes the shift [shiftId] of [eventId] as an admin, with its public slot (#474). */
   private suspend fun closeShift(eventId: String, shiftId: String) {
-    step("close shift") { FirestoreEmulatorAdmin.deleteDocument(shift(eventId, shiftId).path) }
+    step("close shift") {
+      FirestoreEmulatorAdmin.deleteDocument(shift(eventId, shiftId).path)
+      FirestoreEmulatorAdmin.deleteDocument(shift(eventId, shiftId).publicSlot().path)
+    }
   }
 
   /** Applies as the volunteer to the team [TEAM_ID] of [eventId], choosing [shiftIds]. */

@@ -118,15 +118,7 @@ class ShiftAvailabilityTest {
     assertEquals("", emptyList<AvailabilitySlot>().formatDaySpan(ZURICH))
   }
 
-  private fun shift(day: LocalDate, hour: Int): Shift {
-    val slot = slotOf(day, hour, ZURICH)
-    return Shift(
-        eventId = "event-1",
-        startAt = slot.startAt,
-        endAt = slot.endAt,
-        createdAt = Instant.EPOCH,
-    )
-  }
+  private fun shift(day: LocalDate, hour: Int): ShiftSlot = slotOf(day, hour, ZURICH)
 
   private fun stretch(from: LocalDate, fromHour: Int, to: LocalDate, toHour: Int) =
       AvailabilitySlot(at(from, fromHour), at(to, toHour))

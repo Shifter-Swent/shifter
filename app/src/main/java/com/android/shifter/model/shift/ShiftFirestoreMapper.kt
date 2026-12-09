@@ -79,3 +79,41 @@ internal fun DocumentSnapshot.toShift(): Shift {
       createdAt = requireInstant(ENTITY, ShiftSchema.CREATED_AT),
   )
 }
+
+/** Names a shift's public slot in the failure a malformed slot raises. */
+private const val PUBLIC_SLOT = "Public shift slot"
+
+/**
+ * Names of the public slots of the shifts, `/events/{eventId}/publicShifts/{shiftId}`: what any
+ * signed-in user may see of a shift (#474), under the shift's id. A slot holds the
+ * [ShiftSchema.START_AT] and [ShiftSchema.END_AT] of its shift and nothing else, never who chose
+ * it, always equal to them, as `firestore.rules` checks.
+ *
+ * Only the shifts opened since the public slots exist have one: none is written for an older shift,
+ * so only the events whose shifts were opened since offer them to candidates.
+ */
+internal object PublicShiftSchema {
+
+  /** The `/events/{eventId}/publicShifts/{shiftId}` subcollection. */
+  const val COLLECTION = "publicShifts"
+}
+
+/** The document body of the public slot of the shift [this] opens. */
+internal fun ShiftSlot.toPublicSlotFields(): Map<String, Any> =
+    mapOf(
+        ShiftSchema.START_AT to startAt.toFirestoreTimestamp(),
+        ShiftSchema.END_AT to endAt.toFirestoreTimestamp(),
+    )
+
+/**
+ * Rebuilds the [ShiftSlot] this public slot shows. Like [toShift], throws [IllegalStateException]
+ * when a field is missing or has an unexpected type, when the slot does not last 1 to 3 whole
+ * hours, or when the document id is not the id of its start.
+ */
+internal fun DocumentSnapshot.toShiftSlot(): ShiftSlot {
+  val startAt = requireInstant(PUBLIC_SLOT, ShiftSchema.START_AT)
+  val endAt = requireInstant(PUBLIC_SLOT, ShiftSchema.END_AT)
+  check(id == shiftIdOf(startAt)) { "$PUBLIC_SLOT document '$id' is not keyed by its start" }
+  if (!isSlotDuration(startAt, endAt)) invalidField(PUBLIC_SLOT, ShiftSchema.END_AT)
+  return ShiftSlot(startAt, endAt)
+}

@@ -24,6 +24,7 @@ import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.MissionLine
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.shift.PublicShiftSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.ManagerIndexSchema
 import com.swent.shifter.model.team.TeamChange
@@ -55,10 +56,10 @@ class MembershipRequestRepositoryFirestore(
 ) : MembershipRequestRepository {
 
   /**
-   * The chosen shifts are checked before the transaction and written in it without being read, so
-   * volunteers applying to the same shifts at once do not make each other's transaction run again.
-   * One closed in between fails the commit, which is then reported as
-   * [MembershipRequestRepositoryException.ShiftClosed].
+   * The chosen shifts are checked before the transaction, through their public slots (#474), and
+   * written in it without being read, so volunteers applying to the same shifts at once do not make
+   * each other's transaction run again. One closed in between fails the commit, which is then
+   * reported as [MembershipRequestRepositoryException.ShiftClosed].
    *
    * A new request also drops a NEW_APPLICATION in the organizer's inbox in the same commit (#595),
    * unless the organizer applies to their own event. A request already sent drops nothing.
@@ -74,12 +75,13 @@ class MembershipRequestRepositoryFirestore(
             )
         requireShiftsWithinLimit(pending.shiftIds)
         val shifts = pending.shiftIds.map { shift(eventId, it) }
-        failIfClosed(shifts)
+        val slots = pending.shiftIds.map { publicSlot(eventId, it) }
+        failIfClosed(slots)
         // A transaction makes check-then-create atomic, so a double tap cannot overwrite a
         // decision, and writes the request with its shifts, so neither lists the other alone. It
         // returns the existing document, or null once it wrote the pending request.
         val existing =
-            reportingClosedShifts(shifts) {
+            reportingClosedShifts(slots) {
               db.runTransaction { transaction ->
                     val sent = transaction.get(ref)
                     sent.takeIf { it.exists() }
@@ -512,11 +514,11 @@ class MembershipRequestRepositoryFirestore(
     val chosen = shiftIds.distinct()
     requireShiftsWithinLimit(chosen)
     translatingErrors {
-      val shifts = chosen.map { shift(eventId, it) }
-      failIfClosed(shifts)
+      val slots = chosen.map { publicSlot(eventId, it) }
+      failIfClosed(slots)
       val listing = shiftsListing(eventId, userId)
       val refusal =
-          reportingClosedShifts(shifts) {
+          reportingClosedShifts(slots) {
             db.runTransaction { transaction ->
                   transaction.changeShifts(eventId, userId, chosen, availability, listing)
                 }
@@ -570,13 +572,15 @@ class MembershipRequestRepositoryFirestore(
   }
 
   /**
-   * Throws [MembershipRequestRepositoryException.ShiftClosed] if one of [shifts] no longer exists,
-   * read from the server, all at once.
+   * Throws [MembershipRequestRepositoryException.ShiftClosed] if the shift of one of [slots] is
+   * closed, read from the server, all at once. Each shift is read through its public slot (#474),
+   * which any signed-in user may read and which goes with its shift: a shift opened before the
+   * public slots existed has none, so it reads as closed.
    */
-  private suspend fun failIfClosed(shifts: List<DocumentReference>) {
+  private suspend fun failIfClosed(slots: List<DocumentReference>) {
     val closed = coroutineScope {
-      shifts
-          .map { async { it.takeUnless { shift -> shift.get(Source.SERVER).await().exists() } } }
+      slots
+          .map { async { it.takeUnless { slot -> slot.get(Source.SERVER).await().exists() } } }
           .awaitAll()
           .firstNotNullOfOrNull { it }
     }
@@ -584,11 +588,12 @@ class MembershipRequestRepositoryFirestore(
   }
 
   /**
-   * Runs [block], a transaction joining [shifts] without reading them: one closed meanwhile fails
-   * its commit with NOT_FOUND, then reported as [MembershipRequestRepositoryException.ShiftClosed].
+   * Runs [block], a transaction joining shifts without reading them: one closed meanwhile fails its
+   * commit with NOT_FOUND, then reported as [MembershipRequestRepositoryException.ShiftClosed] by
+   * reading their public [slots].
    */
   private suspend fun <T> reportingClosedShifts(
-      shifts: List<DocumentReference>,
+      slots: List<DocumentReference>,
       block: suspend () -> T,
   ): T =
       try {
@@ -596,7 +601,7 @@ class MembershipRequestRepositoryFirestore(
       } catch (e: FirebaseFirestoreException) {
         if (e.code == Code.NOT_FOUND) {
           try {
-            failIfClosed(shifts)
+            failIfClosed(slots)
           } catch (_: FirebaseFirestoreException) {
             // Failing itself, e.g. offline, the check must not hide why the commit failed.
           }
@@ -665,6 +670,13 @@ class MembershipRequestRepositoryFirestore(
       db.collection(EventSchema.COLLECTION)
           .document(eventId)
           .collection(ShiftSchema.COLLECTION)
+          .document(shiftId)
+
+  /** The public slot of the shift [shiftId] (#474), which any signed-in user may read. */
+  private fun publicSlot(eventId: String, shiftId: String): DocumentReference =
+      db.collection(EventSchema.COLLECTION)
+          .document(eventId)
+          .collection(PublicShiftSchema.COLLECTION)
           .document(shiftId)
 
   override suspend fun getMembershipRequest(eventId: String, userId: String): MembershipRequest? =

@@ -326,6 +326,14 @@ service cloud.firestore {
         && card.icon == team.get('icon', null);
     }
 
+    // Whether slot is the public slot of shift (#474): its startAt and endAt, and nothing else.
+    function isPublicSlotOf(slot, shift) {
+      return slot.keys().hasOnly(['startAt', 'endAt'])
+        && slot.keys().hasAll(['startAt', 'endAt'])
+        && slot.startAt == shift.get('startAt', null)
+        && slot.endAt == shift.get('endAt', null);
+    }
+
     // The organizer removes a message reported to them (#694), the same in every channel: its text
     // is deleted, so nobody reads it in the channel any more (the copy of an announcement in the
     // members' notifications stays until it expires), and nothing else changes, so the channel shows
@@ -547,6 +555,24 @@ service cloud.firestore {
           && existsAfter(team())
           && isPublicCardOf(request.resource.data, getAfter(team()).data);
         allow delete: if isOrganizer(eventId) && !existsAfter(team());
+      }
+
+      // publicShifts/{shiftId}: what any signed-in user may see of a shift (#474), its startAt and
+      // endAt, under the shift's id, never who chose it. Only the organizer writes it, always equal
+      // to the shift after the same commit, as publicTeams is to teams. The rules require it when a
+      // shift is created and gone when it is deleted; a shift opened before them has none, and none
+      // is written for it. It goes with its shift, in the commit that deletes it, or once the shift
+      // is gone.
+      match /publicShifts/{shiftId} {
+        function shift() {
+          return /databases/$(database)/documents/events/$(eventId)/shifts/$(shiftId);
+        }
+
+        allow read: if signedIn();
+        allow create, update: if isOrganizer(eventId) && isEventOpen(eventId)
+          && existsAfter(shift())
+          && isPublicSlotOf(request.resource.data, getAfter(shift()).data);
+        allow delete: if isOrganizer(eventId) && !existsAfter(shift());
       }
 
       // Rules do not cascade into subcollections, so teams, shifts and missions each need their
@@ -1115,21 +1141,29 @@ service cloud.firestore {
               || after == before);
         }
 
+        // A shift is opened with its public slot (#474), equal to it after the same commit, and
+        // closed with it, so a candidate always has the slot of each shift to pick from.
+        function publicSlot() {
+          return /databases/$(database)/documents/events/$(eventId)/publicShifts/$(shiftId);
+        }
+
         // Candidates read the shifts too, since a volunteer chooses them before applying.
         allow read: if signedIn();
         // The slot itself is never edited, only opened and closed.
         // While the event is being deleted (#799), no slot opens and no volunteer joins or leaves
         // one: only the organizer takes volunteers out and closes the slots, with the event.
-        allow create: if isOrganizer(eventId) && isEventOpen(eventId) && isNewSlot();
+        allow create: if isOrganizer(eventId) && isEventOpen(eventId) && isNewSlot()
+          && isPublicSlotOf(getAfter(publicSlot()).data, request.resource.data);
         allow update: if signedIn() && isEventOpen(eventId) && isOwnChoice();
         // The organizer takes volunteers out, when they reject them or delete their team, but never
         // puts one in. A rule cannot check each of several volunteers removed at once, and the
         // organizer may reject anyone anyway. The order of those left is theirs to change.
         allow update: if changesOnlyVolunteers() && added().size() == 0 && isOrganizer(eventId);
         // A slot volunteers chose stays open; an absent one deletes nothing, so closing again
-        // succeeds.
+        // succeeds. Its public slot goes in the same commit, or is already gone.
         allow delete: if isOrganizer(eventId)
-          && (resource == null || resource.data.get('volunteerIds', []).size() == 0);
+          && (resource == null || resource.data.get('volunteerIds', []).size() == 0)
+          && !existsAfter(publicSlot());
       }
 
       // The organizer writes every mission; a team's manager writes the missions of their team.

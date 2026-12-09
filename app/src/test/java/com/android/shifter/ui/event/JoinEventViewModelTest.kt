@@ -14,6 +14,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
@@ -542,8 +543,24 @@ class JoinEventViewModelTest {
 
     loadEvent()
 
-    assertEquals(listOf(shift(FRIDAY_18)), viewModel.uiState.value.shiftPicking.shifts)
+    assertEquals(listOf(slot(FRIDAY_18)), viewModel.uiState.value.shiftPicking.shifts)
     assertEquals(emptySet<String>(), viewModel.uiState.value.shiftPicking.pickedShiftIds)
+  }
+
+  @Test
+  fun apply_toAShiftOthersChose_sendsItWithoutSeeingThem() {
+    // Two volunteers the candidate cannot see already chose Friday 18–20 (#474).
+    shifts.put(shift(FRIDAY_18).copy(volunteerIds = listOf("volunteer-2", "volunteer-3")))
+    loadEvent()
+    coEvery { requests.apply(any(), any()) } answers { secondArg() }
+
+    viewModel.onShiftPicked(shift(FRIDAY_18).id)
+    viewModel.applyToEvent()
+
+    assertEquals(listOf(slot(FRIDAY_18)), viewModel.uiState.value.shiftPicking.shifts)
+    coVerify(exactly = 1) {
+      requests.apply(EVENT.id, match { it.shiftIds == listOf(shift(FRIDAY_18).id) })
+    }
   }
 
   @Test
@@ -584,7 +601,7 @@ class JoinEventViewModelTest {
     viewModel.onShiftPicked(shift(SATURDAY_10).id)
 
     assertEquals(
-        listOf(shift(FRIDAY_18), shift(SATURDAY_10)),
+        listOf(slot(FRIDAY_18), slot(SATURDAY_10)),
         viewModel.uiState.value.shiftPicking.picked,
     )
   }
@@ -677,7 +694,7 @@ class JoinEventViewModelTest {
     findRunningEvent()
 
     assertEquals(
-        listOf(shift(SATURDAY_10), shift(SATURDAY_12)),
+        listOf(slot(SATURDAY_10), slot(SATURDAY_12)),
         viewModel.uiState.value.shiftPicking.shifts,
     )
     assertEquals(clock, viewModel.uiState.value.shiftPicking.pickableFrom)
@@ -692,7 +709,7 @@ class JoinEventViewModelTest {
     findRunningEvent()
 
     val picking = viewModel.uiState.value.shiftPicking
-    assertEquals(listOf(shift(FRIDAY_18)), picking.picked)
+    assertEquals(listOf(slot(FRIDAY_18)), picking.picked)
     assertEquals(3, picking.shifts.size)
     assertNull(picking.pickableFrom)
   }
@@ -728,8 +745,8 @@ class JoinEventViewModelTest {
 
     coVerify(exactly = 0) { requests.apply(any(), any()) }
     val picking = viewModel.uiState.value.shiftPicking
-    assertEquals(listOf(shift(SATURDAY_10)), picking.picked)
-    assertEquals(listOf(shift(SATURDAY_10), shift(SATURDAY_12)), picking.shifts)
+    assertEquals(listOf(slot(SATURDAY_10)), picking.picked)
+    assertEquals(listOf(slot(SATURDAY_10), slot(SATURDAY_12)), picking.shifts)
   }
 
   @Test
@@ -784,6 +801,9 @@ class JoinEventViewModelTest {
 
   private fun shift(startAt: Instant) =
       Shift(eventId = EVENT.id, startAt = startAt, endAt = startAt.plusHours(2), createdAt = NOW)
+
+  /** The public slot of the shift starting at [startAt]: what the candidate reads of it (#474). */
+  private fun slot(startAt: Instant) = ShiftSlot(startAt, startAt.plusHours(2))
 
   private fun Instant.plusHours(hours: Long): Instant = plusSeconds(hours * 3_600)
 

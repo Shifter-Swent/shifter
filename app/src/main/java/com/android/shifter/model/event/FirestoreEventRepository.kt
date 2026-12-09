@@ -16,6 +16,7 @@ import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.report.ReportSchema
+import com.swent.shifter.model.shift.PublicShiftSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.ManagerIndexSchema
 import com.swent.shifter.model.team.PublicTeamSchema
@@ -129,7 +130,7 @@ class FirestoreEventRepository(
    *    messages, shared positions and pending applications, then any card left without its team.
    * 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
    * 4. The shifts: emptied first, since the rules only delete a shift nobody is in before the
-   *    commit, then deleted.
+   *    commit, then deleted, each with its public slot, then any slot left without its shift.
    * 5. The messages of the general and admin channels, the reports, the requests left, whatever
    *    their status, and the managers index.
    * 6. The participants and the join code, in one batch with the event itself: their rules read the
@@ -232,7 +233,15 @@ class FirestoreEventRepository(
       chunk.forEach { batch.update(it.reference, ShiftSchema.VOLUNTEER_IDS, emptyList<String>()) }
       batch.commit().await()
     }
-    shifts.deleteAllOnServer()
+    // Each shift goes with its public slot, as the rules require.
+    val slots = event.collection(PublicShiftSchema.COLLECTION)
+    for (chunk in shifts.get(Source.SERVER).await().chunked(SHIFTS_PER_BATCH)) {
+      val batch = firestore.batch()
+      chunk.forEach { batch.delete(it.reference).delete(slots.document(it.id)) }
+      batch.commit().await()
+    }
+    // Each went with its shift: these are the slots of shifts deleted outside the repositories.
+    slots.deleteAllOnServer()
   }
 
   /**
@@ -307,5 +316,13 @@ class FirestoreEventRepository(
      * so this is a precaution for the production rules.
      */
     private const val PENDING_REQUESTS_PER_BATCH = 10
+
+    /**
+     * The shifts deleted in one batch, each with its public slot (#474). The rules of each read the
+     * other after the commit (`existsAfter`), and those of the batch the event, out of the 20
+     * documents a batch may read: 8 shifts read 16 and the event, leaving a margin. The emulator
+     * does not enforce it, so this is a precaution for the production rules.
+     */
+    private const val SHIFTS_PER_BATCH = 8
   }
 }

@@ -38,8 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
-import com.swent.shifter.ui.components.shifts.ShiftGrid
-import com.swent.shifter.ui.components.shifts.ShiftGridMode
+import com.swent.shifter.ui.components.shifts.ShiftPickGrid
 import com.swent.shifter.ui.event.PickedSummary
 import com.swent.shifter.ui.event.ShiftPicking
 import com.swent.shifter.ui.event.pickingDays
@@ -193,10 +192,9 @@ private fun Picking(
         pickingDays(event, shiftPicking, zone)
       }
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    ShiftGrid(
+    ShiftPickGrid(
         days = days,
-        shifts = shiftPicking.shifts,
-        mode = ShiftGridMode.PICK,
+        slots = shiftPicking.shifts,
         zone = zone,
         pickedShiftIds = shiftPicking.pickedShiftIds,
         onSlot = { onShiftPicked(it.shiftId) },

@@ -13,6 +13,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
+import com.swent.shifter.firebase.publicSlot
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -234,18 +235,21 @@ class TeamDeletionTest {
         val chooser = account()
         val other = account()
         val shift = db.document("events/$eventId/${ShiftSchema.COLLECTION}/$SHIFT_ID")
-        paths += shift.path
+        paths += listOf(shift.path, shift.publicSlot().path)
         val startAt = Instant.ofEpochMilli(SHIFT_ID.toLong())
+        val slot =
+            mapOf(ShiftSchema.START_AT to startAt, ShiftSchema.END_AT to startAt.plusSeconds(7200))
         step("open shift") {
           FirestoreEmulatorAdmin.createDocument(
               shift.path,
-              mapOf(
-                  ShiftSchema.VOLUNTEER_IDS to listOf(volunteer.uid),
-                  ShiftSchema.START_AT to startAt,
-                  ShiftSchema.END_AT to startAt.plusSeconds(7200),
-                  ShiftSchema.CREATED_AT to Instant.EPOCH,
-              ),
+              slot +
+                  mapOf(
+                      ShiftSchema.VOLUNTEER_IDS to listOf(volunteer.uid),
+                      ShiftSchema.CREATED_AT to Instant.EPOCH,
+                  ),
           )
+          // Its public slot (#474), which tells the applications the shift is open.
+          FirestoreEmulatorAdmin.createDocument(shift.publicSlot().path, slot)
         }
         apply(chooser, shiftIds = listOf(SHIFT_ID))
         apply(other, shiftIds = listOf(SHIFT_ID))

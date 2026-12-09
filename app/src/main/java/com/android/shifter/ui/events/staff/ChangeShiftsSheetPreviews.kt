@@ -6,7 +6,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
-import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.ui.event.ShiftPicking
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
@@ -22,12 +22,7 @@ private fun ChangeShiftsContentPreview() {
   val shifts =
       listOf(18L, 20L, 40L, 42L, 44L).map { hours ->
         val start = Instant.parse("2025-06-20T00:00:00Z").plusSeconds(hours * 3_600)
-        Shift(
-            eventId = "summer",
-            startAt = start,
-            endAt = start.plusSeconds(7_200),
-            createdAt = friday,
-        )
+        ShiftSlot(startAt = start, endAt = start.plusSeconds(7_200))
       }
   ShifterTheme {
     ChangeShiftsContent(
@@ -47,7 +42,10 @@ private fun ChangeShiftsContentPreview() {
                         createdAt = friday,
                     ),
                 shiftPicking =
-                    ShiftPicking(shifts, setOf(shifts[0].id, shifts[2].id, shifts[3].id)),
+                    ShiftPicking(
+                        shifts,
+                        setOf(shifts[0].shiftId, shifts[2].shiftId, shifts[3].shiftId),
+                    ),
             ),
         onShiftPicked = {},
         onSave = {},

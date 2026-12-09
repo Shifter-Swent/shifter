@@ -352,7 +352,7 @@ class MembershipRequestRepositoryFirestoreTest {
 
   @Test
   fun apply_whenAShiftClosesDuringTheCommit_reportsIt() = runTest {
-    val shift = shiftOf(SHIFT_ID, existsOnEachRead = listOf(true, false))
+    val slot = publicSlotOf(SHIFT_ID, existsOnEachRead = listOf(true, false))
     every { db.runTransaction(any<Transaction.Function<DocumentSnapshot?>>()) } returns
         Tasks.forException(FirebaseFirestoreException("gone", Code.NOT_FOUND))
 
@@ -362,13 +362,13 @@ class MembershipRequestRepositoryFirestoreTest {
         .exceptionOrNull()
 
     assertEquals(SHIFT_ID, (failure as? MembershipRequestRepositoryException.ShiftClosed)?.shiftId)
-    verify(exactly = 2) { shift.get(Source.SERVER) }
+    verify(exactly = 2) { slot.get(Source.SERVER) }
   }
 
   @Test
   fun apply_whenTheClosedCheckFailsAfterTheCommit_reportsTheCommitFailure() = runTest {
-    val shift = shiftOf(SHIFT_ID, existsOnEachRead = listOf(true))
-    every { shift.get(Source.SERVER) } returnsMany
+    val slot = publicSlotOf(SHIFT_ID, existsOnEachRead = listOf(true))
+    every { slot.get(Source.SERVER) } returnsMany
         listOf(
             Tasks.forResult(mockk<DocumentSnapshot> { every { exists() } returns true }),
             Tasks.forException(FirebaseFirestoreException("offline", Code.UNAVAILABLE)),
@@ -769,15 +769,22 @@ class MembershipRequestRepositoryFirestoreTest {
   /**
    * The shift [id], which exists on each of its reads from the server as [existsOnEachRead] says.
    */
-  private fun shiftOf(id: String, existsOnEachRead: List<Boolean>): DocumentReference {
-    val shift = mockk<DocumentReference>()
-    every { shifts.document(id) } returns shift
-    every { shift.id } returns id
-    every { shift.get(Source.SERVER) } returnsMany
+  /**
+   * The public slot of the shift [id], which tells whether the shift is still open (#474), found on
+   * each read as [existsOnEachRead] says. The shift itself is only written, never read.
+   */
+  private fun publicSlotOf(id: String, existsOnEachRead: List<Boolean>): DocumentReference {
+    val publicSlots = mockk<CollectionReference>()
+    val slot = mockk<DocumentReference>()
+    every { event.collection("publicShifts") } returns publicSlots
+    every { publicSlots.document(id) } returns slot
+    every { shifts.document(id) } returns mockk<DocumentReference>()
+    every { slot.id } returns id
+    every { slot.get(Source.SERVER) } returnsMany
         existsOnEachRead.map { exists ->
           Tasks.forResult(mockk<DocumentSnapshot> { every { exists() } returns exists })
         }
-    return shift
+    return slot
   }
 
   /**

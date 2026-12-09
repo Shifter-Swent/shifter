@@ -16,9 +16,9 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.availabilityOf
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
@@ -48,12 +48,13 @@ enum class JoinEventError {
  * The shifts of the event a volunteer applies to, and the ones they picked: they apply to the
  * shifts they can work, so the organizer only counts on them then.
  *
- * @property shifts the open shifts of the event, sorted by start. Empty when the event has none:
- *   the volunteer then applies for the whole event, as before shifts existed. While the volunteer
- *   picks, only the shifts that have not started yet, so a running event offers its days to come.
- *   Once a request is sent, all of them, so the request shows its own shifts.
+ * @property shifts the slots of the open shifts of the event, sorted by start: what a candidate
+ *   sees of them (#474), never who chose them. Empty when the event has none: the volunteer then
+ *   applies for the whole event, as before shifts existed. While the volunteer picks, only the
+ *   shifts that have not started yet, so a running event offers its days to come. Once a request is
+ *   sent, all of them, so the request shows its own shifts.
  * @property pickedShiftIds the ids of the [shifts] the volunteer picked. Once a request is sent,
- *   the shifts it holds.
+ *   the shifts it holds, the request's `shiftIds`.
  * @property pickableFrom when the picking opened, so the grid starts at that day rather than at a
  *   day of the event already gone; null once a request is sent, which shows the whole event.
  * @property eventHasShifts whether the event has shifts, even if all of them have started: a
@@ -61,14 +62,14 @@ enum class JoinEventError {
  *   event.
  */
 data class ShiftPicking(
-    val shifts: List<Shift> = emptyList(),
+    val shifts: List<ShiftSlot> = emptyList(),
     val pickedShiftIds: Set<String> = emptySet(),
     val pickableFrom: Instant? = null,
     val eventHasShifts: Boolean = shifts.isNotEmpty(),
 ) {
   /** The [shifts] picked, sorted by start. */
-  val picked: List<Shift>
-    get() = shifts.filter { it.id in pickedShiftIds }
+  val picked: List<ShiftSlot>
+    get() = shifts.filter { it.shiftId in pickedShiftIds }
 
   /** Whether the event has shifts and none is picked yet: the volunteer must pick one to apply. */
   val lacksAPick: Boolean
@@ -123,8 +124,8 @@ data class JoinEventUiState(
  * Finds an event by its join code, then sends the signed-in volunteer's request to join it.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
- * @param shiftRepository where the shifts of the event are read. An event without shifts is applied
- *   to for its whole length, as before shifts existed.
+ * @param shiftRepository where the slots of the event's shifts are read, without who chose them
+ *   (#474). An event without shifts is applied to for its whole length, as before shifts existed.
  * @param now the clock stamped on the request, and that tells the shifts already started, which can
  *   no longer be picked; replaceable in tests.
  */
@@ -172,7 +173,7 @@ class JoinEventViewModel(
           if (event == null || userId == null) null
           else membershipRequestRepository.getMembershipRequest(event.id, userId)
       val teams = event?.let { teamRepository.getTeamChoices(it.id).sortedBy(TeamChoice::name) }
-      val shifts = event?.let { shiftRepository.getShifts(it.id) }.orEmpty()
+      val shifts = event?.let { shiftRepository.getShiftSlots(it.id) }.orEmpty()
       _uiState.update {
         it.copy(
             event = event,
@@ -208,7 +209,7 @@ class JoinEventViewModel(
    * The shifts the volunteer picks among, those that have not started yet, or, once they applied,
    * the ones of the event with those of their [request] picked.
    */
-  private fun shiftPickingOf(shifts: List<Shift>, request: MembershipRequest?): ShiftPicking {
+  private fun shiftPickingOf(shifts: List<ShiftSlot>, request: MembershipRequest?): ShiftPicking {
     if (request != null) return ShiftPicking(shifts, request.shiftIds.toSet())
     val openedAt = now()
     return ShiftPicking(
@@ -279,7 +280,7 @@ class JoinEventViewModel(
     val state = _uiState.value
     if (state.isLoading || state.requestStatus != null || state.hasEnded) return
     val picking = state.shiftPicking
-    val shift = picking.shifts.find { it.id == shiftId } ?: return
+    val shift = picking.shifts.find { it.shiftId == shiftId } ?: return
     if (shiftId !in picking.pickedShiftIds && shift.hasStarted(now())) return
     val picked =
         if (shiftId in picking.pickedShiftIds) picking.pickedShiftIds - shiftId
@@ -314,7 +315,7 @@ class JoinEventViewModel(
               availability =
                   if (picked.isEmpty()) listOf(AvailabilitySlot(event.startAt, event.endAt))
                   else availabilityOf(picked),
-              shiftIds = picked.map(Shift::id),
+              shiftIds = picked.map(ShiftSlot::shiftId),
               createdAt = now(),
           )
       val sent = membershipRequestRepository.apply(event.id, request)
@@ -332,7 +333,8 @@ class JoinEventViewModel(
           shiftPicking =
               picking.copy(
                   shifts = left,
-                  pickedShiftIds = picking.pickedShiftIds.intersect(left.map(Shift::id).toSet()),
+                  pickedShiftIds =
+                      picking.pickedShiftIds.intersect(left.map(ShiftSlot::shiftId).toSet()),
                   pickableFrom = at,
               )
       )

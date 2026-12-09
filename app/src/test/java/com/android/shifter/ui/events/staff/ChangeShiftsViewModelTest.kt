@@ -16,6 +16,7 @@ import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -65,7 +66,7 @@ class ChangeShiftsViewModelTest {
     assertTrue(state.isOpen)
     assertFalse(state.isLoading)
     assertEquals(EVENT, state.event)
-    assertEquals(listOf(friday18, saturday10, saturday12), state.shiftPicking.shifts)
+    assertEquals(listOf(friday18.slot, saturday10.slot, saturday12.slot), state.shiftPicking.shifts)
     assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
     assertTrue(state.canSave)
     assertNull(state.error)
@@ -82,7 +83,7 @@ class ChangeShiftsViewModelTest {
     advanceUntilIdle()
 
     val picking = viewModel.uiState.value.shiftPicking
-    assertEquals(listOf(friday18, saturday12), picking.shifts)
+    assertEquals(listOf(friday18.slot, saturday12.slot), picking.shifts)
     assertEquals(setOf(friday18.id), picking.pickedShiftIds)
   }
 
@@ -101,6 +102,22 @@ class ChangeShiftsViewModelTest {
         setOf(saturday10.id, saturday12.id),
         viewModel.uiState.value.shiftPicking.pickedShiftIds,
     )
+  }
+
+  @Test
+  fun save_ofAShiftOthersChose_sendsItWithoutSeeingThem() = runTest {
+    // Two volunteers the candidate cannot see already chose Saturday 12–14 (#474).
+    shifts.put(saturday12.copy(volunteerIds = listOf("volunteer-2", "volunteer-3")))
+    val viewModel = viewModel()
+    viewModel.open(EVENT.id)
+    advanceUntilIdle()
+
+    viewModel.onShiftPicked(saturday12.id)
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isOpen)
+    assertEquals(listOf(friday18.id, saturday10.id, saturday12.id), savedRequest().shiftIds)
   }
 
   @Test
@@ -241,7 +258,7 @@ class ChangeShiftsViewModelTest {
     val state = viewModel.uiState.value
     assertTrue(state.isOpen)
     assertEquals(ChangeShiftsError.SHIFT_CLOSED, state.error)
-    assertEquals(listOf(friday18, saturday10), state.shiftPicking.shifts)
+    assertEquals(listOf(friday18.slot, saturday10.slot), state.shiftPicking.shifts)
     assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
   }
 
@@ -268,7 +285,7 @@ class ChangeShiftsViewModelTest {
 
     val state = viewModel.uiState.value
     assertEquals(ChangeShiftsError.SHIFT_CLOSED, state.error)
-    assertEquals(listOf(saturday10, saturday12), state.shiftPicking.shifts)
+    assertEquals(listOf(saturday10.slot, saturday12.slot), state.shiftPicking.shifts)
     assertEquals(setOf(saturday10.id), state.shiftPicking.pickedShiftIds)
   }
 
@@ -351,7 +368,7 @@ class ChangeShiftsViewModelTest {
     val state = viewModel.uiState.value
     assertTrue(state.isOpen)
     // Friday 18 and Saturday 10 have started too, but are the request's: they stay.
-    assertEquals(listOf(friday18, saturday10), state.shiftPicking.shifts)
+    assertEquals(listOf(friday18.slot, saturday10.slot), state.shiftPicking.shifts)
     assertEquals(setOf(friday18.id, saturday10.id), state.shiftPicking.pickedShiftIds)
     assertEquals(listOf(friday18.id, saturday10.id), savedRequest().shiftIds)
   }
@@ -495,9 +512,9 @@ class ChangeShiftsViewModelTest {
     val answer = CompletableDeferred<Unit>()
     val slow =
         object : ShiftRepository by shifts {
-          override suspend fun getShifts(eventId: String): List<Shift> {
+          override suspend fun getShiftSlots(eventId: String): List<ShiftSlot> {
             answer.await()
-            return shifts.getShifts(eventId)
+            return shifts.getShiftSlots(eventId)
           }
         }
     val viewModel = viewModel(shifts = slow)

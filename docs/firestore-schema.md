@@ -23,6 +23,7 @@ events/{eventId}
   │     └── liveLocations/{uid}
   ├── publicTeams/{teamId}
   ├── shifts/{shiftId}
+  ├── publicShifts/{shiftId}
   ├── missions/{missionId}
   │     └── checkIns/{uid}
   ├── reports/{reportId}
@@ -47,6 +48,7 @@ joinCodes/{code}
 | `events/{eventId}/channels/admin/messages/{messageId}` | A message of the event's admin chat channel, for its organizer and managers | `ChatMessageSchema` |
 | `events/{eventId}/reports/{reportId}` | A report of a message of the event, for its organizer to handle | `ReportSchema` |
 | `events/{eventId}/shifts/{shiftId}` | A 2 h slot the organizer opened for volunteers to choose | `ShiftSchema` |
+| `events/{eventId}/publicShifts/{shiftId}` | What any signed-in user may see of a shift, under the shift's id | `PublicShiftSchema` |
 | `events/{eventId}/missions/{missionId}` | A task with its own time slot | `MissionSchema` |
 | `events/{eventId}/missions/{missionId}/checkIns/{uid}` | A volunteer's presence at a mission, keyed by their uid | `CheckInSchema` |
 | `events/{eventId}/membershipRequests/{uid}` | A volunteer's request to join, keyed by their uid | `MembershipRequestSchema` |
@@ -264,8 +266,10 @@ once the mark is acknowledged, so a deletion interrupted halfway is completed by
 2. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
    check-ins, messages, shared positions and pending applications.
 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
-4. The shifts: emptied of their volunteers, then deleted in another commit, since the rules only
-   delete a shift that nobody is in before the commit.
+4. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
+   delete a shift that nobody is in before the commit. Each goes with its public slot, 8 shifts per
+   batch: the rules of each read the other after the commit, and a batch may read at most 20
+   documents. Then any slot left without its shift.
 5. The messages of the general and admin channels, the reports, the requests left, whatever their
    status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules may
    read the team of each one, and a batch may read at most 20 documents. The emulator does not
@@ -534,7 +538,29 @@ model, which nothing wrote.
 exist, since the rules refuse any update of the slot: opening a slot twice leaves the shift as it
 was. A transaction needs the backend, so a slot cannot be opened offline. The shift is then read
 back from the server, the only one to know its `createdAt`; if another device closed it in between,
-the closing stands and the opening fails.
+the closing stands and the opening fails. The transaction writes the shift's public slot with it;
+closing a slot deletes both in one batch.
+
+### `events/{eventId}/publicShifts/{shiftId}`
+
+The public slot of a shift (#474): what any signed-in user may see of it, under the shift's id. A
+candidate needs no more to pick the shifts they apply to, so the join screen and the sheet that
+changes the shifts of a pending request read the slots (`ShiftRepository.getShiftSlots`) instead of
+the shifts, without their `volunteerIds`. The candidate's own picks come from their request's
+`shiftIds`. Applying and changing shifts check that each chosen shift is still open by reading its
+slot.
+
+| Field | Type | Notes |
+|---|---|---|
+| `startAt` | timestamp | The shift's `startAt` |
+| `endAt` | timestamp | The shift's `endAt` |
+
+The two fields are always there, nothing else is, and each equals the shift's after the same
+commit, as the rules check. A shift is opened with its slot and closed with it, as the rules
+require too: `openSlot` writes it in the transaction that creates the shift, `closeSlot` deletes
+both in one batch, and the deletion of an event deletes each shift with its slot, then any slot left
+without its shift. The shifts opened before the slots existed have none, and none is written for
+them: their events offer no shift to pick, and only events whose shifts were opened since are used.
 
 ### `events/{eventId}/missions/{missionId}`
 
@@ -702,7 +728,8 @@ every access to it is denied.
 | `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit. Delete by the organizer while the event is `deleting` |
 | `teams` | The event's organizer and participants, the team's manager (`managerId`) and its members (`memberIds`), so a manager or a member who is no participant still queries the teams by those fields. A candidate reads `publicTeams` instead (#474) | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. Created only with its public card, equal to it after the same commit, and deleted only once the card is gone after the same commit. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
 | `publicTeams` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a team that exists after the same commit, with only `name`, `description` and `icon`, each equal to the team's after the same commit. Delete by the organizer only, once the team is gone after the same commit, so with the team or after it |
-| `shifts` | Any signed-in user, since a volunteer chooses shifts before applying | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds. Nothing is written under an event that does not exist |
+| `shifts` | Any signed-in user, since a volunteer chooses shifts before applying. A candidate reads `publicShifts` instead (#474) | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time, and with its public slot, equal to it after the same commit. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, never adding one, in any order. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds, and only once its public slot is gone after the same commit. Nothing is written under an event that does not exist |
+| `publicShifts` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a shift that exists after the same commit, with only `startAt` and `endAt`, each equal to the shift's after the same commit. Delete by the organizer only, once the shift is gone after the same commit, so with the shift or after it |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change; its assignees may still change and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
 | `teams/{teamId}/liveLocations/{uid}` | `get`: the user themself, the members (`memberIds`) and the manager of that team, and the event's organizer; a member is refused a teammate's position once that teammate blocked them, which is `users/{uid}/blockedUsers/{reader}` existing. A block never hides the manager's own position, which their team's members read either way (#888, #889). The position of the team's manager (`uid` equal to its `managerId` as it is now) also by the event's managers: the users whose `managers/{uid}` lists at least one team, while they are in `participantIds`, as for the admin channel, and no block narrows that either. `list`: the manager and the organizer only, checked on the team as it is now, so a manager who is replaced stops reading at once, and on the path, so the whole collection can be queried; a member is refused, because a query cannot leave one position out. All only within the event's period (see below) | Create and update by the user themself (`uid` is the document id), only within the event's period, while they are in the team's `memberIds` or are its `managerId`, and their `users/{uid}.locationSharingEnabled` is `true`, and only with a valid `position` and `measuredAt`. Delete always allowed to the user themself, so they can clean up after turning sharing off, leaving the team, or the event ending or being deleted, and to the event's organizer, who is the one who takes a volunteer out of a team (see below). Not to the team's manager, who writes neither `memberIds` nor `managerId` |
@@ -817,8 +844,11 @@ first cover (#921). Production otherwise keeps the bucket's default rules.
   `assigneeIds` until unassigned, and the rules that let a volunteer list their own missions and
   check-ins do not check participation; #337 is to address it.
 - **Any signed-in user reads an event's shifts, `volunteerIds` included.** A candidate needs the
-  slots, not who chose them, but the shift is read whole; #474 is to address it, as it did for the
-  teams with their public cards.
+  slots, not who chose them, and the app now reads them from `publicShifts`, but the rules still
+  let anyone read the shift whole; #474 is to restrict them next, as it did for the teams.
+- **A shift opened before the public slots has none.** No slot is written for it afterwards, so a
+  candidate sees no shift to pick on such an event, and applying to it or changing to it reads it
+  as closed. Only the events whose shifts were opened since are used.
 - **The rules check the link between a request and its shifts from the shift's side only.** A
   rule cannot go through a request's `shiftIds`, so it cannot check that each of those shifts lists
   the volunteer, that its elements are distinct shift ids, nor that `availability` matches the

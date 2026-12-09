@@ -11,14 +11,15 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * The stretches of time [shifts] cover, sorted by start, the shifts that follow each other back to
+ * The stretches of time [slots] cover, sorted by start, the slots that follow each other back to
  * back joined into one: "Sat 10–12" and "Sat 12–14" give "Sat 10–14", also across midnight. It is
- * the availability of a volunteer who chose these shifts.
+ * the availability of a volunteer who chose the shifts of these slots, which candidates read from
+ * the shifts' public slots (#474).
  *
  * Joined by [merged], as the schedule proposal joins a volunteer's free time.
  */
-fun availabilityOf(shifts: Collection<Shift>): List<AvailabilitySlot> =
-    merged(shifts.map { TimeSlot(it.startAt, it.endAt) }).map { AvailabilitySlot(it.start, it.end) }
+fun availabilityOf(slots: Collection<ShiftSlot>): List<AvailabilitySlot> =
+    merged(slots.map { TimeSlot(it.startAt, it.endAt) }).map { AvailabilitySlot(it.start, it.end) }
 
 /**
  * This stretch as the shifts are summed up, in whole hours in [zone]: "Fri 18–20" within a day,

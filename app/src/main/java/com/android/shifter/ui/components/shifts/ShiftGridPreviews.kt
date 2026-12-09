@@ -60,7 +60,6 @@ private val SHIFTS: List<Shift> =
 private fun PreviewHost(
     mode: ShiftGridMode,
     shifts: List<Shift> = SHIFTS,
-    picked: Set<String> = emptySet(),
 ) {
   ShifterTheme {
     // The width of a screen's content on a phone: three days fit it, the fourth scrolls into view.
@@ -71,7 +70,6 @@ private fun PreviewHost(
           mode = mode,
           zone = ZONE,
           modifier = Modifier.width(358.dp),
-          pickedShiftIds = picked,
       )
     }
   }
@@ -87,11 +85,19 @@ private fun EditPreview() = PreviewHost(ShiftGridMode.EDIT)
 
 @Preview(name = "Pick: the slots a volunteer can work", heightDp = 560)
 @Composable
-private fun PickPreview() =
-    PreviewHost(
-        mode = ShiftGridMode.PICK,
-        picked = setOf(shift(0, 18).id, shift(1, 10).id, shift(1, 12).id),
-    )
+private fun PickPreview() {
+  ShifterTheme {
+    Box(modifier = Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
+      ShiftPickGrid(
+          days = EVENT,
+          slots = SHIFTS.map { it.slot },
+          zone = ZONE,
+          modifier = Modifier.width(358.dp),
+          pickedShiftIds = setOf(shift(0, 18).id, shift(1, 10).id, shift(1, 12).id),
+      )
+    }
+  }
+}
 
 @Preview(name = "View: an event with no slot open yet", heightDp = 160)
 @Composable
