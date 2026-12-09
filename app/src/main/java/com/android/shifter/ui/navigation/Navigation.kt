@@ -30,11 +30,11 @@ import kotlinx.serialization.Serializable
  * AcceptingTerms(mode): asks for the current terms, then enters mode, or ChoosingMode without one
  * ChoosingMode: asks a user without a profile Volunteer or Organizer, once
  * Volunteer
- *   ├── Events (VM-00), ProfileSettings (+ BlockedPeople, Tutorial), QrApply (+ Scan)
+ *   ├── Events (VM-00) (+ Tutorial), ProfileSettings (+ BlockedPeople, Tutorial), QrApply (+ Scan)
  *   └── VolunteerEvent(eventId, eventTitle): Overview (VM-01) (+ AddMission, EditMission),
  *       Map, Chat (+ Channel)
  * Organizer
- *   ├── Events (OR-00), ProfileSettings (+ BlockedPeople, Tutorial),
+ *   ├── Events (OR-00) (+ Tutorial), ProfileSettings (+ BlockedPeople, Tutorial),
  *   │     CreateEvent → TeamSetup(eventId)
  *   │     → EventCreated(eventId)
  *   └── OrganizerEvent(eventId, eventTitle): Overview (+ AddMission, ManageTeams, ManageShifts,
@@ -216,7 +216,10 @@ data object Volunteer : App {
     override val title = "Blocked people"
   }
 
-  /** The tutorial of the mode, opened from [ProfileSettings], which leaving it returns to. */
+  /**
+   * The tutorial of the mode, opened on top of [Events] the first time the mode is chosen on this
+   * phone, and from [ProfileSettings]: leaving it returns where it was opened.
+   */
   @Serializable
   data object Tutorial : Destination {
     override val title = "Tutorial"
@@ -348,7 +351,10 @@ data object Organizer : App {
     override val title = "Blocked people"
   }
 
-  /** The tutorial of the mode, opened from [ProfileSettings], which leaving it returns to. */
+  /**
+   * The tutorial of the mode, opened on top of [Events] the first time the mode is chosen on this
+   * phone, and from [ProfileSettings]: leaving it returns where it was opened.
+   */
   @Serializable
   data object Tutorial : Destination {
     override val title = "Tutorial"
@@ -534,6 +540,13 @@ fun appOfMode(mode: UserMode): App =
     when (mode) {
       UserMode.VOLUNTEER -> Volunteer
       UserMode.ORGANIZER -> Organizer
+    }
+
+/** The tutorial of [mode], in the app of that mode. */
+fun tutorialOf(mode: UserMode): Destination =
+    when (mode) {
+      UserMode.VOLUNTEER -> Volunteer.Tutorial
+      UserMode.ORGANIZER -> Organizer.Tutorial
     }
 
 /**

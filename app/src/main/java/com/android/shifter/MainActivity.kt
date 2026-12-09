@@ -24,6 +24,7 @@ import com.swent.shifter.model.notification.notificationTarget
 import com.swent.shifter.model.notification.notificationTargetToOpen
 import com.swent.shifter.model.notification.putNotificationTargetToOpen
 import com.swent.shifter.model.notification.scheduleNotificationWork
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.resources.C
 import com.swent.shifter.ui.navigation.ShifterNavHost
 import com.swent.shifter.ui.navigation.isInEventsApp
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
           ShifterNavHost(
               isSignedIn = isSignedIn,
               repositories = repositories,
+              tutorialProgress = remember { TutorialProgress.of(applicationContext) },
               navController = navController,
               notificationTarget = notificationTarget,
               onNotificationTargetOpened = { notificationTarget = null },

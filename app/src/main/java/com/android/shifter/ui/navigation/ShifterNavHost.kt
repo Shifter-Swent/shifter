@@ -48,6 +48,7 @@ import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.CameraQrScanner
 import com.swent.shifter.model.scan.QrScanner
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.AttendanceViewModel
 import com.swent.shifter.ui.attendance.EventOverviewScreen
@@ -145,6 +146,9 @@ import kotlinx.coroutines.flow.filter
  *   which then reads the mode saved on the profile.
  * @param repositories The repositories the screens' ViewModels are built from. It has no default,
  *   so a test cannot reach the production backend by forgetting to pass the emulator ones.
+ * @param tutorialProgress Which modes' tutorial has already opened by itself on this phone. It has
+ *   no default, so a test starts from a progress of its own rather than the one a kept emulator
+ *   carries from an earlier run.
  * @param credentialManager The Google account picker of sign-in, and what sign-out clears. A test
  *   passes one that answers with a fake account, as the system picker cannot be driven.
  * @param locationProvider The user's position, for the volunteer's automatic check-in and the map
@@ -163,6 +167,7 @@ import kotlinx.coroutines.flow.filter
 fun ShifterNavHost(
     isSignedIn: Boolean,
     repositories: RepositoryProvider,
+    tutorialProgress: TutorialProgress,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     credentialManager: CredentialManager =
@@ -210,6 +215,7 @@ fun ShifterNavHost(
     ShifterNavGraph(
         isSignedIn,
         repositories,
+        tutorialProgress,
         modifier,
         navController,
         nav,
@@ -229,6 +235,7 @@ fun ShifterNavHost(
 private fun ShifterNavGraph(
     isSignedIn: Boolean,
     repositories: RepositoryProvider,
+    tutorialProgress: TutorialProgress,
     modifier: Modifier,
     navController: NavHostController,
     nav: NavigationActions,
@@ -268,6 +275,17 @@ private fun ShifterNavGraph(
     else {
       nav.openTarget(target, channelNames)
       onTargetOpened()
+    }
+  }
+  // Enters the app of a mode the user has just chosen. The first time on this phone, its tutorial
+  // opens on top of My Events, which it leaves to; a notification waiting opens instead.
+  val enterChosenMode = { mode: UserMode ->
+    if (waitingTarget != null || tutorialProgress.isSeen(mode)) enterAppOrTarget(mode)
+    else {
+      // Saved as soon as it opens, so it opens once even if the app is closed on it.
+      tutorialProgress.markSeen(mode)
+      nav.enterApp(appOfMode(mode))
+      nav.navigateTo(tutorialOf(mode))
     }
   }
   // A notification tapped while in the app opens at once. On sign-in, while the mode is read or
@@ -355,7 +373,7 @@ private fun ShifterNavGraph(
         ChooseModeScreen(
             viewModel =
                 viewModel(factory = ChooseModeViewModel.factory(auth, repositories.userRepository)),
-            onModeChosen = { mode -> enterAppOrTarget(mode) },
+            onModeChosen = enterChosenMode,
             onDeleting = { nav.enterApp(FinishingDeletion) },
         )
       }
@@ -420,7 +438,7 @@ private fun ShifterNavGraph(
         SettingsRoute(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
-            onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onModeChanged = enterChosenMode,
             onOpenBlockedPeople = { nav.navigateTo(Volunteer.BlockedPeople) },
             onReplayTutorial = { nav.navigateTo(Volunteer.Tutorial) },
             viewModel =
@@ -668,7 +686,7 @@ private fun ShifterNavGraph(
         SettingsRoute(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
-            onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onModeChanged = enterChosenMode,
             onOpenBlockedPeople = { nav.navigateTo(Organizer.BlockedPeople) },
             onReplayTutorial = { nav.navigateTo(Organizer.Tutorial) },
             viewModel =
