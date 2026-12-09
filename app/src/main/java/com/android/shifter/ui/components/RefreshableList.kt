@@ -1,8 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -139,43 +138,44 @@ private fun BoxScope.PullBubble(state: PullToRefreshState, isRefreshing: Boolean
   val pulling by remember(state) { derivedStateOf { state.distanceFraction > 0f } }
   if (!pulling && !isRefreshing) return
   val colors = MaterialTheme.colorScheme
-  Box(
+  Surface(
       modifier =
-          Modifier.align(Alignment.TopCenter)
-              .size(BUBBLE_SIZE)
-              .graphicsLayer {
-                val pull = state.distanceFraction
-                val shown = pull.coerceAtMost(1f)
-                translationY = pull * PULL_DISTANCE.toPx() * CONTENT_FOLLOW - size.height
-                scaleX =
-                    BUBBLE_SCALE_IN +
-                        (1f - BUBBLE_SCALE_IN) * shown +
-                        BUBBLE_GROWTH * (pull - 1f).coerceIn(0f, 1f)
-                scaleY = scaleX
-                alpha = (shown / BUBBLE_FADE_IN).coerceAtMost(1f)
-                rotationZ = shown * BUBBLE_TURN
-              }
-              .shadow(6.dp, CircleShape)
-              .background(colors.surfaceContainer, CircleShape)
-              .border(0.5.dp, colors.outline, CircleShape),
-      contentAlignment = Alignment.Center,
+          Modifier.align(Alignment.TopCenter).size(BUBBLE_SIZE).graphicsLayer {
+            val pull = state.distanceFraction
+            val shown = pull.coerceAtMost(1f)
+            translationY = pull * PULL_DISTANCE.toPx() * CONTENT_FOLLOW - size.height
+            scaleX =
+                BUBBLE_SCALE_IN +
+                    (1f - BUBBLE_SCALE_IN) * shown +
+                    BUBBLE_GROWTH * (pull - 1f).coerceIn(0f, 1f)
+            scaleY = scaleX
+            alpha = (shown / BUBBLE_FADE_IN).coerceAtMost(1f)
+            rotationZ = shown * BUBBLE_TURN
+          },
+      shape = CircleShape,
+      color = colors.surfaceContainer,
+      border = BorderStroke(0.5.dp, colors.outline),
+      shadowElevation = 6.dp,
   ) {
-    if (isRefreshing) {
-      CircularProgressIndicator(
-          modifier = Modifier.size(RING_SIZE),
-          color = colors.primary,
-          strokeWidth = RING_STROKE,
-      )
-    } else {
-      CircularProgressIndicator(
-          progress = { state.distanceFraction },
-          modifier = Modifier.size(RING_SIZE),
-          color = colors.primary,
-          strokeWidth = RING_STROKE,
-          trackColor = colors.outlineVariant,
-          // Material's default gap is meant for a larger ring; the round caps already space it.
-          gapSize = 0.dp,
-      )
+    // Surface hands its own size down to its content, which the ring is not meant to fill.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      if (isRefreshing) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(RING_SIZE),
+            color = colors.primary,
+            strokeWidth = RING_STROKE,
+        )
+      } else {
+        CircularProgressIndicator(
+            progress = { state.distanceFraction },
+            modifier = Modifier.size(RING_SIZE),
+            color = colors.primary,
+            strokeWidth = RING_STROKE,
+            trackColor = colors.outlineVariant,
+            // Material's default gap is meant for a larger ring; the round caps already space it.
+            gapSize = 0.dp,
+        )
+      }
     }
   }
 }
