@@ -111,6 +111,9 @@ fun SettingsRoute(
   var asking by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val deletionFailed = stringResource(R.string.delete_account_failed)
+  // Whether a deletion has run since the dialog opened, so that a return to Idle is read as
+  // a picker closed by hand and not as a failure just answered.
+  var wasRunning by remember { mutableStateOf(false) }
   val retry = stringResource(R.string.delete_account_retry)
 
   LaunchedEffect(uiState.modeChanged) {
@@ -141,12 +144,18 @@ fun SettingsRoute(
       // The account is gone and the session with it, so sign-in is all that is left.
       is AccountDeletionState.Finished -> onSignedOut()
       // The picker was closed by hand: nothing was asked of the server, and nothing is said.
-      is AccountDeletionState.Idle -> asking = false
+      is AccountDeletionState.Idle -> if (wasRunning) asking = false
+      is AccountDeletionState.Running -> wasRunning = true
       // An attempt that destroyed nothing, which the user is told of and may make again.
       is AccountDeletionState.Failed -> {
         asking = false
-        asking =
+        // Said once and then forgotten, whether or not Retry asks again, so neither a
+        // return to Settings nor a recreation reports an attempt already answered.
+        val retried =
             snackbarHostState.showSnackbar(deletionFailed, retry) == SnackbarResult.ActionPerformed
+        wasRunning = false
+        deletion.failureShown()
+        asking = retried
       }
       // Started, or impossible to prove it did not: the app is closed to the account from here on.
       is AccountDeletionState.MustFinish,

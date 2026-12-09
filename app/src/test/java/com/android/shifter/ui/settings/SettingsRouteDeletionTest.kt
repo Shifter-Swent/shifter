@@ -1,6 +1,10 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +33,8 @@ class SettingsRouteDeletionTest {
   private val settings = mockk<SettingsViewModel>(relaxed = true)
   private val deletion = mockk<AccountDeletionViewModel>(relaxed = true)
   private val state = MutableStateFlow<AccountDeletionState>(AccountDeletionState.Idle)
+  /** False while Settings is away, as when another destination is opened over it. */
+  private var visible by mutableStateOf(true)
   private var signedOut = 0
   private var startedDeletion = 0
 
@@ -168,6 +174,33 @@ class SettingsRouteDeletionTest {
   }
 
   @Test
+  fun deletion_thatWroteNothing_isSaidOnceAndThenForgotten() {
+    every { deletion.failureShown() } answers { state.value = AccountDeletionState.Idle }
+    setRoute()
+    deleteAccount().performClick()
+    composeTestRule.onNodeWithTag(DeleteAccountDialogTestTags.CONFIRM).performClick()
+
+    state.value = AccountDeletionState.Failed
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText(RETRY).assertExists()
+
+    // Retry brings the confirmation back rather than closing it.
+    composeTestRule.onNodeWithText(RETRY).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(DeleteAccountDialogTestTags.DIALOG).assertExists()
+
+    // The confirmation survives a recreation, which says nothing of the answered failure.
+    recreate()
+    composeTestRule.onNodeWithTag(DeleteAccountDialogTestTags.DIALOG).assertExists()
+    composeTestRule.onNodeWithText(FAILED, substring = true).assertDoesNotExist()
+
+    // Closing it leaves nothing to say either.
+    composeTestRule.onNodeWithTag(DeleteAccountDialogTestTags.CANCEL).performClick()
+    recreate()
+    composeTestRule.onNodeWithText(FAILED, substring = true).assertDoesNotExist()
+  }
+
+  @Test
   fun deletion_thatFinished_leavesForTheSignIn() {
     setRoute()
     deleteAccount().performClick()
@@ -185,20 +218,34 @@ class SettingsRouteDeletionTest {
 
   private companion object {
     const val FAILED = "Couldn’t delete your account"
+    const val RETRY = "Retry"
   }
 
   private fun setRoute() {
     composeTestRule.setContent {
-      SettingsRoute(
-          onBack = {},
-          onSignedOut = { signedOut++ },
-          onModeChanged = {},
-          onOpenBlockedPeople = {},
-          viewModel = settings,
-          deletion = deletion,
-          onDeletionStarted = { startedDeletion++ },
-          credentialManager = mockk<CredentialManager>(relaxed = true),
-      )
+      val holder = rememberSaveableStateHolder()
+      if (visible) {
+        holder.SaveableStateProvider("settings") {
+          SettingsRoute(
+              onBack = {},
+              onSignedOut = { signedOut++ },
+              onModeChanged = {},
+              onOpenBlockedPeople = {},
+              viewModel = settings,
+              deletion = deletion,
+              onDeletionStarted = { startedDeletion++ },
+              credentialManager = mockk<CredentialManager>(relaxed = true),
+          )
+        }
+      }
     }
+  }
+
+  /** Leaves Settings and comes back, as a rotation or another destination over it does. */
+  private fun recreate() {
+    visible = false
+    composeTestRule.waitForIdle()
+    visible = true
+    composeTestRule.waitForIdle()
   }
 }

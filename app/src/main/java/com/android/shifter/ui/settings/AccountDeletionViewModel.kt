@@ -196,6 +196,11 @@ class AccountDeletionViewModel(
     }
   }
 
+  /** Forgets a failure once the user has been told of it, so it is reported only once. */
+  fun failureShown() {
+    _state.compareAndSet(AccountDeletionState.Failed, AccountDeletionState.Idle)
+  }
+
   /** Closes the session without deleting anything more. */
   fun signOut() {
     auth.signOut().onFailure { Log.w(TAG, "Could not sign out of the deleted account", it) }
