@@ -755,7 +755,7 @@ Defined in `storage.rules` and loaded by the Storage emulator through `firebase.
 
 | Path | Read | Write |
 |---|---|---|
-| `eventCovers/{userId}/{fileName}` | `get`: any signed-in user. `list`: the user `userId` only, so nobody collects the ids of other people's events | Create, update and delete by the user `userId` only. A create or update needs a `fileName` ending in `.jpg`, an `image/*` content type and a size under 5 MB |
+| `eventCovers/{userId}/{fileName}` | `get`: any signed-in user. `list`: the user `userId` only, so nobody collects the ids of other people's events | Create, update and delete by the user `userId` only. A create or update needs a `fileName` ending in `.jpg`, the `image/jpeg` content type and a size under 5 MB: any other type, such as an SVG that can carry a script, is refused |
 
 Anything else in the bucket is denied.
 

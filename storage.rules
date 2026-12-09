@@ -19,11 +19,12 @@ service firebase.storage {
       // events, as the events' own rules refuse.
       allow list: if request.auth != null && request.auth.uid == userId;
 
-      // Only the owner, a `.jpg` file with an `image/*` content type, under 5 MB.
+      // Only the owner, a `.jpg` file with the `image/jpeg` content type, under 5 MB: any other
+      // image type, such as an SVG that can carry a script, is refused.
       allow create, update: if request.auth != null
           && request.auth.uid == userId
           && fileName.matches('.+[.]jpg')
-          && request.resource.contentType.matches('image/.*')
+          && request.resource.contentType == 'image/jpeg'
           && request.resource.size < 5 * 1024 * 1024;
 
       allow delete: if request.auth != null && request.auth.uid == userId;

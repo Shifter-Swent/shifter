@@ -68,6 +68,14 @@ class EventCoverRulesTest {
   }
 
   @Test
+  fun write_ofAnImageThatIsNotAJpeg_isDenied() = emulatorTest {
+    val ownerId = users.signUp()
+    val svg = StorageMetadata.Builder().setContentType("image/svg+xml").build()
+
+    assertDenied { cover(ownerId, "${newEventId()}.jpg").putBytes(image(seed = 3), svg) }
+  }
+
+  @Test
   fun write_ofAnImageOf5MegabytesOrMore_isDenied() = emulatorTest {
     val ownerId = users.signUp()
 
