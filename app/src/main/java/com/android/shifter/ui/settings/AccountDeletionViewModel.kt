@@ -246,6 +246,9 @@ class AccountDeletionViewModel(
         return kept(before, AccountDeletionState.MustFinish(needsCredential = true))
       }
     }
+    // The session may have ended while another deletion of the same account finished, once
+    // the guard was released: nothing of an account already gone is marked again.
+    if (auth.currentUser()?.uid != uid) return AccountDeletionState.Finished
     try {
       if (!localData.startDeletion(uid)) {
         Log.w(TAG, "The deletion was not marked on the phone, so none was started")
