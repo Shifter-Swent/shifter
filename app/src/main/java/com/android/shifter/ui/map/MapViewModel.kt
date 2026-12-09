@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -173,8 +174,9 @@ data class RoleFilter(val role: PersonRole, val count: Int, val shown: Boolean)
  * organizer's map, it shows every mission of the event.
  *
  * With [liveLocations] and [audience], it also follows the people of the user's [MapAudience] who
- * share their position, in [people]. Without them, as on the organizer's map for now, it shows
- * nobody.
+ * share their position, in [people]: a manager reads their teams' channels, a volunteer each
+ * teammate and their manager one position at a time. Without them, as on the organizer's map for
+ * now, it shows nobody.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  * @param clock gives, each minute, the phase of each mission and how old a position is; replaceable
@@ -568,28 +570,8 @@ class MapViewModel(
     if (followed.channels.isEmpty()) return flowOf(emptyList())
     return combine(
         followed.channels.map { (teamId, readHere) ->
-          repository
-              .observeTeamLocations(eventId, teamId)
-              .map { locations ->
-                locations.mapNotNull { location ->
-                  followed.people[location.userId]
-                      ?.takeIf { location.userId in readHere }
-                      ?.let { role -> location to role }
-                }
-              }
-              // A channel that cannot be read, before the event or once the user no longer manages
-              // its team, just has nobody to show: the other channels keep working. It is tried
-              // again after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock,
-              // since reading only opens with the event; a channel no longer in the audience stops
-              // being tried at its next read, and every channel once the event is over.
-              .retryWhen { cause, _ ->
-                val refused = cause is LiveLocationRepositoryException.PermissionDenied
-                if (refused) {
-                  emit(emptyList())
-                  delay(REFUSED_TEAM_RETRY_MILLIS)
-                }
-                refused
-              }
+          if (followed.readOneByOne) readOneByOne(repository, teamId, readHere, followed)
+          else readChannel(repository, teamId, readHere, followed)
         }
     ) { lists ->
       lists
@@ -597,6 +579,63 @@ class MapViewModel(
           .groupBy { (location, _) -> location.userId }
           .map { (_, located) -> located.maxBy { (location, _) -> location.measuredAt } }
     }
+  }
+
+  /** The positions of [followed] read in the whole channel of [teamId], as a manager does. */
+  private fun readChannel(
+      repository: LiveLocationRepository,
+      teamId: String,
+      readHere: Set<String>,
+      followed: MapAudience,
+  ): Flow<List<Pair<LiveLocation, PersonRole>>> =
+      repository
+          .observeTeamLocations(eventId, teamId)
+          .map { locations ->
+            locations.mapNotNull { location ->
+              followed.people[location.userId]
+                  ?.takeIf { location.userId in readHere }
+                  ?.let { role -> location to role }
+            }
+          }
+          // A channel that cannot be read, before the event or once the user no longer manages
+          // its team, just has nobody to show: the other channels keep working. It is tried
+          // again after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock,
+          // since reading only opens with the event; a channel no longer in the audience stops
+          // being tried at its next read, and every channel once the event is over.
+          .retryWhen { cause, _ ->
+            val refused = cause is LiveLocationRepositoryException.PermissionDenied
+            if (refused) {
+              emit(emptyList())
+              delay(REFUSED_TEAM_RETRY_MILLIS)
+            }
+            refused
+          }
+
+  /**
+   * The positions of the people [readHere] in [teamId], each observed on its own, as a team's
+   * members must. A refusal, such as a teammate who blocked the user, is that person's position
+   * being unknown: the one shown is dropped and the person is not read again until the audience
+   * changes, so a block is not asked about in a loop. The others keep being followed.
+   */
+  private fun readOneByOne(
+      repository: LiveLocationRepository,
+      teamId: String,
+      readHere: Set<String>,
+      followed: MapAudience,
+  ): Flow<List<Pair<LiveLocation, PersonRole>>> {
+    val reads = readHere.mapNotNull { personId ->
+      val role = followed.people[personId] ?: return@mapNotNull null
+      repository
+          .observeLocation(eventId, teamId, personId)
+          .map { location -> location?.let { listOf(it to role) }.orEmpty() }
+          .catch { cause ->
+            if (cause !is LiveLocationRepositoryException.PermissionDenied) throw cause
+            emit(emptyList())
+          }
+    }
+    // combine() of nothing never emits, which would hold back every other channel.
+    if (reads.isEmpty()) return flowOf(emptyList())
+    return combine(reads) { lists -> lists.flatMap { it } }
   }
 
   /** How old this position is at [now]. */

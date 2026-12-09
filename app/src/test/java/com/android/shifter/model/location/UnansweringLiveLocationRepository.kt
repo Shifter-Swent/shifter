@@ -34,4 +34,10 @@ internal class UnansweringLiveLocationRepository : LiveLocationRepository {
 
   override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
       emptyFlow()
+
+  override fun observeLocation(
+      eventId: String,
+      teamId: String,
+      userId: String,
+  ): Flow<LiveLocation?> = emptyFlow()
 }

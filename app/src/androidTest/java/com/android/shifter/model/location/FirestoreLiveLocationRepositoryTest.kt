@@ -288,6 +288,68 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
+  fun observeLocation_byATeammate_emitsThePositionThenNullOnceRemoved() = emulatorTest {
+    signIn(volunteer)
+    share(volunteer, GENEVA)
+
+    signIn(otherVolunteer)
+    coroutineScope {
+      val emissions = repository.observeLocation(eventId, TEAM_ID, volunteer.uid).produceIn(this)
+      try {
+        assertEquals(
+            LiveLocation(volunteer.uid, GENEVA, MEASURED_AT),
+            step("position") { emissions.receive() },
+        )
+
+        removeAsAdmin(volunteer)
+
+        assertEquals(null, step("removal") { emissions.receive() })
+      } finally {
+        emissions.cancel()
+      }
+    }
+  }
+
+  @Test
+  fun observeLocation_ofATeammateWhoSharesNothing_emitsNull() = emulatorTest {
+    signIn(otherVolunteer)
+
+    assertEquals(null, repository.observeLocation(eventId, TEAM_ID, volunteer.uid).first())
+  }
+
+  @Test
+  fun observeLocation_byAnOutsider_failsWithPermissionDenied() = emulatorTest {
+    signIn(volunteer)
+    share(volunteer, GENEVA)
+    signIn(account())
+
+    assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
+      repository.observeLocation(eventId, TEAM_ID, volunteer.uid).first()
+    }
+  }
+
+  @Test
+  fun observeLocation_byATeammateTheVolunteerBlocked_failsWithPermissionDenied() = emulatorTest {
+    signIn(volunteer)
+    share(volunteer, GENEVA)
+    // The teammate reads the position first, so it is in the local cache when the block comes.
+    signIn(otherVolunteer)
+    assertEquals(
+        LiveLocation(volunteer.uid, GENEVA, MEASURED_AT),
+        repository.observeLocation(eventId, TEAM_ID, volunteer.uid).first(),
+    )
+    val blockPath = "users/${volunteer.uid}/blockedUsers/${otherVolunteer.uid}"
+    paths += blockPath
+    FirestoreEmulatorAdmin.createDocument(blockPath, mapOf("blockedAt" to Timestamp.now()))
+
+    // Reopened, the observation must be refused without first showing the cached position, which
+    // the repository never serves.
+    assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
+      repository.observeLocation(eventId, TEAM_ID, volunteer.uid).first()
+    }
+  }
+
+  @Test
   fun observeTeamLocations_withAMalformedPosition_failsWithUnknown() = emulatorTest {
     val path = locationPath(volunteer)
     paths += path

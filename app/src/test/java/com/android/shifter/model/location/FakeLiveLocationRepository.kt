@@ -4,6 +4,7 @@ package com.swent.shifter.model.location
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -29,6 +30,18 @@ class FakeLiveLocationRepository(
 ) : LiveLocationRepository {
 
   private val state = MutableStateFlow<Map<TeamKey, List<LiveLocation>>>(emptyMap())
+
+  /**
+   * The ids of the people whose position [observeLocation] refuses, as a teammate who blocked the
+   * collector does.
+   */
+  private val refused = MutableStateFlow<Set<String>>(emptySet())
+
+  /** From now on, refuses [userId]'s position to [observeLocation], also to a flow already open. */
+  fun refuseReading(userId: String) = refused.update { it + userId }
+
+  /** Allows [userId]'s position again, to the observations opened from now on. */
+  fun allowReading(userId: String) = refused.update { it - userId }
 
   /**
    * Refuses a measure older than the one already shared, like the rules do, with the
@@ -70,6 +83,21 @@ class FakeLiveLocationRepository(
         // listener that only sees its own query.
         emitAll(state.map { it[TeamKey(eventId, teamId)].orEmpty() }.distinctUntilChanged())
       }
+
+  override fun observeLocation(
+      eventId: String,
+      teamId: String,
+      userId: String,
+  ): Flow<LiveLocation?> = flow {
+    failure?.let { throw it }
+    emitAll(
+        combine(state, refused) { locations, denied ->
+              if (userId in denied) throw LiveLocationRepositoryException.PermissionDenied()
+              locations[TeamKey(eventId, teamId)].orEmpty().firstOrNull { it.userId == userId }
+            }
+            .distinctUntilChanged()
+    )
+  }
 
   /** The team a position was shared in, which [LiveLocation] does not carry itself. */
   private data class TeamKey(val eventId: String, val teamId: String)

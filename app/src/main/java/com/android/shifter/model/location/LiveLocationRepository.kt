@@ -94,7 +94,7 @@ interface LiveLocationRepository {
    *
    * **Only the team's manager and the event's organizer may collect it**, since it queries the
    * whole collection and no query can leave one position out. The team's members read one position
-   * at a time instead, which this interface does not offer yet (#882).
+   * at a time instead, with [observeLocation].
    *
    * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector is
    * neither the manager of the team nor the event's organizer, or when the event is not running.
@@ -107,4 +107,24 @@ interface LiveLocationRepository {
    * team's positions.
    */
   fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>>
+
+  /**
+   * Emits the position [userId] shares in the team [teamId] of [eventId], then again each time it
+   * changes, so a volunteer's map follows one teammate, or the team's manager, without querying the
+   * collection, which the rules keep to the manager and the organizer. Emits null while the person
+   * shares nothing there, and again when they stop.
+   *
+   * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector may
+   * not read that position: the person blocked them, they are not in the team (or not its manager),
+   * or the event is not running. **A consumer must read the refusal as an unknown position**, drop
+   * the one it showed, and not retry in a loop: the refusal ends this observation, and nothing says
+   * it will not come again.
+   *
+   * A snapshot served from the local cache is never emitted, only one the backend confirmed. The
+   * rules are not evaluated against the cache, so a position that was readable once and was refused
+   * since, because the person blocked the collector, would otherwise be shown again when an
+   * observation is reopened, before the backend refuses it. The price is that offline, a new
+   * observation emits nothing until the connection is back.
+   */
+  fun observeLocation(eventId: String, teamId: String, userId: String): Flow<LiveLocation?>
 }
