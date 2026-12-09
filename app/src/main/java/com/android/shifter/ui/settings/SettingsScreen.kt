@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,6 +74,7 @@ object SettingsScreenTestTags {
   const val PRIVACY_POLICY = "SettingsPrivacyPolicy"
   const val TERMS_OF_USE = "SettingsTermsOfUse"
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
+  const val DELETE_ACCOUNT = "SettingsDeleteAccount"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -123,6 +128,7 @@ fun SettingsRoute(
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onOpenBlockedPeople = onOpenBlockedPeople,
+      onDeleteAccount = {},
   )
 }
 
@@ -144,6 +150,9 @@ fun SettingsScreen(
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
     onOpenBlockedPeople: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
+    /** True while a deletion runs: every action that would leave or change the account waits. */
+    deleting: Boolean = false,
 ) {
   Scaffold(
       modifier = modifier.fillMaxSize().testTag(SettingsScreenTestTags.SCREEN),
@@ -159,11 +168,16 @@ fun SettingsScreen(
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
       AboutSection()
-      ChangeModeButton(mode = state.mode, enabled = !state.changingMode, onClick = onChangeMode)
+      ChangeModeButton(
+          mode = state.mode,
+          enabled = !state.changingMode && !deleting,
+          onClick = onChangeMode,
+      )
       // Signing out while a change of location sharing is saved would make its remaining reads
       // fail before anything is written, with the error shown on a screen already left. Waiting is
       // bounded: once written, the change is either confirmed or queued by Firestore.
-      SignOutButton(enabled = !state.savingLocationSharing, onClick = onSignOut)
+      SignOutButton(enabled = !state.savingLocationSharing && !deleting, onClick = onSignOut)
+      DeleteAccountButton(enabled = !deleting, onClick = onDeleteAccount)
     }
   }
 }
@@ -544,6 +558,33 @@ private fun SignOutButton(enabled: Boolean, onClick: () -> Unit) {
         text = stringResource(R.string.settings_sign_out),
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
+    )
+  }
+}
+
+/** Figma "Settings · Delete my account": the row that opens the confirmation, and what it does. */
+@Composable
+private fun DeleteAccountButton(enabled: Boolean, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.testTag(SettingsScreenTestTags.DELETE_ACCOUNT),
+        colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+    ) {
+      Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(8.dp))
+      Text(
+          text = stringResource(R.string.settings_delete_account),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+    }
+    Text(
+        text = stringResource(R.string.settings_delete_account_explanation),
+        color = colors.onSurfaceVariant,
+        fontSize = 11.sp,
     )
   }
 }
