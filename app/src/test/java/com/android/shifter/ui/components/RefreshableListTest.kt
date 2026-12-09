@@ -194,6 +194,21 @@ class RefreshableListTest {
   }
 
   @Test
+  fun release_onAnEmptyListThatHasLoaded_easesTheListBack() {
+    show(hasContent = false)
+
+    hold(PAST)
+    composeTestRule.mainClock.autoAdvance = false
+    release()
+    composeTestRule.mainClock.advanceTimeByFrame()
+
+    // The reload has nothing to keep, but the user asked for it: the pull they made comes back
+    // rather than being dropped under them.
+    composeTestRule.runOnIdle { assertEquals(1, refreshes) }
+    assertTrue("the list eases back", listTop() > 0.dp)
+  }
+
+  @Test
   fun release_belowThePointOfReloading_doesNotRefresh() {
     show()
 
