@@ -67,7 +67,6 @@ class ChatChannelsContentTest {
     )
   }
 
-  /** The test tags of the rows of the list, in their order. */
   /** The label of the unread badge tagged [tag], which TalkBack skips. */
   private fun badge(tag: String) = inner(tag).onChild()
 
@@ -75,6 +74,7 @@ class ChatChannelsContentTest {
   private fun stateIs(state: String) =
       SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
 
+  /** The test tags of the rows of the list, in their order. */
   private fun rows(): List<String?> =
       tag(ChatChannelsTestTags.LIST).fetchSemanticsNode().children.map {
         it.config.getOrNull(SemanticsProperties.TestTag)

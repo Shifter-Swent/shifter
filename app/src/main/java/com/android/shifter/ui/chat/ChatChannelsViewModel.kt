@@ -22,7 +22,9 @@ import kotlinx.coroutines.launch
  * What a channel's row shows of its messages. With no [lastMessage], the row shows only the
  * channel's name, without its time or its [unread] count: fill them together.
  *
- * @property lastMessage the text of the channel's latest message.
+ * @property lastMessage the text of the channel's latest message, or the text of
+ *   [R.string.chat_message_removed][com.swent.shifter.R.string.chat_message_removed] when it was
+ *   removed, whose own text is then empty.
  * @property lastSender the name of who sent it, shown before it.
  * @property lastSentAt when it was sent.
  * @property unread how many messages of the channel the user has not read yet, shown only with a
