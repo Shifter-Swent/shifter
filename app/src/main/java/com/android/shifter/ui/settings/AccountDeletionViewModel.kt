@@ -218,8 +218,10 @@ class AccountDeletionViewModel(
       }
 
   private suspend fun deleteTheAuthAccount(uid: String): AccountDeletionState {
-    // Before the account goes: a phone that cannot be cleared then leaves an account that can
-    // still be signed in, where once it were gone nothing would ever clear the phone of it.
+    // Before the account goes: once it is deleted, the sign-in sweep is all that could still clear
+    // the phone, and it clears a uid only while this device holds its tombstone in the Firestore
+    // cache, which may be evicted or never written here. A phone that can never be cleared never
+    // finishes its deletion, which is the cost of an order that always ends with the phone clean.
     orNull("The phone could not be cleared of the deleted account") { localData.clear(uid) }
         ?: return AccountDeletionState.MustFinish(needsCredential = false)
     val deleted =
