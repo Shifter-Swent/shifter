@@ -197,13 +197,13 @@ private data class PeopleRead(
  * place on it and are left out.
  *
  * With [audience], the map only shows the missions of its [MapAudience.missionTeamIds], the General
- * missions and the ones the user is assigned to, even in another team. Without it, as on the
- * organizer's map, it shows every mission of the event.
+ * missions and the ones the user is assigned to, even in another team. Without it, or when those
+ * teams are null, as on the organizer's map, it shows every mission of the event.
  *
  * With [liveLocations] and [audience], it also follows the people of the user's [MapAudience] who
  * share their position, in [people]: a manager reads their teams' channels, a volunteer each
- * teammate and their manager one position at a time. Without them, as on the organizer's map for
- * now, it shows nobody.
+ * teammate and their manager one position at a time, the organizer every team's channel, with its
+ * volunteers and its manager. Without them, it shows nobody.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  * @param clock gives, each minute, the phase of each mission and how old a position is; replaceable
@@ -421,7 +421,7 @@ class MapViewModel(
   private suspend fun audienceOf(userId: String?): MapAudience {
     val source = audience ?: return MapAudience()
     if (userId == null) return MapAudience(missionTeamIds = emptySet())
-    return source.of(eventId, userId)
+    return source.missionAudience(eventId, userId)
   }
 
   /**

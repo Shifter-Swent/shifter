@@ -471,6 +471,12 @@ class MapViewModelTest {
           userRepository = userRepository,
       )
 
+  /** The map of the event's organizer, signed in from now on. */
+  private fun organizerMap(): MapViewModel {
+    userId = EVENT.organizerId
+    return volunteerMap(audience = MapAudiences.organizer(teams))
+  }
+
   /** Opens the map as the screen does: the dots and the chips over it are collected. */
   private fun TestScope.openWithChips(viewModel: MapViewModel): MapViewModel {
     val collecting = UnconfinedTestDispatcher(testScheduler)
@@ -2089,6 +2095,118 @@ class MapViewModelTest {
 
     // Coming back must not say so before the new read.
     assertFalse(viewModel.peopleUnreadable.value)
+  }
+
+  /** The id and the role of each person of this map, by id. */
+  private fun MapViewModel.roles() = people.value.map { it.userId to it.role }
+
+  @Test
+  fun missions_ofTheOrganizer_showEveryMission() = runTest {
+    missionsOfEachTeam()
+
+    assertEquals(
+        listOf("Bar", "Stage", "Parking", "General", "Parking for Alice"),
+        organizerMap().markerTitles(),
+    )
+  }
+
+  @Test
+  fun missions_ofTheOrganizer_whenTheTeamsAreUnavailable_stillShowEveryMission() = runTest {
+    missionsOfEachTeam()
+    teams.failure = TeamRepositoryException.Unavailable()
+
+    val viewModel = organizerMap()
+
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(
+        listOf("Bar", "Stage", "Parking", "General", "Parking for Alice"),
+        viewModel.markerTitles(),
+    )
+  }
+
+  @Test
+  fun people_ofTheOrganizer_showEveryTeamsVolunteersAndManagers() = runTest {
+    share("alice", "bar", TENT.position)
+    share("carol", "stage", STAND.position)
+    share("dave", "parking", STAND.position)
+    share(USER, "bar", TENT.position)
+    share("someone-else", "parking", STAND.position)
+
+    assertEquals(
+        listOf(
+            "alice" to PersonRole.VOLUNTEER,
+            "carol" to PersonRole.VOLUNTEER,
+            "dave" to PersonRole.VOLUNTEER,
+            "someone-else" to PersonRole.MANAGER,
+            USER to PersonRole.MANAGER,
+        ),
+        open(organizerMap()).roles(),
+    )
+  }
+
+  @Test
+  fun people_ofTheOrganizer_managerOfOneTeamAndVolunteerOfAnother_keepsTheManagerRole() = runTest {
+    teams.addMember(EVENT.id, "parking", USER)
+    share(USER, "parking", STAND.position)
+
+    assertEquals(listOf(USER to PersonRole.MANAGER), open(organizerMap()).roles())
+  }
+
+  @Test
+  fun people_ofTheOrganizer_leaveOutThemselfAndThoseWhoShareNothing() = runTest {
+    teams.addMember(EVENT.id, "bar", EVENT.organizerId)
+    share(EVENT.organizerId, "bar", TENT.position)
+    share("alice", "bar", TENT.position)
+
+    // Bob, in the bar too, shares nothing.
+    assertEquals(listOf("alice" to PersonRole.VOLUNTEER), open(organizerMap()).roles())
+  }
+
+  @Test
+  fun people_ofTheOrganizer_leaveOutAnotherEventsStaff() = runTest {
+    val otherEvent = "event-2"
+    val otherTeam =
+        teams.createTeam(team("other", manager = "zoe", "yann").copy(eventId = otherEvent))
+    liveLocations.currentUserId = "yann"
+    liveLocations.shareLocation(otherEvent, otherTeam.id, TENT.position, clock.now())
+    share("alice", "bar", TENT.position)
+
+    assertEquals(listOf("alice" to PersonRole.VOLUNTEER), open(organizerMap()).roles())
+  }
+
+  @Test
+  fun people_ofTheOrganizer_showATeamAddedAfterTheNextRefresh() = runTest {
+    val viewModel = open(organizerMap())
+    assertTrue(viewModel.people.value.isEmpty())
+
+    val added = teams.createTeam(team("first-aid", manager = "frank", "gina"))
+    share("frank", added.id, TENT.position)
+    share("gina", added.id, STAND.position)
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertEquals(
+        listOf("frank" to PersonRole.MANAGER, "gina" to PersonRole.VOLUNTEER),
+        viewModel.roles(),
+    )
+  }
+
+  @Test
+  fun people_ofTheOrganizer_followAReplacedManagerAfterTheNextRefresh() = runTest {
+    share("someone-else", "parking", STAND.position)
+    share("hugo", "parking", TENT.position)
+    val viewModel = open(organizerMap())
+    assertEquals(listOf("someone-else" to PersonRole.MANAGER), viewModel.roles())
+
+    teams.setManager(EVENT.id, "parking", "hugo")
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    // The manager replaced goes back among the team's volunteers.
+    assertEquals(
+        listOf("hugo" to PersonRole.MANAGER, "someone-else" to PersonRole.VOLUNTEER),
+        viewModel.roles(),
+    )
   }
 
   /**

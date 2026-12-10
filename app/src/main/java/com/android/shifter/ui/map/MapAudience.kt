@@ -42,9 +42,23 @@ data class MapAudience(
     val teamNames: Map<String, String> = emptyMap(),
 )
 
-/** Gives the map's [MapAudience] of the user [userId] in the event [eventId]. */
+/**
+ * Gives the map's [MapAudience] of the user [userId] in the event [eventId].
+ *
+ * Only Kotlin code implements it, so its default method needs no `DefaultImpls` class for Java
+ * callers: that class would never run.
+ */
+@JvmDefaultWithoutCompatibility
 fun interface MapAudienceSource {
   suspend fun of(eventId: String, userId: String): MapAudience
+
+  /**
+   * The audience the missions of [userId] in [eventId] are loaded with, for its
+   * [MapAudience.missionTeamIds] and [MapAudience.teamNames]: [of] by default. A source that shows
+   * every mission whatever the audience returns an empty one without reading it, so the missions
+   * never wait for, nor fail with, the read of the people.
+   */
+  suspend fun missionAudience(eventId: String, userId: String): MapAudience = of(eventId, userId)
 }
 
 /** The [MapAudienceSource] of each role. */
@@ -103,6 +117,21 @@ object MapAudiences {
           teamRepository.otherManagers(eventId, managed)
     }
   }
+
+  /**
+   * The organizer's: every mission of the event, and the staff of every team of the event, its
+   * volunteers and its manager, read in that team's channel, which the rules let the organizer read
+   * whole. A person who manages one team and is a volunteer in another keeps the role of a manager,
+   * and the organizer never follows themself. The missions are shown without reading the teams, so
+   * without their names.
+   */
+  fun organizer(teamRepository: TeamRepository): MapAudienceSource =
+      object : MapAudienceSource {
+        override suspend fun of(eventId: String, userId: String) =
+            staffOf(teamRepository.getTeamsByEvent(eventId), userId)
+
+        override suspend fun missionAudience(eventId: String, userId: String) = MapAudience()
+      }
 
   /**
    * The managers of the teams of the event other than [managed], for a user who manages them: each
@@ -168,24 +197,30 @@ object MapAudiences {
 
   /** The audience of [userId] as a member of [teams], each person read on their own. */
   private fun ofMember(teams: List<Team>, userId: String): MapAudience {
+    val staff = staffOf(teams, userId)
+    return staff.copy(
+        missionTeamIds = teams.map { it.id }.toSet(),
+        readOneByOne = staff.channels.keys.toSet(),
+        teamNames = teams.namesById(),
+    )
+  }
+
+  /**
+   * The people of [teams] but [userId], each team's members as volunteers and its manager as a
+   * manager, read in that team's channel; the missions are left to the caller. A person who is a
+   * manager in one team and a volunteer in another keeps the role of the manager.
+   */
+  private fun staffOf(teams: List<Team>, userId: String): MapAudience {
     val people = mutableMapOf<String, PersonRole>()
     val channels = mutableMapOf<String, Set<String>>()
     for (team in teams) {
       val manager = team.managerId?.takeIf { it != userId }
       val teammates = team.memberIds.filter { it != userId && it != manager }
-      // A person who is a manager in one team and a volunteer in another keeps the role of the
-      // manager.
       teammates.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
       manager?.let { people[it] = PersonRole.MANAGER }
       channels[team.id] = teammates.toSet() + listOfNotNull(manager)
     }
-    return MapAudience(
-        people,
-        channels,
-        missionTeamIds = teams.map { it.id }.toSet(),
-        readOneByOne = channels.keys.toSet(),
-        teamNames = teams.namesById(),
-    )
+    return MapAudience(people, channels)
   }
 
   /** The name of each of these teams, by id. */
