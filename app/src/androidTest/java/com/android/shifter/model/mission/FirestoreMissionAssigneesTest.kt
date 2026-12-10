@@ -157,8 +157,8 @@ class FirestoreMissionAssigneesTest {
           description = "Trier les produits collectés.",
           teamId = "team-logistics",
           volunteersNeeded = volunteersNeeded,
-          startAt = Instant.parse("2026-06-20T12:00:00Z"),
-          endAt = Instant.parse("2026-06-20T13:30:00Z"),
+          startAt = Instant.parse("2030-06-20T12:00:00Z"),
+          endAt = Instant.parse("2030-06-20T13:30:00Z"),
           assigneeIds = assigneeIds.toList(),
           createdAt = Instant.parse("2026-05-02T08:15:00Z"),
       )

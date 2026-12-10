@@ -123,7 +123,9 @@ interface MissionRepository {
    *
    * @throws IllegalArgumentException when [assigneeIds] lists someone twice; nothing is read then.
    * @throws MissionRepositoryException.PermissionDenied when nobody is signed in, or when the
-   *   backend refuses the write, e.g. from a manager adding someone outside their team.
+   *   backend refuses the write, e.g. from a manager adding someone outside their team, or anyone
+   *   adding someone to a mission completed by the server's clock (#753): only removing assignees
+   *   is allowed then.
    * @throws MissionRepositoryException.NotFound when the mission does not exist, or the event when
    *   someone is told.
    * @throws AssigneesAboveVolunteersException when [assigneeIds] holds more people than the stored
