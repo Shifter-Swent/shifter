@@ -24,7 +24,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,26 +100,24 @@ class FirestoreLiveLocationRepositoryTest {
 
   /** What tells the map, offline, that the positions it shows may be out of date (#490). */
   @Test
-  fun followTeamLocations_offline_saysTheyComeFromTheCache() = emulatorTest {
-    signIn(volunteer)
-    share(volunteer, GENEVA)
-    signIn(manager)
-    val online = repository.followTeamLocations(eventId, TEAM_ID).first { !it.fromCache }
-    assertEquals(listOf(volunteer.uid), online.value.map { it.userId })
+  fun followTeamLocations_offline_saysTheyComeFromTheCache() =
+      emulatorTest(OFFLINE_TIMEOUT_MILLIS) {
+        signIn(volunteer)
+        share(volunteer, GENEVA)
+        signIn(manager)
+        val online = repository.followTeamLocations(eventId, TEAM_ID).first { !it.fromCache }
+        assertEquals(listOf(volunteer.uid), online.value.map { it.userId })
 
-    db.disableNetwork().await()
-    try {
-      val offline =
-          withTimeout(OFFLINE_TIMEOUT_MILLIS) {
-            repository.followTeamLocations(eventId, TEAM_ID).first()
-          }
+        db.disableNetwork().await()
+        try {
+          val offline = repository.followTeamLocations(eventId, TEAM_ID).first()
 
-      assertTrue(offline.fromCache)
-      assertEquals(listOf(volunteer.uid), offline.value.map { it.userId })
-    } finally {
-      db.enableNetwork().await()
-    }
-  }
+          assertTrue(offline.fromCache)
+          assertEquals(listOf(volunteer.uid), offline.value.map { it.userId })
+        } finally {
+          db.enableNetwork().await()
+        }
+      }
 
   @Test
   fun shareLocation_twice_replacesThePositionWithoutDuplicating() = emulatorTest {
