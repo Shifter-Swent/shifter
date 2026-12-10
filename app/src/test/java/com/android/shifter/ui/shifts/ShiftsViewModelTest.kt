@@ -4,6 +4,7 @@ package com.swent.shifter.ui.shifts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepositoryException
@@ -252,6 +253,51 @@ class ShiftsViewModelTest {
 
     assertEquals(emptyList<Shift>(), shifts.shifts)
     assertEquals(emptyList<Shift>(), state.shifts)
+    assertFalse("a confirmed close says nothing more", state.closedOffline)
+  }
+
+  @Test
+  fun toggleSlot_closingOffline_freesTheSlotAndSaysItWaits() = runTest {
+    start(seeded = listOf(shift(sat, 10)))
+    edit()
+    shifts.offline = true
+
+    viewModel.toggleSlot(sat, 10)
+    advanceUntilIdle()
+
+    assertEquals(emptyList<Shift>(), state.shifts)
+    assertTrue("the slot can be tapped again", state.savingShiftIds.isEmpty())
+    assertTrue(state.closedOffline)
+    assertNull("a close kept on the phone is not a failure", state.error)
+  }
+
+  @Test
+  fun toggleSlot_openingOffline_keepsTheSlotClosedAndSaysOffline() = runTest {
+    start()
+    edit()
+    shifts.offline = true
+
+    viewModel.toggleSlot(sat, 10)
+    advanceUntilIdle()
+
+    // Unlike a close, an open needs the server: nothing is kept on the phone to sync later.
+    assertEquals(emptyList<Shift>(), state.shifts)
+    assertEquals(ShiftsError.OFFLINE, state.error)
+    assertFalse(state.closedOffline)
+    assertTrue(state.savingShiftIds.isEmpty())
+  }
+
+  @Test
+  fun messageShown_dropsTheOfflineClose() = runTest {
+    start(seeded = listOf(shift(sat, 10)))
+    edit()
+    shifts.offline = true
+    viewModel.toggleSlot(sat, 10)
+    advanceUntilIdle()
+
+    viewModel.messageShown()
+
+    assertFalse(state.closedOffline)
   }
 
   @Test
@@ -639,7 +685,7 @@ class ShiftsViewModelTest {
     var reads = 0
     var readFailure: Exception? = null
 
-    override suspend fun closeSlot(eventId: String, shiftId: String) {
+    override suspend fun closeSlot(eventId: String, shiftId: String): Saved<Unit> {
       yield() // the listener catches up with what it already has before the write is sent
       delegate.closeSlot(eventId, shiftId) // hides the shift, or refuses when volunteers chose it
       yield() // the listener delivers that delete before the server answers

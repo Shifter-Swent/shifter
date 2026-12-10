@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -238,7 +239,7 @@ class MyEventsScreensTest : TestCase() {
 
             override suspend fun openSlot(eventId: String, slot: ShiftSlot) = SHIFT
 
-            override suspend fun closeSlot(eventId: String, shiftId: String) = Unit
+            override suspend fun closeSlot(eventId: String, shiftId: String) = Saved(Unit)
           },
           { UID },
           { NOW },

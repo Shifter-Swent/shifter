@@ -45,7 +45,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Firestore errors are rethrown as [MissionRepositoryException]. [auth] gives the signed-in user
  * who sends the notifications of a write. [clock] tells [updateMission], [addAssignees] and
  * [updateAssignees] whether a mission is past its end, and is injected so tests can fix it.
- * [writeTimeout] bounds [createMission], and is injected so tests need not wait for it.
+ * [writeTimeout] bounds [createMission] and [markCompleted], and is injected so tests need not wait
+ * for it.
  */
 class FirestoreMissionRepository(
     private val firestore: FirebaseFirestore,
@@ -459,9 +460,17 @@ class FirestoreMissionRepository(
     }
   }
 
-  override suspend fun markCompleted(eventId: String, missionId: String): Unit = translatingErrors {
-    missionsOf(eventId).document(missionId).update(MissionSchema.COMPLETED, true).await()
-  }
+  /**
+   * Waits at most [writeTimeout] for the backend; offline, the update stays queued and the
+   * completion is [Saved.pending]. Firestore refuses an update of a missing document only once the
+   * server answers, so offline a missing mission is not reported as
+   * [MissionRepositoryException.NotFound].
+   */
+  override suspend fun markCompleted(eventId: String, missionId: String): Saved<Unit> =
+      translatingErrors {
+        val update = missionsOf(eventId).document(missionId).update(MissionSchema.COMPLETED, true)
+        Saved(Unit, pending = !update.confirmedWithin(writeTimeout))
+      }
 
   /**
    * The first other existing mission [mission] conflicts with, or null. Only a GeoTimed mission of

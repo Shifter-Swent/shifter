@@ -111,12 +111,14 @@ fun ShiftsContent(
   val snackbarHostState = remember { SnackbarHostState() }
   val kept = state.keptSlot?.let { KeptMessage(it.keptTitle(zone), it.keptReason()) }
   val error = state.error?.let { stringResource(it.message) }
-  // The state can hold both at once, and messageShown() clears both: each is shown before either
-  // is reported, and a newer message cancels this effect rather than being dropped by it.
-  LaunchedEffect(kept, error) {
-    if (kept != null || error != null) {
+  val closedOffline = stringResource(R.string.shifts_closed_offline).takeIf { state.closedOffline }
+  // The state can hold them all at once, and messageShown() clears them all: each is shown before
+  // any is reported, and a newer message cancels this effect rather than being dropped by it.
+  LaunchedEffect(kept, error, closedOffline) {
+    if (kept != null || error != null || closedOffline != null) {
       if (kept != null) snackbarHostState.showSnackbar(kept)
       if (error != null) snackbarHostState.showSnackbar(error)
+      if (closedOffline != null) snackbarHostState.showSnackbar(closedOffline)
       onMessageShown()
     }
   }

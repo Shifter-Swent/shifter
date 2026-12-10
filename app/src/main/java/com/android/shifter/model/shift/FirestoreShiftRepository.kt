@@ -8,8 +8,12 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -23,7 +27,10 @@ import kotlinx.coroutines.tasks.await
  * models. [firestore] is injected so tests can point it at the emulator. Firestore errors are
  * rethrown as [ShiftRepositoryException].
  */
-class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : ShiftRepository {
+class FirestoreShiftRepository(
+    private val firestore: FirebaseFirestore,
+    private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+) : ShiftRepository {
 
   private fun eventDocument(eventId: String) =
       firestore.collection(EventSchema.COLLECTION).document(eventId)
@@ -114,17 +121,21 @@ class FirestoreShiftRepository(private val firestore: FirebaseFirestore) : Shift
    * Deletes the shift with its public slot, in one batch. The security rules refuse it while
    * volunteers chose the slot, which keeps both, and accept it when the shift is already gone, so
    * closing again after a lost answer succeeds.
+   *
+   * It waits at most [writeTimeout] for the backend, after which the batch stays queued on the
+   * phone and the close is [Saved.pending].
    */
-  override suspend fun closeSlot(eventId: String, shiftId: String) {
-    translatingErrors {
-      firestore
-          .batch()
-          .delete(shiftsOf(eventId).document(shiftId))
-          .delete(publicSlotOf(eventId, shiftId))
-          .commit()
-          .await()
-    }
-  }
+  override suspend fun closeSlot(eventId: String, shiftId: String): Saved<Unit> =
+      translatingErrors {
+        val confirmed =
+            firestore
+                .batch()
+                .delete(shiftsOf(eventId).document(shiftId))
+                .delete(publicSlotOf(eventId, shiftId))
+                .commit()
+                .confirmedWithin(writeTimeout)
+        Saved(Unit, pending = !confirmed)
+      }
 
   /** Maps this document, reporting a malformed one as [ShiftRepositoryException.Unknown]. */
   private fun DocumentSnapshot.toShiftOrThrow(): Shift =
