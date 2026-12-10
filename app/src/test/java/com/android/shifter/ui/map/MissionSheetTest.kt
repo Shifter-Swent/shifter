@@ -11,11 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -138,43 +135,13 @@ class MissionSheetTest {
   }
 
   @Test
-  fun shortPull_letsTheSheetSpringBack() {
-    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
-
-    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
-    val rest = sheet.getUnclippedBoundsInRoot().top
-    sheet.performTouchInput {
-      // Past the touch slop, so the sheet follows, but well short of the distance that closes it.
-      swipeDown(startY = top + 10f, endY = top + 110f, durationMillis = 1_000)
-    }
-
-    compose.runOnIdle { assertEquals(0, dismissals) }
-    sheet.assertIsDisplayed()
-    assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
-  }
-
-  @Test
-  fun dismissAction_onTheHandle_closesTheSheetForAScreenReader() {
+  fun dismissAction_onItsHandle_closesTheSheet() {
+    // The gestures are SwipeDownSheet's (SwipeDownSheetTest): this checks the card tags its handle.
     show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
 
     compose
         .onNodeWithTag(MissionSheetTestTags.HANDLE)
-        .assertContentDescriptionEquals("Swipe down to close")
-        .assertHasClickAction()
-        .assertWidthIsAtLeast(48.dp)
-        .assertHeightIsAtLeast(48.dp)
         .performSemanticsAction(SemanticsActions.Dismiss)
-
-    compose.runOnIdle { assertEquals(1, dismissals) }
-  }
-
-  @Test
-  fun clickOnTheHandle_closesTheSheetForAScreenReader() {
-    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
-
-    compose
-        .onNodeWithTag(MissionSheetTestTags.HANDLE)
-        .performSemanticsAction(SemanticsActions.OnClick)
 
     compose.runOnIdle { assertEquals(1, dismissals) }
   }
