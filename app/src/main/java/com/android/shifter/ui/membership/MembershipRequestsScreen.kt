@@ -116,6 +116,11 @@ object MembershipRequestsTestTags {
 
   fun acceptButton(userId: String) = "MembershipRequestAccept_$userId"
 
+  fun rejectButton(userId: String) = "MembershipRequestReject_$userId"
+
+  /** The button undoing the rejection of a request, on its decided row. */
+  fun undoButton(userId: String) = "MembershipRequestUndo_$userId"
+
   /** The header of the shifts the volunteer chose, which folds and unfolds them. */
   fun shiftsFold(userId: String) = "MembershipRequestShifts_$userId"
 
@@ -129,6 +134,7 @@ object MembershipRequestsTestTags {
  * [onRetry].
  *
  * @param onSelectTeam called with the team picked in the filter, or null for all of them.
+ * @param onUndoRejection called with the volunteer whose rejection is undone.
  * @param now the time the requests are dated from: "applied 2 h ago". The caller moves it on, e.g.
  *   with `rememberNow`, so the dates age with the screen open.
  * @param zone the time zone of the days of the shifts and of when the volunteers applied.
@@ -143,6 +149,7 @@ fun MembershipRequestsScreen(
     now: Instant,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    onUndoRejection: (String) -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   // Until a first answer, there is nothing to keep: the spinner takes the place of the list.
@@ -168,7 +175,8 @@ fun MembershipRequestsScreen(
         spacedItem { EmptyMessage(stringResource(R.string.membership_requests_empty)) }
       }
       if (uiState.requests.isNotEmpty()) {
-        requestSections(uiState, RequestActions(onAccept, onReject, onSelectTeam), zone, now)
+        val actions = RequestActions(onAccept, onReject, onUndoRejection, onSelectTeam)
+        requestSections(uiState, actions, zone, now)
       }
     }
   }
@@ -181,10 +189,14 @@ private fun LazyListScope.spacedItem(key: Any? = null, content: @Composable () -
 
 private val ITEM_GAP = 12.dp
 
-/** What the organizer can do from the list: decide a request, by volunteer id, and filter. */
+/**
+ * What the organizer can do from the list: decide a request or undo its rejection, by volunteer id,
+ * and filter.
+ */
 private class RequestActions(
     val onAccept: (String) -> Unit,
     val onReject: (String) -> Unit,
+    val onUndoRejection: (String) -> Unit,
     val onSelectTeam: (String?) -> Unit,
 )
 
@@ -236,7 +248,17 @@ private fun LazyListScope.requestSections(
           filter.takeIf { toReview.isEmpty() },
       )
     }
-    decidedRows(decided, zone)
+    decidedRows(decided, zone) { item ->
+      if (uiState.canUndo(item)) {
+        TextButton(
+            onClick = { actions.onUndoRejection(item.request.userId) },
+            enabled = item.request.id !in uiState.processingRequestIds,
+            modifier = Modifier.testTag(MembershipRequestsTestTags.undoButton(item.request.userId)),
+        ) {
+          ActionLabel(stringResource(R.string.membership_requests_undo))
+        }
+      }
+    }
   }
   if (toReview.isEmpty() && decided.isEmpty()) {
     spacedItem(key = "noneForTeam") {
@@ -424,7 +446,10 @@ private fun RequestDecision(
         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         // Alone once the event has ended, it takes the width Accept leaves.
-        modifier = if (canAccept) Modifier else Modifier.weight(1f),
+        modifier =
+            (if (canAccept) Modifier else Modifier.weight(1f)).testTag(
+                MembershipRequestsTestTags.rejectButton(item.request.userId)
+            ),
     ) {
       ActionLabel(stringResource(R.string.membership_requests_reject))
     }
@@ -434,9 +459,13 @@ private fun RequestDecision(
 /**
  * The requests accepted or rejected, in what looks like one rounded group: each row is an item of
  * its own, so only those on screen are composed, with the top corners rounded on the first one and
- * the bottom ones on the last.
+ * the bottom ones on the last. Each row ends with what [action] draws for it, if anything.
  */
-private fun LazyListScope.decidedRows(decided: List<MembershipRequestItemUIState>, zone: ZoneId) {
+private fun LazyListScope.decidedRows(
+    decided: List<MembershipRequestItemUIState>,
+    zone: ZoneId,
+    action: @Composable (MembershipRequestItemUIState) -> Unit,
+) {
   itemsIndexed(decided, key = { _, item -> "decided_${item.request.userId}" }) { index, item ->
     val first = index == 0
     val last = index == decided.lastIndex
@@ -447,7 +476,9 @@ private fun LazyListScope.decidedRows(decided: List<MembershipRequestItemUIState
         last = last,
         // The group is followed by the gap between items, its rows are not.
         modifier = Modifier.padding(bottom = if (last) ITEM_GAP else 0.dp),
-    )
+    ) {
+      action(item)
+    }
   }
 }
 
@@ -487,7 +518,8 @@ private fun Modifier.groupBorder(shape: Shape, color: Color, last: Boolean): Mod
 
 /**
  * A request accepted or rejected: who applied, their team and the days of their shifts, and where
- * the request stands. Drawn as a slice of the decided group, in [shape]; the [last] one closes it.
+ * the request stands, then its [action]. Drawn as a slice of the decided group, in [shape]; the
+ * [last] one closes it.
  */
 @Composable
 private fun DecidedRow(
@@ -496,6 +528,7 @@ private fun DecidedRow(
     shape: RoundedCornerShape,
     last: Boolean,
     modifier: Modifier = Modifier,
+    action: @Composable () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
   val userId = item.request.userId
@@ -532,6 +565,7 @@ private fun DecidedRow(
         item.request.status,
         Modifier.testTag(MembershipRequestsTestTags.status(userId)),
     )
+    action()
   }
 }
 

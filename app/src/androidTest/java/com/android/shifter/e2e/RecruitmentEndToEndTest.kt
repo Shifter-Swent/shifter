@@ -40,9 +40,9 @@ import org.junit.runner.RunWith
  *
  * An organizer signs in, creates an event with a cover photo and its team, and reads its join code.
  * A volunteer then signs in on the same phone, finds the event by that code and applies to the
- * team. The organizer comes back, adds a mission for the team from the event's Overview, accepts
- * the request and sees the volunteer among the team's participants, and the volunteer finally sees
- * the event confirmed in My Events.
+ * team. The organizer comes back, adds a mission for the team from the event's Overview, rejects
+ * the request by mistake and undoes it (#200), accepts it and sees the volunteer among the team's
+ * participants, and the volunteer finally sees the event confirmed in My Events.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Firestore is read along the way to check that what the
@@ -173,11 +173,20 @@ class RecruitmentEndToEndTest {
     app.click(OrganizerOverviewScreenTestTags.teamChip(team.id))
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
 
-    // ── 4. The organizer accepts the request and finds the volunteer in the team ──
+    // ── 4. The organizer rejects the request by mistake, undoes it, then accepts it ──
     app.click(OrganizerTabs.People.testTag)
     app.click(PeopleScreenTestTags.REQUESTS_TAB)
 
-    app.waitForNode(MembershipRequestsTestTags.acceptButton(volunteerId))
+    app.click(MembershipRequestsTestTags.rejectButton(volunteerId))
+    app.click(MembershipRequestsTestTags.undoButton(volunteerId))
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      runBlocking {
+        repositories.membershipRequestRepository
+            .getMembershipRequest(event.id, volunteerId)
+            ?.status == MembershipRequestStatus.PENDING
+      }
+    }
+
     app.click(MembershipRequestsTestTags.acceptButton(volunteerId))
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       app.textOrNull(MembershipRequestsTestTags.status(volunteerId), useUnmergedTree = true) ==

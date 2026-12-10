@@ -600,6 +600,46 @@ class PeopleScreenTest {
   }
 
   @Test
+  fun undo_onTheRequestsTab_undoesTheRejectionOfItsVolunteer() {
+    val undone = mutableListOf<String>()
+    val rejected =
+        item.copy(
+            request = item.request.copy(status = MembershipRequestStatus.REJECTED),
+            teamName = "Bar",
+        )
+    compose.setContent {
+      MaterialTheme {
+        PeopleScreen(
+            uiState = MembershipRequestUIState(requests = listOf(rejected), isLoading = false),
+            onAccept = {},
+            onReject = {},
+            onRetry = {},
+            participants = ParticipantsUiState(),
+            onReloadParticipants = {},
+            onAppointManager = { _, _ -> },
+            onRemoveManager = {},
+            onMoveToTeam = { _, _ -> },
+            eventTitle = "City Marathon",
+            onBack = {},
+            onNavigate = {},
+            onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
+            onUndoRejection = { undone += it },
+        )
+      }
+    }
+    compose.onNodeWithTag(PeopleScreenTestTags.REQUESTS_TAB).performClick()
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.undoButton("alice"))
+        .assertIsDisplayed()
+        .performClick()
+
+    compose.runOnIdle { assertEquals(listOf("alice"), undone) }
+  }
+
+  @Test
   fun participantGoneFromTheList_closesTheMoveDialogForGood() {
     val kitchenGroup = ParticipantGroup(kitchen, emptyList())
     val withBob =

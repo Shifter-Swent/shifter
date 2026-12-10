@@ -431,6 +431,120 @@ class MembershipRequestVMTest {
       }
 
   @Test
+  fun reject_movesTheRequestOutOfReview() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.toReview.isEmpty())
+        assertEquals(listOf("alice"), vm.uiState.value.decided.map { it.request.userId })
+        assertEquals(0, vm.uiState.value.reviewCount)
+      }
+
+  @Test
+  fun undoRejection_ofARejectedRequest_movesItBackToReview() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canUndo(vm.uiState.value.decided.single()))
+        vm.undoRejection("alice")
+        assertEquals(setOf("alice"), vm.uiState.value.processingRequestIds)
+        advanceUntilIdle()
+        assertEquals(listOf("alice"), vm.uiState.value.toReview.map { it.request.userId })
+        assertTrue(vm.uiState.value.decided.isEmpty())
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        assertNull(vm.uiState.value.errorMsg)
+        assertEquals(
+            MembershipRequestStatus.PENDING,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_whereTheRulesWouldRefuseIt_isIgnored() =
+      runTest(dispatcher) {
+        // Alice is pending, Bob's team is unknown: neither can be undone.
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests =
+            FakeMembershipRequestRepository().with(request("alice"), rejected("bob", "gone"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.undoRejection("alice")
+        vm.undoRejection("bob")
+        vm.undoRejection("nobody")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "bob")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_onceTheEventHasEnded_isIgnored() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmEndingAt(now, requests)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.canUndo(vm.uiState.value.decided.single()))
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_ofARequestAcceptedMeanwhile_showsTheConflict() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.accept("event", "alice")
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals(
+            "This request was decided meanwhile. Its current status is shown.",
+            vm.uiState.value.errorMsg,
+        )
+        assertEquals(MembershipRequestStatus.ACCEPTED, vm.uiState.value.requests[0].request.status)
+      }
+
+  @Test
+  fun undoRejection_whenDenied_saysItCanNoLongerBeUndone() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.failure = MembershipRequestRepositoryException.PermissionDenied()
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals("This rejection can no longer be undone.", vm.uiState.value.errorMsg)
+        assertEquals(MembershipRequestStatus.REJECTED, vm.uiState.value.requests[0].request.status)
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+      }
+
+  @Test
+  fun accept_ofARequestWithdrawnMeanwhile_saysItWasWithdrawn() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.withdraw("event", "alice")
+        vm.accept("alice")
+        advanceUntilIdle()
+        assertEquals("This request was withdrawn meanwhile.", vm.uiState.value.errorMsg)
+      }
+
+  @Test
   fun accept_ofARequestAcceptedMeanwhile_succeedsQuietly() =
       runTest(dispatcher) {
         // Two organizers taking the same decision: the second one changes nothing.
@@ -515,8 +629,14 @@ class MembershipRequestVMTest {
 
   private val now = Instant.ofEpochSecond(10_000)
 
-  /** A view model over an event that ends at [endAt], read from a mocked event repository. */
-  private fun vmEndingAt(endAt: Instant?): MembershipRequestVM {
+  /**
+   * A view model over an event that ends at [endAt], read from a mocked event repository, and over
+   * [requests].
+   */
+  private fun vmEndingAt(
+      endAt: Instant?,
+      requests: MembershipRequestRepository = repository,
+  ): MembershipRequestVM {
     val events = mockk<EventRepository>()
     coEvery { events.getEvent("event") } answers
         {
@@ -534,7 +654,7 @@ class MembershipRequestVMTest {
             )
           }
         }
-    return MembershipRequestVM("event", repository, userRepository, events, teamRepository) { now }
+    return MembershipRequestVM("event", requests, userRepository, events, teamRepository) { now }
   }
 
   @Test
@@ -825,6 +945,9 @@ class MembershipRequestVMTest {
   private fun items(requests: List<MembershipRequest>) = requests.map {
     MembershipRequestItemUIState(it, "${it.userId} Smith")
   }
+
+  private fun rejected(uid: String, teamId: String = "bar") =
+      request(uid, teamId, MembershipRequestStatus.REJECTED)
 
   private fun request(
       uid: String,
