@@ -819,6 +819,36 @@ class MapViewModelTest {
   }
 
   @Test
+  fun selectPerson_whoLeavesTheMap_isForgottenAndNotShownAgainWithoutATap() = runTest {
+    share("alice", "bar", TENT.position, minutesAgo = 59)
+    val viewModel = open(volunteerMap())
+    viewModel.selectPerson("alice")
+
+    // An hour without a new position leaves her out of the map.
+    clock.advance(Duration.ofMinutes(2))
+    runCurrent()
+    assertNull(viewModel.uiState.value.selectedPersonId)
+
+    share("alice", "bar", STAND.position)
+    runCurrent()
+    assertEquals("alice", viewModel.people.value.single().userId)
+    assertNull("back without a new tap", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
+  fun selectPerson_whoStaysOnTheMap_staysSelected() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = open(volunteerMap())
+    viewModel.selectPerson("alice")
+
+    clock.advance(Duration.ofSeconds(30))
+    share("alice", "bar", STAND.position)
+    runCurrent()
+
+    assertEquals("alice", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
   fun people_showsTheSharedPositionsOfTheManagedTeamsOnly() = runTest {
     share("alice", "bar", TENT.position)
     share("carol", "stage", STAND.position)
