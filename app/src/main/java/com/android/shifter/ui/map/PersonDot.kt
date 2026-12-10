@@ -38,7 +38,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 
 /** The colours a person's dot is filled, ringed and written in. */
-private data class PersonDotColors(val fill: Color, val ring: Color, val initials: Color)
+internal data class PersonDotColors(val fill: Color, val ring: Color, val initials: Color)
 
 /**
  * The colours of a person's dot: their role's while their position is fresh, the volunteer green
@@ -48,7 +48,7 @@ private data class PersonDotColors(val fill: Color, val ring: Color, val initial
  */
 @Composable
 @ReadOnlyComposable
-private fun personDotColors(role: PersonRole, isStale: Boolean): PersonDotColors {
+internal fun personDotColors(role: PersonRole, isStale: Boolean): PersonDotColors {
   val colors = MaterialTheme.colorScheme
   val shifterColors = MaterialTheme.shifterColors
   if (isStale) {

@@ -107,17 +107,12 @@ private fun RoleSwatch(role: PersonRole, shown: Boolean) {
   // chip.
   val muted = MaterialTheme.shifterColors.mutedText
   ShifterTheme(darkTheme = true) {
-    val colors = MaterialTheme.colorScheme
-    val fill =
-        when (role) {
-          PersonRole.VOLUNTEER -> MaterialTheme.shifterColors.success
-          PersonRole.MANAGER -> MaterialTheme.shifterColors.warning
-          PersonRole.ORGANIZER -> colors.onSurface
-        }
+    // The dot's own colours, so the swatch follows them if a role's colour changes.
+    val dot = personDotColors(role, isStale = false)
     // The organizer's light dot keeps its dark ring, so it reads on a light chip too.
-    val ring = if (role == PersonRole.ORGANIZER) colors.inverseOnSurface else null
-    val hiddenRing = if (role == PersonRole.ORGANIZER) muted else fill
-    Swatch(fill, ring, hiddenRing, shown)
+    val ring = if (role == PersonRole.ORGANIZER) dot.ring else null
+    val hiddenRing = if (role == PersonRole.ORGANIZER) muted else dot.fill
+    Swatch(dot.fill, ring, hiddenRing, shown)
   }
 }
 
