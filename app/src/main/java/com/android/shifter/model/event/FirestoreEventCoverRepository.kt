@@ -108,7 +108,9 @@ class FirestoreEventCoverRepository(
    * The query downloads each cover's JPEG, since the Android SDK cannot read only some fields, so
    * it reads [SWEEP_PAGE_SIZE] covers at a time: a user who uploaded many under event ids never
    * created cannot make the sweep hold them all in memory, which would leave their account
-   * impossible to delete. Each page starts after the last cover of the one before, deleted or not.
+   * impossible to delete. Each page deletes its orphans before the next is read, so a sweep cut
+   * short by a slow connection still makes progress, and the next one goes on from there. Each page
+   * starts after the last cover of the one before, deleted or not; a short page is the last.
    */
   override suspend fun deleteOrphans(organizerId: String) {
     require(organizerId.isNotBlank()) { "The covers to sweep need the id of their organizer" }
@@ -127,6 +129,7 @@ class FirestoreEventCoverRepository(
           orphans.forEach { batch.delete(it.reference) }
           batch.commit().await()
         }
+        if (page.size < SWEEP_PAGE_SIZE) break
         page = covers.startAfter(page.last()).get(Source.SERVER).await().documents
       }
     }
@@ -154,10 +157,10 @@ class FirestoreEventCoverRepository(
     val UPLOAD_TIMEOUT: Duration = 30.seconds
 
     /**
-     * How many covers the orphan sweep reads at once: at most 700 KB each, so a page stays under
-     * about 35 MB, and well under the 500 deletes a batch holds.
+     * How many covers the orphan sweep reads at once: at most 700 KB each, so at most 7 MB a page,
+     * read within the minute the account deletion gets, even on a slow connection.
      */
-    private const val SWEEP_PAGE_SIZE = 50L
+    private const val SWEEP_PAGE_SIZE = 10L
 
     /** Translates a Firestore error into the [EventCoverRepositoryException] callers handle. */
     internal fun toRepositoryException(
