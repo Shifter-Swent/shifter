@@ -50,6 +50,7 @@ class SettingsScreenTest {
   private var signOutClicks = 0
   private var changeModeClicks = 0
   private var blockedPeopleClicks = 0
+  private var replayTutorialClicks = 0
 
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -89,6 +90,7 @@ class SettingsScreenTest {
               onOpenBlockedPeople = { blockedPeopleClicks++ },
               onDeleteAccount = { deleteAccountClicks++ },
               deleting = deleting,
+              onReplayTutorial = { replayTutorialClicks++ },
           )
         }
       }
@@ -268,6 +270,27 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun replayTutorial_saysWhichModeItShows_andOpensIt() {
+    setScreen(SettingsUiState(mode = UserMode.ORGANIZER))
+
+    text(R.string.settings_replay_tutorial_organizer).performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.REPLAY_TUTORIAL)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        .performClick()
+
+    assertEquals(1, replayTutorialClicks)
+    assertEquals(0, blockedPeopleClicks + changeModeClicks)
+  }
+
+  @Test
+  fun replayTutorial_ofAVolunteer_saysItShowsTheVolunteerMode() {
+    setScreen(SettingsUiState(mode = UserMode.VOLUNTEER))
+
+    text(R.string.settings_replay_tutorial_volunteer).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
   fun blockedPeople_isAnnouncedAsAButtonThatOpens() {
     setScreen()
 
@@ -340,7 +363,10 @@ class SettingsScreenTest {
         .performClick()
 
     assertEquals(listOf(LegalPage.PRIVACY_POLICY.url, LegalPage.TERMS_OF_USE.url), openedLinks)
-    assertEquals(0, backClicks + signOutClicks + changeModeClicks + blockedPeopleClicks)
+    assertEquals(
+        0,
+        backClicks + signOutClicks + changeModeClicks + blockedPeopleClicks + replayTutorialClicks,
+    )
   }
 
   @Test

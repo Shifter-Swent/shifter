@@ -108,6 +108,7 @@ import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.tutorial.TutorialTestTags
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -672,6 +673,42 @@ class ShifterNavHostTest {
     )
     // The back stack is cleared: the Volunteer events are gone.
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
+  }
+
+  @Test
+  fun settings_replayTheTutorial_opensTheVolunteerOneAndSkipReturnsToSettings() {
+    signInAndShowApp()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.AVATAR).performClick()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.REPLAY_TUTORIAL)
+        .performScrollTo()
+        .performClick()
+
+    waitForNode(TutorialTestTags.SCREEN)
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.tutorial_role_volunteer))
+    composeTestRule.onNodeWithTag(TutorialTestTags.SKIP).performClick()
+    waitForNode(SettingsScreenTestTags.SCREEN)
+  }
+
+  @Test
+  fun settings_replayTheTutorial_opensTheOrganizerOneAndBackReturnsToSettings() {
+    signInAndShowApp(mode = UserMode.ORGANIZER)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.AVATAR).performClick()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.REPLAY_TUTORIAL)
+        .performScrollTo()
+        .performClick()
+
+    waitForNode(TutorialTestTags.SCREEN)
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.tutorial_role_organizer))
+    pressBack()
+    waitForNode(SettingsScreenTestTags.SCREEN)
   }
 
   @Test

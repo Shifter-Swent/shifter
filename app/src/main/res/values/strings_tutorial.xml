@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tutorial (#748): one per mode, opened from Settings -->
+    <string name="tutorial_skip">Skip</string>
+    <string name="tutorial_next">Next</string>
+    <string name="tutorial_get_started">Get started</string>
+    <string name="tutorial_page_of">Page %1$d of %2$d</string>
+    <string name="tutorial_role_volunteer">Volunteer</string>
+    <string name="tutorial_role_manager">Manager</string>
+    <string name="tutorial_role_organizer">Organizer</string>
+
+    <!-- Volunteer -->
+    <string name="tutorial_volunteer_join_title">Join an event</string>
+    <string name="tutorial_volunteer_join">Tap + on My Events, type the code the organizer gives you (or scan their QR code), then pick your team and your shifts.</string>
+    <string name="tutorial_volunteer_answer_title">Wait for the answer</string>
+    <string name="tutorial_volunteer_answer">The organizer accepts or declines your request. Until then you can change your shifts, and you’re notified of the answer.</string>
+    <string name="tutorial_volunteer_day_title">On the day</string>
+    <string name="tutorial_volunteer_day">Open your event to see your missions, day by day. When a mission’s check-in opens, entering its zone checks you in automatically.</string>
+    <string name="tutorial_volunteer_chat_title">Stay in touch</string>
+    <string name="tutorial_volunteer_chat">Each team has its channel, and the whole event has one. The latest announcement stays pinned on top.</string>
+    <string name="tutorial_volunteer_manager_title">If you lead a team</string>
+    <string name="tutorial_volunteer_manager">The organizer can make you a team’s manager. You then see who arrives, check people in, and find your team on the map.</string>
+
+    <!-- Organizer -->
+    <string name="tutorial_organizer_create_title">Create your event</string>
+    <string name="tutorial_organizer_create">Tap Create my event, fill in its details, then share its join code with your volunteers.</string>
+    <string name="tutorial_organizer_missions_title">Teams and missions</string>
+    <string name="tutorial_organizer_missions">Create the event’s teams, then add its missions from the Overview: what to do, when, and how many people.</string>
+    <string name="tutorial_organizer_schedule_title">Shifts and schedule</string>
+    <string name="tutorial_organizer_schedule">Open the shifts volunteers can pick, then let Shifter propose who does which mission. You check it, then accept it.</string>
+    <string name="tutorial_organizer_day_title">Run the day</string>
+    <string name="tutorial_organizer_day">Accept the volunteers’ requests in People, then follow each day’s missions on the Overview.</string>
+    <string name="tutorial_organizer_chat_title">Stay in touch</string>
+    <string name="tutorial_organizer_chat">Write in General to reach everyone, or in a team’s channel. Turn on the megaphone and your announcement stays pinned on top.</string>
+</resources>
