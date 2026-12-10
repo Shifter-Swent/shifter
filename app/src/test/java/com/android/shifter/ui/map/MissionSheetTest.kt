@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -252,6 +253,29 @@ class MissionSheetTest {
         .assertContentDescriptionEquals("Mission 3 of 3")
     compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Water")
     compose.runOnIdle { assertTrue(selections.isEmpty()) }
+  }
+
+  @Test
+  fun missionsReordered_duringASwipe_letTheSwipeEnd() {
+    showAll(THREE, selected = THREE[0])
+    compose.mainClock.autoAdvance = false
+    val pager = compose.onNodeWithTag(MissionSheetTestTags.PAGER)
+    pager.performTouchInput {
+      down(center)
+      // Past the middle of the card, toward the next mission.
+      moveBy(Offset(-width / 3f, 0f))
+      moveBy(Offset(-width / 3f, 0f))
+    }
+    compose.mainClock.advanceTimeByFrame()
+
+    // The minute tick moves the selected mission while the finger is still down.
+    shownMissions = listOf(THREE[1], THREE[0], THREE[2])
+    compose.mainClock.advanceTimeByFrame()
+    pager.performTouchInput { up() }
+    compose.mainClock.autoAdvance = true
+
+    compose.runOnIdle { assertEquals(listOf(THREE[1]), selections) }
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Gate")
   }
 
   @Test

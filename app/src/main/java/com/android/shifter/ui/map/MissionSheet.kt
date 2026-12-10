@@ -141,7 +141,9 @@ fun MissionSheet(
   val selectedPage = pages.indexOfFirst { it.marker.id == selected.marker.id }
   val pagerState = rememberPagerState(initialPage = selectedPage) { pages.size }
   // A selection made elsewhere, or the missions reordered as their phases change, brings the
-  // selected mission's page at once, found by its id: no animation for a tap on a pin.
+  // selected mission's page at once, found by its id: no animation for a tap on a pin. A swipe
+  // under way is not cut short, since the finger's scroll has the higher priority; the page it
+  // settles on is selected instead.
   LaunchedEffect(selected.marker.id, selectedPage) {
     if (pagerState.currentPage != selectedPage) pagerState.scrollToPage(selectedPage)
   }
