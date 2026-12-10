@@ -1,10 +1,14 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,6 +16,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,8 +38,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +65,7 @@ import com.swent.shifter.ui.components.nowcard.TimeBar
 import com.swent.shifter.ui.components.nowcard.accent
 import com.swent.shifter.ui.components.time.formatDuration
 import com.swent.shifter.ui.components.time.minutesLeft
+import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -67,6 +79,12 @@ object MissionSheetTestTags {
   const val TITLE = "MapMissionTitle"
   const val PAGER = "MapMissionPager"
   const val PAGE_DOTS = "MapMissionPageDots"
+  /** What the expanded card adds under the time bar (#880). */
+  const val DETAILS = "MapMissionDetails"
+  const val PLACE = "MapMissionPlace"
+  /** How many people the mission has and needs, then its team. */
+  const val STAFFING = "MapMissionStaffing"
+  const val DESCRIPTION = "MapMissionDescription"
 }
 
 /** Within this of its start, a mission's headline counts down rather than giving its hour. */
@@ -99,8 +117,14 @@ private const val END_DOT_SCALE = 0.66f
  * changed elsewhere, by a tap on a pin, brings its page. Pulling the sheet down closes it
  * ([onDismiss]).
  *
+ * The cards fold (#880): compact, they leave the map around the mission visible; [expanded], they
+ * add the mission's place, staffing, team and description under the same header. A tap or a swipe
+ * up asks to expand them with [onExpandedChange], a swipe down to fold them, then closes the sheet.
+ * Every page is folded or expanded at once, so a swipe sideways keeps the card as it was.
+ *
  * @param now the time the cards count from, such as [MapUiState.now].
  * @param zone the time zone the hours are shown in.
+ * @param expanded whether the cards show their details, kept by the screen.
  */
 @Composable
 fun MissionSheet(
@@ -110,6 +134,8 @@ fun MissionSheet(
     onDismiss: () -> Unit,
     onSelect: (MissionPin) -> Unit,
     zone: ZoneId,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   // The selected mission may leave the list while its card slides away: it is then shown alone.
@@ -139,6 +165,8 @@ fun MissionSheet(
       onDismiss = onDismiss,
       handleTag = MissionSheetTestTags.HANDLE,
       modifier = modifier.testTag(MissionSheetTestTags.SHEET),
+      expanded = expanded,
+      onExpandedChange = onExpandedChange,
   ) {
     if (pages.size > 1) {
       PageDots(
@@ -147,7 +175,7 @@ fun MissionSheet(
           modifier = Modifier.padding(bottom = 8.dp),
       )
     }
-    MissionPager(pagerState, pages, now, zone)
+    MissionPager(pagerState, pages, now, expanded, zone)
   }
 }
 
@@ -160,6 +188,7 @@ private fun MissionPager(
     pagerState: PagerState,
     pages: List<MissionPin>,
     now: Instant,
+    expanded: Boolean,
     zone: ZoneId,
 ) {
   val scope = rememberCoroutineScope()
@@ -200,7 +229,11 @@ private fun MissionPager(
       key = { pages[it].marker.id },
       verticalAlignment = Alignment.Top,
   ) { page ->
-    MissionCard(pages[page], now, zone, isShown = page == pagerState.currentPage)
+    MissionCard(
+        CardState(pages[page], now, expanded),
+        zone,
+        isShown = page == pagerState.currentPage,
+    )
   }
 }
 
@@ -287,8 +320,15 @@ private fun dotsWidth(count: Int, first: Int, last: Int): Dp {
   return width
 }
 
-/** What the card's body draws, compared by its fields as [NowCardContainer] asks. */
-private data class CardState(val pin: MissionPin, val now: Instant)
+/**
+ * What the card's body draws, compared by its fields as [NowCardContainer] asks: the mission, the
+ * time, and whether the card is expanded, the same for every page.
+ */
+private data class CardState(val pin: MissionPin, val now: Instant, val expanded: Boolean)
+
+/** Tags the node with [tag] on the card shown only, not on a neighbour peeking at the edge. */
+private fun Modifier.tagIfShown(isShown: Boolean, tag: String): Modifier =
+    if (isShown) testTag(tag) else this
 
 private val MissionPhase.tone: NowTone
   get() =
@@ -299,8 +339,13 @@ private val MissionPhase.tone: NowTone
         MissionPhase.PAST -> NowTone.CALM
       }
 
+/**
+ * The card of [card]'s mission, compact: its phase and headline on one row, its title and its time
+ * bar; expanded, its details under them.
+ */
 @Composable
-private fun MissionCard(pin: MissionPin, now: Instant, zone: ZoneId, isShown: Boolean) {
+private fun MissionCard(card: CardState, zone: ZoneId, isShown: Boolean) {
+  val pin = card.pin
   val status =
       stringResource(
           when (pin.phase) {
@@ -313,8 +358,9 @@ private fun MissionCard(pin: MissionPin, now: Instant, zone: ZoneId, isShown: Bo
   NowCardContainer(
       tone = pin.phase.tone,
       status = status,
-      headline = headline(pin, now, zone),
-      state = CardState(pin, now),
+      headline = headline(pin, card.now, zone),
+      state = card,
+      compact = true,
   ) { state ->
     Text(
         text = state.pin.marker.title,
@@ -324,28 +370,124 @@ private fun MissionCard(pin: MissionPin, now: Instant, zone: ZoneId, isShown: Bo
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        // Only the card shown carries the tag, not a neighbour peeking at the edge.
-        modifier = if (isShown) Modifier.testTag(MissionSheetTestTags.TITLE) else Modifier,
+        modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.TITLE),
     )
-    // The bar carries the hours, and the pin the place: the card does not repeat them.
-    val soon =
-        state.pin.phase == MissionPhase.NEXT &&
-            minutesLeft(state.now, state.pin.startAt) <= NowCardRules.SOON_BEFORE_START
-    if (soon) {
-      CountdownBar(
-          start = state.pin.startAt,
-          now = state.now,
-          window = NowCardRules.SOON_BEFORE_START,
-          color = NowTone.SOON.accent,
-          zone = zone,
+    MissionTimeBar(state.pin, state.now, zone)
+    // Grows under the same header, so nothing above it moves.
+    AnimatedVisibility(visible = state.expanded) { MissionDetails(state.pin, isShown) }
+  }
+}
+
+/**
+ * The bar of [pin]'s hours: a countdown in the minutes before the user's next mission, else the
+ * time bar. The bar carries the hours, and the pin the place: the card does not repeat them.
+ */
+@Composable
+private fun MissionTimeBar(pin: MissionPin, now: Instant, zone: ZoneId) {
+  val soon =
+      pin.phase == MissionPhase.NEXT &&
+          minutesLeft(now, pin.startAt) <= NowCardRules.SOON_BEFORE_START
+  if (soon) {
+    CountdownBar(
+        start = pin.startAt,
+        now = now,
+        window = NowCardRules.SOON_BEFORE_START,
+        color = NowTone.SOON.accent,
+        zone = zone,
+    )
+  } else {
+    // A mission closed before its end shows its bar full, without the time it had left.
+    val barNow = if (pin.phase == MissionPhase.PAST) maxOf(now, pin.endAt) else now
+    TimeBar(pin.startAt, pin.endAt, barNow, pin.phase.tone.accent, zone)
+  }
+}
+
+/**
+ * Figma "Details (expanded)": under a divider, the mission's place, its staffing and team, then its
+ * description on three lines at most. A value the mission does not have leaves its line out.
+ */
+@Composable
+private fun MissionDetails(pin: MissionPin, isShown: Boolean) {
+  Column(
+      modifier = Modifier.fillMaxWidth().tagIfShown(isShown, MissionSheetTestTags.DETAILS),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    HorizontalDivider(color = MaterialTheme.shifterColors.divider)
+    pin.address?.let {
+      DetailRow(
+          icon = Icons.Outlined.LocationOn,
+          text = it,
+          modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.PLACE),
       )
-    } else {
-      // A mission closed before its end shows its bar full, without the time it had left.
-      val barNow =
-          if (state.pin.phase == MissionPhase.PAST) maxOf(state.now, state.pin.endAt) else state.now
-      TimeBar(state.pin.startAt, state.pin.endAt, barNow, state.pin.phase.tone.accent, zone)
+    }
+    staffing(pin)?.let {
+      DetailRow(
+          icon = Icons.Outlined.Group,
+          text = it,
+          modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.STAFFING),
+      )
+    }
+    pin.description?.let {
+      Text(
+          text = it,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 14.sp,
+          lineHeight = 21.sp,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.DESCRIPTION),
+      )
     }
   }
+}
+
+/**
+ * A line of the details: its [text] after a decorative [icon], which the text already says; one
+ * node for a screen reader.
+ */
+@Composable
+private fun DetailRow(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+  Row(
+      modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+    )
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+/**
+ * How many people [pin] has of those it needs, then its team, such as "3 of 4 volunteers · Water
+ * team"; either one alone when the other is unknown, or null when both are.
+ */
+@Composable
+private fun staffing(pin: MissionPin): String? {
+  val count =
+      if (pin.volunteersNeeded > 0) {
+        pluralStringResource(
+            R.plurals.map_card_staffing,
+            pin.volunteersNeeded,
+            pin.assigned,
+            pin.volunteersNeeded,
+        )
+      } else null
+  val team = pin.teamName
+  return if (count != null && team != null) {
+    stringResource(R.string.map_card_staffing_team, count, team)
+  } else count ?: team
 }
 
 /**

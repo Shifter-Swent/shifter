@@ -18,11 +18,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.GeoPosition
@@ -48,6 +50,9 @@ class MissionSheetTest {
   private var shownMissions by mutableStateOf(emptyList<MissionPin>())
   private var shownSelected by mutableStateOf<MissionPin?>(null)
 
+  /** Whether the cards are expanded, kept by the test as the screen keeps it. */
+  private var expanded by mutableStateOf(false)
+
   private fun show(pin: MissionPin, now: Instant = NOON) = showAll(listOf(pin), pin, now)
 
   private fun showAll(missions: List<MissionPin>, selected: MissionPin, now: Instant = NOON) {
@@ -65,6 +70,8 @@ class MissionSheetTest {
               shownSelected = it
             },
             zone = ZoneOffset.UTC,
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
         )
       }
     }
@@ -283,7 +290,16 @@ class MissionSheetTest {
     compose.setContent {
       ShifterTheme {
         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-          MissionSheet(THREE, THREE[0], NOON, onDismiss = {}, onSelect = {}, ZoneOffset.UTC)
+          MissionSheet(
+              THREE,
+              THREE[0],
+              NOON,
+              onDismiss = {},
+              onSelect = {},
+              ZoneOffset.UTC,
+              expanded = false,
+              onExpandedChange = {},
+          )
         }
       }
     }
@@ -294,6 +310,104 @@ class MissionSheetTest {
     // The card's title sits 20 dp inside a card 24 dp from the edge; the next one peeks by 16 dp.
     assertEquals((screen.left + 44.dp).value, card.left.value, 0.5f)
     assertEquals((screen.right - 16.dp + 20.dp).value, next.left.value, 0.5f)
+  }
+
+  @Test
+  fun opening_showsTheCardCompact() {
+    show(DETAILED)
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertDoesNotExist()
+    val headline = compose.onNodeWithTag(NowCardTestTags.HEADLINE).getUnclippedBoundsInRoot()
+    val pill = compose.onNodeWithTag(NowCardTestTags.STATUS).getUnclippedBoundsInRoot()
+    assertTrue("the pill is on the row of the headline", pill.left >= headline.right)
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Water")
+    compose.onNodeWithTag(NowCardTestTags.TIME_BAR).assertIsDisplayed()
+  }
+
+  @Test
+  fun tap_onTheCard_expandsItWithTheMissionsDetails() {
+    show(DETAILED)
+
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).performClick()
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.PLACE).assertTextEquals("Place Bellecour")
+    compose
+        .onNodeWithTag(MissionSheetTestTags.STAFFING)
+        .assertTextEquals("3 of 4 volunteers · Water team")
+    compose
+        .onNodeWithTag(MissionSheetTestTags.DESCRIPTION)
+        .assertTextEquals("Fill the cups at the stand.")
+    // The header stays: the details grow under it.
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertIsDisplayed()
+  }
+
+  @Test
+  fun swipeUp_expandsTheCard() {
+    show(DETAILED)
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput { swipeUp() }
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+    assertEquals(0, dismissals)
+  }
+
+  @Test
+  fun swipeDown_onAnExpandedCard_foldsItThenClosesTheSheet() {
+    expanded = true
+    show(DETAILED)
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput { swipeDown() }
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertDoesNotExist()
+    compose.runOnIdle { assertEquals(0, dismissals) }
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).performTouchInput { swipeDown() }
+
+    compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  @Test
+  fun swipeSideways_keepsTheCardExpanded() {
+    showAll(THREE, selected = THREE[0])
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).performClick()
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+
+    compose.onNodeWithTag(MissionSheetTestTags.PAGER).performTouchInput {
+      swipeLeft(startX = centerX + width / 6, endX = centerX - width / 6)
+    }
+
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Gate")
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+    assertTrue(expanded)
+  }
+
+  @Test
+  fun expandedCard_ofAMissionWithoutPlaceDescriptionOrTeam_leavesThemOut() {
+    expanded = true
+    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14).copy(volunteersNeeded = 1))
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.PLACE).assertDoesNotExist()
+    compose.onNodeWithTag(MissionSheetTestTags.DESCRIPTION).assertDoesNotExist()
+    compose.onNodeWithTag(MissionSheetTestTags.STAFFING).assertTextEquals("0 of 1 volunteer")
+  }
+
+  @Test
+  fun expandedCard_withoutTheStaffing_namesTheTeamAlone() {
+    expanded = true
+    show(DETAILED.copy(volunteersNeeded = 0))
+
+    compose.onNodeWithTag(MissionSheetTestTags.STAFFING).assertTextEquals("Water team")
+  }
+
+  @Test
+  fun expandedCard_withNeitherStaffingNorTeam_leavesTheLineOut() {
+    expanded = true
+    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
+
+    compose.onNodeWithTag(MissionSheetTestTags.STAFFING).assertDoesNotExist()
   }
 
   /** Runs the pager's accessibility action [label], as TalkBack would. */
@@ -331,6 +445,17 @@ class MissionSheetTest {
     val DAY: Instant = Instant.parse("2026-06-01T00:00:00Z")
     val NOON: Instant = DAY.plusSeconds(12 * 3600L)
   }
+
+  /** A live mission with every detail of the expanded card. */
+  private val DETAILED =
+      pin(MissionPhase.LIVE, startHour = 11, endHour = 14)
+          .copy(
+              address = "Place Bellecour",
+              description = "Fill the cups at the stand.",
+              assigned = 3,
+              volunteersNeeded = 4,
+              teamName = "Water team",
+          )
 
   private val THREE =
       listOf(
