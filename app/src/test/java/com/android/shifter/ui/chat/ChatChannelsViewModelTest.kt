@@ -321,6 +321,9 @@ class ChatChannelsViewModelTest {
     assertEquals(ChannelActivity("Welcome", "Sam", Instant.ofEpochSecond(1), 1), state.general)
     assertNull(state.error)
     assertEquals(2, state.channels.size)
+    // runTest runs the pending tasks once the test ends: a channel still failing would be tried
+    // again every few seconds of virtual time, without end.
+    brokenBar.value = false
   }
 
   @Test
