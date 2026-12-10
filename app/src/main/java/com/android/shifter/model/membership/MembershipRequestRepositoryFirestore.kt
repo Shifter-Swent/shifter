@@ -32,6 +32,7 @@ import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.team.hasMember
 import com.swent.shifter.model.team.indexManagerChange
 import com.swent.shifter.model.team.teamChangeOf
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -49,10 +50,13 @@ import kotlinx.coroutines.tasks.await
  * signed-in user that [auth] gives: the organizer who decides, or the volunteer who withdraws. A
  * decision also drops an APPLICATION_DECIDED in the volunteer's inbox in the same commit (#603),
  * and a new application a NEW_APPLICATION in the organizer's (#595).
+ *
+ * [now] tells which shifts have not started, to put a volunteer back in when a rejection is undone.
  */
 class MembershipRequestRepositoryFirestore(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val now: () -> Instant = Instant::now,
 ) : MembershipRequestRepository {
 
   /**
@@ -112,7 +116,8 @@ class MembershipRequestRepositoryFirestore(
    *
    * The volunteer is told only when the request the transaction reads was not accepted already, so
    * two acceptances never notify them twice, and when the event has a title, which the notification
-   * shows.
+   * shows. Only a request it reads as rejected has its shifts read, to put the volunteer back in
+   * them, so volunteers joining the shifts of a pending one never make it run again.
    */
   override suspend fun accept(eventId: String, userId: String) {
     val senderId = signedInUserId()
@@ -123,14 +128,17 @@ class MembershipRequestRepositoryFirestore(
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
                 val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
-                val acceptedAlready =
-                    snapshot.get(MembershipRequestSchema.STATUS) ==
-                        MembershipRequestStatus.ACCEPTED.name
+                val status = snapshot.get(MembershipRequestSchema.STATUS)
+                val acceptedAlready = status == MembershipRequestStatus.ACCEPTED.name
                 // Every read before any write, as a transaction requires.
                 val eventTitle =
                     if (acceptedAlready) null else transaction.get(event(eventId)).eventTitle()
                 val team = team(eventId, teamId)
                 val teamSnapshot = transaction.get(team)
+                val rejected = status == MembershipRequestStatus.REJECTED.name
+                val shifts =
+                    if (rejected) transaction.shiftsToRejoin(eventId, snapshot, userId)
+                    else emptyList()
                 // A volunteer already in the team joins nothing, so nothing is told.
                 if (!teamSnapshot.hasMember(userId)) {
                   change.tell(transaction, teamSnapshot, NotificationData.Value.JOINED)
@@ -146,6 +154,7 @@ class MembershipRequestRepositoryFirestore(
                     SetOptions.merge(),
                 )
                 transaction.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+                shifts.forEach { transaction.join(it, userId) }
                 eventTitle?.let {
                   decisionNotifications(
                           eventId,
@@ -227,6 +236,34 @@ class MembershipRequestRepositoryFirestore(
               }
               .await()
       undecided?.let { throw undecidable(it, eventId, userId) }
+    }
+  }
+
+  /**
+   * A transaction, so the request is still rejected when the write lands, and the volunteer is put
+   * back in the shifts it lists then. A refusal is returned by it and thrown after it, as in
+   * [moveToTeam]. The volunteer is not told: My Events shows them the request pending again.
+   */
+  override suspend fun undoRejection(eventId: String, userId: String) {
+    translatingErrors {
+      val request = requests(eventId).document(userId)
+      val refusal =
+          db.runTransaction { transaction ->
+                val snapshot = transaction.get(request)
+                snapshot.refusalUnless(MembershipRequestStatus.REJECTED, eventId, userId)?.let {
+                  return@runTransaction it
+                }
+                val shifts = transaction.shiftsToRejoin(eventId, snapshot, userId)
+                transaction.update(
+                    request,
+                    MembershipRequestSchema.STATUS,
+                    MembershipRequestStatus.PENDING.name,
+                )
+                shifts.forEach { transaction.join(it, userId) }
+                null
+              }
+              .await()
+      refusal?.let { throw it }
     }
   }
 
@@ -652,6 +689,28 @@ class MembershipRequestRepositoryFirestore(
         named.filter { get(publicSlot(eventId, it.id)).exists() }
   }
 
+  /**
+   * The shifts the request in [snapshot] chose that [userId] gets back when their rejection is
+   * undone or reversed, read in this transaction: those that still exist, do not list them already
+   * and start after [REJOIN_MARGIN] from [now]. A shift with no readable start is left out.
+   */
+  private fun Transaction.shiftsToRejoin(
+      eventId: String,
+      snapshot: DocumentSnapshot,
+      userId: String,
+  ): List<DocumentReference> {
+    val earliest = now().plus(REJOIN_MARGIN)
+    return snapshot
+        .shiftIds()
+        .map { get(shift(eventId, it)) }
+        .filter { shift ->
+          val startAt = (shift.get(ShiftSchema.START_AT) as? Timestamp)?.toInstant()
+          val volunteers = (shift.get(ShiftSchema.VOLUNTEER_IDS) as? List<*>).orEmpty()
+          startAt != null && startAt.isAfter(earliest) && userId !in volunteers
+        }
+        .map { it.reference }
+  }
+
   private fun Transaction.join(shift: DocumentReference, userId: String) {
     update(shift, ShiftSchema.VOLUNTEER_IDS, FieldValue.arrayUnion(userId))
   }
@@ -890,6 +949,38 @@ class MembershipRequestRepositoryFirestore(
      * notification of the departure among their writes.
      */
     private const val MAX_SHIFTS = 490
+
+    /**
+     * How long before its start a shift is no longer given back with an undone rejection: the rules
+     * refuse to join a shift once it has started by the server's clock, which a device may be
+     * behind.
+     */
+    private val REJOIN_MARGIN = Duration.ofMinutes(5)
+
+    /**
+     * Why the request in this snapshot, from [userId] for [eventId], is refused when it should be
+     * [expected]: it does not exist or cannot be read, reported as
+     * [MembershipRequestRepositoryException.Unknown], or it is another status, reported as
+     * [MembershipRequestRepositoryException.Conflict]. Null when it is [expected].
+     */
+    private fun DocumentSnapshot.refusalUnless(
+        expected: MembershipRequestStatus,
+        eventId: String,
+        userId: String,
+    ): MembershipRequestRepositoryException? {
+      if (!exists()) {
+        return MembershipRequestRepositoryException.Unknown(
+            NoSuchElementException("No request from '$userId' for event '$eventId'")
+        )
+      }
+      val current =
+          toRequestOrNull()?.status
+              ?: return MembershipRequestRepositoryException.Unknown(
+                  IllegalStateException("Membership request '$id' cannot be read")
+              )
+      return if (current == expected) null
+      else MembershipRequestRepositoryException.Conflict(current)
+    }
 
     /**
      * Translates a Firestore error into the [MembershipRequestRepositoryException] callers handle.

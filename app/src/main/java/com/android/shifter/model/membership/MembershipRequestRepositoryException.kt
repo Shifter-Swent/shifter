@@ -26,6 +26,13 @@ sealed class MembershipRequestRepositoryException(message: String, cause: Throwa
   class ShiftClosed(val shiftId: String) :
       MembershipRequestRepositoryException("The shift $shiftId was closed")
 
+  /**
+   * The request was decided meanwhile, by another device or another tap: it is now [current], not
+   * the status the operation expects, and nothing is written. Its listener shows the new status.
+   */
+  class Conflict(val current: MembershipRequestStatus) :
+      MembershipRequestRepositoryException("The membership request is $current, decided meanwhile")
+
   /** Any other failure, including a stored request that cannot be read. */
   class Unknown(cause: Throwable? = null) :
       MembershipRequestRepositoryException(

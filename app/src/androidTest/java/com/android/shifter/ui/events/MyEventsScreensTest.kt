@@ -274,6 +274,8 @@ class MyEventsScreensTest : TestCase() {
 
     override suspend fun reject(eventId: String, userId: String) = Unit
 
+    override suspend fun undoRejection(eventId: String, userId: String) = Unit
+
     override suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean) = Unit
 
     override suspend fun leaveEveryEvent(userId: String, alsoLeaving: Set<String>) = Unit

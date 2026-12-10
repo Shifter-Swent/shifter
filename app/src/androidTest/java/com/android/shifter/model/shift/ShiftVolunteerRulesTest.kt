@@ -34,8 +34,8 @@ import org.junit.runner.RunWith
  * Security rules that keep the `volunteerIds` of the shifts in step with the requests (#594), run
  * against the Firestore emulator: a volunteer puts themself in the shifts their pending request
  * lists before they start, and out of those it no longer lists or once withdrawn, leaving the
- * others in their order; the organizer takes volunteers out but never puts one in. An application
- * carries no shifts yet.
+ * others in their order; the organizer takes volunteers out, and only puts one back by reversing
+ * their rejection (#200). An application carries no shifts yet.
  *
  * The scratch event runs for a week from midnight UTC. Its shifts, and the requests a test starts
  * from, are written as an admin.
@@ -399,6 +399,39 @@ class ShiftVolunteerRulesTest {
 
     assertEquals(emptyList<String>(), volunteersOf(10))
     assertDenied { shift(12).update(VOLUNTEER_IDS, listOf(volunteer.uid)).await() }
+  }
+
+  @Test
+  fun organizer_putsBackOnlyAVolunteerWhoseRejectionIsReversed() = emulatorTest {
+    openShifts(10, 12)
+    storeRequest(volunteer, 10, status = "REJECTED")
+    storeRequest(other, 10)
+    signIn(organizer)
+    val rejoin = FieldValue.arrayUnion(volunteer.uid)
+
+    // A pending volunteer, or a rejected one left rejected, is never put in by the organizer.
+    assertDenied { shift(10).update(VOLUNTEER_IDS, FieldValue.arrayUnion(other.uid)).await() }
+    assertDenied { shift(10).update(VOLUNTEER_IDS, rejoin).await() }
+    // Nor, with the rejection undone, into a shift the request does not list, or two at once.
+    assertDenied {
+      commit {
+        it.update(request(volunteer), STATUS, "PENDING")
+        it.update(shift(12), VOLUNTEER_IDS, rejoin)
+      }
+    }
+    assertDenied {
+      commit {
+        it.update(request(volunteer), STATUS, "PENDING")
+        it.update(shift(10), VOLUNTEER_IDS, listOf(volunteer.uid, other.uid))
+      }
+    }
+
+    commit {
+      it.update(request(volunteer), STATUS, "PENDING")
+      it.update(shift(10), VOLUNTEER_IDS, rejoin)
+    }
+
+    assertEquals(listOf(volunteer.uid), volunteersOf(10))
   }
 
   @Test

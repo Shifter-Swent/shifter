@@ -361,6 +361,22 @@ class MembershipRequestVMTest {
       }
 
   @Test
+  fun decisions_onConflict_showTheConflictMessage() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        coEvery { repository.reject("event", "alice") } throws
+            MembershipRequestRepositoryException.Conflict(MembershipRequestStatus.ACCEPTED)
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertEquals(
+            "This request was decided meanwhile. Its current status is shown.",
+            vm.uiState.value.errorMsg,
+        )
+        assertEquals(items(requests), vm.uiState.value.requests)
+      }
+
+  @Test
   fun cancelledDecision_doesNotBecomeAnErrorAndReleasesBusyState() =
       runTest(dispatcher) {
         val vm = vm()

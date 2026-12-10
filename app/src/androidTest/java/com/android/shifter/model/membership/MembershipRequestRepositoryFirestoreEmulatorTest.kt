@@ -156,7 +156,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   @Test
   fun decisions_canBeReversedWithoutLosingRequestsOrOtherParticipants() = emulatorTest {
     val eventId = event()
-    val pending = apply(eventId, volunteer)
+    openShifts(eventId, SHIFT_10)
+    val pending = applyWithShifts(eventId, SHIFT_10)
     val other = account()
     apply(eventId, other)
     signIn(organizer)
@@ -170,14 +171,91 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     )
     assertEquals(listOf(other.uid), participantIds(eventId))
     assertEquals(listOf(other.uid), memberIds(eventId, TEAM_ID))
+    assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
     repository.accept(eventId, volunteer.uid)
     repository.accept(eventId, volunteer.uid)
     assertEquals(listOf(other.uid, volunteer.uid), participantIds(eventId))
     assertEquals(listOf(other.uid, volunteer.uid), memberIds(eventId, TEAM_ID))
+    // Accepted again, the volunteer gets back the shift the rejection took them out of (#200).
+    assertEquals(listOf(volunteer.uid), volunteerIds(eventId, SHIFT_10))
     assertEquals(
         pending.copy(status = MembershipRequestStatus.ACCEPTED),
         requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
     )
+  }
+
+  // ── Undoing a rejection (#200) ──
+
+  @Test
+  fun undoRejection_ofARejectedRequest_makesItPendingAndRejoinsItsShifts() = emulatorTest {
+    val eventId = event()
+    openShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+    val pending = applyWithShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid)
+    closeShift(eventId, SHIFT_14)
+
+    repository.undoRejection(eventId, volunteer.uid)
+
+    assertEquals(
+        pending,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+    assertEquals(listOf(volunteer.uid), volunteerIds(eventId, SHIFT_10))
+    assertEquals(listOf(volunteer.uid), volunteerIds(eventId, SHIFT_12))
+    // Still out of the event and its team, until accepted; and free to withdraw again.
+    assertEquals(emptyList<String>(), participantIds(eventId))
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+    signIn(volunteer)
+    repository.withdraw(eventId, volunteer.uid)
+    assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
+  }
+
+  @Test
+  fun undoRejection_byTheVolunteerOrAnotherUser_isDenied() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid)
+
+    signIn(volunteer)
+    assertDenied { repository.undoRejection(eventId, volunteer.uid) }
+    signIn(account())
+    assertDenied { repository.undoRejection(eventId, volunteer.uid) }
+
+    signIn(organizer)
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        repository.getMembershipRequest(eventId, volunteer.uid)?.status,
+    )
+  }
+
+  @Test
+  fun undoRejection_ofAPendingOrAcceptedRequest_failsWithConflict() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+
+    assertConflict(MembershipRequestStatus.PENDING) {
+      repository.undoRejection(eventId, volunteer.uid)
+    }
+    repository.accept(eventId, volunteer.uid)
+    assertConflict(MembershipRequestStatus.ACCEPTED) {
+      repository.undoRejection(eventId, volunteer.uid)
+    }
+
+    assertEquals(listOf(volunteer.uid), participantIds(eventId))
+  }
+
+  @Test
+  fun undoRejection_onceTheEventHasEnded_isDenied() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid)
+    endAt(eventId, Instant.now().minusSeconds(3_600))
+
+    assertDenied { repository.undoRejection(eventId, volunteer.uid) }
   }
 
   @Test
@@ -540,7 +618,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     assertDenied { ref.update("userId", organizer.uid).await() }
     assertDenied { ref.update("availability", emptyList<Any>()).await() }
     assertDenied { ref.update("status", "INVALID").await() }
-    repository.reject(eventId, volunteer.uid)
+    // Only a rejection is undone (#200): an accepted request never goes back to pending.
+    repository.accept(eventId, volunteer.uid)
     assertDenied { ref.update("status", "PENDING").await() }
     assertDenied { ref.delete().await() }
   }
@@ -1648,6 +1727,18 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     assertTrue(
         "Expected an unknown failure, got $failure",
         failure is MembershipRequestRepositoryException.Unknown,
+    )
+  }
+
+  private suspend fun assertConflict(
+      current: MembershipRequestStatus,
+      block: suspend () -> Unit,
+  ) {
+    val failure = runCatching { block() }.exceptionOrNull()
+    assertEquals(
+        "Expected a conflict with $current, got $failure",
+        current,
+        (failure as? MembershipRequestRepositoryException.Conflict)?.current,
     )
   }
 

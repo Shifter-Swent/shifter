@@ -307,6 +307,9 @@ class MembershipRequestVM(
             "You do not have permission to access these requests."
         is MembershipRequestRepositoryException.Unavailable ->
             "The membership service is unavailable. Please try again."
+        // The listener shows the decision taken meanwhile.
+        is MembershipRequestRepositoryException.Conflict ->
+            "This request was decided meanwhile. Its current status is shown."
         // A closed shift only refuses applying or changing one's shifts, never a decision.
         is MembershipRequestRepositoryException.Unknown,
         is MembershipRequestRepositoryException.ShiftClosed ->
