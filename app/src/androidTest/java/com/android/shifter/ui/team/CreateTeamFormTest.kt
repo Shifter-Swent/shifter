@@ -93,6 +93,7 @@ class CreateTeamFormTest {
         name: String?,
         description: String?,
         icon: String?,
+        updated: Team?,
     ): Saved<Unit> = Saved(Unit)
 
     override suspend fun addMember(eventId: String, teamId: String, userId: String) = Unit

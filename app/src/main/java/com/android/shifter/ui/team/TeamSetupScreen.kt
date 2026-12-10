@@ -391,7 +391,8 @@ private fun sectionTitle(mode: TeamSetupMode, teamCount: Int): String {
  *
  * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
- * its text: its next save then writes all three fields without taking a newer one back.
+ * its text: its next save then writes only the fields changed from the value it last saved or took
+ * in, so a newer one is not taken back.
  *
  * @param area where the card is laid out, a tap around which saves its fields and closes the
  *   keyboard, as Back does.

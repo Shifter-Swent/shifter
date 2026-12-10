@@ -199,21 +199,33 @@ class FirestoreTeamRepository(
 
   /**
    * An update of the fields given, and only them, which Firestore refuses with `NOT_FOUND` when the
-   * team is gone, in one batch with the team's public card, which the rules require with them. The
-   * same fields are merged into the card, so it still equals the team after the commit, even when
-   * another organizer changed one of the others meanwhile. A team created before the cards has none
-   * to merge into, and the rules refuse a card missing a field: the organizer's screens write it
-   * first, through [ensurePublicCards].
+   * team is gone, in one batch with the team's public card, which the rules require with them.
+   *
+   * Once [ensurePublicCards] wrote the event's cards, every team has one, so only the same fields
+   * are merged into it: it still equals the team after the commit, even when another organizer
+   * changed one of the others meanwhile. Before, e.g. when Team setup opened offline, as that read
+   * needs the server, a team created before the cards may have none, which the rules refuse a
+   * partial one: the card then gets the three fields of [updated], when given, in full.
    *
    * The commit waits at most [writeTimeout]: offline, the change is then [Saved.pending], kept on
    * the phone until the connection is back.
    */
+  /**
+   * The full card of [updated] for an edit of [eventId] whose cards may still be missing, or null
+   * once [ensurePublicCards] wrote them, when the edit merges only the fields it changes.
+   */
+  private fun cardOf(eventId: String, updated: Team?): Map<String, Any>? =
+      updated
+          ?.takeIf { eventId !in cardsEnsured }
+          ?.let { publicCardOf(it.name, it.description, it.icon) }
+
   override suspend fun updateTeam(
       eventId: String,
       teamId: String,
       name: String?,
       description: String?,
       icon: String?,
+      updated: Team?,
   ): Saved<Unit> {
     val changes =
         listOfNotNull(
@@ -228,7 +240,11 @@ class FirestoreTeamRepository(
           firestore
               .batch()
               .update(teamDocument(eventId, teamId), changes)
-              .set(publicCardOf(eventId, teamId), changes, SetOptions.merge())
+              .set(
+                  publicCardOf(eventId, teamId),
+                  cardOf(eventId, updated) ?: changes,
+                  SetOptions.merge(),
+              )
               .commit()
       Saved(Unit, pending = !commit.confirmedWithin(writeTimeout))
     }

@@ -278,6 +278,8 @@ class CreateTeamViewModel(
           name = next.name.takeIf { it != previous.name },
           description = next.description.takeIf { it != previous.description },
           icon = next.icon.takeIf { it != previous.icon },
+          // The card in full, so a team without one, created before the cards, gets it complete.
+          updated = next,
       )
       confirmed = next
     } catch (e: CancellationException) {

@@ -543,10 +543,11 @@ class CreateTeamViewModelTest {
               name: String?,
               description: String?,
               icon: String?,
+              updated: Team?,
           ): Saved<Unit> {
             started += checkNotNull(name)
             release.await()
-            return teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
@@ -596,12 +597,13 @@ class CreateTeamViewModelTest {
               name: String?,
               description: String?,
               icon: String?,
+              updated: Team?,
           ): Saved<Unit> {
             val index = started.size
             started += checkNotNull(name)
             if (index < gates.size) gates[index].await()
             if ((index == 0 && firstFails) || (index == 1 && secondFails)) error("denied")
-            return teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
@@ -669,6 +671,37 @@ class CreateTeamViewModelTest {
         listOf(TeamFieldsUpdate("logistics", null, "Bring the water", null)),
         teams.updates,
     )
+  }
+
+  @Test
+  fun saveChanges_givesTheWholeTeamForItsCard() = runTest {
+    editLogistics()
+
+    viewModel.onDescriptionChange("Bring the water")
+    save()
+
+    // A team created before the cards may have none: the card is written in full when it may be.
+    assertEquals(listOf(logistics.copy(description = "Bring the water")), teams.cardsWritten)
+  }
+
+  @Test
+  fun saveChanges_offlineThenRefusedOnReconnect_sendsTheFieldAgainWhenSavedAgain() = runTest {
+    editLogistics()
+    teams.offline = true
+    viewModel.onNameChange("Supply")
+    save()
+    // Back online, the backend refuses the rename: the listener brings the old name back.
+    teams.offline = false
+    teams.teams[0] = logistics
+    viewModel.onTeamChanged(logistics)
+    assertEquals("Logistics", state.name)
+
+    viewModel.onNameChange("Supply")
+    save()
+
+    // The rename the backend never took is sent again, not taken as already saved.
+    assertEquals(TeamFieldsUpdate("logistics", "Supply", null, null), teams.updates.last())
+    assertEquals(listOf(logistics.copy(name = "Supply")), teams.teams)
   }
 
   @Test
@@ -762,6 +795,7 @@ class CreateTeamViewModelTest {
               name: String?,
               description: String?,
               icon: String?,
+              updated: Team?,
           ): Saved<Unit> {
             sent += checkNotNull(name)
             release.await()
@@ -796,6 +830,7 @@ class CreateTeamViewModelTest {
               name: String?,
               description: String?,
               icon: String?,
+              updated: Team?,
           ): Saved<Unit> {
             release.await()
             error("denied")
@@ -872,9 +907,10 @@ class CreateTeamViewModelTest {
               name: String?,
               description: String?,
               icon: String?,
+              updated: Team?,
           ): Saved<Unit> {
             release.await()
-            return teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }

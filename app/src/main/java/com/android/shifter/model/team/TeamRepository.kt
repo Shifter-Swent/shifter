@@ -25,7 +25,9 @@ interface TeamRepository {
    * else under an id the backend assigns. Not meant to edit a team: [updateTeam] does that.
    *
    * The wait for the backend is bounded (#181): offline, the team is kept on the phone and sent
-   * once the connection is back, and the answer is [Saved.pending].
+   * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
+   * wait, e.g. on reconnect once the event has closed, is not reported: the team just leaves the
+   * lists that observe it (#860).
    *
    * Throws [IllegalArgumentException] when the team has no event, or when its manager is also
    * listed among its members.
@@ -87,8 +89,14 @@ interface TeamRepository {
    * time, and so do its members and its manager. Its public card, which shows these three fields,
    * changes with them. With all three null, nothing is written.
    *
+   * [updated] is the team as it is once these fields are written. When given, the card gets its
+   * three fields in full where it may still be missing, e.g. before [ensurePublicCards] could run
+   * offline, so a team created before the cards gets a complete one; the team itself only ever gets
+   * the fields changed.
+   *
    * The wait for the backend is bounded (#181): offline, the change is kept on the phone and sent
-   * once the connection is back, and the answer is [Saved.pending].
+   * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
+   * wait is not reported: the fields go back in the lists that observe the team (#860).
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */
@@ -98,6 +106,7 @@ interface TeamRepository {
       name: String? = null,
       description: String? = null,
       icon: String? = null,
+      updated: Team? = null,
   ): Saved<Unit>
 
   /**

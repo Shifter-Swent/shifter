@@ -95,6 +95,7 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
       name: String?,
       description: String?,
       icon: String?,
+      updated: Team?,
   ): Saved<Unit> {
     val index = teams.indexOfFirst { it.id == teamId }
     val before = teams[index]

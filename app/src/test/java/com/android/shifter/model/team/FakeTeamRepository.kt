@@ -134,6 +134,9 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
   /** The fields each [updateTeam] was given, in order, null for one left as it is. */
   val updates = mutableListOf<TeamFieldsUpdate>()
 
+  /** The team each written [updateTeam] call gave for its public card in full, null for none. */
+  val cardsWritten = mutableListOf<Team?>()
+
   /** Writes nothing when no field is given, like the real repository. */
   override suspend fun updateTeam(
       eventId: String,
@@ -141,10 +144,13 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
       name: String?,
       description: String?,
       icon: String?,
+      updated: Team?,
   ): Saved<Unit> {
     failure?.let { throw it }
-    updates += TeamFieldsUpdate(teamId, name, description, icon)
+    // Nothing to write is no write, as in the real repository.
     if (name == null && description == null && icon == null) return Saved(Unit)
+    updates += TeamFieldsUpdate(teamId, name, description, icon)
+    cardsWritten += updated
     update(eventId, teamId) {
       it.copy(
           name = name ?: it.name,

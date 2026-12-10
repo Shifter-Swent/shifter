@@ -702,6 +702,7 @@ private class EventTeams(private val teams: List<Team>) : TeamRepository {
       name: String?,
       description: String?,
       icon: String?,
+      updated: Team?,
   ) = throw UnsupportedOperationException()
 
   override suspend fun addMember(eventId: String, teamId: String, userId: String) =
