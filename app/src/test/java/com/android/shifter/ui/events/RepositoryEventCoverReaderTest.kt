@@ -55,6 +55,28 @@ class RepositoryEventCoverReaderTest {
     assertEquals(850, reader().read("wider")?.width)
   }
 
+  @Test
+  fun read_aTallCover_keepsItsSizeWithinThePixelBudget() = runTest {
+    // As tall as the app stores them: 1.92 million pixels, under the budget.
+    repository.covers["portrait"] = jpeg(1200, 1600)
+
+    val cover = reader().read("portrait")
+
+    assertEquals(1200, cover?.width)
+    assertEquals(1600, cover?.height)
+  }
+
+  @Test
+  fun read_aNarrowButVeryTallCover_isDecodedWithinThePixelBudget() = runTest {
+    // Not wide enough to be sampled for its width, but 3.2 million pixels, over the budget.
+    repository.covers["strip"] = jpeg(400, 8000)
+
+    val cover = reader().read("strip")
+
+    assertEquals(200, cover?.width)
+    assertEquals(4000, cover?.height)
+  }
+
   @Test fun read_withoutACover_isNull() = runTest { assertNull(reader().read("marathon")) }
 
   @Test
