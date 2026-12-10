@@ -93,11 +93,10 @@ internal fun MissionPinMarker(pin: MissionPin, selected: Boolean, hidden: Int = 
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier.testTag(MapPinTestTags.missionPin(pin.phase)),
   ) {
-    // The room the badge hangs in, on both sides so the pointer stays under the pin's middle.
-    Box(
-        modifier =
-            Modifier.padding(top = BADGE_OVERHANG, start = BADGE_OVERHANG, end = BADGE_OVERHANG)
-    ) {
+    // The room the badge hangs in, on both sides so the pointer stays under the pin's middle. Only
+    // a pin with a badge has it, so the others keep a tap area no wider than their bubble.
+    val overhang = if (hidden > 0) BADGE_OVERHANG else 0.dp
+    Box(modifier = Modifier.padding(top = overhang, start = overhang, end = overhang)) {
       Row(
           modifier =
               Modifier.background(colors.fill, SquircleShape(if (selected) 16.dp else 13.dp))

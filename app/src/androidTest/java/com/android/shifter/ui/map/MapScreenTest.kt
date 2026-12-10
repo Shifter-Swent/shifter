@@ -528,13 +528,11 @@ class MapScreenTest {
       }
     }
 
-    // Under the 10 dp the "+N" badge of a merged pin hangs in, above the bubble.
-    val bubbleTop = with(compose.density) { 10.dp.roundToPx() }
     MissionPhase.entries.forEach {
       val pixels =
           compose.onNodeWithTag(MapPinTestTags.missionPin(it)).captureToImage().toPixelMap()
       // The middle of the bubble's top edge: inside its padding, clear of the text and the corners.
-      assertEquals(expected.getValue(it), pixels[pixels.width / 2, bubbleTop + 2])
+      assertEquals(expected.getValue(it), pixels[pixels.width / 2, 2])
     }
   }
 

@@ -1,10 +1,15 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -63,6 +68,23 @@ class MissionPinBadgeTest {
     show(hidden = 0)
 
     compose.onNodeWithTag(MapPinTestTags.PIN_BADGE).assertDoesNotExist()
+  }
+
+  @Test
+  fun pin_onlyWithABadge_makesRoomForIt() {
+    var hidden by mutableIntStateOf(0)
+    compose.setContent { ShifterTheme { MissionPinMarker(pin, selected = false, hidden) } }
+    val node = compose.onNodeWithTag(MapPinTestTags.missionPin(MissionPhase.UPCOMING))
+    val alone = node.getUnclippedBoundsInRoot()
+
+    hidden = 1
+    compose.waitForIdle()
+    val stacked = node.getUnclippedBoundsInRoot()
+
+    // The badge's room is above the bubble and on both its sides, so a pin without one taps no
+    // wider.
+    assertEquals(alone.height + 10.dp, stacked.height)
+    assertEquals(alone.width + 20.dp, stacked.width)
   }
 
   @Test
