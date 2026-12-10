@@ -1720,6 +1720,40 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
   }
 
+  /**
+   * A volunteer switches between the events they were accepted to (#895): the menu lists them from
+   * the staff events' loader, and picking one enters it as a volunteer.
+   */
+  @Test
+  fun volunteerEvent_titleSwitchesToAnotherEventOfTheVolunteer() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential()
+    val first = acceptedEvent(asManager = false, organizerAccount, volunteerAccount)
+    val second =
+        acceptedEvent(
+            asManager = false,
+            organizerAccount,
+            volunteerAccount,
+            title = "City marathon",
+        )
+    showApp()
+    openEvent(first)
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(first.title)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
+    waitForNode(EventSwitcherTestTags.event(second.id))
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(first.id)).assertIsSelected()
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+
+    val secondTitle = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(second.title)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodes(secondTitle).fetchSemanticsNodes().isNotEmpty()
+    }
+    // Entered as a volunteer: Back leads to the staff events, not the organizer's.
+    pressBack()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
   @Test
   fun organizerEvent_overviewListsTheMissionsAndFiltersThemByTeam() {
     val event = createEvent(signIn())
@@ -2851,8 +2885,9 @@ class ShifterNavHostTest {
       organizerAccount: GoogleIdTokenCredential = googleCredential("Olga"),
       volunteerAccount: GoogleIdTokenCredential = googleCredential(),
       running: Boolean = false,
+      title: String = "Beach cleanup",
   ): Event {
-    val event = createEvent(signIn(organizerAccount), running = running)
+    val event = createEvent(signIn(organizerAccount), running = running, title = title)
     val volunteer = signIn(volunteerAccount)
     applyTo(event, volunteer)
     signIn(organizerAccount)
