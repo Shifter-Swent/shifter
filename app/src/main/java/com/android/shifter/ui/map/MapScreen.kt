@@ -34,7 +34,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -478,8 +477,9 @@ private fun SelectedMissionSheet(
     if (selectedMission != null) shown.value = selectedMission to selection
     shown.value?.let { (pin, opened) ->
       key(opened) {
-        // Folded each time the sheet opens, as the state is made again with its key.
-        var expanded by rememberSaveable { mutableStateOf(false) }
+        // Folded each time the sheet opens, as the state is made again with its key; not saved, as
+        // the key is a new object after a rotation anyway.
+        var expanded by remember { mutableStateOf(false) }
         MissionSheet(
             missions = uiState.missions,
             selected = pin,
