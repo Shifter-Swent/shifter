@@ -1,7 +1,10 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.swent.shifter.model.block.BlockRepository
+import com.swent.shifter.model.event.EventCoverRepository
+import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
@@ -14,6 +17,7 @@ import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
@@ -29,8 +33,10 @@ class AccountDeletionTest {
   private val missions = mockk<MissionRepository>(relaxed = true)
   private val inbox = mockk<NotificationInbox>(relaxed = true)
   private val blocked = mockk<BlockRepository>(relaxed = true)
+  private val covers = mockk<EventCoverRepository>(relaxed = true)
 
-  private val deletion = AccountDeletion(users, events, memberships, missions, inbox, blocked)
+  private val deletion =
+      AccountDeletion(users, events, memberships, missions, inbox, blocked, covers)
 
   @Test
   fun delete_runsEveryStepInTheOrderTheRulesNeed() = runTest {
@@ -44,7 +50,7 @@ class AccountDeletionTest {
       // The tombstone is read before the first ownership read, which is what makes alreadyStarted
       // a fact; the owned events are read before anything happens and once more right after the
       // tombstone; the missions are found before anything is left; participation goes before the
-      // missions it would otherwise keep writable; and the two sweeps go last.
+      // missions it would otherwise keep writable; and the three sweeps go last.
       users.hasDeletionTombstone(UID)
       events.getEventsByOrganizerFromServer(UID)
       missions.assignedMissionEvents(UID)
@@ -54,7 +60,23 @@ class AccountDeletionTest {
       missions.leaveAssignedMissions(UID)
       inbox.deleteAll(UID)
       blocked.deleteAll(UID)
+      covers.deleteOrphans(UID)
     }
+  }
+
+  @Test
+  fun delete_whenTheCoverSweepFails_isNotReportedAsDone() = runTest {
+    coEvery { events.getEventsByOrganizerFromServer(UID) } returns emptyList()
+    coEvery { users.hasDeletionTombstone(UID) } returns false
+    coEvery { missions.assignedMissionEvents(UID) } returns emptySet()
+    val failure = EventCoverRepositoryException.Unavailable()
+    coEvery { covers.deleteOrphans(UID) } throws failure
+
+    val thrown = runCatching { deletion.delete(UID) }.exceptionOrNull()
+
+    // The caller must not delete the authentication account: a second call finishes the sweep.
+    assertSame(failure, thrown)
+    coVerify { blocked.deleteAll(UID) }
   }
 
   @Test
@@ -73,6 +95,7 @@ class AccountDeletionTest {
       missions.leaveAssignedMissions(any())
       inbox.deleteAll(any())
       blocked.deleteAll(any())
+      covers.deleteOrphans(any())
     }
   }
 
@@ -82,7 +105,7 @@ class AccountDeletionTest {
   private val storedUsers = FakeUserRepository()
   private val storedEvents = FakeEventRepository()
   private val resuming =
-      AccountDeletion(storedUsers, storedEvents, memberships, missions, inbox, blocked)
+      AccountDeletion(storedUsers, storedEvents, memberships, missions, inbox, blocked, covers)
 
   /** Leaves [UID] where a deletion stopped right after its tombstone commit. */
   private suspend fun tombstoned() {
@@ -102,6 +125,7 @@ class AccountDeletionTest {
       missions.leaveAssignedMissions(UID)
       inbox.deleteAll(UID)
       blocked.deleteAll(UID)
+      covers.deleteOrphans(UID)
     }
   }
 
@@ -137,6 +161,7 @@ class AccountDeletionTest {
       missions.leaveAssignedMissions(any())
       inbox.deleteAll(any())
       blocked.deleteAll(any())
+      covers.deleteOrphans(any())
     }
   }
 

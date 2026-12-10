@@ -1534,6 +1534,13 @@ service cloud.firestore {
       allow read: if signedIn() && resource.data.userId == request.auth.uid;
     }
 
+    // Enables a user's collection-group query of the covers they uploaded, filtered by organizerId,
+    // with which the deletion of their account finds the covers left without an event (#923). Only
+    // list: a cover is read one at a time by id under events/{eventId}/cover.
+    match /{path=**}/cover/{coverId} {
+      allow list: if signedIn() && resource.data.organizerId == request.auth.uid;
+    }
+
     match /eventParticipants/{eventId} {
       function hasStatus(uid, status) {
         return uid is string

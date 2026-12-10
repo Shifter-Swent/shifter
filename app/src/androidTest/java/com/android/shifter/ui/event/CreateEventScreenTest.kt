@@ -117,6 +117,8 @@ class CreateEventScreenTest {
     override suspend fun getCover(eventId: String): ByteArray? = null
 
     override suspend fun delete(eventId: String) = Unit
+
+    override suspend fun deleteOrphans(organizerId: String) = Unit
   }
 
   /** A real JPEG, so the form can draw it: a small photo of [color]. */

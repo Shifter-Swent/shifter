@@ -1,7 +1,9 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.swent.shifter.model.block.BlockRepository
+import com.swent.shifter.model.event.EventCoverRepository
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.mission.MissionRepository
@@ -27,15 +29,17 @@ import com.swent.shifter.model.notification.NotificationInbox
  * 4. Participation goes before the missions, so that an assignment kept for its attendance grants
  *    no write afterwards: creating a check-in needs the volunteer to still be a participant,
  *    whoever writes it.
- * 5. The inbox and the blocked users go last, as they hang under a profile that is already gone and
- *    no other step depends on them.
+ * 5. The inbox, the blocked users and the covers left without their event go last: the first two
+ *    hang under a profile that is already gone, the covers were uploaded for events never created
+ *    (#923), and no other step depends on them. The account owns no event by then, so none of its
+ *    covers still has one.
  *
  * It returns only once every one of those has been confirmed, so a caller may report the deletion
  * as done — and must not before. [UserRepository.deleteAccountData] is skipped when the tombstone
  * is already on the server, which is what makes a second call finish a deletion stopped halfway:
- * leaving an event, freeing a mission and the two sweeps all leave nothing to do when they are run
- * again. A commit that failed may still have landed, which is why the tombstone is read from the
- * server rather than assumed from the failure.
+ * leaving an event, freeing a mission and the three sweeps all leave nothing to do when they are
+ * run again. A commit that failed may still have landed, which is why the tombstone is read from
+ * the server rather than assumed from the failure.
  *
  * @throws UserRepositoryException.OwnsEvents when the account still owns an event, before anything
  *   is written, or when one was created just before the tombstone, which the second read catches.
@@ -50,6 +54,7 @@ class AccountDeletion(
     private val missions: MissionRepository,
     private val inbox: NotificationInbox,
     private val blocked: BlockRepository,
+    private val covers: EventCoverRepository,
 ) {
 
   suspend fun delete(uid: String) {
@@ -63,6 +68,7 @@ class AccountDeletion(
     missions.leaveAssignedMissions(uid)
     inbox.deleteAll(uid)
     blocked.deleteAll(uid)
+    covers.deleteOrphans(uid)
   }
 
   private suspend fun refuseWhileOwningEvents(uid: String, alreadyStarted: Boolean) {

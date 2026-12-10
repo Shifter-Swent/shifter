@@ -229,10 +229,11 @@ left under it. The rules let this happen in this way (#799):
    volunteers out of the shifts, take teams out of the managers index (never add one), and delete
    everything under the event: its teams, missions and check-ins, shared positions, the messages
    of all its channels, its reports, its requests whatever their status, its shifts, its managers
-   index, `eventParticipants/{eventId}` and `joinCodes/{code}`, then the event. While the event exists,
-   deleting a document already gone succeeds too, so a deletion can be tried again; once the event
-   is gone, its organizer can no longer delete anything under it, so it goes last. The event
-   itself is only deleted once marked in an earlier commit, so it never goes around this process.
+   index, `eventParticipants/{eventId}`, `joinCodes/{code}` and the cover, then the event. While
+   the event exists, deleting a document already gone succeeds too, so a deletion can be tried
+   again; once the event is gone, its organizer can no longer delete anything under it, so it
+   goes last. The event itself is only deleted once marked in an earlier commit, so it never goes
+   around this process.
    A volunteer may still delete their own shared position.
 
 **A new collection under `events/{eventId}` follows the same rule:** its writes require
@@ -277,7 +278,10 @@ once the mark is acknowledged, so a deletion interrupted halfway is completed by
    status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules may
    read the team of each one, and a batch may read at most 20 documents. The emulator does not
    enforce that limit, so this is a precaution. The others go 500 per batch.
-6. `eventParticipants/{eventId}`, `joinCodes/{code}` and the event, in one batch.
+6. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
+   (#923): a Firestore delete leaves the subcollections, so the cover would otherwise outlive the
+   event. Its rules need no event and let its `organizerId` delete it even once it is gone, and a
+   cover that is not there deletes nothing, so an event without one is deleted the same way.
 
 Deleting an event that no longer exists does nothing. The deletions of the app run one at a time,
 so a second tap waits for the first, then finds the event gone. One running at the same time on
@@ -385,6 +389,12 @@ document of its own: reading an event or a list of events never downloads its ph
 The cover is uploaded while its event is being created, before the event document exists, under the
 id `EventRepository.newEventId` gives it, so the rules cannot read the organizer from the event: the
 cover records who uploaded it in `organizerId`. The event then sets `hasCover`.
+
+It goes with its event, in the last batch of the event's deletion (see "Deleting an event"). A
+cover left without its event, by a creation that failed or was given up, goes with its uploader's
+account: once the account deletion has written the tombstone, `EventCoverRepository.deleteOrphans`
+finds the user's covers by a collection-group query on `cover` filtered by `organizerId`, from the
+server, and deletes those whose event does not exist (#923). Running it again finds nothing left.
 
 ### `events/{eventId}/managers/{uid}`
 
@@ -756,7 +766,7 @@ every access to it is denied.
 | `membershipRequests/{uid}` | The volunteer, or the event's organizer | Created `PENDING` by the volunteer, for a `teamId` that exists in the event and is not `deleting`, while the event has not ended, with `shiftIds` a list of at most 490 when present, the app putting the volunteer in those shifts in the same commit, unless the same commit leaves their public profile a tombstone, so a deleted account applies nowhere. The volunteer updates it while it is `PENDING`, changing only `shiftIds` (still at most 490) and `availability` (still not empty), while the event has not ended and the team is not `deleting`. Otherwise only the organizer updates it. Either only `status`: `ACCEPTED`, only before the event's `endAt`, needs the volunteer in the team's `memberIds` after the same commit, `REJECTED` needs them out of it. Or `REJECTED` back to `PENDING`, while the event has not ended, the team is not `deleting` and the volunteer's public profile is no tombstone (#200). Or, to move an `ACCEPTED` volunteer, only `teamId`: after the same commit they are in the `memberIds` of the new team, and out of the old one, if it still exists, both as a member and as its manager. Delete by the volunteer when they withdraw (see below), by the volunteer whose account is being deleted for a `REJECTED` one, or by the organizer for a `PENDING` request, in the commit that deletes its team, and for any request while the event is `deleting` |
 | `eventParticipants/{eventId}` | The event's organizer. A volunteer reads their own request instead | The organizer only: at most one uid added or removed per write. An added uid needs an `ACCEPTED` request, a removed one a `REJECTED` request, in the same commit. Delete by the organizer while the event is `deleting` |
 | `teams` | The event's organizer and participants, the team's manager (`managerId`) and its members (`memberIds`), so a manager or a member who is no participant still queries the teams by those fields. A candidate reads `publicTeams` instead (#474) | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. Created only with its public card, equal to it after the same commit, and deleted only once the card is gone after the same commit. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
-| `cover/image` | Any signed-in user, one document at a time (`get`), like the event | Create by the signed-in user as `organizerId`, unless their account is being deleted, update by the user already in `organizerId`, with only `jpeg` (bytes, 1 byte to 700 KB), `organizerId` and `updatedAt` equal to the request time, and no other document of `cover`. Once the event exists, only by its organizer and not while it is `deleting`. Delete by the user in `organizerId`, even while the event is `deleting` or once it is gone, or once the cover is gone, so deleting it again succeeds |
+| `cover/image` | Any signed-in user, one document at a time (`get`), like the event. `list`: only the user in `organizerId`, across all events (see below) | Create by the signed-in user as `organizerId`, unless their account is being deleted, update by the user already in `organizerId`, with only `jpeg` (bytes, 1 byte to 700 KB), `organizerId` and `updatedAt` equal to the request time, and no other document of `cover`. Once the event exists, only by its organizer and not while it is `deleting`. Delete by the user in `organizerId`, even while the event is `deleting` or once it is gone, or once the cover is gone, so deleting it again succeeds |
 | `publicTeams` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a team that exists after the same commit, with only `name`, `description` and `icon`, each equal to the team's after the same commit. Delete by the organizer only, once the team is gone after the same commit, so with the team or after it |
 | `shifts` | The event's organizer and participants (`participantIds`), and a volunteer the shifts whose `volunteerIds` list them, so they can query their own with `array-contains`. A candidate reads `publicShifts` instead (#474) | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time, and with its public slot, equal to it after the same commit. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, in any order, or adding one at the end before the slot's `startAt`, whose request goes from `REJECTED` to `PENDING` or `ACCEPTED` in the same commit and lists the shift (#200). Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds, and only once its public slot is gone after the same commit. Nothing is written under an event that does not exist |
 | `publicShifts` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a shift that exists after the same commit, with only `startAt` and `endAt`, each equal to the shift's after the same commit. Delete by the organizer only, once the shift is gone after the same commit, so with the shift or after it |
@@ -779,8 +789,12 @@ contain them, across all events, and nobody else's.
 `/{path=**}/checkIns/{uid}` lets a volunteer list their own check-ins across all missions, filtered
 by `userId`.
 
+`/{path=**}/cover/{coverId}` lets a user list the covers they uploaded across all events, filtered
+by `organizerId`, and nobody else's (#923).
+
 Collection-group queries need a collection-group index on the filtered field, declared in
-`firestore.indexes.json` (`membershipRequests.userId`, `missions.assigneeIds`, `checkIns.userId`).
+`firestore.indexes.json` (`membershipRequests.userId`, `missions.assigneeIds`, `checkIns.userId`,
+`cover.organizerId`).
 The emulator does not check indexes, so a missing one only fails in production. The "Deploy
 Firestore" workflow deploys `firestore.rules` and `firestore.indexes.json` on every push to `main`
 that changes them; it can also be run by hand from the Actions tab.
@@ -1013,12 +1027,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   or the event's organizer, nor a manager's own position from anyone (#888, #889).
 - **A cover can be left without its event.** It is uploaded before its event is created, so an
   organizer who uploads a cover and then gives up creating the event, or whose creation fails, leaves
-  a cover that no event marks with `hasCover`. Its `organizerId` lets its uploader delete it, but
-  only by the id of its event: the rules allow no `list`, so finding such covers needs a
-  collection-group query on `cover` by `organizerId`, with its rule and index, which the cleanup of
-  #923 has to add. The rules cannot limit how many covers a user uploads under event ids never
-  created, and since the free tier stores 1 GiB for the whole database, about 1,500 such covers of
-  700 KB would fill it, after which every write of the app fails, not just covers: the cleanup of
-  #923 also protects that quota.
+  a cover that no event marks with `hasCover`. Deleting the account sweeps them (#923), but nothing
+  does while the account lives: they stay until it is deleted, or until the administrative cleanup
+  (#817) sweeps them, if it ever needs to. The rules cannot limit how many covers a user uploads
+  under event ids never created, and since the free tier stores 1 GiB for the whole database, about
+  1,500 such covers of 700 KB would fill it, after which every write of the app fails, not just
+  covers.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection.

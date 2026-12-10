@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
@@ -17,6 +18,7 @@ import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,8 +26,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * [FirestoreEventCoverRepository] and the rules of `events/{eventId}/cover/image` (#1011), against
- * the Firestore emulator. The rules are also checked with raw writes, for what the repository never
+ * [FirestoreEventCoverRepository] and the rules of `events/{eventId}/cover/image` (#1011), with the
+ * sweep of the covers left without their event and its collection-group rule (#923), against the
+ * Firestore emulator. The rules are also checked with raw writes, for what the repository never
  * sends. Every denial has an allowed counterpart, so a test cannot pass because its setup is
  * broken.
  */
@@ -205,6 +208,75 @@ class FirestoreEventCoverRepositoryTest {
   }
 
   @Test
+  fun deleteOrphans_deletesOnlyTheUsersCoversWithoutAnEvent() = emulatorTest {
+    val eventId = existingEvent(organizer)
+    signIn(organizer)
+    repository.upload(newEventId, JPEG)
+    repository.upload(eventId, JPEG)
+    signIn(stranger)
+    val strangersEventId = eventId()
+    repository.upload(strangersEventId, OTHER_JPEG)
+    signIn(organizer)
+
+    repository.deleteOrphans(organizer.uid)
+    // Stopped halfway or done already, a second call finds nothing left and fails nothing.
+    repository.deleteOrphans(organizer.uid)
+
+    assertNull(repository.getCover(newEventId))
+    assertArrayEquals(JPEG, repository.getCover(eventId))
+    assertArrayEquals(OTHER_JPEG, repository.getCover(strangersEventId))
+  }
+
+  /** What the account deletion runs into: the sweep comes after the tombstone commit. */
+  @Test
+  fun deleteOrphans_byAUserBeingDeleted_isAllowed() = emulatorTest {
+    signIn(organizer)
+    repository.upload(newEventId, JPEG)
+    paths += "publicProfiles/${organizer.uid}"
+    FirestoreEmulatorAdmin.writeDocument(
+        "publicProfiles/${organizer.uid}",
+        mapOf("displayName" to "Deleted user", "deleted" to true),
+    )
+
+    repository.deleteOrphans(organizer.uid)
+
+    assertNull(repository.getCover(newEventId))
+  }
+
+  @Test
+  fun deleteOrphans_ofSomeoneElse_isDenied() = emulatorTest {
+    signIn(stranger)
+    repository.upload(newEventId, JPEG)
+    signIn(organizer)
+
+    assertDenied { repository.deleteOrphans(stranger.uid) }
+    assertArrayEquals(JPEG, repository.getCover(newEventId))
+  }
+
+  @Test
+  fun list_ofTheUsersOwnCovers_isAllowed() = emulatorTest {
+    signIn(organizer)
+    repository.upload(newEventId, JPEG)
+
+    val found = coversOf(organizer.uid).get(Source.SERVER).await()
+
+    assertEquals(
+        listOf("events/$newEventId/cover/image"),
+        found.documents.map { it.reference.path },
+    )
+  }
+
+  @Test
+  fun list_ofSomeoneElsesCovers_isDenied() = emulatorTest {
+    signIn(stranger)
+    repository.upload(newEventId, JPEG)
+    signIn(organizer)
+
+    assertDenied { coversOf(stranger.uid).get(Source.SERVER).await() }
+    assertDenied { db.collectionGroup("cover").get(Source.SERVER).await() }
+  }
+
+  @Test
   fun write_overTheLargestCover_isDenied() = emulatorTest {
     signIn(organizer)
 
@@ -254,6 +326,9 @@ class FirestoreEventCoverRepositoryTest {
       db.collection("events").document(eventId).collection("cover")
 
   private fun cover(eventId: String): DocumentReference = coverCollection(eventId).document("image")
+
+  /** The collection-group query of the covers [uid] uploaded, as the sweep makes it. */
+  private fun coversOf(uid: String) = db.collectionGroup("cover").whereEqualTo("organizerId", uid)
 
   /** A fresh event id, whose cover is deleted after the test. */
   private fun eventId(): String =

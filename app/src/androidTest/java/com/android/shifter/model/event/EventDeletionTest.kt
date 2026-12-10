@@ -19,6 +19,7 @@ import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -80,7 +81,19 @@ class EventDeletionTest {
         events.deleteEvent(event.id)
 
         event.documents.forEach { assertGone(it) }
+        assertNull(FirestoreEventCoverRepository(db, auth).getCover(event.id))
         assertNoCheckInLeftOf(event)
+      }
+
+  @Test
+  fun deleteEvent_withoutACover_leavesNothingBehind() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent(withCover = false)
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
       }
 
   /**
@@ -188,9 +201,10 @@ class EventDeletionTest {
    * message in each event channel; a report; an accepted, a pending and a rejected request, and
    * [STRANDED_REQUESTS] pending to teams already gone; its managers index, its participants and its
    * join code; a team the current rules refuse, led by one of its members, with a shared position;
-   * and the organizer's position in the staff channel (#889), under no team document.
+   * the organizer's position in the staff channel (#889), under no team document; and, unless
+   * [withCover] is false, its cover (#923).
    */
-  private suspend fun storeEvent(): StoredEvent {
+  private suspend fun storeEvent(withCover: Boolean = true): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
     val joinCode = "CODE-${UUID.randomUUID()}"
     val manager = "manager-${UUID.randomUUID()}"
@@ -290,7 +304,11 @@ class EventDeletionTest {
         (1..STRANDED_REQUESTS).associate {
           "$event/membershipRequests/stranded-$it" to request("team-gone-$it", "PENDING")
         }
-    val documents = owned + stranded
+    // Only the fields its deletion's rules read: the admin API cannot write the JPEG's bytes.
+    val cover =
+        if (withCover) mapOf("$event/cover/image" to mapOf("organizerId" to organizer.uid))
+        else emptyMap()
+    val documents = owned + stranded + cover
     paths += documents.keys
     step("store event") { FirestoreEmulatorAdmin.createDocuments(documents) }
     return StoredEvent(eventId, documents.keys.toList())

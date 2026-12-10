@@ -11,6 +11,15 @@
       ]
     },
     {
+      "collectionGroup": "cover",
+      "fieldPath": "organizerId",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "collectionGroup": "membershipRequests",
       "fieldPath": "userId",
       "indexes": [

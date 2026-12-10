@@ -138,7 +138,9 @@ class FirestoreEventRepository(
    * 5. The messages of the general and admin channels, the reports, the requests left, whatever
    *    their status, and the managers index.
    * 6. The participants and the join code, in one batch with the event itself: their rules read the
-   *    event to find its organizer, so nobody could delete them once it is gone.
+   *    event to find its organizer, so nobody could delete them once it is gone. Its cover goes in
+   *    the same batch (#923): a Firestore delete leaves the subcollections, and a cover already
+   *    gone, or never uploaded, deletes nothing.
    *
    * Anyone but the organizer gets [EventRepositoryException.PermissionDenied] from the mark, before
    * anything is deleted.
@@ -211,7 +213,11 @@ class FirestoreEventRepository(
     (current.get(EventSchema.JOIN_CODE) as? String)
         ?.takeIf { it.isNotEmpty() }
         ?.let { batch.delete(joinCodes.document(it)) }
-    batch.delete(event).commit().await()
+    batch
+        .delete(event.collection(EventCoverSchema.COLLECTION).document(EventCoverSchema.DOCUMENT))
+        .delete(event)
+        .commit()
+        .await()
   }
 
   private suspend fun deleteTeams(event: DocumentReference) {
