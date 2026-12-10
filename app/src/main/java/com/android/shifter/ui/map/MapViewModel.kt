@@ -510,37 +510,20 @@ class MapViewModel(
     // people or the channels changed, such as a volunteer who joined or left, or a team the user
     // started or stopped managing: a change in the teams whose missions are shown alone does not
     // restart the listeners.
-    val locations = flow {
-      val userId = currentUserId()
-      // Nobody is followed outside the reading window of the rules. Before it, a refusal would
-      // stop a one-by-one read for good, so the audience stays empty until the window opens and
-      // the reads then start with it. After it, an open listener is only refused on the next
-      // change of a channel's positions, which may never come.
-      val event = eventRepository.getEvent(eventId)
-      if (userId == null || event == null) emit(MapAudience())
-      else {
-        val readableFrom = event.startAt - READABLE_BEFORE_START
-        val readableUntil = event.endAt + READABLE_AFTER_END
-        emitAll(
-            clock.ticks.map { now ->
-              if (now < readableFrom || now > readableUntil) MapAudience()
-              else source.of(eventId, userId)
+    val locations =
+        audienceWhileReadable(source)
+            .distinctUntilChanged { old, new ->
+              old.people == new.people && old.channels == new.channels
             }
-        )
-      }
-    }
-        .distinctUntilChanged { old, new ->
-          old.people == new.people && old.channels == new.channels
-        }
-        .flatMapLatest { followed -> latestLocations(repository, followed) }
-        // Offline or any other failure: no position comes meanwhile, so the last ones stay on
-        // the map and keep ageing until they are greyed out, then left out, while the read is
-        // tried again.
-        .retryWhen { cause, _ ->
-          val retry = cause is Exception
-          if (retry) delay(RETRY_DELAY_MILLIS)
-          retry
-        }
+            .flatMapLatest { followed -> latestLocations(repository, followed) }
+            // Offline or any other failure: no position comes meanwhile, so the last ones stay on
+            // the map and keep ageing until they are greyed out, then left out, while the read is
+            // tried again.
+            .retryWhen { cause, _ ->
+              val retry = cause is Exception
+              if (retry) delay(RETRY_DELAY_MILLIS)
+              retry
+            }
     return flow {
       // Read once per person; a failed read is not kept, so it is tried again later.
       val names = mutableMapOf<String, String?>()
@@ -562,6 +545,29 @@ class MapViewModel(
               }
       )
     }
+  }
+
+  /**
+   * The audience of the signed-in user from [source], read each minute, and empty outside the
+   * reading window of the rules. Before it, a refusal would stop a one-by-one read for good, so the
+   * audience stays empty until the window opens and the reads then start with it. After it, an open
+   * listener is only refused on the next change of a channel's positions, which may never come.
+   */
+  private fun audienceWhileReadable(source: MapAudienceSource): Flow<MapAudience> = flow {
+    val userId = currentUserId()
+    val event = eventRepository.getEvent(eventId)
+    if (userId == null || event == null) {
+      emit(MapAudience())
+      return@flow
+    }
+    val readableFrom = event.startAt - READABLE_BEFORE_START
+    val readableUntil = event.endAt + READABLE_AFTER_END
+    emitAll(
+        clock.ticks.map { now ->
+          if (now < readableFrom || now > readableUntil) MapAudience()
+          else source.of(eventId, userId)
+        }
+    )
   }
 
   /**
