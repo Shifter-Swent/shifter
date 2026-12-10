@@ -168,7 +168,8 @@ internal fun ChannelRow(
               )
             }
       }
-      activity.lastMessage?.let { message ->
+      activity.lastMessage?.let { text ->
+        val message = if (activity.removed) stringResource(R.string.chat_message_removed) else text
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

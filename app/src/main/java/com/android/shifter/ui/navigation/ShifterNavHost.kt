@@ -1195,7 +1195,7 @@ private inline fun <
                         ChatChannelsViewModel.factory(
                             event.eventId,
                             asOrganizer,
-                            repositories.teamRepository,
+                            repositories,
                             currentUserId,
                         )
                 ),
