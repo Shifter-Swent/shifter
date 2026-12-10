@@ -1,8 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.utils.MainDispatcherRule
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +41,9 @@ class StaffEventsViewModelTest {
     withdrawn += eventId
   }
 
-  private fun viewModel() = StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer)
+  private val noCovers = EventCoverReader { null }
+
+  private fun viewModel() = StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer, noCovers)
 
   @Test
   fun withdraw_removesTheCardOnceTheBackendConfirmed() = runTest {
@@ -131,6 +135,7 @@ class StaffEventsViewModelTest {
         StaffEventsViewModel(
             { if (loads++ == 0) SampleMyEvents.staff else reload.await() },
             withdrawer,
+            noCovers,
         )
     advanceUntilIdle()
 
@@ -170,6 +175,7 @@ class StaffEventsViewModelTest {
               override fun cards() = cards
             },
             withdrawer,
+            noCovers,
         )
     val withoutIt = SampleMyEvents.staff.filterNot { it.id == "city-marathon" }
     cards.emit(SampleMyEvents.staff)
@@ -193,7 +199,7 @@ class StaffEventsViewModelTest {
   @Test
   fun factory_createsAViewModelUsingTheLoaderAndTheWithdrawer() = runTest {
     val viewModel =
-        StaffEventsViewModel.factory(SampleMyEvents.staffLoader, withdrawer)
+        StaffEventsViewModel.factory(SampleMyEvents.staffLoader, withdrawer, noCovers)
             .create(StaffEventsViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
 
@@ -202,5 +208,20 @@ class StaffEventsViewModelTest {
 
     assertEquals(listOf("tech-summit"), withdrawn)
     assertFalse(viewModel.uiState.value.upcoming.any { it.id == "tech-summit" })
+  }
+
+  @Test
+  fun withdraw_dropsTheCoverOfTheEvent() = runTest {
+    val photo = mockk<ImageBitmap>()
+    val cards =
+        SampleMyEvents.staff.map { if (it.id == "city-marathon") it.copy(hasCover = true) else it }
+    val viewModel = StaffEventsViewModel({ cards }, withdrawer) { photo }
+    advanceUntilIdle()
+    assertEquals(mapOf("city-marathon" to photo), viewModel.uiState.value.covers)
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.covers.isEmpty())
   }
 }

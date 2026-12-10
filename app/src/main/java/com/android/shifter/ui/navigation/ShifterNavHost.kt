@@ -79,6 +79,7 @@ import com.swent.shifter.ui.event.putRequestSent
 import com.swent.shifter.ui.events.MembershipEventWithdrawer
 import com.swent.shifter.ui.events.MyEventsViewModel
 import com.swent.shifter.ui.events.OrganizerEventsLoader
+import com.swent.shifter.ui.events.RepositoryEventCoverReader
 import com.swent.shifter.ui.events.StaffEventsLoader
 import com.swent.shifter.ui.events.StaffEventsViewModel
 import com.swent.shifter.ui.events.avatarInitial
@@ -378,6 +379,7 @@ private fun ShifterNavGraph(
                                 repositories.membershipRequestRepository,
                                 currentUserId,
                             ),
+                        covers = RepositoryEventCoverReader(repositories.eventCoverRepository),
                     )
             )
         val changeShiftsViewModel: ChangeShiftsViewModel =
@@ -636,7 +638,8 @@ private fun ShifterNavGraph(
             viewModel(
                 factory =
                     MyEventsViewModel.factory(
-                        OrganizerEventsLoader(repositories.eventRepository, currentUserId)
+                        loader = OrganizerEventsLoader(repositories.eventRepository, currentUserId),
+                        covers = RepositoryEventCoverReader(repositories.eventCoverRepository),
                     )
             )
         RefreshOnReturn(viewModel)

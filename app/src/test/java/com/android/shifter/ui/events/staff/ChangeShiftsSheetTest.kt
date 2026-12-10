@@ -275,6 +275,7 @@ class ChangeShiftsSheetTest {
               listOf(card)
             },
             {},
+            { null },
         )
     // The sheet reads the slots in the phone's zone.
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))

@@ -109,6 +109,7 @@ class StaffEventsContentTest {
               upcoming
             },
             withdrawer = {},
+            covers = { null },
         )
     val changeShifts =
         ChangeShiftsViewModel(

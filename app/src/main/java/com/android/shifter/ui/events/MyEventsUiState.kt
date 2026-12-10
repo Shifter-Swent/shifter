@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import androidx.compose.ui.graphics.ImageBitmap
 import com.swent.shifter.model.event.EventType
 
 /** The two tabs of a My Events screen. */
@@ -53,6 +54,8 @@ enum class EventCardFooter {
  * [footer], [type]) are enums, so the components can read them from the string resources.
  *
  * @property type the kind of event, which gives the card its default cover.
+ * @property hasCover whether its organizer gave it a cover photo, shown instead of the default
+ *   cover once read (#922).
  * @property canChangeShifts whether the user can still change the shifts they applied for: only on
  *   a pending application to an event with shifts (#601).
  */
@@ -65,6 +68,7 @@ data class EventCardUi(
     val footer: EventCardFooter,
     val type: EventType = EventType.OTHER,
     val canChangeShifts: Boolean = false,
+    val hasCover: Boolean = false,
 )
 
 /**
@@ -75,6 +79,9 @@ data class EventCardUi(
  *
  * @property loadFailed the events could not be loaded.
  * @property withdrawFailed the last withdrawal failed (staff view only).
+ * @property covers the cover photos read so far, by event id. A card missing from it shows the
+ *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
+ *   was never seen. A cover is not essential, so its failure is never shown as an error.
  */
 data class MyEventsUiState(
     val selectedTab: EventTab = EventTab.UPCOMING,
@@ -83,6 +90,7 @@ data class MyEventsUiState(
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
     val withdrawFailed: Boolean = false,
+    val covers: Map<String, ImageBitmap> = emptyMap(),
 ) {
   /** The cards of the selected tab. */
   val visibleEvents: List<EventCardUi>

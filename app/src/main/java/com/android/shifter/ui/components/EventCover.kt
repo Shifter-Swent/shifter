@@ -1,10 +1,13 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,12 +18,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,16 +57,20 @@ private val iconCenterFromEnd = 58.dp
 private val iconCenterFromTop = 40.dp
 
 /**
- * The default cover of an event without a photo: the colour of its [type], its icon in rings at the
- * top right, and its name in a pill at the bottom left. Stateless, its size set by [modifier].
+ * The cover of an event: its organizer's [photo], or without one the default cover of its [type],
+ * its colour with its icon in rings at the top right. Either way, the name of the type is in a pill
+ * at the bottom left. Stateless, its size set by [modifier].
  *
+ * @param photo the event's cover photo, cropped to fill the cover, or null for the default cover.
+ *   It is decorative: the card or the screen it is on names the event.
  * @param title the event's title under the pill, or null to leave it out, as on a card that shows
  *   it below the cover. It takes the theme's text colour, which reads on every cover: they are
  *   light in the light theme and dark in the dark one.
  * @param pillModifier for the pill, such as its test tag.
  * @param titleModifier for the title, such as its test tag.
- * @param dimmed fades the colour, the rings and the icon, as for an event that no longer matters;
- *   the pill and the title stay readable.
+ * @param dimmed fades the colour, the rings and the icon, or the photo, as for an event that no
+ *   longer matters; the pill and the title stay readable.
+ * @param photoModifier for the photo, such as its test tag.
  */
 @Composable
 fun EventCover(
@@ -70,33 +80,25 @@ fun EventCover(
     pillModifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
     dimmed: Boolean = false,
+    photo: ImageBitmap? = null,
+    photoModifier: Modifier = Modifier,
 ) {
   val colors = type.colors
   val fade = if (dimmed) DIMMED_ALPHA else 1f
-  Box(
-      modifier =
-          modifier.clipToBounds().background(colors.coverBackground(dimmed)).drawBehind {
-            val center = Offset(size.width - iconCenterFromEnd.toPx(), iconCenterFromTop.toPx())
-            val stroke = Stroke(width = 2.dp.toPx())
-            rings.forEach { (radius, alpha) ->
-              drawCircle(
-                  colors.accent.copy(alpha = alpha * fade),
-                  radius.toPx(),
-                  center,
-                  style = stroke,
-              )
-            }
-          }
-  ) {
-    Icon(
-        imageVector = type.icon,
-        contentDescription = null,
-        tint = colors.accent.copy(alpha = fade),
-        modifier =
-            Modifier.align(Alignment.TopEnd)
-                .padding(top = iconCenterFromTop - 15.dp, end = iconCenterFromEnd - 15.dp)
-                .size(30.dp),
-    )
+  Box(modifier = modifier.clipToBounds()) {
+    if (photo == null) TypeBackground(type, dimmed)
+    else
+        Image(
+            bitmap = photo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            // Dimmed onto the card behind it, as the default cover.
+            modifier =
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .alpha(fade)
+                    .then(photoModifier),
+        )
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.align(Alignment.BottomStart).padding(12.dp, 10.dp),
@@ -119,6 +121,36 @@ fun EventCover(
       }
     }
   }
+}
+
+/** The default cover of [type]: its colour, and its icon in rings, faded when [dimmed]. */
+@Composable
+private fun BoxScope.TypeBackground(type: EventType, dimmed: Boolean) {
+  val colors = type.colors
+  val fade = if (dimmed) DIMMED_ALPHA else 1f
+  Box(
+      Modifier.matchParentSize().background(colors.coverBackground(dimmed)).drawBehind {
+        val center = Offset(size.width - iconCenterFromEnd.toPx(), iconCenterFromTop.toPx())
+        val stroke = Stroke(width = 2.dp.toPx())
+        rings.forEach { (radius, alpha) ->
+          drawCircle(
+              colors.accent.copy(alpha = alpha * fade),
+              radius.toPx(),
+              center,
+              style = stroke,
+          )
+        }
+      }
+  )
+  Icon(
+      imageVector = type.icon,
+      contentDescription = null,
+      tint = colors.accent.copy(alpha = fade),
+      modifier =
+          Modifier.align(Alignment.TopEnd)
+              .padding(top = iconCenterFromTop - 15.dp, end = iconCenterFromEnd - 15.dp)
+              .size(30.dp),
+  )
 }
 
 @Preview
