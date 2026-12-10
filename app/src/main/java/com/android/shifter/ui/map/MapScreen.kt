@@ -8,15 +8,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
@@ -38,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +78,7 @@ object MapScreenTestTags {
   const val PERSON_NAME = "MapPersonName"
   const val LOCATION_GATE = "MapLocationGate"
   const val PEOPLE_UNREADABLE = "MapPeopleUnreadable"
+  const val STATUS_BAR_SCRIM = "MapStatusBarScrim"
 
   /** The dot of the person [userId]. */
   fun person(userId: String) = "MapPerson_$userId"
@@ -109,6 +116,9 @@ private const val ZOOM_STEP = 1.5f
 
 /** How far a recenter button zooms in: the street. A camera pinched closer stays where it is. */
 private const val MAX_ZOOM = 19f
+
+/** The opacity of the veil behind the status bar at its top: the map still shows through. */
+private const val SCRIM_ALPHA = 0.8f
 
 /**
  * The Map tab of an event: its missions on a map, driven by [viewModel]. See [MapContent] for
@@ -318,6 +328,7 @@ fun MapContent(
         }
       }
     }
+    StatusBarScrim(Modifier.align(Alignment.TopCenter))
     if (showOverlay) {
       Column(
           modifier =
@@ -625,4 +636,26 @@ private fun MapCard(modifier: Modifier, content: @Composable () -> Unit) {
   ) {
     Box(modifier = Modifier.padding(16.dp)) { content() }
   }
+}
+
+/**
+ * A veil of the theme's surface behind the status bar, fading out downwards, so its icons stay
+ * readable over the map's photos, whose trees and roofs are as dark as the icons of the light
+ * theme.
+ */
+@Composable
+private fun StatusBarScrim(modifier: Modifier) {
+  val surface = MaterialTheme.colorScheme.surface
+  Box(
+      modifier =
+          modifier
+              .fillMaxWidth()
+              .windowInsetsTopHeight(WindowInsets.statusBars)
+              .background(
+                  Brush.verticalGradient(
+                      listOf(surface.copy(alpha = SCRIM_ALPHA), Color.Transparent)
+                  )
+              )
+              .testTag(MapScreenTestTags.STATUS_BAR_SCRIM)
+  )
 }
