@@ -22,15 +22,20 @@ Settings. An organizer appoints a **manager** for each team, a volunteer who the
 Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 
 **Sign-in and modes**
-- Google Sign-In, then the privacy policy and the terms of use to accept, then the choice of a mode.
+- Google Sign-In, then the privacy policy and the terms of use to accept, then the choice of a
+  mode, confirmed before it is saved.
+- An introduction to the mode chosen, which opens once by itself and is replayable from Settings.
 - Settings: the mode (applied at once, also offline), sharing one's location, a switch per kind of
-  notification, the people one blocked, and the privacy policy and terms of use.
+  notification, the people one blocked, the privacy policy and terms of use, and deleting one's
+  account.
 - Light and dark themes, following the phone's.
 
 **Organizing an event**
-- Create an event, with its place picked on a map.
+- Create an event, with its place picked on a map and a cover photo, or the default cover of its
+  type.
 - Invite volunteers with a join code, shown as text and as a QR code in the event's Sharing tab,
-  and shared to another app.
+  and shared to another app, the QR code as an image.
+- Delete the event from its Overview, with everything under it.
 - Teams: create, edit and delete them, each with its icon. In People, appoint or remove each
   team's manager, and move a volunteer to another team.
 - Shifts: open 2-hour slots on a week grid.
@@ -58,37 +63,38 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   volunteer is told once it is confirmed.
 - Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
   the attendance of each mission.
-- Live map: the missions and the venue, and one's own position. While the event runs and the app
-  is open, a volunteer who turned sharing on in Settings shares their position with their team's
-  manager, who sees it on the map, and an organizer shares theirs with the event's managers. An
-  icon in the top bar says whether one's position is being shared.
+- Live map: the missions that concern one's role and the venue, with one's own position, and the
+  people shown as dots with their initials, filtered by role. A tap on a mission opens its card,
+  swiped between the missions sharing a place; a tap on a person opens theirs, with their teams,
+  their role, how far away they are and how old their position is. While the event runs and the
+  app is open, a volunteer who turned sharing on in Settings shares their position with their
+  team's manager, who sees it on the map, and an organizer shares theirs with the event's
+  managers. An icon in the top bar says whether one's position is being shared.
 
 **Communication**
 - A chat per team, a general channel for the whole event and an admin channel for organizers and
-  managers. Organizers post announcements in the general and admin channels, managers in their
-  team's.
-- Block a person from their message: their messages are hidden.
+  managers, each listed with its last message and how many are unread. Organizers post
+  announcements in the general and admin channels, managers in their team's, and the latest one
+  stays pinned above the messages.
+- Report a message to the event's organizer, or block its author: a blocked person's messages are
+  hidden. The organizer handles each report from People: dismiss it, delete the message, or remove
+  its author from the event.
 - Android notifications: one's application decided, a mission assigned or changed, an
   announcement; to a manager, a volunteer joining or leaving their team and a missed check-in; to
-  the organizer, a mission starting within 24 h with open spots. Most are written by the app of
-  whoever acts, in the recipient's inbox in Firestore; the missed check-in and the open spots are
-  computed on the recipient's phone. Tapping one opens its screen.
+  the organizer, a new application and a mission starting within 24 h with open spots. Most are
+  written by the app of whoever acts, in the recipient's inbox in Firestore; the missed check-in
+  and the open spots are computed on the recipient's phone. Tapping one opens its screen.
 
 ## Planned
 
-Being built in Sprint 9, until 11 December 2026 (see the
-[Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page):
+Still open, and tracked on the
+[Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page:
 
 - Offline writes that never hang, with their synchronization state shown (#181).
-- Deleting one's account from Settings (#690), and reporting a chat message (#693, #694).
-- A confirmation of the mode chosen, and an introduction on the first screens (#749, #748).
-- Clearer team creation, with more icons (#929); a default cover for each event, from its type
-  (#918, #919).
-- Unread counts in Discussions (#705, #706, #707, #715, #716).
-- Deleting an event from its Overview (#801), and its members told (#802); the QR code exported as
-  an image (#506).
-- Organizers notified of new applications (#595: its switch is already in Settings, but nothing
-  sends it yet).
+- Where the unread messages start in a chat, and coming back down to them (#715, #716).
+- The members of a deleted event told that it was deleted (#802).
+- The administrative cleanup behind an account deletion (#817), and clearing Firestore's own cache
+  of a deleted account (#999).
 
 ## Architecture
 
