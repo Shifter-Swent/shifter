@@ -9,6 +9,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -106,7 +107,11 @@ class EventSwitcherTest {
 
     menu.assertIsDisplayed()
     composeTestRule.onNodeWithText("Your events").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(lakeside.id)).assertIsSelected()
+    // One event is picked among the others, so TalkBack reads its row as a radio button.
+    composeTestRule
+        .onNodeWithTag(EventSwitcherTestTags.event(lakeside.id))
+        .assertIsSelected()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
     composeTestRule
         .onNodeWithTag(EventSwitcherTestTags.currentMark(lakeside.id), useUnmergedTree = true)
         .assertContentDescriptionEquals("Current event")
@@ -212,8 +217,17 @@ class EventSwitcherTest {
   }
 
   @Test
-  fun menu_whenTheEventsCouldNotBeRead_saysSo() {
-    setLayout(EventSwitcher(emptyList(), lakeside.id, onSelect = {}, loadFailed = true))
+  fun menu_whenTheEventsCouldNotBeRead_saysSoAndRetries() {
+    var retries = 0
+    setLayout(
+        EventSwitcher(
+            emptyList(),
+            lakeside.id,
+            onSelect = {},
+            loadFailed = true,
+            onRetry = { retries++ },
+        )
+    )
 
     pill.performClick()
 
@@ -221,6 +235,13 @@ class EventSwitcherTest {
         .onNodeWithTag(EventSwitcherTestTags.ERROR)
         .assertTextEquals("Could not load your events")
     composeTestRule.onNodeWithTag(EventSwitcherTestTags.EMPTY).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(EventSwitcherTestTags.RETRY)
+        .assertTextEquals("Retry")
+        .performClick()
+    assertEquals(1, retries)
+    // Retrying keeps the menu open, to show the events once they are read.
+    menu.assertIsDisplayed()
   }
 
   @Test

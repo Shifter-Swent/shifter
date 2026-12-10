@@ -1364,6 +1364,7 @@ private class EventSwitching(
         onSelect = { card -> nav.enterEvent(event.another(card)) },
         isLoading = state.isLoading,
         loadFailed = state.loadFailed,
+        onRetry = events::refresh,
     )
   }
 

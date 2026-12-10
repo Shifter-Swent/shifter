@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ object EventSwitcherTestTags {
   const val LOADING = "eventSwitcherLoading"
   const val EMPTY = "eventSwitcherEmpty"
   const val ERROR = "eventSwitcherError"
+  const val RETRY = "eventSwitcherRetry"
 
   fun event(id: String) = "eventSwitcherEvent_$id"
 
@@ -74,14 +77,18 @@ private val MenuMaxHeight = 420.dp
 /**
  * The events the title of an event's tabs lets the user switch to: [events], with the one open,
  * [currentId], ticked, [isLoading] while they are first read, [loadFailed] when they could not be,
- * and [onSelect] called with another event picked.
+ * [onSelect] called with another event picked, and [onRetry] to read them again after a failure.
+ *
+ * A plain class, not a data class: it holds callbacks, which are never equal from one composition
+ * to the next.
  */
-data class EventSwitcher(
+class EventSwitcher(
     val events: List<EventCardUi>,
     val currentId: String,
     val onSelect: (EventCardUi) -> Unit,
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
+    val onRetry: () -> Unit = {},
 )
 
 /**
@@ -175,6 +182,7 @@ private fun EventMenu(switcher: EventSwitcher, visible: Boolean, onPick: (EventC
           modifier =
               Modifier.heightIn(max = MenuMaxHeight)
                   .verticalScroll(rememberScrollState())
+                  .selectableGroup()
                   .padding(8.dp),
           verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
@@ -192,15 +200,7 @@ private fun EventMenu(switcher: EventSwitcher, visible: Boolean, onPick: (EventC
                     modifier = Modifier.size(24.dp).testTag(EventSwitcherTestTags.LOADING)
                 )
               }
-          switcher.events.isEmpty() && switcher.loadFailed ->
-              Text(
-                  text = stringResource(R.string.my_events_load_error),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = colors.error,
-                  modifier =
-                      Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                          .testTag(EventSwitcherTestTags.ERROR),
-              )
+          switcher.events.isEmpty() && switcher.loadFailed -> LoadError(onRetry = switcher.onRetry)
           switcher.events.isEmpty() ->
               Text(
                   text = stringResource(R.string.event_switcher_empty),
@@ -224,6 +224,25 @@ private fun EventMenu(switcher: EventSwitcher, visible: Boolean, onPick: (EventC
   }
 }
 
+/** The events could not be read: says so, with a button calling [onRetry] to read them again. */
+@Composable
+private fun LoadError(onRetry: () -> Unit) {
+  Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+  ) {
+    Text(
+        text = stringResource(R.string.my_events_load_error),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.weight(1f).testTag(EventSwitcherTestTags.ERROR),
+    )
+    TextButton(onClick = onRetry, modifier = Modifier.testTag(EventSwitcherTestTags.RETRY)) {
+      Text(stringResource(R.string.event_switcher_retry))
+    }
+  }
+}
+
 /** A row of the menu: the [event]'s title, date and the user's role, ticked when [current]. */
 @Composable
 private fun EventItem(event: EventCardUi, current: Boolean, onClick: () -> Unit) {
@@ -241,7 +260,7 @@ private fun EventItem(event: EventCardUi, current: Boolean, onClick: () -> Unit)
               .clip(shape)
               .then(if (current) Modifier.background(colors.primaryContainer, shape) else Modifier)
               .testTag(EventSwitcherTestTags.event(event.id))
-              .selectable(selected = current, role = Role.Button, onClick = onClick)
+              .selectable(selected = current, role = Role.RadioButton, onClick = onClick)
               .padding(horizontal = 12.dp, vertical = 10.dp),
   ) {
     Column(modifier = Modifier.weight(1f)) {
