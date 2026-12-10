@@ -2,6 +2,9 @@
 package com.swent.shifter.e2e
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +42,8 @@ import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
+import com.swent.shifter.ui.components.PhotoPicker
+import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
@@ -57,6 +62,7 @@ import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -69,9 +75,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Drives the whole app through its screens for the end-to-end tests, as several people use it on
  * one phone, on the Auth and Firestore emulators.
  *
- * Only the Google account picker is replaced, as the system one cannot be driven: it answers with
- * whichever account [signInAs] is about to use. Every document a test writes is registered in
- * [createdPaths] and deleted by [cleanUp], with the accounts.
+ * Only the Google account picker and the Photo Picker are replaced, as the system ones cannot be
+ * driven: the first answers with whichever account [signInAs] is about to use, the second with a
+ * photo of the test's own. Every document a test writes is registered in [createdPaths] and deleted
+ * by [cleanUp], with the accounts.
  */
 class EndToEndDriver(
     private val composeTestRule:
@@ -92,6 +99,19 @@ class EndToEndDriver(
 
   /** Documents written by the test, deleted afterwards, children before their parents. */
   val createdPaths = mutableListOf<String>()
+
+  /** The photo the cover photo picker answers with, written to the app's cache, deleted after. */
+  private val coverPhoto: Lazy<File> = lazy {
+    File.createTempFile("cover", ".png", context.cacheDir).also { file ->
+      val photo = Bitmap.createBitmap(1200, 800, Bitmap.Config.ARGB_8888)
+      photo.eraseColor(Color.rgb(46, 125, 50))
+      file.outputStream().use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+  }
+
+  private val photoPicker: PhotoPickerFactory = { onPicked ->
+    PhotoPicker { onPicked(Uri.fromFile(coverPhoto.value).toString()) }
+  }
 
   /** The account the picker answers with on the next sign-in. */
   private var pickedAccount: GoogleAccount? = null
@@ -121,6 +141,7 @@ class EndToEndDriver(
             repositories = repositories,
             credentialManager = accountPicker,
             locationProvider = provider,
+            photoPicker = photoPicker,
         )
       }
     }
@@ -159,6 +180,7 @@ class EndToEndDriver(
       // Even when a deletion fails, so the next tests do not find these accounts.
       AuthEmulator.auth.signOut()
       AuthEmulator.clearAccounts()
+      if (coverPhoto.isInitialized()) coverPhoto.value.delete()
     }
   }
 
