@@ -126,6 +126,7 @@ Agreed by the team in #334.
   - Screenshots or a short video for every UI change.
   - Just before `Closes #N`, an `## Acknowledgement` section says which AI (name and model) did what in the PR, e.g. "Claude (Opus 5) wrote the fix and its tests and drafted this description, all under review. It is credited with a `Co-Authored-By:` trailer on the commits." Write "None." when no AI was used. The M3 grading requires every use of AI to be stated in the PR.
   - End with `Closes #N`, or `Part of #N` when the issue is only partly done.
+- **Reviews**: every PR has an assigned reviewer. Before assigning someone, look both at the reviews they already have waiting and at the ones they have already done this sprint, so the load is spread. Aim to answer within 24 hours, without trading the quality of the review for the speed of it. Agreed in the Sprint 8 retrospective.
 - **Merging**: "Create a merge commit" only, once the branch is rebased on `main` and the CI is green; the branch is deleted after the merge.
 - **Issues**: titled in the imperative, and filled from the templates of `.github/ISSUE_TEMPLATE/` (task, bug, user story), with their project fields.
 

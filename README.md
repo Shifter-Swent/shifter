@@ -195,8 +195,9 @@ short:
   screenshots for any UI change (or a short video when it helps), the Definition of Done checked,
   and the AI used, if any. Every new piece of code comes with its tests; a changed screen updates
   its Figma frames.
-- **Review**: at least one approval on the version that is merged. Merged with a merge commit; the
-  branch is then deleted.
+- **Review**: every PR has an assigned reviewer, who aims to answer within 24 hours, and at least
+  one approval stands on the version that is merged. Rebased on `main` with the CI green, merged
+  with a merge commit; the branch is then deleted.
 - **AI agents** follow `AGENTS.md`: the MVVM boundaries, the strings in `strings_<feature>.xml`,
   colors from the theme, tests through the public API, and a `Co-authored-by` credit in each file
   and commit they write.
