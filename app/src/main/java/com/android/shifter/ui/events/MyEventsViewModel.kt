@@ -28,7 +28,8 @@ fun interface MyEventsLoader {
 
   /**
    * The cards, then again each time they change, marked [Synced.fromCache] while they come from the
-   * phone's cache and may miss events never read on it. By default, those of a single [load].
+   * phone's cache and may miss events never read on it. The mark is only reliable for an empty
+   * answer: a loader may leave cards read offline unmarked. By default, those of a single [load].
    */
   fun cards(): Flow<Synced<List<EventCardUi>>> = flow { emit(Synced(load())) }
 }

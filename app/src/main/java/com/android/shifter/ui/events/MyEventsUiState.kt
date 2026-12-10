@@ -90,7 +90,8 @@ data class EventCardUi(
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
  * @property fromCache the cards come from the phone's cache, e.g. offline, and may miss events
- *   never read on this phone.
+ *   never read on this phone. Only reliable while there are no cards: the organizer's cards read
+ *   offline are not marked.
  */
 data class MyEventsUiState(
     val selectedTab: EventTab = EventTab.UPCOMING,
