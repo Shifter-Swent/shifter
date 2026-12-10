@@ -40,7 +40,7 @@
 - [ ] <!-- Acceptance criterion of the issue -->
 - [ ] Unit tests: <!-- test classes or names -->
 - [ ] Compose UI tests: <!-- test classes or names -->
-- [ ] `./gradlew ktfmtCheck` passes, and the unit tests covering the change are green locally (the full `./gradlew check` runs on the CI)
+- [ ] `./gradlew ktfmtCheck` passes, and the unit tests covering the change are green locally (the full suite runs on the CI)
 - [ ] Instrumented tests against the Firebase emulators: <!-- test classes -->
 - [ ] Instrumented tests green on the CI (running a class locally with `connectedDebugAndroidTest` is optional, and useful while writing one)
 - [ ] Figma updated, with a link to the updated frames (when a screen or its test tags are added or changed): <!-- ?node-id=… link -->

@@ -27,7 +27,7 @@ labels: bug
 
 - [ ] The bug no longer happens.
 - [ ] A test that failed before the fix now passes.
-- [ ] `./gradlew ktfmtCheck` passes, and the tests covering the change are green (the full suite runs on the CI).
+- [ ] `./gradlew ktfmtCheck` passes, and the unit tests covering the change are green locally (the full suite runs on the CI).
 
 ## Related
 
