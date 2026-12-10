@@ -119,9 +119,9 @@ data class MissionPin(
  * @property center where the camera opens: the venue when it has coordinates, else the first
  *   mission. Null keeps the map's default position.
  * @property selected the marker of the mission tapped last, shown in a card over the map.
- * @property selectedPersonId the person whose dot was tapped last, their name and age shown under
- *   it. A person and a mission are never selected at once. Forgotten once the person leaves the
- *   map, while it is shown.
+ * @property selectedPersonId the person whose dot was tapped last, whose card rises over the map
+ *   ([MapViewModel.selectedPerson]). A person and a mission are never selected at once. Forgotten
+ *   once the person leaves the map, while it is shown.
  * @property hiddenRoles the roles whose people the user hid with the chips over the map.
  * @property focus where the camera moves once, for a mission opened from elsewhere with
  *   [MapViewModel.openMission]; a tap on a marker already centres it. Cleared by
@@ -159,6 +159,9 @@ data class MapUiState(
  * @property minutesAgo how long ago [position] was measured, in whole minutes.
  * @property isStale whether [position] is older than [MapViewModel.STALE_AFTER]: the person may
  *   have moved since, so the screen greys it out.
+ * @property teams the names of the teams their position is read in, given on their card: several
+ *   for a person in several teams, such as a manager of two, and none when unknown. Sorted, so the
+ *   card does not switch from one team to another as each team's position is updated.
  */
 data class MapPerson(
     val userId: String,
@@ -167,6 +170,25 @@ data class MapPerson(
     val position: GeoPosition,
     val minutesAgo: Long,
     val isStale: Boolean,
+    val teams: List<String> = emptyList(),
+)
+
+/**
+ * The person whose card is open over the map.
+ *
+ * @property distanceMeters how far they are from the user, in meters; null while the user's own
+ *   position is unknown, so the card never says they are 0 m away.
+ */
+data class SelectedPerson(val person: MapPerson, val distanceMeters: Double?)
+
+/**
+ * A position with the role of its person and the names of the [teams] it is read in: the team of
+ * its channel, then every team where the person is read once their positions are merged.
+ */
+private data class Sighting(
+    val location: LiveLocation,
+    val role: PersonRole,
+    val teams: List<String>,
 )
 
 /**
@@ -178,11 +200,11 @@ data class MapPerson(
 data class RoleFilter(val role: PersonRole, val count: Int, val shown: Boolean)
 
 /**
- * The positions read last, with their people's roles, or null after a failure, when the last ones
- * read stay on the map; and whether they cannot be read right now.
+ * The positions read last, with their people's roles and teams, or null after a failure, when the
+ * last ones read stay on the map; and whether they cannot be read right now.
  */
 private data class LocationsRead(
-    val located: List<Pair<LiveLocation, PersonRole>>?,
+    val located: List<Sighting>?,
     val unreadable: Boolean = false,
 )
 
@@ -349,6 +371,23 @@ class MapViewModel(
           .stateIn(viewModelScope, DERIVED_SHARING, emptyList())
 
   /**
+   * The person of [MapUiState.selectedPersonId] among [shownPeople], with how far they are from
+   * [myPosition], for their card. Null when nobody is selected, and as soon as the person leaves
+   * the dots drawn: their position is too old, they left the audience, or their role is hidden.
+   */
+  val selectedPerson: StateFlow<SelectedPerson?> =
+      combine(
+              shownPeople,
+              myPosition,
+              _uiState.map { it.selectedPersonId }.distinctUntilChanged(),
+          ) { shown, me, selectedId ->
+            shown
+                .firstOrNull { it.userId == selectedId }
+                ?.let { SelectedPerson(it, me?.distanceTo(it.position)) }
+          }
+          .stateIn(viewModelScope, DERIVED_SHARING, null)
+
+  /**
    * A chip for each role among [people], by [PersonRole] order, with how many share their position,
    * hidden or not. A role nobody of the audience has gets no chip, hidden or not.
    */
@@ -488,12 +527,12 @@ class MapViewModel(
         .sortedBy { it.phase }
   }
 
-  /** Shows the card of the mission behind [marker], in place of a selected person's name. */
+  /** Shows the card of the mission behind [marker], in place of a selected person's card. */
   fun selectMarker(marker: MapMarker) = _uiState.update {
     it.copy(selected = marker, selectedPersonId = null)
   }
 
-  /** Shows the name and age of the person [userId] under their dot, closing a mission's card. */
+  /** Opens the card of the person [userId], in place of a mission's card. */
   fun selectPerson(userId: String) = _uiState.update {
     it.copy(selected = null, selectedPersonId = userId)
   }
@@ -537,7 +576,7 @@ class MapViewModel(
 
   /**
    * Hides the people of [role] from the map, or shows them again when they are hidden. Hiding the
-   * role of the selected person forgets them, as when they leave the map, so their name does not
+   * role of the selected person forgets them, as when they leave the map, so their card does not
    * come back without a tap once the role is shown again.
    */
   fun toggleRole(role: PersonRole) = _uiState.update { state ->
@@ -553,7 +592,7 @@ class MapViewModel(
     }
   }
 
-  /** Closes the card of the selected mission, or the name of the selected person. */
+  /** Closes the card of the selected mission or person. */
   fun clearSelection() = _uiState.update { it.copy(selected = null, selectedPersonId = null) }
 
   /**
@@ -596,7 +635,9 @@ class MapViewModel(
       val locations =
           audienceWhileReadable(source)
               .distinctUntilChanged { old, new ->
-                old.people == new.people && old.channels == new.channels
+                old.people == new.people &&
+                    old.channels == new.channels &&
+                    old.channelNames() == new.channelNames()
               }
               .flatMapLatest { followed ->
                 followsSomeone = followed.channels.isNotEmpty()
@@ -615,22 +656,22 @@ class MapViewModel(
               }
       // Read once per person; a failed read is not kept, so it is tried again later.
       val names = mutableMapOf<String, String?>()
-      var located = emptyList<Pair<LiveLocation, PersonRole>>()
+      var located = emptyList<Sighting>()
       emitAll(
           // Each minute, so an age grows without a new position.
           combine(locations, clock.ticks) { read, now -> read to now }
               .map { (read, now) ->
                 read.located?.let { located = it }
                 // Left out before the names, so a hidden person's name is never read.
-                val shown = located.filter { (location, _) -> location.ageAt(now) <= HIDDEN_AFTER }
-                val unknown = shown.map { (location, _) -> location.userId }.filter { it !in names }
+                val shown = located.filter { it.location.ageAt(now) <= HIDDEN_AFTER }
+                val unknown = shown.map { it.location.userId }.filter { it !in names }
                 if (unknown.isNotEmpty() && userRepository != null) {
                   names += userRepository.displayNames(unknown)
                 }
                 val people =
                     shown
-                        .map { (location, role) ->
-                          location.toPerson(role, names[location.userId], now)
+                        .map { (location, role, teams) ->
+                          location.toPerson(role, names[location.userId], teams, now)
                         }
                         .sortedBy { it.userId }
                 PeopleRead(people, read.unreadable)
@@ -665,7 +706,8 @@ class MapViewModel(
   /**
    * The latest position of each person of [followed] who shares it, with their role, read in the
    * channels where the audience takes it: a person read in several of them is kept once, at their
-   * latest position. Unreadable while one of the channels comes from the cache.
+   * latest position, with every team it is read in. Unreadable while one of the channels comes from
+   * the cache.
    */
   private fun latestLocations(
       repository: LiveLocationRepository,
@@ -681,8 +723,12 @@ class MapViewModel(
       LocationsRead(
           reads
               .flatMap { it.located.orEmpty() }
-              .groupBy { (location, _) -> location.userId }
-              .map { (_, located) -> located.maxBy { (location, _) -> location.measuredAt } },
+              .groupBy { it.location.userId }
+              .map { (_, seen) ->
+                seen
+                    .maxBy { it.location.measuredAt }
+                    .copy(teams = seen.flatMap { it.teams }.distinct().sorted())
+              },
           unreadable = reads.any { it.unreadable },
       )
     }
@@ -697,32 +743,34 @@ class MapViewModel(
       teamId: String,
       readHere: Set<String>,
       followed: MapAudience,
-  ): Flow<LocationsRead> =
-      repository
-          .followTeamLocations(eventId, teamId)
-          .map { read ->
-            LocationsRead(
-                read.value.mapNotNull { location ->
-                  followed.people[location.userId]
-                      ?.takeIf { location.userId in readHere }
-                      ?.let { role -> location to role }
-                },
-                unreadable = read.fromCache,
-            )
+  ): Flow<LocationsRead> {
+    val teams = followed.nameOf(teamId)
+    return repository
+        .followTeamLocations(eventId, teamId)
+        .map { read ->
+          LocationsRead(
+              read.value.mapNotNull { location ->
+                followed.people[location.userId]
+                    ?.takeIf { location.userId in readHere }
+                    ?.let { role -> Sighting(location, role, teams) }
+              },
+              unreadable = read.fromCache,
+          )
+        }
+        // A channel that cannot be read, such as one of a team the user no longer manages,
+        // just has nobody to show: the other channels keep working. It is tried again after
+        // [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock; a channel no
+        // longer in the audience stops being tried at its next read, and every channel once
+        // the event is over.
+        .retryWhen { cause, _ ->
+          val refused = cause is LiveLocationRepositoryException.PermissionDenied
+          if (refused) {
+            emit(LocationsRead(emptyList()))
+            delay(REFUSED_TEAM_RETRY_MILLIS)
           }
-          // A channel that cannot be read, such as one of a team the user no longer manages,
-          // just has nobody to show: the other channels keep working. It is tried again after
-          // [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock; a channel no
-          // longer in the audience stops being tried at its next read, and every channel once
-          // the event is over.
-          .retryWhen { cause, _ ->
-            val refused = cause is LiveLocationRepositoryException.PermissionDenied
-            if (refused) {
-              emit(LocationsRead(emptyList()))
-              delay(REFUSED_TEAM_RETRY_MILLIS)
-            }
-            refused
-          }
+          refused
+        }
+  }
 
   /**
    * The positions of the people [readHere] in [teamId], each observed on its own, as a team's
@@ -739,11 +787,12 @@ class MapViewModel(
       readHere: Set<String>,
       followed: MapAudience,
   ): Flow<LocationsRead> {
+    val teams = followed.nameOf(teamId)
     val reads = readHere.mapNotNull { personId ->
       val role = followed.people[personId] ?: return@mapNotNull null
       repository
           .observeLocation(eventId, teamId, personId)
-          .map { location -> location?.let { listOf(it to role) }.orEmpty() }
+          .map { location -> location?.let { listOf(Sighting(it, role, teams)) }.orEmpty() }
           .catch { cause ->
             if (cause !is LiveLocationRepositoryException.PermissionDenied) throw cause
             emit(emptyList())
@@ -754,14 +803,37 @@ class MapViewModel(
     return combine(reads) { lists -> LocationsRead(lists.flatMap { it }) }
   }
 
+  /**
+   * The names of the teams of [MapAudience.channels], which each [Sighting] carries: a renamed team
+   * restarts the listeners, but not a team the user joins without reading its positions.
+   */
+  private fun MapAudience.channelNames() = teamNames.filterKeys { it in channels }
+
+  /** The name of the team [teamId], for a [Sighting]: none when unknown or blank. */
+  private fun MapAudience.nameOf(teamId: String): List<String> =
+      listOfNotNull(teamNames[teamId]?.takeIf { it.isNotBlank() })
+
   /** How old this position is at [now]. */
   private fun LiveLocation.ageAt(now: Instant): Duration =
       // A device clock ahead of ours could make the age negative: it is shown as just measured.
       Duration.between(measuredAt, now).coerceAtLeast(Duration.ZERO)
 
-  private fun LiveLocation.toPerson(role: PersonRole, name: String?, now: Instant): MapPerson {
+  private fun LiveLocation.toPerson(
+      role: PersonRole,
+      name: String?,
+      teams: List<String>,
+      now: Instant,
+  ): MapPerson {
     val age = ageAt(now)
-    return MapPerson(userId, role, name, position, age.toMinutes(), isStale = age > STALE_AFTER)
+    return MapPerson(
+        userId,
+        role,
+        name,
+        position,
+        age.toMinutes(),
+        isStale = age > STALE_AFTER,
+        teams = teams,
+    )
   }
 
   /** The marker of this mission, titled with its name and its hours, or null with no location. */

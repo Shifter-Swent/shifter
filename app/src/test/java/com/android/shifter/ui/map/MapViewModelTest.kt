@@ -457,6 +457,7 @@ class MapViewModelTest {
       repository: LiveLocationRepository = liveLocations,
       userRepository: UserRepository = users,
       audience: MapAudienceSource? = MapAudiences.staff(teams, events),
+      location: LocationProvider = FakeLocationProvider(),
   ) =
       MapViewModel(
           EVENT.id,
@@ -465,7 +466,7 @@ class MapViewModelTest {
           { userId },
           clock,
           UTC,
-          FakeLocationProvider(),
+          location,
           liveLocations = repository,
           audience = audience,
           userRepository = userRepository,
@@ -993,6 +994,144 @@ class MapViewModelTest {
     assertEquals("alice", viewModel.uiState.value.selectedPersonId)
   }
 
+  /** Opens the map with a person's card as the screen does: its person and the chips collected. */
+  private fun TestScope.openWithCard(viewModel: MapViewModel): MapViewModel {
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.selectedPerson.collect {}
+    }
+    return openWithChips(viewModel)
+  }
+
+  @Test
+  fun selectedPerson_givesThePersonAndHowFarTheyAreFromTheUser() = runTest {
+    share("alice", "bar", TENT.position, minutesAgo = 2)
+    val location = FakeLocationProvider()
+    val viewModel = openWithCard(volunteerMap(location = location))
+    location.emit(accurate(STAND.position))
+    assertNull("nobody selected yet", viewModel.selectedPerson.value)
+
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    val selected = viewModel.selectedPerson.value
+    assertEquals("alice", selected?.person?.userId)
+    assertEquals("Alice", selected?.person?.name)
+    assertEquals(listOf("Bar team"), selected?.person?.teams)
+    assertEquals(2L, selected?.person?.minutesAgo)
+    assertEquals(STAND.position.distanceTo(TENT.position), selected?.distanceMeters ?: 0.0, 0.01)
+  }
+
+  @Test
+  fun selectedPerson_followsTheUserWhoMoves() = runTest {
+    share("alice", "bar", TENT.position)
+    val location = FakeLocationProvider()
+    val viewModel = openWithCard(volunteerMap(location = location))
+    viewModel.selectPerson("alice")
+    location.emit(accurate(STAND.position))
+
+    location.emit(accurate(TENT.position))
+    runCurrent()
+
+    assertEquals(0.0, viewModel.selectedPerson.value?.distanceMeters ?: -1.0, 0.01)
+  }
+
+  @Test
+  fun selectedPerson_withoutTheUsersPosition_hasNoDistance() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel =
+        openWithCard(volunteerMap(location = FakeLocationProvider(LocationStatus.DENIED)))
+
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    assertEquals("alice", viewModel.selectedPerson.value?.person?.userId)
+    assertNull("never 0 m away", viewModel.selectedPerson.value?.distanceMeters)
+  }
+
+  @Test
+  fun selectedPerson_isClosedByAMissionAndOpenedAgainByATap() = runTest {
+    missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithCard(volunteerMap())
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    viewModel.selectMarker(viewModel.uiState.value.markers.single())
+    runCurrent()
+    assertNull(viewModel.selectedPerson.value)
+
+    viewModel.selectPerson("alice")
+    runCurrent()
+    assertEquals("alice", viewModel.selectedPerson.value?.person?.userId)
+    assertNull("one card at a time", viewModel.uiState.value.selectedMission)
+  }
+
+  @Test
+  fun selectedPerson_onceTheCardIsClosed_isNull() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithCard(volunteerMap())
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    viewModel.clearSelection()
+    runCurrent()
+
+    assertNull(viewModel.selectedPerson.value)
+  }
+
+  @Test
+  fun selectedPerson_whoLeavesTheMap_isNull() = runTest {
+    share("alice", "bar", TENT.position, minutesAgo = 59)
+    val viewModel = openWithCard(volunteerMap())
+    viewModel.selectPerson("alice")
+    runCurrent()
+    assertEquals("alice", viewModel.selectedPerson.value?.person?.userId)
+
+    // An hour without a new position leaves her out of the map.
+    clock.advance(Duration.ofMinutes(2))
+    runCurrent()
+
+    assertNull(viewModel.selectedPerson.value)
+  }
+
+  @Test
+  fun selectedPerson_whoLeavesTheAudience_isNull() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithCard(volunteerMap())
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    teams.removeMember(EVENT.id, "bar", "alice")
+    // The audience is read again with the next minute.
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertNull(viewModel.selectedPerson.value)
+  }
+
+  @Test
+  fun selectedPerson_whoseRoleIsHidden_isNull() = runTest {
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithCard(volunteerMap(audience = barWithItsManager))
+    viewModel.selectPerson("carol")
+    runCurrent()
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+
+    assertNull(viewModel.selectedPerson.value)
+  }
+
+  @Test
+  fun selectedPerson_whoIsNotOnTheMap_isNull() = runTest {
+    val viewModel = openWithCard(volunteerMap())
+
+    viewModel.selectPerson("alice")
+    runCurrent()
+
+    assertNull(viewModel.selectedPerson.value)
+  }
+
   @Test
   fun roleFilters_countEachRole_andGiveNoChipToARoleNobodyHas() = runTest {
     share("alice", "bar", TENT.position)
@@ -1041,6 +1180,7 @@ class MapViewModelTest {
                 TENT.position,
                 minutesAgo = 0,
                 isStale = false,
+                teams = listOf("Bar team"),
             ),
             MapPerson(
                 "carol",
@@ -1049,6 +1189,7 @@ class MapViewModelTest {
                 STAND.position,
                 minutesAgo = 0,
                 isStale = false,
+                teams = listOf("Stage team"),
             ),
         ),
         volunteers,
@@ -1167,6 +1308,7 @@ class MapViewModelTest {
                 TENT.position,
                 minutesAgo = 60,
                 isStale = true,
+                teams = listOf("Bar team"),
             )
         ),
         volunteers,
@@ -1204,6 +1346,7 @@ class MapViewModelTest {
                 STAND.position,
                 minutesAgo = 0,
                 isStale = false,
+                teams = listOf("Bar team"),
             )
         ),
         viewModel.people.value,
@@ -1221,6 +1364,21 @@ class MapViewModelTest {
     // Only the newest position counts: the old one in the bar does not hide her.
     assertEquals(STAND.position, alice.position)
     assertEquals(1, alice.minutesAgo)
+  }
+
+  @Test
+  fun people_inTwoTeams_carryBothTeamsWhicheverPositionIsNewer() = runTest {
+    teams.addMember(EVENT.id, "stage", "alice")
+    share("alice", "stage", STAND.position, minutesAgo = 2)
+    share("alice", "bar", STAND.position, minutesAgo = 1)
+    val viewModel = open(volunteerMap())
+    assertEquals(listOf("Bar team", "Stage team"), viewModel.people.value.single().teams)
+
+    // The stage's position becomes the newer one: her card keeps the same teams.
+    share("alice", "stage", STAND.position)
+    runCurrent()
+
+    assertEquals(listOf("Bar team", "Stage team"), viewModel.people.value.single().teams)
   }
 
   @Test
@@ -1608,6 +1766,39 @@ class MapViewModelTest {
   }
 
   @Test
+  fun people_ofAVolunteer_carryTheTeamTheyAreReadIn() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("chief", "gate", STAND.position)
+    val bothTeams =
+        FakeTeamRepository(
+            listOf(
+                team("kitchen", manager = "boss", "me", "alice"),
+                team("gate", manager = "chief", "me"),
+            )
+        )
+
+    val shown = open(teammateMap(teamRepository = bothTeams)).people.value
+
+    assertEquals(
+        listOf("alice" to listOf("Kitchen team"), "chief" to listOf("Gate team")),
+        shown.map { it.userId to it.teams },
+    )
+  }
+
+  @Test
+  fun people_inATeamWithABlankName_haveNoTeam() = runTest {
+    share("alice", "kitchen", TENT.position)
+    val unnamed =
+        FakeTeamRepository(
+            listOf(team("kitchen", manager = "boss", "me", "alice").copy(name = " "))
+        )
+
+    val alice = open(teammateMap(teamRepository = unnamed)).people.value.single()
+
+    assertTrue(alice.teams.isEmpty())
+  }
+
+  @Test
   fun people_ofAVolunteer_leaveOutOtherTeamsAndThemselves() = runTest {
     share("me", "kitchen", TENT.position)
     share("dave", "gate", STAND.position)
@@ -1721,6 +1912,16 @@ class MapViewModelTest {
         shown.map { it.userId to it.role },
     )
     assertEquals(STAND.position, shown.last().position)
+  }
+
+  @Test
+  fun people_ofAManager_carryTheTeamOfAnotherTeamsManager() = runTest {
+    share("chief", "gate", STAND.position)
+
+    val chief = open(managerMap()).people.value.single()
+
+    // Named from the teams already read to find the other managers.
+    assertEquals(listOf("Gate team"), chief.teams)
   }
 
   @Test
@@ -1935,6 +2136,20 @@ class MapViewModelTest {
         people.map { it.userId to it.role },
     )
     assertEquals(STAND.position, people.last().position)
+  }
+
+  @Test
+  fun people_ofTheOrganizerReadInTheStaffChannel_haveNoTeam() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+
+    val people = open(teammateMap(asUser = "boss")).people.value
+
+    // The staff channel is no team, so the organizer's card has no team line.
+    assertEquals(
+        listOf("alice" to listOf("Kitchen team"), EVENT.organizerId to emptyList()),
+        people.map { it.userId to it.teams },
+    )
   }
 
   @Test

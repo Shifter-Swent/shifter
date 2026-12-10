@@ -80,9 +80,12 @@ internal fun initials(name: String): String {
   return shown.joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }.uppercase()
 }
 
-/** The name the map shows for [person]: their own, or a generic one when it is unknown. */
+/**
+ * The name the map shows for [person], on their dot, their label and their card: their own, or a
+ * generic one when it is unknown.
+ */
 @Composable
-private fun shownName(person: MapPerson): String =
+internal fun shownName(person: MapPerson): String =
     person.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.map_volunteer_unknown)
 
 /** The size of a person's dot, without the ring of a selected one. */

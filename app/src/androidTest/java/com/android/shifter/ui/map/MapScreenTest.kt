@@ -71,14 +71,19 @@ class MapScreenTest {
   /** The state [setContent] shows, which a test may change afterwards. */
   private var shownState by mutableStateOf(MapUiState())
 
+  /** The person whose card [setContent] shows, which a test may change afterwards. */
+  private var shownPerson by mutableStateOf<SelectedPerson?>(null)
+
   private fun setContent(
       uiState: MapUiState,
       people: List<MapPerson> = emptyList(),
       myPosition: GeoPosition? = null,
       locationStatus: LocationStatus? = null,
+      selectedPerson: SelectedPerson? = null,
       peopleUnreadable: Boolean = false,
   ) {
     shownState = uiState
+    shownPerson = selectedPerson
     compose.setContent {
       ShifterTheme {
         MapContent(
@@ -86,11 +91,13 @@ class MapScreenTest {
             onMarkerClick = {},
             onCloseCard = {
               closes++
-              shownState = shownState.copy(selected = null)
+              shownState = shownState.copy(selected = null, selectedPersonId = null)
+              shownPerson = null
             },
             onRetry = { retries++ },
             myPosition = myPosition,
             people = people,
+            selectedPerson = shownPerson,
             peopleUnreadable = peopleUnreadable,
             locationStatus = locationStatus,
             onRefreshLocation = { refreshes++ },
@@ -1011,8 +1018,78 @@ class MapScreenTest {
     compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
   }
 
+  @Test
+  fun selectingAPerson_raisesTheirCard() {
+    setContent(LOADED, people = listOf(ALICE))
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertDoesNotExist()
+
+    shownState = LOADED.copy(selectedPersonId = ALICE.userId)
+    shownPerson = SelectedPerson(ALICE, distanceMeters = 120.0)
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertIsDisplayed()
+    compose.onNodeWithTag(PersonSheetTestTags.NAME).assertTextEquals("Alice")
+    compose.onNodeWithTag(PersonSheetTestTags.DISTANCE).assertTextEquals("120 m away")
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun swipingThePersonsCardDown_closesIt() {
+    setContent(
+        LOADED.copy(selectedPersonId = ALICE.userId),
+        people = listOf(ALICE),
+        selectedPerson = SelectedPerson(ALICE, distanceMeters = null),
+    )
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).performTouchInput { swipeDown() }
+
+    compose.runOnIdle { assertEquals(1, closes) }
+    // It slides away with its person, then leaves.
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun selectedPerson_whileTheMapLoads_keepsTheirCard() {
+    setContent(
+        MapUiState(selectedPersonId = ALICE.userId),
+        people = listOf(ALICE),
+        selectedPerson = SelectedPerson(ALICE, distanceMeters = null),
+    )
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertIsDisplayed()
+  }
+
+  @Test
+  fun selectedPerson_withoutMissions_replacesTheNoMissionsCardUntilClosed() {
+    setContent(
+        LOADED.copy(markers = emptyList(), selectedPersonId = ALICE.userId),
+        people = listOf(ALICE),
+        selectedPerson = SelectedPerson(ALICE, distanceMeters = null),
+    )
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertIsDisplayed()
+    compose.onNodeWithTag(MapScreenTestTags.NO_MISSIONS).assertDoesNotExist()
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).performTouchInput { swipeDown() }
+
+    compose.onNodeWithTag(MapScreenTestTags.NO_MISSIONS).assertIsDisplayed()
+  }
+
+  @Test
+  fun selectedPerson_whenTheMapFailed_replacesTheErrorCard() {
+    setContent(
+        MapUiState(isLoading = false, error = MapError.OFFLINE, selectedPersonId = ALICE.userId),
+        people = listOf(ALICE),
+        selectedPerson = SelectedPerson(ALICE, distanceMeters = null),
+    )
+
+    compose.onNodeWithTag(PersonSheetTestTags.SHEET).assertIsDisplayed()
+    compose.onNodeWithTag(MapScreenTestTags.ERROR).assertDoesNotExist()
+  }
+
   private companion object {
     val HERE = GeoPosition(46.52, 6.57)
+    val ALICE =
+        MapPerson("alice", PersonRole.VOLUNTEER, "Alice", HERE, minutesAgo = 2, isStale = false)
     /** The user, far enough from the event for the camera to tell them apart. */
     val ME = GeoPosition(46.53, 6.60)
     val WATER = MapMarker("mission-1", GeoPosition(46.519, 6.569), "Water", "10:00–11:00 · Stand")
