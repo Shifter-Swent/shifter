@@ -12,6 +12,7 @@ import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -131,6 +132,12 @@ class CreateTeamViewModel(
   private val newTeamId = UUID.randomUUID().toString()
 
   /**
+   * When the team [createTeam] creates was made, stamped at the first attempt and kept across
+   * retries with [newTeamId], so a retry rewrites the same team rather than a newer one.
+   */
+  private var newTeamCreatedAt: Instant? = null
+
+  /**
    * The team edited as last known, which each save starts from: the last value this form saved, the
    * newer one [onTeamChanged] took in, or the one kept when a save was refused. Any may hold local
    * writes the server has not confirmed yet, e.g. offline, since Firestore lists them before it
@@ -165,7 +172,7 @@ class CreateTeamViewModel(
             managerId = null,
             memberIds = emptyList(),
             volunteersNeeded = null,
-            createdAt = clock.instant(),
+            createdAt = newTeamCreatedAt ?: clock.instant().also { newTeamCreatedAt = it },
         )
     _uiState.update { it.copy(errors = emptySet(), isSaving = true, saveFailed = false) }
     viewModelScope.launch {

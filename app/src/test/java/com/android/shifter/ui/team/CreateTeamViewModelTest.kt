@@ -407,6 +407,42 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun createTeam_retriedLater_keepsWhenItWasMade() = runTest {
+    val stamps = mutableListOf<Instant>()
+    var refuse = true
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun createTeam(team: Team): Saved<Team> {
+            stamps += team.createdAt
+            if (refuse) {
+              refuse = false
+              error("connection lost")
+            }
+            return teams.createTeam(team)
+          }
+        }
+    // Each reading of the clock a minute later than the one before.
+    var minutes = 0L
+    val ticking =
+        object : Clock() {
+          override fun instant(): Instant = now.plusSeconds(60 * minutes++)
+
+          override fun getZone(): ZoneId = zone
+
+          override fun withZone(zone: ZoneId): Clock = this
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, ticking, onSaveFailed = {})
+    fillValidForm()
+    submit()
+
+    submit()
+
+    // The retry rewrites the same team, made when it was first tried.
+    assertEquals(listOf(stamps[0], stamps[0]), stamps)
+    assertEquals(stamps[0], teams.teams.single().createdAt)
+  }
+
+  @Test
   fun createTeam_offline_reportsTheTeamAsPending() = runTest {
     teams.offline = true
     fillValidForm()
