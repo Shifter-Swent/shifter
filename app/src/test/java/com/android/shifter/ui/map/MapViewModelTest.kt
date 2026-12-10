@@ -1604,6 +1604,36 @@ class MapViewModelTest {
   }
 
   @Test
+  fun people_ofAManagerWhoVolunteersInAnotherTeam_showBothTeams() = runTest {
+    val mixed =
+        FakeTeamRepository(
+            listOf(
+                team("kitchen", manager = "me", "alice", "chief"),
+                team("gate", manager = "chief", "me", "dave"),
+            )
+        )
+    share("alice", "kitchen", TENT.position)
+    share("dave", "gate", STAND.position)
+    share("chief", "gate", STAND.position)
+    val counting = CountsReads(liveLocations)
+
+    val shown = open(teammateMap(counting, teamRepository = mixed)).people.value
+
+    // The chief, a volunteer of the kitchen, keeps the role of the gate's manager.
+    assertEquals(
+        listOf(
+            "alice" to PersonRole.VOLUNTEER,
+            "chief" to PersonRole.MANAGER,
+            "dave" to PersonRole.VOLUNTEER,
+        ),
+        shown.map { it.userId to it.role },
+    )
+    // The kitchen is read whole, as its manager may, and the gate one person at a time.
+    assertEquals(1, counting.teamObservations)
+    assertEquals(setOf("chief", "dave"), counting.asked.toSet())
+  }
+
+  @Test
   fun people_ofAUserInNoTeam_readNothing() = runTest {
     val counting = CountsReads(liveLocations)
 
@@ -1646,7 +1676,7 @@ class MapViewModelTest {
     assertEquals(PersonRole.MANAGER, audience.people["boss"])
     assertEquals(PersonRole.MANAGER, audience.people["carol"])
     assertEquals(PersonRole.VOLUNTEER, audience.people["alice"])
-    assertTrue(audience.readOneByOne)
+    assertEquals(setOf("a", "b"), audience.readOneByOne)
   }
 
   /**

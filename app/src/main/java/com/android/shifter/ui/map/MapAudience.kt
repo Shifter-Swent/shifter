@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 
 /** The role a person has on the map, which tells the signed-in user who they are. */
@@ -20,14 +21,15 @@ enum class PersonRole {
  * @property missionTeamIds the ids of the teams whose missions the map shows, or null to show every
  *   mission of the event. Whatever the teams, the map also shows the General missions, which belong
  *   to no team, and the missions the user is assigned to.
- * @property readOneByOne whether each person is read on their own, as the rules give a team's
- *   members, instead of the whole channel at once, which only a team's manager may read.
+ * @property readOneByOne the ids of the channels where each person is read on their own, as the
+ *   rules give a team's members, instead of the whole channel at once, which only a team's manager
+ *   may read.
  */
 data class MapAudience(
     val people: Map<String, PersonRole> = emptyMap(),
     val channels: Map<String, Set<String>> = emptyMap(),
     val missionTeamIds: Set<String>? = null,
-    val readOneByOne: Boolean = false,
+    val readOneByOne: Set<String> = emptySet(),
 )
 
 /** Gives the map's [MapAudience] of the user [userId] in the event [eventId]. */
@@ -46,12 +48,9 @@ object MapAudiences {
    */
   fun staff(teamRepository: TeamRepository): MapAudienceSource =
       MapAudienceSource { eventId, userId ->
-        val managed = teamRepository.getTeamsManagedBy(eventId, userId)
-        val joined = teamRepository.getTeamsOfMember(eventId, userId)
-        MapAudience(
-            people = managed.flatMap { it.memberIds }.associateWith { PersonRole.VOLUNTEER },
-            channels = managed.associate { it.id to it.memberIds.toSet() },
-            missionTeamIds = (managed + joined).map { it.id }.toSet(),
+        ofManager(
+            managed = teamRepository.getTeamsManagedBy(eventId, userId),
+            joined = teamRepository.getTeamsOfMember(eventId, userId),
         )
       }
 
@@ -63,36 +62,66 @@ object MapAudiences {
    */
   fun volunteer(teamRepository: TeamRepository): MapAudienceSource =
       MapAudienceSource { eventId, userId ->
-        val teams = teamRepository.getTeamsOfMember(eventId, userId)
-        val people = mutableMapOf<String, PersonRole>()
-        val channels = mutableMapOf<String, Set<String>>()
-        for (team in teams) {
-          val manager = team.managerId?.takeIf { it != userId }
-          val teammates = team.memberIds.filter { it != userId && it != manager }
-          // A person who is a manager in one team and a volunteer in another keeps the role of
-          // the manager.
-          teammates.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
-          manager?.let { people[it] = PersonRole.MANAGER }
-          channels[team.id] = teammates.toSet() + listOfNotNull(manager)
-        }
-        MapAudience(
-            people,
-            channels,
-            missionTeamIds = teams.map { it.id }.toSet(),
-            readOneByOne = true,
-        )
+        ofMember(teamRepository.getTeamsOfMember(eventId, userId), userId)
       }
 
   /**
-   * The audience of the volunteers' app: a user who manages a team gets the [staff]'s, so they
-   * follow their volunteers, and anyone else the [volunteer]'s.
+   * The audience of the volunteers' app: the [staff]'s for the teams the user manages, so they
+   * follow their volunteers, and the [volunteer]'s for the other teams they are in, so a manager
+   * who also volunteers in another team still sees their teammates and their manager there. The
+   * teams are read once for both.
    */
-  fun volunteerApp(teamRepository: TeamRepository): MapAudienceSource {
-    val ofManager = staff(teamRepository)
-    val ofVolunteer = volunteer(teamRepository)
-    return MapAudienceSource { eventId, userId ->
-      val managed = teamRepository.getTeamsManagedBy(eventId, userId).isNotEmpty()
-      (if (managed) ofManager else ofVolunteer).of(eventId, userId)
+  fun volunteerApp(teamRepository: TeamRepository): MapAudienceSource =
+      MapAudienceSource { eventId, userId ->
+        val managed = teamRepository.getTeamsManagedBy(eventId, userId)
+        val joined = teamRepository.getTeamsOfMember(eventId, userId)
+        val managedIds = managed.map { it.id }.toSet()
+        ofManager(managed, joined) + ofMember(joined.filter { it.id !in managedIds }, userId)
+      }
+
+  /** The audience of a manager of [managed] who is also in [joined]. */
+  private fun ofManager(managed: List<Team>, joined: List<Team>) =
+      MapAudience(
+          people = managed.flatMap { it.memberIds }.associateWith { PersonRole.VOLUNTEER },
+          channels = managed.associate { it.id to it.memberIds.toSet() },
+          missionTeamIds = (managed + joined).map { it.id }.toSet(),
+      )
+
+  /** The audience of [userId] as a member of [teams], each person read on their own. */
+  private fun ofMember(teams: List<Team>, userId: String): MapAudience {
+    val people = mutableMapOf<String, PersonRole>()
+    val channels = mutableMapOf<String, Set<String>>()
+    for (team in teams) {
+      val manager = team.managerId?.takeIf { it != userId }
+      val teammates = team.memberIds.filter { it != userId && it != manager }
+      // A person who is a manager in one team and a volunteer in another keeps the role of the
+      // manager.
+      teammates.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
+      manager?.let { people[it] = PersonRole.MANAGER }
+      channels[team.id] = teammates.toSet() + listOfNotNull(manager)
     }
+    return MapAudience(
+        people,
+        channels,
+        missionTeamIds = teams.map { it.id }.toSet(),
+        readOneByOne = channels.keys.toSet(),
+    )
   }
+
+  /**
+   * Both audiences at once, such as the one of the teams a user manages and the one of the teams
+   * they are only in. A person seen in both as a manager and as a volunteer keeps the manager's
+   * role.
+   */
+  private operator fun MapAudience.plus(other: MapAudience) =
+      MapAudience(
+          people =
+              (people.keys + other.people.keys).associateWith { id ->
+                val roles = listOfNotNull(people[id], other.people[id])
+                if (PersonRole.MANAGER in roles) PersonRole.MANAGER else roles.first()
+              },
+          channels = other.channels + channels,
+          missionTeamIds = missionTeamIds.orEmpty() + other.missionTeamIds.orEmpty(),
+          readOneByOne = other.readOneByOne + readOneByOne,
+      )
 }

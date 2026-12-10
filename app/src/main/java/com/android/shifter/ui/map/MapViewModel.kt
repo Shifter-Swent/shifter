@@ -576,7 +576,7 @@ class MapViewModel(
     if (followed.channels.isEmpty()) return flowOf(emptyList())
     return combine(
         followed.channels.map { (teamId, readHere) ->
-          if (followed.readOneByOne) readOneByOne(repository, teamId, readHere, followed)
+          if (teamId in followed.readOneByOne) readOneByOne(repository, teamId, readHere, followed)
           else readChannel(repository, teamId, readHere, followed)
         }
     ) { lists ->
