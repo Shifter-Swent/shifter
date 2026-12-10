@@ -42,6 +42,10 @@
     <!-- After the name in the label under a tapped dot, or under every dot zoomed in. -->
     <string name="map_person_label_ago">· %1$s ago</string>
     <string name="map_person_label_now">· now</string>
+    <!-- The chips over the map, one per role of the people it follows, with how many share their position (#885). -->
+    <string name="map_role_volunteers">Volunteers</string>
+    <string name="map_role_managers">Managers</string>
+    <string name="map_role_organizers">Organizers</string>
     <plurals name="map_volunteer_minutes_ago">
         <item quantity="one">%d min</item>
         <item quantity="other">%d min</item>

@@ -75,6 +75,12 @@ object MapScreenTestTags {
 
   /** The dot of the person [userId]. */
   fun person(userId: String) = "MapPerson_$userId"
+
+  /** The chip of [role] over the map: on while its people are shown, off once hidden. */
+  fun roleFilter(role: PersonRole) = "MapRoleFilter_${role.name}"
+
+  /** How many people of [role] share their position, on its chip. */
+  fun roleFilterCount(role: PersonRole) = "MapRoleFilterCount_${role.name}"
 }
 
 /** Zoom the camera opens at once the event is loaded: close enough to tell missions apart. */
@@ -118,7 +124,8 @@ fun MapScreen(
   // With the lifecycle, so the GPS stops when the app goes to the background.
   val myPosition by viewModel.myPosition.collectAsStateWithLifecycle()
   // Stops following the people's positions while the app is in the background.
-  val people by viewModel.people.collectAsStateWithLifecycle()
+  val people by viewModel.shownPeople.collectAsStateWithLifecycle()
+  val roleFilters by viewModel.roleFilters.collectAsStateWithLifecycle()
   val locationStatus by viewModel.locationStatus.collectAsStateWithLifecycle()
   MapContent(
       uiState = uiState,
@@ -129,6 +136,8 @@ fun MapScreen(
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
       people = people,
+      roleFilters = roleFilters,
+      onToggleRole = viewModel::toggleRole,
       locationStatus = locationStatus,
       onRefreshLocation = viewModel::refreshLocation,
       contentPadding = contentPadding,
@@ -146,6 +155,9 @@ fun MapScreen(
  *   their initials above the missions' pins. A tap on one centres the map on them and shows their
  *   name and age under it, through [onPersonClick]; zoomed in to the street, every name shows.
  * @param onPersonClick called with the id of the person whose dot was tapped.
+ * @param roleFilters a chip per role of the people followed, over the top of the map, under the
+ *   [LocationPermissionGate] when it shows; none draws no row.
+ * @param onToggleRole called with the role of the chip tapped, to hide or show its people.
  * @param locationStatus whether the user's position can be read: until it is
  *   [LocationStatus.GRANTED], a compact [LocationPermissionGate] over the top of the map asks for
  *   it, and the map's own controls move below it. Null, for a map that locates nobody, asks for
@@ -169,6 +181,8 @@ fun MapContent(
     myPosition: GeoPosition? = null,
     people: List<MapPerson> = emptyList(),
     onPersonClick: (String) -> Unit = {},
+    roleFilters: List<RoleFilter> = emptyList(),
+    onToggleRole: (PersonRole) -> Unit = {},
     locationStatus: LocationStatus? = null,
     onRefreshLocation: () -> Unit = {},
     cameraPositionState: CameraPositionState = rememberCameraPositionState {
@@ -219,8 +233,10 @@ fun MapContent(
       }
       FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
       val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
-      // The gate's height, so the map's own controls, such as its compass, stay below it.
-      var gateHeight by remember { mutableStateOf(0.dp) }
+      val showOverlay = showGate || roleFilters.isNotEmpty()
+      // The height of the gate and the chips, so the map's own controls, such as its compass,
+      // stay below them.
+      var overlayHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
       // Read through a derived state, so the map is composed again only when the zoom crosses
@@ -238,7 +254,7 @@ fun MapContent(
           myPosition = myPosition,
           cameraPositionState = cameraPositionState,
           contentPadding =
-              PaddingValues(top = if (showGate) gateHeight else 0.dp, bottom = bottomPadding),
+              PaddingValues(top = if (showOverlay) overlayHeight else 0.dp, bottom = bottomPadding),
           satelliteZooms = SATELLITE_ZOOMS,
       ) {
         uiState.missions.forEach { pin ->
@@ -308,18 +324,30 @@ fun MapContent(
           }
         }
       }
-      if (showGate) {
-        LocationPermissionGate(
-            status = locationStatus,
-            onRefreshStatus = onRefreshLocation,
+      if (showOverlay) {
+        Column(
             modifier =
-                Modifier.align(Alignment.TopCenter)
-                    .onSizeChanged { gateHeight = with(density) { it.height.toDp() } }
-                    .padding(16.dp)
-                    .testTag(MapScreenTestTags.LOCATION_GATE),
-            reason = LocationReason.MAP,
-            compact = true,
-        )
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
+                  overlayHeight = with(density) { it.height.toDp() }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          if (showGate) {
+            LocationPermissionGate(
+                status = locationStatus,
+                onRefreshStatus = onRefreshLocation,
+                modifier = Modifier.padding(16.dp).testTag(MapScreenTestTags.LOCATION_GATE),
+                reason = LocationReason.MAP,
+                compact = true,
+            )
+          }
+          // Under the gate, which asks for something; the chips only sort what the map shows.
+          if (roleFilters.isNotEmpty()) {
+            // As wide as its chips, up to the screen's width, and at its start: the rest of the
+            // strip, which its scroll would otherwise take, is left to the map's pans and taps.
+            RoleFilters(roleFilters, onToggleRole, Modifier.align(Alignment.Start))
+          }
+        }
       }
       if (uiState.isLoading) {
         CircularProgressIndicator(

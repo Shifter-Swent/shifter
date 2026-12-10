@@ -455,6 +455,7 @@ class MapViewModelTest {
   private fun volunteerMap(
       repository: LiveLocationRepository = liveLocations,
       userRepository: UserRepository = users,
+      audience: MapAudienceSource = MapAudiences.staff(teams),
   ) =
       MapViewModel(
           EVENT.id,
@@ -465,9 +466,31 @@ class MapViewModelTest {
           UTC,
           FakeLocationProvider(),
           liveLocations = repository,
-          audience = MapAudiences.staff(teams),
+          audience = audience,
           userRepository = userRepository,
       )
+
+  /** Opens the map as the screen does: the dots and the chips over it are collected. */
+  private fun TestScope.openWithChips(viewModel: MapViewModel): MapViewModel {
+    val collecting = UnconfinedTestDispatcher(testScheduler)
+    backgroundScope.launch(collecting) { viewModel.shownPeople.collect {} }
+    backgroundScope.launch(collecting) { viewModel.roleFilters.collect {} }
+    runCurrent()
+    return viewModel
+  }
+
+  /** Alice and Bob volunteer at the bar, which Carol manages: each read in their team. */
+  private val barWithItsManager = MapAudienceSource { _, _ ->
+    MapAudience(
+        people =
+            mapOf(
+                "alice" to PersonRole.VOLUNTEER,
+                "bob" to PersonRole.VOLUNTEER,
+                "carol" to PersonRole.MANAGER,
+            ),
+        channels = mapOf("bar" to setOf("alice", "bob", "carol")),
+    )
+  }
 
   /** Opens the map: the positions are only followed while [MapViewModel.people] is collected. */
   private fun TestScope.open(viewModel: MapViewModel): MapViewModel {
@@ -846,6 +869,99 @@ class MapViewModelTest {
     runCurrent()
 
     assertEquals("alice", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
+  fun toggleRole_hidesThatRoleFromTheMapAndShowsItAgain() = runTest {
+    share("alice", "bar", TENT.position)
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+
+    assertEquals(listOf("alice"), viewModel.shownPeople.value.map { it.userId })
+    assertEquals(setOf(PersonRole.MANAGER), viewModel.uiState.value.hiddenRoles)
+    // The chip stays, off, with its count: it is how the managers come back.
+    assertEquals(
+        listOf(
+            RoleFilter(PersonRole.VOLUNTEER, 1, shown = true),
+            RoleFilter(PersonRole.MANAGER, 1, shown = false),
+        ),
+        viewModel.roleFilters.value,
+    )
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+
+    assertEquals(listOf("alice", "carol"), viewModel.shownPeople.value.map { it.userId })
+    assertEquals(
+        listOf(
+            RoleFilter(PersonRole.VOLUNTEER, 1, shown = true),
+            RoleFilter(PersonRole.MANAGER, 1, shown = true),
+        ),
+        viewModel.roleFilters.value,
+    )
+  }
+
+  @Test
+  fun toggleRole_ofTheSelectedPerson_forgetsThemEvenOnceShownAgain() = runTest {
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+    viewModel.selectPerson("carol")
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+    assertNull(viewModel.uiState.value.selectedPersonId)
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+    assertEquals("carol", viewModel.shownPeople.value.single().userId)
+    assertNull("back without a new tap", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
+  fun toggleRole_ofAnotherRole_keepsTheSelectedPerson() = runTest {
+    share("alice", "bar", TENT.position)
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+    viewModel.selectPerson("alice")
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+
+    assertEquals("alice", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
+  fun roleFilters_countEachRole_andGiveNoChipToARoleNobodyHas() = runTest {
+    share("alice", "bar", TENT.position)
+    share("bob", "bar", STAND.position)
+
+    // Carol manages the bar but shares no position: the managers get no chip.
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+
+    assertEquals(
+        listOf(RoleFilter(PersonRole.VOLUNTEER, 2, shown = true)),
+        viewModel.roleFilters.value,
+    )
+  }
+
+  @Test
+  fun roleFilters_ofAHiddenRole_stillCountItsPeople() = runTest {
+    share("alice", "bar", TENT.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+    viewModel.toggleRole(PersonRole.VOLUNTEER)
+    runCurrent()
+
+    share("bob", "bar", STAND.position)
+    runCurrent()
+
+    assertEquals(emptyList<MapPerson>(), viewModel.shownPeople.value)
+    assertEquals(
+        listOf(RoleFilter(PersonRole.VOLUNTEER, 2, shown = false)),
+        viewModel.roleFilters.value,
+    )
   }
 
   @Test

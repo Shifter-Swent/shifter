@@ -123,6 +123,32 @@ class MapScreenTest {
   }
 
   @Test
+  fun roleFilters_showUnderTheGate_andATapReportsTheRole() {
+    val toggled = mutableListOf<PersonRole>()
+    compose.setContent {
+      ShifterTheme {
+        MapContent(
+            uiState = LOADED,
+            onMarkerClick = {},
+            onCloseCard = {},
+            onRetry = {},
+            roleFilters = listOf(RoleFilter(PersonRole.VOLUNTEER, 3, shown = true)),
+            onToggleRole = { toggled += it },
+            locationStatus = LocationStatus.DENIED,
+        )
+      }
+    }
+
+    val gate = compose.onNodeWithTag(MapScreenTestTags.LOCATION_GATE).getUnclippedBoundsInRoot()
+    val chip = MapScreenTestTags.roleFilter(PersonRole.VOLUNTEER)
+    val chips = compose.onNodeWithTag(chip).getUnclippedBoundsInRoot()
+    // The gate asks for something; the chips only sort what the map shows, so they come after it.
+    assertTrue(chips.top >= gate.bottom)
+    compose.onNodeWithTag(chip).performClick()
+    assertEquals(listOf(PersonRole.VOLUNTEER), toggled)
+  }
+
+  @Test
   fun locationGranted_showsNoGate() {
     setContent(LOADED, locationStatus = LocationStatus.GRANTED)
 
