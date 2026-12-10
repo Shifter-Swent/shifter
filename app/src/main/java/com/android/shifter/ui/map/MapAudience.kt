@@ -112,16 +112,7 @@ object MapAudiences {
    */
   fun organizer(teamRepository: TeamRepository): MapAudienceSource =
       MapAudienceSource { eventId, userId ->
-        val people = mutableMapOf<String, PersonRole>()
-        val channels = mutableMapOf<String, Set<String>>()
-        for (team in teamRepository.getTeamsByEvent(eventId)) {
-          val manager = team.managerId?.takeIf { it != userId }
-          val volunteers = team.memberIds.filter { it != userId }
-          volunteers.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
-          manager?.let { people[it] = PersonRole.MANAGER }
-          channels[team.id] = volunteers.toSet() + listOfNotNull(manager)
-        }
-        MapAudience(people, channels, missionTeamIds = null)
+        staffOf(teamRepository.getTeamsByEvent(eventId), userId)
       }
 
   /**
@@ -188,24 +179,30 @@ object MapAudiences {
 
   /** The audience of [userId] as a member of [teams], each person read on their own. */
   private fun ofMember(teams: List<Team>, userId: String): MapAudience {
+    val staff = staffOf(teams, userId)
+    return staff.copy(
+        missionTeamIds = teams.map { it.id }.toSet(),
+        readOneByOne = staff.channels.keys.toSet(),
+        teamNames = teams.namesById(),
+    )
+  }
+
+  /**
+   * The people of [teams] but [userId], each team's members as volunteers and its manager as a
+   * manager, read in that team's channel; the missions are left to the caller. A person who is a
+   * manager in one team and a volunteer in another keeps the role of the manager.
+   */
+  private fun staffOf(teams: List<Team>, userId: String): MapAudience {
     val people = mutableMapOf<String, PersonRole>()
     val channels = mutableMapOf<String, Set<String>>()
     for (team in teams) {
       val manager = team.managerId?.takeIf { it != userId }
       val teammates = team.memberIds.filter { it != userId && it != manager }
-      // A person who is a manager in one team and a volunteer in another keeps the role of the
-      // manager.
       teammates.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
       manager?.let { people[it] = PersonRole.MANAGER }
       channels[team.id] = teammates.toSet() + listOfNotNull(manager)
     }
-    return MapAudience(
-        people,
-        channels,
-        missionTeamIds = teams.map { it.id }.toSet(),
-        readOneByOne = channels.keys.toSet(),
-        teamNames = teams.namesById(),
-    )
+    return MapAudience(people, channels)
   }
 
   /** The name of each of these teams, by id. */
