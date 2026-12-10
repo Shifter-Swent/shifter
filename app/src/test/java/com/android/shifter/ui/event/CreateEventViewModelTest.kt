@@ -3,15 +3,20 @@
 package com.swent.shifter.ui.event
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.event.CoverPhotoCompressor
+import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventStatus
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -21,7 +26,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,7 +43,28 @@ class CreateEventViewModelTest {
   private val clock = Clock.fixed(now, zone)
 
   private lateinit var repository: FakeEventRepository
+  private lateinit var covers: FakeEventCoverRepository
   private lateinit var viewModel: CreateEventViewModel
+
+  /** The photos the picker can return, each with the JPEG it compresses to. */
+  private val photos =
+      mutableMapOf("content://photo/1" to byteArrayOf(1), "content://photo/2" to byteArrayOf(2))
+
+  /** When set, compressing a photo waits for it, to hold the photo while it is prepared. */
+  private var compressing: CompletableDeferred<Unit>? = null
+
+  /** How many photos were compressed. */
+  private var compressed = 0
+
+  /** Compresses a photo of [photos]; any other cannot be read. */
+  private val coverPhotos = CoverPhotoCompressor { uri ->
+    compressing?.await()
+    compressed++
+    photos[uri] ?: throw IOException("unreadable $uri")
+  }
+
+  private fun newViewModel(currentUserId: () -> String?) =
+      CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock)
 
   /** A point whose five-decimal form is "46.50690, 6.62660", as the map would give it. */
   private val ouchy = GeoPosition(46.5069, 6.6266)
@@ -47,7 +75,8 @@ class CreateEventViewModelTest {
   fun setUp() {
     Dispatchers.setMain(dispatcher)
     repository = FakeEventRepository()
-    viewModel = CreateEventViewModel(repository, currentUserId = { "organizer-1" }, clock = clock)
+    covers = FakeEventCoverRepository()
+    viewModel = newViewModel { "organizer-1" }
   }
 
   @After
@@ -317,7 +346,14 @@ class CreateEventViewModelTest {
 
   @Test
   fun factory_createsViewModelWithGivenDependencies() = runTest {
-    val factory = CreateEventViewModel.factory(repository, currentUserId = { "organizer-2" }, clock)
+    val factory =
+        CreateEventViewModel.factory(
+            repository,
+            covers,
+            coverPhotos,
+            currentUserId = { "organizer-2" },
+            clock,
+        )
     viewModel = factory.create(CreateEventViewModel::class.java, CreationExtras.Empty)
 
     fillValidForm()
@@ -419,7 +455,7 @@ class CreateEventViewModelTest {
   @Test
   fun createEvent_withoutSession_reportsItAndSavesNothing() = runTest {
     var userId: String? = null
-    viewModel = CreateEventViewModel(repository, currentUserId = { userId }, clock = clock)
+    viewModel = newViewModel { userId }
     fillValidForm()
 
     viewModel.createEvent()
@@ -441,7 +477,7 @@ class CreateEventViewModelTest {
 
   @Test
   fun createEvent_withInvalidFormAndNoSession_reportsOnlyTheForm() {
-    viewModel = CreateEventViewModel(repository, currentUserId = { null }, clock = clock)
+    viewModel = newViewModel { null }
 
     viewModel.createEvent()
 
@@ -451,7 +487,7 @@ class CreateEventViewModelTest {
 
   @Test
   fun editingAfterNoSession_clearsTheError() = runTest {
-    viewModel = CreateEventViewModel(repository, currentUserId = { null }, clock = clock)
+    viewModel = newViewModel { null }
     fillValidForm()
     viewModel.createEvent()
 
@@ -604,5 +640,235 @@ class CreateEventViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(ouchy, repository.events.single().location.position)
+  }
+
+  /** Picks [uri] and lets the photo be prepared. */
+  private fun pickPhoto(uri: String = "content://photo/1") {
+    viewModel.onCoverPhotoPicked(uri)
+    dispatcher.scheduler.advanceUntilIdle()
+  }
+
+  @Test
+  fun coverPhotoPicked_showsTheCompressedPhoto() {
+    pickPhoto()
+
+    assertEquals(listOf<Byte>(1), state.cover?.jpeg?.toList())
+    assertFalse(state.isPreparingCover)
+    assertFalse(state.coverUnreadable)
+  }
+
+  @Test
+  fun coverPhotoPicked_isPreparedBeforeItShowsAndHoldsTheSubmit() {
+    fillValidForm()
+    compressing = CompletableDeferred()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(state.isPreparingCover)
+    assertNull(state.cover)
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    assertTrue(repository.events.isEmpty())
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+    assertFalse(state.isPreparingCover)
+    assertNotNull(state.cover)
+  }
+
+  @Test
+  fun coverPhotoPicked_unreadable_reportsItAndKeepsTheCover() {
+    pickPhoto("content://photo/1")
+
+    pickPhoto("content://photo/broken")
+
+    assertTrue(state.coverUnreadable)
+    assertFalse(state.isPreparingCover)
+    assertEquals(listOf<Byte>(1), state.cover?.jpeg?.toList())
+
+    pickPhoto("content://photo/2")
+    assertFalse(state.coverUnreadable)
+  }
+
+  @Test
+  fun coverPhotoPicked_again_replacesThePhoto() {
+    pickPhoto("content://photo/1")
+
+    pickPhoto("content://photo/2")
+
+    assertEquals(listOf<Byte>(2), state.cover?.jpeg?.toList())
+  }
+
+  @Test
+  fun coverPhotoPicked_beforeTheLastIsPrepared_keepsOnlyTheLast() {
+    compressing = CompletableDeferred()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    viewModel.onCoverPhotoPicked("content://photo/2")
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(1, compressed)
+    assertEquals(listOf<Byte>(2), state.cover?.jpeg?.toList())
+  }
+
+  @Test
+  fun removeCoverPhoto_bringsBackTheDefaultCover() {
+    pickPhoto()
+
+    viewModel.onRemoveCoverPhoto()
+
+    assertNull(state.cover)
+  }
+
+  @Test
+  fun removeCoverPhoto_whilePreparing_dropsThePhoto() {
+    compressing = CompletableDeferred()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    // The compression has started and waits, so removing the photo cancels it midway.
+    dispatcher.scheduler.runCurrent()
+
+    viewModel.onRemoveCoverPhoto()
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(state.cover)
+    assertFalse(state.isPreparingCover)
+    // A cancelled compression is not a photo that could not be read.
+    assertFalse(state.coverUnreadable)
+  }
+
+  @Test
+  fun createEvent_withACoverPhoto_uploadsItUnderTheEventIdAndMarksTheEvent() = runTest {
+    fillValidForm()
+    pickPhoto()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertEquals(listOf<Byte>(1), covers.covers[saved.id]?.toList())
+    assertTrue(saved.hasCover)
+    assertEquals(saved, state.createdEvent)
+  }
+
+  @Test
+  fun createEvent_withoutACoverPhoto_uploadsNothing() = runTest {
+    fillValidForm()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(repository.events.single().hasCover)
+    assertTrue(covers.covers.isEmpty())
+  }
+
+  @Test
+  fun createEvent_whenTheUploadFails_reportsItAndCreatesNoEvent() = runTest {
+    fillValidForm()
+    pickPhoto()
+    covers.failure = EventCoverRepositoryException.PermissionDenied()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(state.coverUploadFailed)
+    assertFalse(state.isSaving)
+    assertTrue(repository.events.isEmpty())
+
+    // Removing the photo is the way out: the event is then created without it.
+    viewModel.onRemoveCoverPhoto()
+    assertFalse(state.coverUploadFailed)
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(repository.events.single().hasCover)
+    assertTrue(covers.covers.isEmpty())
+  }
+
+  @Test
+  fun createEvent_whenTheUploadIsOffline_showsTheOfflineErrorAndRetriesTheUpload() = runTest {
+    fillValidForm()
+    pickPhoto()
+    covers.failure = EventCoverRepositoryException.Unavailable()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(state.offline)
+    assertFalse(state.coverUploadFailed)
+    assertFalse(state.isSaving)
+    assertTrue(repository.events.isEmpty())
+
+    // Back online, submitting again uploads the cover, then creates the event with it.
+    covers.failure = null
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertTrue(saved.hasCover)
+    assertEquals(listOf<Byte>(1), covers.covers[saved.id]?.toList())
+  }
+
+  @Test
+  fun retryAfterAFailedSave_doesNotUploadTheSamePhotoAgain() = runTest {
+    fillValidForm()
+    pickPhoto()
+    repository.failure = IllegalStateException("refused")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    covers.covers.clear()
+
+    repository.failure = null
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(covers.covers.isEmpty())
+    assertTrue(repository.events.single().hasCover)
+  }
+
+  @Test
+  fun retryWithAnotherPhoto_uploadsTheNewOne() = runTest {
+    fillValidForm()
+    pickPhoto("content://photo/1")
+    repository.failure = IllegalStateException("refused")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    pickPhoto("content://photo/2")
+    repository.failure = null
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertEquals(listOf<Byte>(2), covers.covers[saved.id]?.toList())
+  }
+
+  @Test
+  fun coverPhotoPicked_whileSaving_isIgnored() = runTest {
+    fillValidForm()
+    pickPhoto("content://photo/1")
+    repository.unconfirmedWrites = true
+    viewModel.createEvent()
+    val cover = state.cover
+
+    viewModel.onCoverPhotoPicked("content://photo/2")
+    viewModel.onRemoveCoverPhoto()
+
+    assertSame(cover, state.cover)
+    assertFalse(state.isPreparingCover)
+  }
+
+  @Test
+  fun editingAfterAFailedUpload_clearsTheError() = runTest {
+    fillValidForm()
+    pickPhoto()
+    covers.failure = EventCoverRepositoryException.PermissionDenied()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.onTitleChange("Paléo")
+
+    assertFalse(state.coverUploadFailed)
   }
 }

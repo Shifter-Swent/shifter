@@ -44,6 +44,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.model.event.AndroidCoverPhotoCompressor
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.notification.NotificationTarget
@@ -671,11 +672,18 @@ private fun ShifterNavGraph(
         TutorialScreen(mode = UserMode.ORGANIZER, onDone = nav::goBack)
       }
       composable<Organizer.CreateEvent> {
+        // The application's, so the ViewModel, which outlives a rotation, holds no Activity.
+        val contentResolver = LocalContext.current.applicationContext.contentResolver
         CreateEventScreen(
             viewModel =
                 viewModel(
                     factory =
-                        CreateEventViewModel.factory(repositories.eventRepository, currentUserId)
+                        CreateEventViewModel.factory(
+                            repositories.eventRepository,
+                            repositories.eventCoverRepository,
+                            AndroidCoverPhotoCompressor(contentResolver),
+                            currentUserId,
+                        )
                 ),
             onEventCreated = { event ->
               // The form gives way to the teams of the event it just saved. Dropping the form

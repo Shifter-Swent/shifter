@@ -1400,6 +1400,7 @@ class ShifterNavHostTest {
             reportRepository = repositories.reportRepository,
             readMarkerRepository = repositories.readMarkerRepository,
             accountLocalData = repositories.accountLocalData,
+            eventCoverRepository = repositories.eventCoverRepository,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1645,6 +1646,7 @@ class ShifterNavHostTest {
             repositories.reportRepository,
             repositories.readMarkerRepository,
             repositories.accountLocalData,
+            repositories.eventCoverRepository,
         )
     )
 

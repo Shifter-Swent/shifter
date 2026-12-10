@@ -4,11 +4,15 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import android.graphics.BitmapFactory
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,16 +24,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -53,7 +63,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,10 +87,12 @@ import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
+import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.icon
 import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.label
+import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.LocationPickerDialog
@@ -93,6 +109,12 @@ object CreateEventScreenTestTags {
   const val COVER_TYPE = "CreateEventCoverType"
   const val COVER_TITLE = "CreateEventCoverTitle"
   const val CHOOSE_PHOTO_BUTTON = "CreateEventChoosePhotoButton"
+  const val COVER_PHOTO = "CreateEventCoverPhoto"
+  const val CHANGE_PHOTO_BUTTON = "CreateEventChangePhotoButton"
+  const val REMOVE_PHOTO_BUTTON = "CreateEventRemovePhotoButton"
+  const val COVER_PREPARING = "CreateEventCoverPreparing"
+  const val COVER_UNREADABLE_ERROR = "CreateEventCoverUnreadableError"
+  const val COVER_UPLOAD_ERROR = "CreateEventCoverUploadError"
   const val TITLE_FIELD = "CreateEventTitleField"
   const val DESCRIPTION_FIELD = "CreateEventDescriptionField"
   const val ADDRESS_FIELD = "CreateEventAddressField"
@@ -129,14 +151,18 @@ object CreateEventScreenTestTags {
  * @param onEventCreated called once with the persisted event, e.g. to open it, even if the screen
  *   is recomposed or recreated afterwards.
  * @param onBack called when the organizer leaves without creating the event.
+ * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
+ *   Picker, or a fake in tests.
  */
 @Composable
 fun CreateEventScreen(
     viewModel: CreateEventViewModel,
     onEventCreated: (Event) -> Unit,
     onBack: () -> Unit,
+    photoPicker: PhotoPickerFactory = { rememberSystemPhotoPicker(it) },
 ) {
   val uiState by viewModel.uiState.collectAsState()
+  val picker = photoPicker(viewModel::onCoverPhotoPicked)
 
   val createdEvent = uiState.createdEvent
   LaunchedEffect(createdEvent, uiState.createdEventHandled) {
@@ -161,6 +187,8 @@ fun CreateEventScreen(
               onClearLocation = viewModel::onClearLocation,
               onStartAtChange = viewModel::onStartAtChange,
               onEndAtChange = viewModel::onEndAtChange,
+              onChoosePhoto = picker::pick,
+              onRemovePhoto = viewModel::onRemoveCoverPhoto,
               onSubmit = viewModel::createEvent,
               onBack = onBack,
           ),
@@ -180,6 +208,9 @@ data class CreateEventActions(
     val onClearLocation: () -> Unit = {},
     val onStartAtChange: (String) -> Unit = {},
     val onEndAtChange: (String) -> Unit = {},
+    /** Opens the picker, to choose the cover photo or to change it. */
+    val onChoosePhoto: () -> Unit = {},
+    val onRemovePhoto: () -> Unit = {},
     val onSubmit: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
@@ -215,7 +246,7 @@ fun CreateEventContent(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.shifterColors.mutedText,
       )
-      CoverSection(title = state.title, type = state.type)
+      CoverSection(state, actions)
       EventTextField(
           value = state.title,
           onValueChange = actions.onTitleChange,
@@ -254,6 +285,13 @@ fun CreateEventContent(
       LocationSection(state, actions)
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       ActivityPeriod(state, actions.onStartAtChange, actions.onEndAtChange)
+
+      if (state.coverUploadFailed) {
+        ErrorText(
+            text = R.string.create_event_error_cover_upload,
+            testTag = CreateEventScreenTestTags.COVER_UPLOAD_ERROR,
+        )
+      }
 
       if (state.saveFailed) {
         Text(
@@ -308,7 +346,7 @@ fun CreateEventContent(
           text = stringResource(R.string.create_event_submit),
           onClick = actions.onSubmit,
           testTag = CreateEventScreenTestTags.SUBMIT_BUTTON,
-          enabled = !state.isSaving,
+          enabled = !state.isSaving && !state.isPreparingCover,
           isLoading = state.isSaving,
           loadingIndicatorTestTag = CreateEventScreenTestTags.SAVING_INDICATOR,
       )
@@ -360,12 +398,13 @@ private val PLACE_ON_MAP_TAGS =
     )
 
 /**
- * The cover the event will get, drawn from its [type] and [title] as the organizer fills them in:
- * before a type is chosen, the cover of [EventType.OTHER], and a placeholder until there is a
- * title. Choosing a photo instead comes with #921, so its button stays disabled until then.
+ * The cover the event will get: the photo the organizer chose (#921), with "Change" and a bin on
+ * it, or else the default cover drawn from the type and the title as they are filled in, before a
+ * type is chosen the cover of [EventType.OTHER] and a placeholder until there is a title, with
+ * "Choose a photo" under it.
  */
 @Composable
-private fun CoverSection(title: String, type: EventType?) {
+private fun CoverSection(state: CreateEventUiState, actions: CreateEventActions) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     // Read once, as "Cover, Optional".
     Row(
@@ -384,36 +423,172 @@ private fun CoverSection(title: String, type: EventType?) {
           color = MaterialTheme.shifterColors.mutedText,
       )
     }
+    val cover = state.cover
+    if (cover != null) {
+      // Decoded once per photo: a JPEG of at most 1600 px, quick enough for the main thread.
+      val photo = remember(cover) { decodeCover(cover) }
+      CoverPhoto(photo, state, actions)
+    } else {
+      DefaultCover(state, actions)
+    }
+    if (state.coverUnreadable) {
+      ErrorText(
+          text = R.string.create_event_error_cover_unreadable,
+          testTag = CreateEventScreenTestTags.COVER_UNREADABLE_ERROR,
+      )
+    }
+  }
+}
+
+/** The cover drawn from the type and the title, with "Choose a photo" under it. */
+@Composable
+private fun DefaultCover(state: CreateEventUiState, actions: CreateEventActions) {
+  Box {
     EventCover(
-        type = type ?: EventType.OTHER,
-        title = title.trim().ifEmpty { stringResource(R.string.create_event_cover_placeholder) },
+        type = state.type ?: EventType.OTHER,
+        title =
+            state.title.trim().ifEmpty { stringResource(R.string.create_event_cover_placeholder) },
         pillModifier = Modifier.testTag(CreateEventScreenTestTags.COVER_TYPE),
         titleModifier = Modifier.testTag(CreateEventScreenTestTags.COVER_TITLE),
         modifier =
             Modifier.fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(COVER_RATIO)
                 .clip(MaterialTheme.shapes.large)
                 // One stop for TalkBack, the pill and the title, e.g. "Sport, Paléo Festival".
                 .semantics(mergeDescendants = true) {}
                 .testTag(CreateEventScreenTestTags.COVER),
     )
-    OutlinedButton(
-        onClick = {},
-        enabled = false,
-        shape = MaterialTheme.shapes.medium,
-        modifier =
-            Modifier.fillMaxWidth()
-                .height(48.dp)
-                .testTag(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON),
-    ) {
-      Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(20.dp))
-      Text(
-          text = stringResource(R.string.create_event_cover_choose_photo),
-          modifier = Modifier.padding(start = 8.dp),
+    if (state.isPreparingCover) PreparingIndicator()
+  }
+  OutlinedButton(
+      onClick = actions.onChoosePhoto,
+      enabled = !state.isSaving && !state.isPreparingCover,
+      shape = MaterialTheme.shapes.medium,
+      modifier =
+          Modifier.fillMaxWidth()
+              .height(48.dp)
+              .testTag(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON),
+  ) {
+    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(20.dp))
+    Text(
+        text = stringResource(R.string.create_event_cover_choose_photo),
+        modifier = Modifier.padding(start = 8.dp),
+    )
+  }
+}
+
+/** Spins on the cover while the photo just chosen is read and compressed. */
+@Composable
+private fun BoxScope.PreparingIndicator() {
+  CircularProgressIndicator(
+      modifier =
+          Modifier.align(Alignment.Center)
+              .size(32.dp)
+              .testTag(CreateEventScreenTestTags.COVER_PREPARING)
+  )
+}
+
+/**
+ * The [photo] chosen as the cover, cropped to the cover's shape, with "Change", which opens the
+ * picker again, and a bin, which brings back the default cover, both off while the event is saved
+ * or another photo is prepared. A photo that does not decode, which the compressor that wrote it
+ * makes unlikely, leaves the cover blank rather than hiding that one is chosen.
+ */
+@Composable
+private fun CoverPhoto(
+    photo: ImageBitmap?,
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+) {
+  val enabled = !state.isSaving && !state.isPreparingCover
+  Box(
+      modifier =
+          Modifier.fillMaxWidth()
+              .aspectRatio(COVER_RATIO)
+              .clip(MaterialTheme.shapes.large)
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .testTag(CreateEventScreenTestTags.COVER)
+  ) {
+    if (photo != null) {
+      Image(
+          bitmap = photo,
+          contentDescription = stringResource(R.string.create_event_cover_photo_description),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().testTag(CreateEventScreenTestTags.COVER_PHOTO),
       )
+    }
+    if (state.isPreparingCover) PreparingIndicator()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // A disabled Surface looks the same: faded, as Material's disabled content, while saving.
+        modifier =
+            Modifier.align(Alignment.BottomEnd)
+                .padding(12.dp)
+                .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA),
+    ) {
+      // Dark pills, so they read on any photo, light or dark.
+      Surface(
+          onClick = actions.onChoosePhoto,
+          enabled = enabled,
+          shape = CircleShape,
+          color = MaterialTheme.shifterColors.photoActionBackground,
+          contentColor = MaterialTheme.shifterColors.onPhotoAction,
+          modifier = Modifier.height(40.dp).testTag(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON),
+      ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        ) {
+          Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(
+              text = stringResource(R.string.create_event_cover_change_photo),
+              style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
+      Surface(
+          onClick = actions.onRemovePhoto,
+          enabled = enabled,
+          shape = CircleShape,
+          color = MaterialTheme.shifterColors.photoActionBackground,
+          contentColor = MaterialTheme.shifterColors.onPhotoAction,
+          modifier = Modifier.size(40.dp).testTag(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+              Icons.Outlined.Delete,
+              contentDescription = stringResource(R.string.create_event_cover_remove_photo),
+              modifier = Modifier.size(18.dp),
+          )
+        }
+      }
     }
   }
 }
+
+/** A line in the error colour under the part of the form it is about. */
+@Composable
+private fun ErrorText(@StringRes text: Int, testTag: String) {
+  Text(
+      text = stringResource(text),
+      color = MaterialTheme.colorScheme.error,
+      style = MaterialTheme.typography.bodySmall,
+      modifier = Modifier.testTag(testTag),
+  )
+}
+
+/** The cover chosen, decoded to be drawn, or null in the unlikely case its JPEG does not decode. */
+private fun decodeCover(cover: ChosenCover): ImageBitmap? =
+    BitmapFactory.decodeByteArray(cover.jpeg, 0, cover.jpeg.size)?.asImageBitmap()
+
+/**
+ * How much of the photo's buttons shows while they are disabled, as Material's disabled content.
+ */
+private const val DISABLED_ACTION_ALPHA = 0.38f
+
+/** The proportion of the cover in the Figma, 358 × 201. */
+private const val COVER_RATIO = 16f / 9f
 
 /** A [FormTextField] showing the error of [field], disabled while the event is saved. */
 @Composable

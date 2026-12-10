@@ -10,6 +10,11 @@
     <string name="create_event_cover_optional">Optional</string>
     <string name="create_event_cover_placeholder">Your event title</string>
     <string name="create_event_cover_choose_photo">Choose a photo</string>
+    <string name="create_event_cover_change_photo">Change</string>
+    <string name="create_event_cover_remove_photo">Remove the photo</string>
+    <string name="create_event_cover_photo_description">Cover photo of the event</string>
+    <string name="create_event_error_cover_unreadable">This photo could not be read. Choose another one.</string>
+    <string name="create_event_error_cover_upload">The cover could not be uploaded. Remove it to create the event without one.</string>
     <string name="create_event_field_title">Event title</string>
     <string name="create_event_field_description">Event description</string>
     <string name="create_event_description_hint">Present the goal and activities to volunteers.</string>

@@ -7,6 +7,7 @@ import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.checkin.CheckInRepository
+import com.swent.shifter.model.event.EventCoverRepository
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.location.LiveLocationRepository
 import com.swent.shifter.model.location.LocalSharingConsent
@@ -59,6 +60,8 @@ class RepositoryProvider(
     val readMarkerRepository: ReadMarkerRepository,
     /** What this phone keeps for the signed-in account, and the deletion it may still owe. */
     val accountLocalData: AccountLocalData,
+    /** The cover photos of the events, kept in Firestore (#1011) and chosen at creation (#921). */
+    val eventCoverRepository: EventCoverRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a
