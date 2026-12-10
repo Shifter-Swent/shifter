@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -105,7 +106,8 @@ data class MissionPin(
  *   mission. Null keeps the map's default position.
  * @property selected the marker of the mission tapped last, shown in a card over the map.
  * @property selectedPersonId the person whose dot was tapped last, their name and age shown under
- *   it. A person and a mission are never selected at once.
+ *   it. A person and a mission are never selected at once. Forgotten once the person leaves the
+ *   map, while it is shown.
  * @property focus where the camera moves once, for a mission opened from elsewhere with
  *   [MapViewModel.openMission]; a tap on a marker already centres it. Cleared by
  *   [MapViewModel.focusShown].
@@ -237,6 +239,15 @@ class MapViewModel(
    */
   val people: StateFlow<List<MapPerson>> =
       peoplePins()
+          // A person selected who leaves the map, having stopped sharing or been hidden for their
+          // age, is forgotten, so their name does not come back without a tap if they share again.
+          .onEach { shown ->
+            _uiState.update { state ->
+              val selected = state.selectedPersonId
+              if (selected == null || shown.any { it.userId == selected }) state
+              else state.copy(selectedPersonId = null)
+            }
+          }
           .stateIn(
               viewModelScope,
               SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
