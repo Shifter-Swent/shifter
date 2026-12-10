@@ -5,8 +5,10 @@ import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,8 @@ import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -925,6 +929,45 @@ class MapScreenTest {
   }
 
   /** Shows [LOADED] with [marker] selected, as a tap on its pin does. */
+  @Test
+  fun selectedMission_withoutAMessage_keepsTheButtonsOneGapAboveItsCard() {
+    setContent(LOADED)
+    setSelected(WATER)
+
+    val button = compose.onNodeWithTag(MapScreenTestTags.RECENTER_BUTTON).getUnclippedBoundsInRoot()
+    val card = compose.onNodeWithTag(MissionSheetTestTags.SHEET).getUnclippedBoundsInRoot()
+
+    // The column's 12 dp between them, with no second gap for an empty message host.
+    assertEquals(12f, (card.top - button.bottom).value, 0.5f)
+  }
+
+  @Test
+  fun message_showsBetweenTheButtonsAndTheCard() {
+    val messages = SnackbarHostState()
+    lateinit var scope: CoroutineScope
+    shownState = LOADED.copy(selected = WATER)
+    compose.setContent {
+      scope = rememberCoroutineScope()
+      ShifterTheme {
+        MapContent(
+            uiState = shownState,
+            onMarkerClick = {},
+            onCloseCard = {},
+            onRetry = {},
+            snackbarHostState = messages,
+        )
+      }
+    }
+
+    compose.runOnIdle { scope.launch { messages.showSnackbar("No app can show the route") } }
+
+    val button = compose.onNodeWithTag(MapScreenTestTags.RECENTER_BUTTON).getUnclippedBoundsInRoot()
+    val message = compose.onNodeWithText("No app can show the route").getUnclippedBoundsInRoot()
+    val card = compose.onNodeWithTag(MissionSheetTestTags.SHEET).getUnclippedBoundsInRoot()
+    assertTrue("under the buttons", message.top >= button.bottom)
+    assertTrue("above the card", message.bottom <= card.top)
+  }
+
   private fun setSelected(marker: MapMarker) {
     compose.runOnIdle { shownState = shownState.copy(selected = marker) }
   }
