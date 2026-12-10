@@ -1,5 +1,6 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
 
 import androidx.activity.compose.BackHandler
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,9 +105,11 @@ import com.swent.shifter.ui.membership.MembershipRequestVM
 import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
 import com.swent.shifter.ui.mission.RepositoryAssigneeCandidates
+import com.swent.shifter.ui.overview.DeleteEventMenu
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
 import com.swent.shifter.ui.overview.OrganizerOverviewViewModel
 import com.swent.shifter.ui.overview.VolunteerOverview
+import com.swent.shifter.ui.overview.hidesTheOverview
 import com.swent.shifter.ui.people.ParticipantsViewModel
 import com.swent.shifter.ui.people.PeopleScreen
 import com.swent.shifter.ui.people.PeopleTab
@@ -744,24 +748,9 @@ private fun ShifterNavGraph(
         tab<OrganizerTabs.Overview, OrganizerEventScreen.Overview, OrganizerEvent>(
             OrganizerTabs.Overview,
             tabsHost,
+            topBarActions = { event -> overviewTopBarActions(event.eventId, repositories) },
             content = { entry, event ->
-              val eventId = event.eventId
-              val viewModel: OrganizerOverviewViewModel =
-                  viewModel(
-                      factory =
-                          OrganizerOverviewViewModel.factory(
-                              eventId,
-                              repositories.missionRepository,
-                              repositories.teamRepository,
-                              RepositoryAssigneeCandidates(
-                                  repositories.teamRepository,
-                                  repositories.membershipRequestRepository,
-                                  repositories.userRepository,
-                              ),
-                              repositories.eventRepository,
-                              repositories.userRepository,
-                          )
-                  )
+              val viewModel = organizerOverviewViewModel(event.eventId, repositories)
               // Shows the missions added while the creation form was on top.
               RefreshOnReturn(viewModel::refresh)
               // Asked by a notification about a team, read once as OPEN_REQUESTS_KEY is: the
@@ -786,12 +775,16 @@ private fun ShifterNavGraph(
               OrganizerOverviewScreen(
                   viewModel = viewModel,
                   clock = repositories.minuteClock,
+                  eventTitle = event.eventTitle,
                   onAddMission = { nav.navigateTo(OrganizerEventScreen.AddMission) },
                   onManageTeams = { nav.navigateTo(OrganizerEventScreen.ManageTeams) },
                   onManageShifts = { nav.navigateTo(OrganizerEventScreen.ManageShifts) },
                   onGenerateSchedule = { nav.navigateTo(OrganizerEventScreen.AutoSchedule) },
                   scheduleSaved = scheduleSaved,
                   onScheduleSavedShown = { entry.savedStateHandle[SCHEDULE_SAVED_KEY] = null },
+                  // Back to the events, which pops the event's graph: its ViewModel is cleared,
+                  // and its listeners stop.
+                  onDeleted = { nav.leaveEvent(OrganizerTabs) },
                   onEditMission = {
                     // A second row tapped before the form opens would reuse its entry, with the
                     // first mission's ViewModel: only the Overview still on top may open one.
@@ -1022,13 +1015,15 @@ private fun ShifterNavGraph(
 /**
  * Registers [tab] as its own graph, so it keeps its own back stack: its home screen, showing
  * [content], given its back stack entry and event route, under a bar with the event's name and a
- * back button leaving the event, and the [screens] opened on top of it.
+ * back button leaving the event, and the [screens] opened on top of it. [topBarActions] gives the
+ * actions on the right of the bar, such as a menu, for this tab only, or null for none.
  */
 private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
     .tab(
     tab: Tab,
     host: EventTabsHost,
     built: Boolean = false,
+    noinline topBarActions: @Composable (E) -> (@Composable () -> Unit)? = { null },
     noinline content: @Composable (NavBackStackEntry, E) -> Unit = { _, _ -> },
     crossinline screens: NavGraphBuilder.() -> Unit = {},
 ) {
@@ -1037,8 +1032,13 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
       val event = eventRoute<E>(navController, entry)
-      TabPage(tab, nav, event.eventTitle, host.switching.switcherOf<E>(navController, entry)) {
-          padding ->
+      TabPage(
+          tab,
+          nav,
+          event.eventTitle,
+          host.switching.switcherOf<E>(navController, entry),
+          actions = topBarActions(event),
+      ) { padding ->
         // Consumed, so the content, e.g. its imePadding, does not leave room for the bars again.
         Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
           if (built) content(entry, event) else PlaceholderPage { content(entry, event) }
@@ -1288,6 +1288,52 @@ private suspend fun leaveARestoredSessionBeingDeleted(
   }
 }
 
+/**
+ * The organizer's Overview ViewModel of the event [eventId], kept by the entry it is called from:
+ * the screen and the menu in the top bar of its tab call this, and get the same one.
+ */
+@Composable
+private fun organizerOverviewViewModel(
+    eventId: String,
+    repositories: RepositoryProvider,
+): OrganizerOverviewViewModel =
+    viewModel(
+        factory =
+            OrganizerOverviewViewModel.factory(
+                eventId,
+                repositories.missionRepository,
+                repositories.teamRepository,
+                RepositoryAssigneeCandidates(
+                    repositories.teamRepository,
+                    repositories.membershipRequestRepository,
+                    repositories.userRepository,
+                ),
+                repositories.eventRepository,
+                repositories.userRepository,
+            )
+    )
+
+/**
+ * The actions of the top bar of the Overview of [eventId]: the menu to delete the event. It shares
+ * the screen's ViewModel, which it asks to delete. It stays under the dialogs, which take every
+ * touch, and goes, with its bubble, with the Overview: once only finishing an unfinished deletion
+ * is left, or once the event is deleted.
+ */
+@Composable
+private fun overviewTopBarActions(
+    eventId: String,
+    repositories: RepositoryProvider,
+): (@Composable () -> Unit)? {
+  val viewModel = organizerOverviewViewModel(eventId, repositories)
+  val state = viewModel.uiState.collectAsState()
+  // Only a change of this answer recomposes the tab, not each change of the Overview.
+  val hidden by remember(state) { derivedStateOf { state.value.deletion.hidesTheOverview } }
+  return if (hidden) null
+  else {
+    { DeleteEventMenu(onDelete = viewModel::askToDelete) }
+  }
+}
+
 /** Stand-in for a screen that is not built yet: the padded page of its [content], if any. */
 @Composable
 private fun PlaceholderPage(content: @Composable () -> Unit) {
@@ -1298,6 +1344,7 @@ private fun PlaceholderPage(content: @Composable () -> Unit) {
  * A tab of an event showing [content], under a top bar with its title, a way out of the event and
  * the [switcher] to the user's other events, and above the floating bar listing the other tabs of
  * the event. [content] fills the page, and gets the padding that keeps it clear of the bars.
+ * [actions], if any, are shown on the right of the top bar.
  */
 @Composable
 private fun TabPage(
@@ -1305,11 +1352,17 @@ private fun TabPage(
     nav: NavigationActions,
     eventTitle: String,
     switcher: EventSwitcher,
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
   BackHandler { nav.leaveEvent(current.set) }
   // Back from an event leads to the list of events, so the button shows a list.
-  EventTopBarLayout(eventTitle, onBack = { nav.leaveEvent(current.set) }, switcher) { topBar ->
+  EventTopBarLayout(
+      eventTitle,
+      onBack = { nav.leaveEvent(current.set) },
+      switcher,
+      actions = actions,
+  ) { topBar ->
     Scaffold(
         topBar = topBar,
         bottomBar = { ShifterNavigationBar(current.set.all, current, nav::switchTab) },

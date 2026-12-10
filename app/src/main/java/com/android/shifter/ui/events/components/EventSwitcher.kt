@@ -95,7 +95,7 @@ class EventSwitcher(
  * A screen of an event's tabs under the [ShifterTopBar] of the event: its [title], and a back
  * button calling [onBack] that shows the list of events it leads to. With a [switcher], the title
  * pill opens the list of the user's events over a [MenuScrim]; tapping the veil, the pill again or
- * Back closes it.
+ * Back closes it. [actions], if any, are shown on the right of the bar.
  *
  * The bar is drawn above the [content], so the veil can dim the content and its bottom bar but not
  * the bar: the content is given the room of the bar, a [ShifterTopBarSpace], to put in its own
@@ -107,6 +107,7 @@ fun EventTopBarLayout(
     onBack: () -> Unit,
     switcher: EventSwitcher?,
     modifier: Modifier = Modifier,
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable (topBar: @Composable () -> Unit) -> Unit,
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
@@ -143,6 +144,7 @@ fun EventTopBarLayout(
                     onToggle = { open = !open },
                 )
               },
+          actions = actions,
       )
       if (switcher != null) {
         EventMenu(

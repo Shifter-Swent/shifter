@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
 import androidx.compose.foundation.BorderStroke
@@ -74,9 +75,10 @@ class TitleMenu(val expanded: Boolean, val label: String, val onToggle: () -> Un
  * one around the back button calling [onBack] on the left, a pill holding the [title], centered on
  * the screen and ellipsized when too long, and the [LocationSharingIndicator] on the right. With a
  * [back] target, the back bubble shows its icon and label instead of the chevron. With a [menu],
- * the pill shows a chevron and opens it when tapped. The bar has no background: a screen keeps its
- * content below it, or draws it over its own layers and keeps their room with a
- * [ShifterTopBarSpace].
+ * the pill shows a chevron and opens it when tapped. With [actions], an action button such as a
+ * menu, a round bubble like the back one holds it in the right corner, after the indicator. The bar
+ * has no background: a screen keeps its content below it, or draws it over its own layers and keeps
+ * their room with a [ShifterTopBarSpace].
  */
 @Composable
 fun ShifterTopBar(
@@ -85,17 +87,29 @@ fun ShifterTopBar(
     modifier: Modifier = Modifier,
     back: BackTarget? = null,
     menu: TitleMenu? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
+  // The pill fits its title, so widening the room on both sides keeps a short title centered and
+  // only cuts a long one before the indicator and the actions.
+  val sideRoom = if (actions == null) SideRoom else SideRoom + BubbleHeight
   Box(modifier = modifier.fillMaxWidth().barPadding().height(BubbleHeight)) {
     BackBubble(onBack = onBack, back = back, modifier = Modifier.align(Alignment.CenterStart))
     TitlePill(
         title = title,
         menu = menu,
         modifier =
-            Modifier.align(Alignment.Center).padding(horizontal = SideRoom).height(BubbleHeight),
+            Modifier.align(Alignment.Center).padding(horizontal = sideRoom).height(BubbleHeight),
     )
-    Box(modifier = Modifier.align(Alignment.CenterEnd).size(BubbleHeight)) {
+    Row(
+        modifier = Modifier.align(Alignment.CenterEnd),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // 48 dp when it shows, nothing otherwise, so the actions keep the corner of the Figma.
       LocationSharingIndicator()
+      if (actions != null)
+          Bubble(modifier = Modifier.size(BubbleHeight)) {
+            Box(contentAlignment = Alignment.Center) { actions() }
+          }
     }
   }
 }

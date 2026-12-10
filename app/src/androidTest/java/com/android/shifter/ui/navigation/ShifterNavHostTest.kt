@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
 
 import android.Manifest
@@ -52,6 +53,7 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FakeLocationProvider
 import com.swent.shifter.model.location.GeoPosition
@@ -94,6 +96,7 @@ import com.swent.shifter.ui.map.MapScreenTestTags
 import com.swent.shifter.ui.map.MissionSheetTestTags
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
+import com.swent.shifter.ui.overview.DeleteEventDialogTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
@@ -727,6 +730,72 @@ class ShifterNavHostTest {
 
     waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(event.title)
+  }
+
+  @Test
+  fun organizerEvent_deleteConfirmedReturnsToTheEventsWithoutIt() {
+    val event = createEvent(signIn())
+    openOrganizerEvent(event)
+    waitForNode(OrganizerOverviewScreenTestTags.MENU_BUTTON)
+
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.DELETE_EVENT_ITEM).performClick()
+    waitForNode(DeleteEventDialogTestTags.CONFIRM_BUTTON)
+    composeTestRule.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).performClick()
+
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()
+    // Read as the emulator's admin, so it proves the event is gone, not only hidden from the list.
+    assertFalse(runBlocking { FirestoreEmulatorAdmin.documentExists("events/${event.id}") })
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(MyEventsTestTags.eventCard(event.id))
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+  }
+
+  @Test
+  fun organizerEvent_deleteKeptStaysOnTheOverview() {
+    val event = createEvent(signIn())
+    openOrganizerEvent(event)
+    waitForNode(OrganizerOverviewScreenTestTags.MENU_BUTTON)
+
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.DELETE_EVENT_ITEM).performClick()
+    waitForNode(DeleteEventDialogTestTags.CANCEL_BUTTON)
+    // The menu stays under the dialog, which takes every touch, as in the Figma.
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).assertExists()
+    composeTestRule.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(DeleteEventDialogTestTags.DIALOG).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun organizerEvent_unfinishedDeletionOffersOnlyToFinishItThenLeaves() {
+    val event = createEvent(signIn())
+    // Marked as the deletion does first, as if it then stopped midway: the rules let the organizer.
+    runBlocking {
+      FirestoreEmulator.firestore
+          .collection(EventSchema.COLLECTION)
+          .document(event.id)
+          .update(EventSchema.DELETING, true)
+          .await()
+    }
+    openOrganizerEvent(event)
+
+    waitForNode(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+    // The menu shares the screen's ViewModel, so it goes with the Overview, bubble and all.
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+        .performClick()
+
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    assertFalse(runBlocking { FirestoreEmulatorAdmin.documentExists("events/${event.id}") })
   }
 
   @Test

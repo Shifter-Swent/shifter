@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com> -->
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
+<resources>
+    <!-- Deleting an event, from the organizer's Overview -->
+    <string name="event_deletion_menu">More actions</string>
+    <string name="event_deletion_menu_delete">Delete the event</string>
+
+    <string name="event_deletion_confirm_title">Are you sure you want to delete %1$s?</string>
+    <string name="event_deletion_confirm_message">This deletes the event for everyone: its teams, missions, shifts, messages and requests. Volunteers lose access to it.</string>
+    <string name="event_deletion_confirm_irreversible">This can\'t be undone.</string>
+    <string name="event_deletion_keep">No, keep it</string>
+    <string name="event_deletion_confirm">Yes, delete it</string>
+    <string name="event_deletion_deleting">Deleting…</string>
+
+    <string name="event_deletion_failed_title">The event wasn\'t deleted</string>
+    <string name="event_deletion_failed_message">Nothing was deleted. Check your connection and try again, or cancel the deletion.</string>
+    <string name="event_deletion_try_again">Try again</string>
+
+    <string name="event_deletion_unfinished_title">The deletion didn\'t finish</string>
+    <string name="event_deletion_unfinished_message">Part of the event may already be gone, so it can\'t be used anymore. Finish deleting it to remove the rest.</string>
+    <string name="event_deletion_finish">Finish deleting</string>
+    <string name="event_deletion_finishing">Finishing the deletion…</string>
+    <string name="event_deletion_still_unfinished">It still didn\'t finish. Check your connection and try again.</string>
+</resources>
