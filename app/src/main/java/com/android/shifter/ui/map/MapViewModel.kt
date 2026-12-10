@@ -455,10 +455,22 @@ class MapViewModel(
     locationProvider.refreshStatus()
   }
 
-  /** Hides the people of [role] from the map, or shows them again when they are hidden. */
-  fun toggleRole(role: PersonRole) = _uiState.update {
-    val hidden = it.hiddenRoles
-    it.copy(hiddenRoles = if (role in hidden) hidden - role else hidden + role)
+  /**
+   * Hides the people of [role] from the map, or shows them again when they are hidden. Hiding the
+   * role of the selected person forgets them, as when they leave the map, so their name does not
+   * come back without a tap once the role is shown again.
+   */
+  fun toggleRole(role: PersonRole) = _uiState.update { state ->
+    val hidden = state.hiddenRoles
+    if (role in hidden) state.copy(hiddenRoles = hidden - role)
+    else {
+      val selected = state.selectedPersonId
+      val hidesSelected = people.value.any { it.userId == selected && it.role == role }
+      state.copy(
+          hiddenRoles = hidden + role,
+          selectedPersonId = selected.takeUnless { hidesSelected },
+      )
+    }
   }
 
   /** Closes the card of the selected mission, or the name of the selected person. */

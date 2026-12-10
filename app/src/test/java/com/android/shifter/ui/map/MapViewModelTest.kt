@@ -905,6 +905,35 @@ class MapViewModelTest {
   }
 
   @Test
+  fun toggleRole_ofTheSelectedPerson_forgetsThemEvenOnceShownAgain() = runTest {
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+    viewModel.selectPerson("carol")
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+    assertNull(viewModel.uiState.value.selectedPersonId)
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+    assertEquals("carol", viewModel.shownPeople.value.single().userId)
+    assertNull("back without a new tap", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
+  fun toggleRole_ofAnotherRole_keepsTheSelectedPerson() = runTest {
+    share("alice", "bar", TENT.position)
+    share("carol", "bar", STAND.position)
+    val viewModel = openWithChips(volunteerMap(audience = barWithItsManager))
+    viewModel.selectPerson("alice")
+
+    viewModel.toggleRole(PersonRole.MANAGER)
+    runCurrent()
+
+    assertEquals("alice", viewModel.uiState.value.selectedPersonId)
+  }
+
+  @Test
   fun roleFilters_countEachRole_andGiveNoChipToARoleNobodyHas() = runTest {
     share("alice", "bar", TENT.position)
     share("bob", "bar", STAND.position)
