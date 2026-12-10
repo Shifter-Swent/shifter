@@ -227,6 +227,25 @@ class FirestoreEventCoverRepositoryTest {
     assertArrayEquals(OTHER_JPEG, repository.getCover(strangersEventId))
   }
 
+  /**
+   * More covers than a page of the sweep, which reads them by path: the first page ends on an
+   * orphan it deletes, so the second starts after a cover that no longer exists.
+   */
+  @Test
+  fun deleteOrphans_overTwoPages_deletesEveryOrphan() = emulatorTest {
+    val prefix = "event-${UUID.randomUUID()}"
+    val kept = existingEvent(organizer, id = "$prefix-00")
+    val orphans = (1 until COVERS_OVER_A_PAGE).map { eventId(id = "$prefix-%02d".format(it)) }
+    signIn(organizer)
+    repository.upload(kept, JPEG)
+    orphans.forEach { repository.upload(it, JPEG) }
+
+    repository.deleteOrphans(organizer.uid)
+
+    orphans.forEach { assertNull(repository.getCover(it)) }
+    assertArrayEquals(JPEG, repository.getCover(kept))
+  }
+
   /** What the account deletion runs into: the sweep comes after the tombstone commit. */
   @Test
   fun deleteOrphans_byAUserBeingDeleted_isAllowed() = emulatorTest {
@@ -330,13 +349,18 @@ class FirestoreEventCoverRepositoryTest {
   /** The collection-group query of the covers [uid] uploaded, as the sweep makes it. */
   private fun coversOf(uid: String) = db.collectionGroup("cover").whereEqualTo("organizerId", uid)
 
-  /** A fresh event id, whose cover is deleted after the test. */
-  private fun eventId(): String =
-      "event-${UUID.randomUUID()}".also { paths += "events/$it/cover/image" }
+  /** A fresh event id, or [id], whose cover is deleted after the test. */
+  private fun eventId(id: String = "event-${UUID.randomUUID()}"): String = id.also {
+    paths += "events/$it/cover/image"
+  }
 
   /** An event of [owner] written through the admin API, deleted after the test. */
-  private suspend fun existingEvent(owner: Account, deleting: Boolean = false): String {
-    val id = eventId()
+  private suspend fun existingEvent(
+      owner: Account,
+      deleting: Boolean = false,
+      id: String = "event-${UUID.randomUUID()}",
+  ): String {
+    eventId(id)
     paths += "events/$id"
     FirestoreEmulatorAdmin.createDocument(
         "events/$id",
@@ -375,5 +399,8 @@ class FirestoreEventCoverRepositoryTest {
   private companion object {
     val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
     val OTHER_JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 4, 5, 6)
+
+    /** One cover more than a page of the sweep (`SWEEP_PAGE_SIZE`, 10), so it reads two. */
+    const val COVERS_OVER_A_PAGE = 11
   }
 }
