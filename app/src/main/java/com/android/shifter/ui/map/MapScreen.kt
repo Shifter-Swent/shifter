@@ -8,15 +8,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
@@ -38,12 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -63,7 +68,6 @@ import kotlinx.coroutines.launch
 
 object MapScreenTestTags {
   const val SCREEN = "MapScreen"
-  const val VENUE = "MapVenue"
   const val LOADING = "MapLoading"
   const val ERROR = "MapError"
   const val RETRY_BUTTON = "MapRetryButton"
@@ -74,6 +78,7 @@ object MapScreenTestTags {
   const val PERSON_NAME = "MapPersonName"
   const val LOCATION_GATE = "MapLocationGate"
   const val PEOPLE_UNREADABLE = "MapPeopleUnreadable"
+  const val STATUS_BAR_SCRIM = "MapStatusBarScrim"
 
   /** The dot of the person [userId]. */
   fun person(userId: String) = "MapPerson_$userId"
@@ -112,6 +117,9 @@ private const val ZOOM_STEP = 1.5f
 /** How far a recenter button zooms in: the street. A camera pinched closer stays where it is. */
 private const val MAX_ZOOM = 19f
 
+/** The opacity of the veil behind the status bar at its top: the map still shows through. */
+private const val SCRIM_ALPHA = 0.8f
+
 /**
  * The Map tab of an event: its missions on a map, driven by [viewModel]. See [MapContent] for
  * [contentPadding].
@@ -149,7 +157,7 @@ fun MapScreen(
 }
 
 /**
- * Stateless map screen: the event's venue above a map of its missions.
+ * Stateless map screen: a map of the event's missions, filling the screen.
  *
  * @param myPosition where the user is, shown on the map with a button that centers on them; null
  *   shows neither.
@@ -172,8 +180,9 @@ fun MapScreen(
  * @param onRefreshLocation reads [locationStatus] again, after the permission dialog and each time
  *   the screen resumes.
  * @param cameraPositionState the camera of the map, which tests pass to check where it points.
- * @param contentPadding the space taken by the bars around the screen. The map runs behind the
- *   bottom one, while its controls, its cards and its logo stay above it.
+ * @param contentPadding the space taken by the bars around the screen. The map runs behind the top
+ *   and the bottom ones, while its controls, its cards, the notices and chips over its top and its
+ *   logo stay clear of them.
  *
  * The card of [MapUiState.selectedMission] rises from the bottom, and the camera follows it. Pulled
  * down, or with a tap on the map away from the markers, it closes through [onCloseCard].
@@ -198,243 +207,224 @@ fun MapContent(
     },
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+  val topPadding = contentPadding.calculateTopPadding()
   val bottomPadding = contentPadding.calculateBottomPadding()
-  Column(
-      modifier =
-          Modifier.fillMaxSize()
-              .padding(top = contentPadding.calculateTopPadding())
-              .testTag(MapScreenTestTags.SCREEN)
-  ) {
-    if (uiState.venue.isNotEmpty()) {
-      Column(
-          modifier =
-              Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                  .testTag(MapScreenTestTags.VENUE)
-      ) {
-        Text(
-            text = uiState.venue,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = stringResource(R.string.map_venue_caption),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+  Box(modifier = Modifier.fillMaxSize().testTag(MapScreenTestTags.SCREEN)) {
+    LaunchedEffect(uiState.center) {
+      uiState.center?.let {
+        cameraPositionState.position = CameraPosition.fromLatLngZoom(it.toLatLng(), EVENT_ZOOM)
       }
     }
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-      LaunchedEffect(uiState.center) {
-        uiState.center?.let {
-          cameraPositionState.position = CameraPosition.fromLatLngZoom(it.toLatLng(), EVENT_ZOOM)
-        }
+    // A mission opened from elsewhere, such as the now card, is brought to the middle once. A
+    // move rather than an animation: the Map tab often opens at that moment, before the map is
+    // ready, and an animation can then be cancelled and leave the camera where it was. A move
+    // waits for the map. Declared after the effect of the center, so it comes last.
+    LaunchedEffect(uiState.focus) {
+      uiState.focus?.let {
+        cameraPositionState.move(CameraUpdateFactory.newLatLng(it.toLatLng()))
+        onFocusShown()
       }
-      // A mission opened from elsewhere, such as the now card, is brought to the middle once. A
-      // move rather than an animation: the Map tab often opens at that moment, before the map is
-      // ready, and an animation can then be cancelled and leave the camera where it was. A move
-      // waits for the map. Declared after the effect of the center, so it comes last.
-      LaunchedEffect(uiState.focus) {
-        uiState.focus?.let {
-          cameraPositionState.move(CameraUpdateFactory.newLatLng(it.toLatLng()))
-          onFocusShown()
+    }
+    FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
+    val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
+    val showOverlay = showGate || peopleUnreadable || roleFilters.isNotEmpty()
+    // The height of the gate, the notice and the chips, so the map's own controls, such as its
+    // compass, stay below them.
+    var overlayHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val style = mapStyle()
+    // Read through a derived state, so the map is composed again only when the zoom crosses
+    // the threshold, not at each frame of a pinch.
+    val namesShown by
+        remember(cameraPositionState) {
+          derivedStateOf { showsAllNames(cameraPositionState.position.zoom) }
         }
-      }
-      FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
-      val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
-      val showOverlay = showGate || peopleUnreadable || roleFilters.isNotEmpty()
-      // The height of the gate, the notice and the chips, so the map's own controls, such as its
-      // compass, stay below them.
-      var overlayHeight by remember { mutableStateOf(0.dp) }
-      val density = LocalDensity.current
-      val style = mapStyle()
-      // Read through a derived state, so the map is composed again only when the zoom crosses
-      // the threshold, not at each frame of a pinch.
-      val namesShown by
-          remember(cameraPositionState) {
-            derivedStateOf { showsAllNames(cameraPositionState.position.zoom) }
+    ShifterMap(
+        markers = emptyList(),
+        onMarkerClick = {},
+        modifier = Modifier.fillMaxSize(),
+        // A tap away from the markers closes the card.
+        onMapClick = { onCloseCard() },
+        myPosition = myPosition,
+        cameraPositionState = cameraPositionState,
+        contentPadding =
+            PaddingValues(
+                top = topPadding + if (showOverlay) overlayHeight else 0.dp,
+                bottom = bottomPadding,
+            ),
+        satelliteZooms = SATELLITE_ZOOMS,
+    ) {
+      val stacks =
+          remember(uiState.missions, uiState.selected?.id) {
+            pinStacks(uiState.missions, uiState.selected?.id)
           }
-      ShifterMap(
-          markers = emptyList(),
-          onMarkerClick = {},
-          modifier = Modifier.fillMaxSize(),
-          // A tap away from the markers closes the card.
-          onMapClick = { onCloseCard() },
-          myPosition = myPosition,
-          cameraPositionState = cameraPositionState,
-          contentPadding =
-              PaddingValues(top = if (showOverlay) overlayHeight else 0.dp, bottom = bottomPadding),
-          satelliteZooms = SATELLITE_ZOOMS,
-      ) {
-        val stacks =
-            remember(uiState.missions, uiState.selected?.id) {
-              pinStacks(uiState.missions, uiState.selected?.id)
-            }
-        stacks.forEach { stack ->
-          val pin = stack.top
-          val hidden = stack.others.size
-          // Keyed so each pin keeps its own state when the missions change phase or order.
-          key(pin.marker.id) {
-            val isSelected = pin.marker.id == uiState.selected?.id
-            // Drawn once into a bitmap, redrawn only when the pin, its selection, the missions it
-            // hides or the theme changes.
-            MarkerComposable(
-                pin,
-                isSelected,
-                hidden,
-                style,
-                state = rememberUpdatedMarkerState(stack.position.toLatLng()),
-                // Not a title, which Maps would pop up in its own window over the pin.
-                contentDescription = missionPinDescription(pin, hidden),
-                zIndex = pin.zIndex(isSelected),
-                onClick = {
-                  onMarkerClick(pin.marker)
-                  // Lets the map centre the camera on the pin.
-                  false
-                },
-            ) {
-              MissionPinMarker(pin, isSelected, hidden)
-            }
+      stacks.forEach { stack ->
+        val pin = stack.top
+        val hidden = stack.others.size
+        // Keyed so each pin keeps its own state when the missions change phase or order.
+        key(pin.marker.id) {
+          val isSelected = pin.marker.id == uiState.selected?.id
+          // Drawn once into a bitmap, redrawn only when the pin, its selection, the missions it
+          // hides or the theme changes.
+          MarkerComposable(
+              pin,
+              isSelected,
+              hidden,
+              style,
+              state = rememberUpdatedMarkerState(stack.position.toLatLng()),
+              // Not a title, which Maps would pop up in its own window over the pin.
+              contentDescription = missionPinDescription(pin, hidden),
+              zIndex = pin.zIndex(isSelected),
+              onClick = {
+                onMarkerClick(pin.marker)
+                // Lets the map centre the camera on the pin.
+                false
+              },
+          ) {
+            MissionPinMarker(pin, isSelected, hidden)
           }
         }
-        people.forEach { person ->
-          key(person.userId) {
-            val isSelected = person.userId == uiState.selectedPersonId
-            val position = person.position.toLatLng()
-            // A tap on the dot or the label selects them, and lets the map centre the camera on
-            // them.
-            val select = { _: Marker ->
-              onPersonClick(person.userId)
-              false
-            }
-            // Redrawn when the person or their selection changes, their age included. Not with
-            // the theme: the dot keeps the dark theme's colours.
+      }
+      people.forEach { person ->
+        key(person.userId) {
+          val isSelected = person.userId == uiState.selectedPersonId
+          val position = person.position.toLatLng()
+          // A tap on the dot or the label selects them, and lets the map centre the camera on
+          // them.
+          val select = { _: Marker ->
+            onPersonClick(person.userId)
+            false
+          }
+          // Redrawn when the person or their selection changes, their age included. Not with
+          // the theme: the dot keeps the dark theme's colours.
+          MarkerComposable(
+              person,
+              isSelected,
+              state = rememberUpdatedMarkerState(position),
+              contentDescription = personDescription(person),
+              // Centred on their position, as the user's own dot is.
+              anchor = Offset(0.5f, 0.5f),
+              zIndex = personZIndex(isSelected),
+              onClick = select,
+          ) {
+            PersonDot(person, isSelected)
+          }
+          if (isSelected || namesShown) {
+            // Its own marker, anchored by its top on the same place: the dot keeps its centre
+            // on the position whatever the length of the name.
             MarkerComposable(
                 person,
                 isSelected,
                 state = rememberUpdatedMarkerState(position),
+                // The dot's, so TalkBack never lands on an unnamed marker beside it.
                 contentDescription = personDescription(person),
-                // Centred on their position, as the user's own dot is.
-                anchor = Offset(0.5f, 0.5f),
-                zIndex = personZIndex(isSelected),
+                anchor = Offset(0.5f, 0f),
+                zIndex = personZIndex(isSelected) - LABEL_BELOW_DOT,
                 onClick = select,
             ) {
-              PersonDot(person, isSelected)
-            }
-            if (isSelected || namesShown) {
-              // Its own marker, anchored by its top on the same place: the dot keeps its centre
-              // on the position whatever the length of the name.
-              MarkerComposable(
-                  person,
-                  isSelected,
-                  state = rememberUpdatedMarkerState(position),
-                  // The dot's, so TalkBack never lands on an unnamed marker beside it.
-                  contentDescription = personDescription(person),
-                  anchor = Offset(0.5f, 0f),
-                  zIndex = personZIndex(isSelected) - LABEL_BELOW_DOT,
-                  onClick = select,
-              ) {
-                PersonLabel(person)
-              }
+              PersonLabel(person)
             }
           }
         }
       }
-      if (showOverlay) {
-        Column(
-            modifier =
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
-                  overlayHeight = with(density) { it.height.toDp() }
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          if (showGate) {
-            LocationPermissionGate(
-                status = locationStatus,
-                onRefreshStatus = onRefreshLocation,
-                modifier = Modifier.padding(16.dp).testTag(MapScreenTestTags.LOCATION_GATE),
-                reason = LocationReason.MAP,
-                compact = true,
-            )
-          }
-          if (peopleUnreadable) {
-            OfflineNotice(
-                text = stringResource(R.string.map_people_unreadable),
-                modifier =
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag(MapScreenTestTags.PEOPLE_UNREADABLE),
-            )
-          }
-          // Under the gate, which asks for something, and the notice, which says why people may be
-          // missing; the chips only sort what the map shows.
-          if (roleFilters.isNotEmpty()) {
-            // As wide as its chips, up to the screen's width, and at its start: the rest of the
-            // strip, which its scroll would otherwise take, is left to the map's pans and taps.
-            RoleFilters(roleFilters, onToggleRole, Modifier.align(Alignment.Start))
-          }
-        }
-      }
-      if (uiState.isLoading) {
-        CircularProgressIndicator(
-            modifier = Modifier.align(Alignment.Center).testTag(MapScreenTestTags.LOADING)
-        )
-      }
+    }
+    StatusBarScrim(Modifier.align(Alignment.TopCenter))
+    if (showOverlay) {
       Column(
           modifier =
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(bottom = bottomPadding)
-                  .padding(16.dp)
-                  .fillMaxWidth(),
-          horizontalAlignment = Alignment.End,
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+              Modifier.align(Alignment.TopCenter)
+                  .padding(top = topPadding)
+                  .fillMaxWidth()
+                  .onSizeChanged { overlayHeight = with(density) { it.height.toDp() } },
+          horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        val scope = rememberCoroutineScope()
-        // A first tap centres on the target; a tap once centred on it zooms in, up to the street.
-        val goTo = { target: GeoPosition ->
-          scope.launch {
-            val zoom =
-                recenterZoom(
-                    camera = cameraPositionState.position,
-                    isMoving = cameraPositionState.isMoving,
-                    target = target,
-                )
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(target.toLatLng(), zoom))
-          }
+        if (showGate) {
+          LocationPermissionGate(
+              status = locationStatus,
+              onRefreshStatus = onRefreshLocation,
+              modifier = Modifier.padding(16.dp).testTag(MapScreenTestTags.LOCATION_GATE),
+              reason = LocationReason.MAP,
+              compact = true,
+          )
         }
-        // The user once the event is loaded, or its center kept from a previous load: before, the
-        // opening move would undo a tap. Not after a failed load either: offline, a successful
-        // Retry may bring a center whose opening move would undo it, and a missing event leaves a
-        // dead map. The event when it has a center.
-        val center = uiState.center
-        val offersCenterOnMe = center != null || (!uiState.isLoading && uiState.error == null)
-        if (offersCenterOnMe) {
-          myPosition?.let {
-            MapButton(
-                icon = Icons.Outlined.MyLocation,
-                description = stringResource(R.string.map_center_on_me),
-                testTag = MapScreenTestTags.CENTER_ON_ME_BUTTON,
-                onClick = { goTo(it) },
-            )
-          }
+        if (peopleUnreadable) {
+          OfflineNotice(
+              text = stringResource(R.string.map_people_unreadable),
+              modifier =
+                  Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                      .testTag(MapScreenTestTags.PEOPLE_UNREADABLE),
+          )
         }
-        center?.let {
+        // Under the gate, which asks for something, and the notice, which says why people may be
+        // missing; the chips only sort what the map shows.
+        if (roleFilters.isNotEmpty()) {
+          // As wide as its chips, up to the screen's width, and at its start: the rest of the
+          // strip, which its scroll would otherwise take, is left to the map's pans and taps.
+          RoleFilters(roleFilters, onToggleRole, Modifier.align(Alignment.Start))
+        }
+      }
+    }
+    if (uiState.isLoading) {
+      CircularProgressIndicator(
+          modifier = Modifier.align(Alignment.Center).testTag(MapScreenTestTags.LOADING)
+      )
+    }
+    Column(
+        modifier =
+            Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = bottomPadding)
+                .padding(16.dp)
+                .fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      val scope = rememberCoroutineScope()
+      // A first tap centres on the target; a tap once centred on it zooms in, up to the street.
+      val goTo = { target: GeoPosition ->
+        scope.launch {
+          val zoom =
+              recenterZoom(
+                  camera = cameraPositionState.position,
+                  isMoving = cameraPositionState.isMoving,
+                  target = target,
+              )
+          cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(target.toLatLng(), zoom))
+        }
+      }
+      // The user once the event is loaded, or its center kept from a previous load: before, the
+      // opening move would undo a tap. Not after a failed load either: offline, a successful
+      // Retry may bring a center whose opening move would undo it, and a missing event leaves a
+      // dead map. The event when it has a center.
+      val center = uiState.center
+      val offersCenterOnMe = center != null || (!uiState.isLoading && uiState.error == null)
+      if (offersCenterOnMe) {
+        myPosition?.let {
           MapButton(
-              icon = Icons.Outlined.Place,
-              description = stringResource(R.string.map_recenter),
-              testTag = MapScreenTestTags.RECENTER_BUTTON,
+              icon = Icons.Outlined.MyLocation,
+              description = stringResource(R.string.map_center_on_me),
+              testTag = MapScreenTestTags.CENTER_ON_ME_BUTTON,
               onClick = { goTo(it) },
           )
         }
-        val overlay = Modifier.fillMaxWidth()
-        when {
-          uiState.isLoading -> Unit
-          uiState.error != null -> ErrorCard(uiState.error, onRetry, overlay)
-          uiState.markers.isEmpty() ->
-              MapCard(overlay.testTag(MapScreenTestTags.NO_MISSIONS)) {
-                Text(stringResource(R.string.map_no_missions))
-              }
-        }
-        SelectedMissionSheet(uiState, onCloseCard, onMarkerClick)
       }
+      center?.let {
+        MapButton(
+            icon = Icons.Outlined.Place,
+            description = stringResource(R.string.map_recenter),
+            testTag = MapScreenTestTags.RECENTER_BUTTON,
+            onClick = { goTo(it) },
+        )
+      }
+      val overlay = Modifier.fillMaxWidth()
+      when {
+        uiState.isLoading -> Unit
+        uiState.error != null -> ErrorCard(uiState.error, onRetry, overlay)
+        uiState.markers.isEmpty() ->
+            MapCard(overlay.testTag(MapScreenTestTags.NO_MISSIONS)) {
+              Text(stringResource(R.string.map_no_missions))
+            }
+      }
+      SelectedMissionSheet(uiState, onCloseCard, onMarkerClick)
     }
   }
 }
@@ -653,4 +643,26 @@ private fun MapCard(modifier: Modifier, content: @Composable () -> Unit) {
   ) {
     Box(modifier = Modifier.padding(16.dp)) { content() }
   }
+}
+
+/**
+ * A veil of the theme's surface behind the status bar, fading out downwards, so its icons stay
+ * readable over the map's photos, whose trees and roofs are as dark as the icons of the light
+ * theme.
+ */
+@Composable
+private fun StatusBarScrim(modifier: Modifier) {
+  val surface = MaterialTheme.colorScheme.surface
+  Box(
+      modifier =
+          modifier
+              .fillMaxWidth()
+              .windowInsetsTopHeight(WindowInsets.statusBars)
+              .background(
+                  Brush.verticalGradient(
+                      listOf(surface.copy(alpha = SCRIM_ALPHA), Color.Transparent)
+                  )
+              )
+              .testTag(MapScreenTestTags.STATUS_BAR_SCRIM)
+  )
 }

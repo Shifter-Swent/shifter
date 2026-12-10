@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
@@ -10,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -30,7 +32,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeWithVelocity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -94,11 +100,9 @@ class MapScreenTest {
   }
 
   @Test
-  fun loaded_showsTheVenueAboveTheMap() {
+  fun loaded_showsTheMap() {
     setContent(LOADED)
 
-    compose.onNodeWithTag(MapScreenTestTags.VENUE).assertIsDisplayed()
-    compose.onNodeWithText("Event venue").assertIsDisplayed()
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
     compose.onNodeWithTag(MapScreenTestTags.NO_MISSIONS).assertDoesNotExist()
   }
@@ -239,6 +243,60 @@ class MapScreenTest {
     val button = compose.onNodeWithTag(MapScreenTestTags.RECENTER_BUTTON).getUnclippedBoundsInRoot()
 
     assertTrue(button.bottom <= screen.bottom - barHeight)
+  }
+
+  @Test
+  fun contentPadding_runsTheMapBehindTheTopBarAndKeepsTheGateBelowIt() {
+    val barHeight = 100.dp
+    compose.setContent {
+      ShifterTheme {
+        MapContent(
+            uiState = LOADED,
+            onMarkerClick = {},
+            onCloseCard = {},
+            onRetry = {},
+            locationStatus = LocationStatus.DENIED,
+            contentPadding = PaddingValues(top = barHeight),
+        )
+      }
+    }
+
+    val screen = compose.onNodeWithTag(MapScreenTestTags.SCREEN).getUnclippedBoundsInRoot()
+    val map = compose.onNodeWithTag(ShifterMapTestTags.MAP).getUnclippedBoundsInRoot()
+    val gate = compose.onNodeWithTag(MapScreenTestTags.LOCATION_GATE).getUnclippedBoundsInRoot()
+
+    assertEquals(screen.top, map.top)
+    assertTrue(gate.top >= screen.top + barHeight)
+  }
+
+  @Test
+  fun statusBar_isVeiledAcrossTheTopOfTheMap() {
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      ShifterTheme {
+        MapContent(uiState = LOADED, onMarkerClick = {}, onCloseCard = {}, onRetry = {})
+      }
+    }
+    // A test window has no status bar of its own: one of 24 dp is given to the screen.
+    val statusBar = 24.dp
+    compose.runOnUiThread {
+      val height = with(Density(view.context)) { statusBar.roundToPx() }
+      val insets =
+          WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, height, 0, 0))
+              .build()
+      ViewCompat.dispatchApplyWindowInsets(view, insets)
+    }
+    compose.waitForIdle()
+
+    val screen = compose.onNodeWithTag(MapScreenTestTags.SCREEN).getUnclippedBoundsInRoot()
+    val scrim = compose.onNodeWithTag(MapScreenTestTags.STATUS_BAR_SCRIM).getUnclippedBoundsInRoot()
+
+    assertEquals(screen.top, scrim.top)
+    assertEquals(statusBar.value, (scrim.bottom - scrim.top).value, 0.5f)
+    assertEquals(screen.left, scrim.left)
+    assertEquals(screen.right, scrim.right)
   }
 
   @Test
@@ -982,7 +1040,6 @@ class MapScreenTest {
     val CLEANUP_PIN = WATER_PIN.copy(marker = CLEANUP)
     val LOADED =
         MapUiState(
-            venue = "Place Bellecour",
             center = EVENT,
             markers = listOf(WATER),
             missions = listOf(WATER_PIN),
@@ -990,6 +1047,6 @@ class MapScreenTest {
             isLoading = false,
         )
     /** An event with an address alone: no venue position and no located mission. */
-    val NO_CENTER = MapUiState(venue = "Place Bellecour", isLoading = false)
+    val NO_CENTER = MapUiState(isLoading = false)
   }
 }
