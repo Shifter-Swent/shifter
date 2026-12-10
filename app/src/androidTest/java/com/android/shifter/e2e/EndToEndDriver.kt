@@ -38,6 +38,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
@@ -62,6 +63,7 @@ import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import com.swent.shifter.ui.tutorial.TutorialTestTags
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -139,6 +141,7 @@ class EndToEndDriver(
         ShifterNavHost(
             isSignedIn = false,
             repositories = repositories,
+            tutorialProgress = remember(context) { TutorialProgress(context) },
             credentialManager = accountPicker,
             locationProvider = provider,
             photoPicker = photoPicker,
@@ -210,6 +213,8 @@ class EndToEndDriver(
           else ChooseModeTestTags.VOLUNTEER
       )
       click(ChooseModeTestTags.CONFIRM)
+      // A new account's first choice of a mode opens its tutorial, left at once.
+      click(TutorialTestTags.SKIP)
       waitForNode(events)
     } else {
       waitForNode(events)

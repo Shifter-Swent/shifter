@@ -50,6 +50,7 @@ import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.CameraQrScanner
 import com.swent.shifter.model.scan.QrScanner
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.AttendanceViewModel
 import com.swent.shifter.ui.attendance.EventOverviewScreen
@@ -149,6 +150,8 @@ import kotlinx.coroutines.flow.filter
  *   which then reads the mode saved on the profile.
  * @param repositories The repositories the screens' ViewModels are built from. It has no default,
  *   so a test cannot reach the production backend by forgetting to pass the emulator ones.
+ * @param tutorialProgress Which modes' tutorial has already opened by itself for an account on this
+ *   phone.
  * @param credentialManager The Google account picker of sign-in, and what sign-out clears. A test
  *   passes one that answers with a fake account, as the system picker cannot be driven.
  * @param locationProvider The user's position, for the volunteer's automatic check-in and the map
@@ -167,6 +170,7 @@ import kotlinx.coroutines.flow.filter
 fun ShifterNavHost(
     isSignedIn: Boolean,
     repositories: RepositoryProvider,
+    tutorialProgress: TutorialProgress,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     credentialManager: CredentialManager =
@@ -214,6 +218,7 @@ fun ShifterNavHost(
     ShifterNavGraph(
         isSignedIn,
         repositories,
+        tutorialProgress,
         modifier,
         navController,
         nav,
@@ -228,11 +233,35 @@ fun ShifterNavHost(
   }
 }
 
+/**
+ * Enters the app of a [mode] the user has just chosen. The first time [userId] chooses it on this
+ * phone, its tutorial opens on top of My Events, which it leaves to. Otherwise, or when a
+ * notification is waiting to open ([targetWaiting]), or without a session, [enterAppOrTarget]
+ * decides.
+ */
+private fun NavigationActions.enterChosenMode(
+    mode: UserMode,
+    userId: String?,
+    tutorialProgress: TutorialProgress,
+    targetWaiting: Boolean,
+    enterAppOrTarget: (UserMode) -> Unit,
+) {
+  if (userId == null || targetWaiting || tutorialProgress.isSeen(userId, mode))
+      enterAppOrTarget(mode)
+  else {
+    // Saved as soon as it opens, so it opens once even if the app is closed on it.
+    tutorialProgress.markSeen(userId, mode)
+    enterApp(appOfMode(mode))
+    navigateTo(tutorialOf(mode))
+  }
+}
+
 /** The destinations of [ShifterNavHost], whose parameters it takes. */
 @Composable
 private fun ShifterNavGraph(
     isSignedIn: Boolean,
     repositories: RepositoryProvider,
+    tutorialProgress: TutorialProgress,
     modifier: Modifier,
     navController: NavHostController,
     nav: NavigationActions,
@@ -273,6 +302,15 @@ private fun ShifterNavGraph(
       nav.openTarget(target, channelNames)
       onTargetOpened()
     }
+  }
+  val enterChosenMode = { mode: UserMode ->
+    nav.enterChosenMode(
+        mode,
+        currentUserId(),
+        tutorialProgress,
+        waitingTarget != null,
+        enterAppOrTarget,
+    )
   }
   // A notification tapped while in the app opens at once. On sign-in, while the mode is read or
   // chosen, it waits for enterAppOrTarget.
@@ -359,7 +397,7 @@ private fun ShifterNavGraph(
         ChooseModeScreen(
             viewModel =
                 viewModel(factory = ChooseModeViewModel.factory(auth, repositories.userRepository)),
-            onModeChosen = { mode -> enterAppOrTarget(mode) },
+            onModeChosen = enterChosenMode,
             onDeleting = { nav.enterApp(FinishingDeletion) },
         )
       }
@@ -424,7 +462,7 @@ private fun ShifterNavGraph(
         SettingsRoute(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
-            onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onModeChanged = enterChosenMode,
             onOpenBlockedPeople = { nav.navigateTo(Volunteer.BlockedPeople) },
             onReplayTutorial = { nav.navigateTo(Volunteer.Tutorial) },
             viewModel =
@@ -672,7 +710,7 @@ private fun ShifterNavGraph(
         SettingsRoute(
             onBack = nav::goBack,
             onSignedOut = { nav.enterApp(SignedOut) },
-            onModeChanged = { mode -> nav.enterApp(appOfMode(mode)) },
+            onModeChanged = enterChosenMode,
             onOpenBlockedPeople = { nav.navigateTo(Organizer.BlockedPeople) },
             onReplayTutorial = { nav.navigateTo(Organizer.Tutorial) },
             viewModel =

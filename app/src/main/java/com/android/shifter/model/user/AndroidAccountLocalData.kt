@@ -5,14 +5,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.notification.deleteNotificationFiles
+import com.swent.shifter.model.tutorial.deleteTutorialProgress
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The [AccountLocalData] of the app: an account's notification files, its chat read markers, and
- * the deletions this phone owes, written with `commit` and only reported kept once the phone
- * confirms the write. Each account has its own key, so the phone merges the keys an editor names
- * and two deletions written at once cannot discard one another, which a stored set would not. The
- * notifications on screen are left to `NotificationsWhileOpen`, which clears them with a session.
+ * The [AccountLocalData] of the app: an account's notification files, its chat read markers, the
+ * tutorials it has seen, and the deletions this phone owes, written with `commit` and only reported
+ * kept once the phone confirms the write. Each account has its own key, so the phone merges the
+ * keys an editor names and two deletions written at once cannot discard one another, which a stored
+ * set would not. The notifications on screen are left to `NotificationsWhileOpen`, which clears
+ * them with a session.
  *
  * @param forgetNotifications runs the cleanup with no notification run in flight and refuses that
  *   account's later runs, so one that read before it cannot write the files back.
@@ -44,11 +46,13 @@ class AndroidAccountLocalData(
     val cleared =
         withTimeoutOrNull(LOCK_TIMEOUT_MILLIS) {
           var files = false
+          // Outside the engine's lock: no notification run touches it.
+          val tutorials = deleteTutorialProgress(context, uid)
           forgetNotifications(uid) {
             readMarkers.forget(uid)
             files = deleteNotificationFiles(context, uid)
           }
-          files
+          files && tutorials
         }
     check(cleared == true) { "The phone still holds something of $uid" }
   }

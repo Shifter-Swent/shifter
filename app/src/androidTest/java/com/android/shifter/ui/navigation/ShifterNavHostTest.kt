@@ -72,6 +72,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.eventDay
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
@@ -161,6 +162,10 @@ class ShifterNavHostTest {
   /** The camera of the scan screen, read by hand, so no test opens the real one. */
   private val qrScanner = TestQrScanner()
 
+  /** The tutorials seen on this phone: none by the new accounts each test signs in. */
+  private val tutorialProgress =
+      TutorialProgress(InstrumentationRegistry.getInstrumentation().targetContext)
+
   /** Documents written by a test, deleted afterwards so the next tests start from a clean state. */
   private val createdPaths = mutableListOf<String>()
 
@@ -177,7 +182,13 @@ class ShifterNavHostTest {
   @Test
   fun signedOut_startsOnSignIn() {
     composeTestRule.setContent {
-      ShifterTheme { ShifterNavHost(isSignedIn = false, repositories = repositories) }
+      ShifterTheme {
+        ShifterNavHost(
+            isSignedIn = false,
+            repositories = repositories,
+            tutorialProgress = tutorialProgress,
+        )
+      }
     }
 
     composeTestRule.onNodeWithTag(SignInScreenTestTags.LOGIN_BUTTON).assertIsDisplayed()
@@ -207,6 +218,12 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).performClick()
     composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
+    // The first choice of a mode opens its tutorial, saved as seen, which Skip leaves to its
+    // events.
+    waitForNode(TutorialTestTags.SCREEN)
+    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Organizer")
+    assertTrue(tutorialProgress.isSeen(user.uid, UserMode.ORGANIZER))
+    composeTestRule.onNodeWithTag(TutorialTestTags.SKIP).performClick()
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
     // The acceptance is saved with the profile.
@@ -298,6 +315,10 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).performClick()
     composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
+    // Its tutorial opens on top of its events, where the system back leaves to.
+    waitForNode(TutorialTestTags.SCREEN)
+    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Volunteer")
+    pressBack()
     waitForNode(MyEventsTestTags.STAFF_SCREEN)
     assertTrue(navController.currentBackStackEntry!!.isInEventsApp())
   }
@@ -360,7 +381,13 @@ class ShifterNavHostTest {
   fun sessionAlreadyGoneAtLaunch_returnsToSignIn() {
     // Started as signed in, but the session ended before the app listened to it.
     composeTestRule.setContent {
-      ShifterTheme { ShifterNavHost(isSignedIn = true, repositories = repositories) }
+      ShifterTheme {
+        ShifterNavHost(
+            isSignedIn = true,
+            repositories = repositories,
+            tutorialProgress = tutorialProgress,
+        )
+      }
     }
 
     waitForNode(SignInScreenTestTags.LOGIN_BUTTON)
@@ -651,6 +678,8 @@ class ShifterNavHostTest {
 
   @Test
   fun settings_changeModeEntersTheEventsOfTheNewMode() {
+    // Another account has seen it on this phone, which does not count for this one.
+    tutorialProgress.markSeen("another-account", UserMode.ORGANIZER)
     signInAndShowApp()
     val user = checkNotNull(repositories.authRepository.currentUser())
     runBlocking {
@@ -670,6 +699,10 @@ class ShifterNavHostTest {
         .performScrollTo()
         .performClick()
 
+    // The account chooses the Organizer mode for the first time: its tutorial opens first.
+    waitForNode(TutorialTestTags.SCREEN)
+    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Organizer")
+    composeTestRule.onNodeWithTag(TutorialTestTags.SKIP).performClick()
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertEquals(
         UserMode.ORGANIZER,
@@ -680,8 +713,27 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun settings_changeModeToAModeSeenBefore_entersItsEventsWithoutTheTutorial() {
+    signInAndShowApp()
+    val user = checkNotNull(repositories.authRepository.currentUser())
+    tutorialProgress.markSeen(user.uid, UserMode.ORGANIZER)
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.AVATAR).performClick()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.CHANGE_MODE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    composeTestRule.onNodeWithTag(TutorialTestTags.SCREEN).assertDoesNotExist()
+  }
+
+  @Test
   fun settings_replayTheTutorial_opensTheVolunteerOneAndSkipReturnsToSettings() {
     signInAndShowApp()
+    // Seen already: Settings replays it anyway.
+    val user = checkNotNull(repositories.authRepository.currentUser())
+    tutorialProgress.markSeen(user.uid, UserMode.VOLUNTEER)
     composeTestRule.onNodeWithTag(MyEventsTestTags.AVATAR).performClick()
 
     composeTestRule
@@ -1479,6 +1531,7 @@ class ShifterNavHostTest {
         ShifterNavHost(
             isSignedIn = true,
             repositories = heldRepositories,
+            tutorialProgress = tutorialProgress,
             navController = navController,
         )
       }
@@ -2108,9 +2161,12 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).performClick()
     composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM).performClick()
 
-    // The mode chosen is Volunteer: only the target leads to the organizer's events.
+    // The mode chosen is Volunteer: only the target leads to the organizer's events, instead of
+    // the tutorial, which opens the next time a mode is chosen.
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertEquals(1, targetsOpened)
+    composeTestRule.onNodeWithTag(TutorialTestTags.SCREEN).assertDoesNotExist()
+    assertFalse(tutorialProgress.isSeen(user.uid, UserMode.VOLUNTEER))
   }
 
   @Test
@@ -2530,6 +2586,7 @@ class ShifterNavHostTest {
           ShifterNavHost(
               isSignedIn = true,
               repositories = repositories,
+              tutorialProgress = tutorialProgress,
               locationProvider = locationProvider,
           )
         }
@@ -2568,6 +2625,7 @@ class ShifterNavHostTest {
           ShifterNavHost(
               isSignedIn = true,
               repositories = repositories,
+              tutorialProgress = tutorialProgress,
               locationProvider = locationProvider,
           )
         }
@@ -2625,6 +2683,7 @@ class ShifterNavHostTest {
           ShifterNavHost(
               isSignedIn = true,
               repositories = repositories,
+              tutorialProgress = tutorialProgress,
               locationProvider = locationProvider,
           )
         }
@@ -2713,6 +2772,7 @@ class ShifterNavHostTest {
           ShifterNavHost(
               isSignedIn = true,
               repositories = repositories,
+              tutorialProgress = tutorialProgress,
               locationProvider = locationProvider,
           )
         }
@@ -2751,6 +2811,7 @@ class ShifterNavHostTest {
         ShifterNavHost(
             isSignedIn = isSignedIn,
             repositories = repositories,
+            tutorialProgress = tutorialProgress,
             credentialManager = AnsweringCredentialManager(credential),
             qrScanner = qrScanner,
             notificationTarget = tapped.value,
@@ -2783,6 +2844,7 @@ class ShifterNavHostTest {
         ShifterNavHost(
             isSignedIn = true,
             repositories = repositories,
+            tutorialProgress = tutorialProgress,
             navController = navController,
         )
       }
@@ -2820,6 +2882,7 @@ class ShifterNavHostTest {
         ShifterNavHost(
             isSignedIn = true,
             repositories = repositories,
+            tutorialProgress = tutorialProgress,
             navController = navController,
             eventSharer = eventSharer,
             qrScanner = qrScanner,
@@ -2855,6 +2918,7 @@ class ShifterNavHostTest {
         ShifterNavHost(
             isSignedIn = true,
             repositories = repositories,
+            tutorialProgress = tutorialProgress,
             navController = navController,
             locationProvider = location,
         )
@@ -2984,7 +3048,13 @@ class ShifterNavHostTest {
   private fun showApp(provider: RepositoryProvider = repositories) {
     saveMode(checkNotNull(AuthEmulator.auth.currentUser).uid, UserMode.VOLUNTEER)
     composeTestRule.setContent {
-      ShifterTheme { ShifterNavHost(isSignedIn = true, repositories = provider) }
+      ShifterTheme {
+        ShifterNavHost(
+            isSignedIn = true,
+            repositories = provider,
+            tutorialProgress = tutorialProgress,
+        )
+      }
     }
     waitForNode(MyEventsTestTags.STAFF_SCREEN)
   }
