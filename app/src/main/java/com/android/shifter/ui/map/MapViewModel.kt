@@ -424,7 +424,7 @@ class MapViewModel(
   private suspend fun audienceOf(userId: String?): MapAudience {
     val source = audience ?: return MapAudience()
     if (userId == null) return MapAudience(missionTeamIds = emptySet())
-    return source.of(eventId, userId)
+    return source.missionAudience(eventId, userId)
   }
 
   /**

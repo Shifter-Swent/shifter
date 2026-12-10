@@ -2114,6 +2114,20 @@ class MapViewModelTest {
   }
 
   @Test
+  fun missions_ofTheOrganizer_whenTheTeamsAreUnavailable_stillShowEveryMission() = runTest {
+    missionsOfEachTeam()
+    teams.failure = TeamRepositoryException.Unavailable()
+
+    val viewModel = organizerMap()
+
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(
+        listOf("Bar", "Stage", "Parking", "General", "Parking for Alice"),
+        viewModel.markerTitles(),
+    )
+  }
+
+  @Test
   fun people_ofTheOrganizer_showEveryTeamsVolunteersAndManagers() = runTest {
     share("alice", "bar", TENT.position)
     share("carol", "stage", STAND.position)

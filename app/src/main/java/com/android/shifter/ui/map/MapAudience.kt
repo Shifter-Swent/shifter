@@ -45,6 +45,14 @@ data class MapAudience(
 /** Gives the map's [MapAudience] of the user [userId] in the event [eventId]. */
 fun interface MapAudienceSource {
   suspend fun of(eventId: String, userId: String): MapAudience
+
+  /**
+   * The audience the missions of [userId] in [eventId] are loaded with, for its
+   * [MapAudience.missionTeamIds] and [MapAudience.teamNames]: [of] by default. A source that shows
+   * every mission whatever the audience returns an empty one without reading it, so the missions
+   * never wait for, nor fail with, the read of the people.
+   */
+  suspend fun missionAudience(eventId: String, userId: String): MapAudience = of(eventId, userId)
 }
 
 /** The [MapAudienceSource] of each role. */
@@ -108,11 +116,15 @@ object MapAudiences {
    * The organizer's: every mission of the event, and the staff of every team of the event, its
    * volunteers and its manager, read in that team's channel, which the rules let the organizer read
    * whole. A person who manages one team and is a volunteer in another keeps the role of a manager,
-   * and the organizer never follows themself.
+   * and the organizer never follows themself. The missions are shown without reading the teams, so
+   * without their names.
    */
   fun organizer(teamRepository: TeamRepository): MapAudienceSource =
-      MapAudienceSource { eventId, userId ->
-        staffOf(teamRepository.getTeamsByEvent(eventId), userId)
+      object : MapAudienceSource {
+        override suspend fun of(eventId: String, userId: String) =
+            staffOf(teamRepository.getTeamsByEvent(eventId), userId)
+
+        override suspend fun missionAudience(eventId: String, userId: String) = MapAudience()
       }
 
   /**
