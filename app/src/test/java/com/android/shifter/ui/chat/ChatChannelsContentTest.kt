@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.block.FakeBlockRepository
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.FakeChatRepository
 import com.swent.shifter.model.chat.FakeReadMarkerRepository
@@ -243,6 +244,7 @@ class ChatChannelsContentTest {
             FakeChatRepository(),
             FakeUserRepository(),
             FakeReadMarkerRepository(),
+            FakeBlockRepository(),
         ) {
           ME
         }

@@ -1,6 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
+import com.swent.shifter.model.block.BlockRepositoryException
+import com.swent.shifter.model.block.BlockedUser
+import com.swent.shifter.model.block.FakeBlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
@@ -11,13 +14,17 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.FakeUserRepository
+import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
+import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +56,7 @@ class ChatChannelsViewModelTest {
           )
       )
   private val readMarkers = FakeReadMarkerRepository()
+  private val blocks = FakeBlockRepository()
 
   /** Makes the messages of the Bar channel fail once [brokenBar] is set and one is emitted. */
   private val brokenBar = MutableStateFlow(false)
@@ -68,9 +76,13 @@ class ChatChannelsViewModelTest {
           chatWithBrokenBar,
           users,
           readMarkers,
+          blocks,
       ) {
         userId
       }
+
+  private fun barActivity(viewModel: ChatChannelsViewModel) =
+      viewModel.uiState.value.channels.first { it.teamId == "bar" }.activity
 
   private fun say(channel: ChatChannelId, text: String, from: String = OTHER, at: Long = 10) {
     chat.add(channel, ChatMessage("$channel-$at-$text", from, text, Instant.ofEpochSecond(at)))
@@ -161,6 +173,7 @@ class ChatChannelsViewModelTest {
             chat,
             users,
             readMarkers,
+            blocks,
         ) {
           ME
         }
@@ -218,6 +231,7 @@ class ChatChannelsViewModelTest {
           chat,
           users,
           readMarkers,
+          blocks,
       ) {
         ME
       }
@@ -339,6 +353,88 @@ class ChatChannelsViewModelTest {
   }
 
   @Test
+  fun activity_whenTheLastMessageIsFromABlockedSender_showsTheOneBefore() = runTest {
+    blocks.add(ME, BlockedUser(TROLL, Instant.EPOCH))
+    say(BAR, "Bring the cooler", at = 1)
+    say(BAR, "Spam", from = TROLL, at = 2)
+
+    val activity = barActivity(viewModel())
+
+    assertEquals(ChannelActivity("Bring the cooler", "Sam", Instant.ofEpochSecond(1), 1), activity)
+  }
+
+  @Test
+  fun activity_whenTheSenderIsBlocked_dropsTheirMessages() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
+    say(BAR, "Spam", from = TROLL, at = 2)
+    val viewModel = viewModel()
+    assertEquals("Spam", barActivity(viewModel).lastMessage)
+
+    blocks.block(ME, TROLL)
+
+    assertEquals(
+        ChannelActivity("Bring the cooler", "Sam", Instant.ofEpochSecond(1), 1),
+        barActivity(viewModel),
+    )
+  }
+
+  @Test
+  fun activity_whenTheBlocksCannotBeRead_keepsTheLastOnesKnown() = runTest {
+    blocks.add(ME, BlockedUser(TROLL, Instant.EPOCH))
+    say(BAR, "Bring the cooler", at = 1)
+    val viewModel = viewModel()
+
+    blocks.failure = BlockRepositoryException.Unavailable()
+    say(BAR, "Spam", from = TROLL, at = 2)
+
+    assertEquals(
+        ChannelActivity("Bring the cooler", "Sam", Instant.ofEpochSecond(1), 1),
+        barActivity(viewModel),
+    )
+  }
+
+  @Test
+  fun activity_ofAChannelThatFailsOnce_comesBackWithTheNextMessage() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
+    val viewModel = viewModel()
+    brokenBar.value = true
+    say(BAR, "Another", at = 2)
+    assertEquals(ChannelActivity(), barActivity(viewModel))
+
+    brokenBar.value = false
+    advanceUntilIdle()
+    say(BAR, "Back", at = 3)
+
+    assertEquals(
+        ChannelActivity("Back", "Sam", Instant.ofEpochSecond(3), 3),
+        barActivity(viewModel),
+    )
+  }
+
+  @Test
+  fun activity_whileTheSenderNameIsRead_showsTheMessageThenTheName() = runTest {
+    val profileRead = CompletableDeferred<Unit>()
+    val slowUsers =
+        object : UserRepository by users {
+          override suspend fun getPublicProfile(uid: String): PublicProfile? {
+            profileRead.await()
+            return users.getPublicProfile(uid)
+          }
+        }
+    say(GENERAL, "Welcome", at = 1)
+    val viewModel =
+        ChatChannelsViewModel(EVENT, false, teams, chat, slowUsers, readMarkers, blocks) { ME }
+    assertEquals(
+        ChannelActivity("Welcome", null, Instant.ofEpochSecond(1), 1),
+        viewModel.uiState.value.general,
+    )
+
+    profileRead.complete(Unit)
+
+    assertEquals("Sam", viewModel.uiState.value.general.lastSender)
+  }
+
+  @Test
   fun load_again_keepsTheActivityLive() = runTest {
     val viewModel = viewModel()
     viewModel.load()
@@ -373,6 +469,7 @@ class ChatChannelsViewModelTest {
     const val EVENT = "event-1"
     const val ME = "me"
     const val OTHER = "other"
+    const val TROLL = "troll"
     val GENERAL = ChatChannelId.General(EVENT)
     val ADMIN = ChatChannelId.Admin(EVENT)
     val BAR = ChatChannelId.Team(EVENT, "bar")

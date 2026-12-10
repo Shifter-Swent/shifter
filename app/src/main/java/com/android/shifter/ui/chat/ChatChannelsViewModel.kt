@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
@@ -21,12 +22,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -92,11 +97,16 @@ data class ChatChannelsUiState(
  * it is written in the same commit as each team's manager, so both give the same answer. A manager
  * replaced while the list is open finds the channel closed when they open it.
  *
- * Each channel shown also gets its [ChannelActivity], kept up to date while the list is open: the
- * latest message of the channel, its sender's public name, and how many messages the user has not
- * read, from the marker of [readMarkerRepository]. A channel whose messages cannot be read shows no
- * preview and no count: a count already loaded is dropped with it, since the row hides the count
- * without a preview. The other channels are not affected, nor is the list.
+ * Each channel shown also gets its [ChannelActivity], kept up to date for as long as this ViewModel
+ * lives, so also under an open chat, in the other tabs and in the background: the latest message of
+ * the channel, and how many messages the user has not read, from the marker of
+ * [readMarkerRepository]. The messages of the people the user blocked are left out of both, as the
+ * chat hides them; when the blocks cannot be read, the last ones known stay. The sender's public
+ * name is read apart and added once read, so a slow profile does not hold the row back.
+ *
+ * A channel whose messages cannot be read shows no preview and no count, and is listened to again
+ * [RETRY_DELAY_MILLIS] later: a count already loaded is dropped with it, since the row hides the
+ * count without a preview. The other channels are not affected, nor is the list.
  *
  * Nothing is loaded when nobody is signed in, since the marker is the user's own.
  *
@@ -109,6 +119,7 @@ class ChatChannelsViewModel(
     private val chatRepository: ChatRepository,
     private val userRepository: UserRepository,
     private val readMarkerRepository: ReadMarkerRepository,
+    private val blockRepository: BlockRepository,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
 
@@ -117,8 +128,17 @@ class ChatChannelsViewModel(
 
   private var loading: Job? = null
 
-  /** The public names already read, by user id; an id missing was never read, or failed. */
-  private val names = mutableMapOf<String, String?>()
+  /**
+   * The public names read so far, by user id; null for a profile that has no name. An id missing
+   * was never read, or failed.
+   */
+  private val names = MutableStateFlow<Map<String, String?>>(emptyMap())
+
+  /** The senders whose name was asked for, read or not: each is read once per [load]. */
+  private val requested = mutableSetOf<String>()
+
+  /** The ids of the people the user blocked, as last read. */
+  private var blocked: Set<String> = emptySet()
 
   init {
     load()
@@ -127,6 +147,8 @@ class ChatChannelsViewModel(
   /** Lists the channels, and again after an error. */
   fun load() {
     loading?.cancel()
+    // A name that failed to be read is tried again.
+    requested.retainAll(names.value.keys)
     _uiState.value = ChatChannelsUiState(asOrganizer)
     loading = viewModelScope.launch {
       try {
@@ -204,34 +226,64 @@ class ChatChannelsViewModel(
   }
 
   /**
-   * The activity of [channel] for [userId], again each time its messages or the marker change. A
-   * failure of either ends it with an empty one, which shows neither preview nor count.
+   * The activity of [channel] for [userId], again each time its messages, the marker, the people
+   * blocked or a sender's name change. A failure of the messages or of the marker shows an empty
+   * one, which has neither preview nor count, until they are listened to again [RETRY_DELAY_MILLIS]
+   * later.
    */
   private fun activity(userId: String, channel: ChatChannelId): Flow<ChannelActivity> =
-      combine(chatRepository.messages(channel), readMarkerRepository.lastRead(userId, channel)) {
-              messages,
-              lastRead ->
-            val latest = messages.lastOrNull() ?: return@combine ChannelActivity()
+      combine(
+              chatRepository.messages(channel).onEach(::loadNames),
+              readMarkerRepository.lastRead(userId, channel),
+              blockedIds(userId),
+              names,
+          ) { messages, lastRead, blockedIds, names ->
+            val latest =
+                messages.lastOrNull { it.senderId !in blockedIds }
+                    ?: return@combine ChannelActivity()
             ChannelActivity(
                 lastMessage = latest.text,
-                lastSender = senderName(latest),
+                lastSender = names[latest.senderId],
                 lastSentAt = latest.sentAt,
-                // The chat hides the people the user blocked: this list does not know them, so
-                // their messages count here until the channel is opened.
-                unread = countUnread(messages, userId, lastRead, emptySet()),
+                unread = countUnread(messages, userId, lastRead, blockedIds),
                 removed = latest.removed,
             )
           }
-          .catch { emit(ChannelActivity()) }
+          .retryWhen { _, _ ->
+            emit(ChannelActivity())
+            delay(RETRY_DELAY_MILLIS)
+            true
+          }
 
-  /** The public name of [message]'s sender, read once, or null when it could not be read. */
-  private suspend fun senderName(message: ChatMessage): String? {
-    val id = message.senderId
-    if (id !in names) names += userRepository.displayNames(listOf(id))
-    return names[id]
+  /**
+   * The ids of the people [userId] blocked, again each time they change. When they cannot be read,
+   * the last ones read stay, so a sender blocked before is not shown again.
+   */
+  private fun blockedIds(userId: String): Flow<Set<String>> =
+      blockRepository
+          .blocked(userId)
+          .map { people -> people.map { it.userId }.toSet() }
+          .onEach { blocked = it }
+          .catch { emit(blocked) }
+
+  /**
+   * Reads, apart from the messages, the names of their senders not asked for yet: [names] then
+   * shows them, so a slow profile read does not hold the preview and the count back.
+   */
+  private fun loadNames(messages: List<ChatMessage>) {
+    val unknown = messages.map { it.senderId }.distinct().filter { it !in requested }
+    if (unknown.isEmpty()) return
+    requested += unknown
+    viewModelScope.launch {
+      val read = userRepository.displayNames(unknown)
+      names.update { it + read }
+    }
   }
 
   companion object {
+    /** How long a channel whose messages could not be read waits before it is listened to again. */
+    private const val RETRY_DELAY_MILLIS = 5_000L
+
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.
@@ -243,6 +295,7 @@ class ChatChannelsViewModel(
         chatRepository: ChatRepository,
         userRepository: UserRepository,
         readMarkerRepository: ReadMarkerRepository,
+        blockRepository: BlockRepository,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
@@ -253,6 +306,7 @@ class ChatChannelsViewModel(
             chatRepository,
             userRepository,
             readMarkerRepository,
+            blockRepository,
             currentUserId,
         )
       }

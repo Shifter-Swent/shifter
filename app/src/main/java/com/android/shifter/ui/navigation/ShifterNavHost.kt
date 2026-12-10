@@ -1197,6 +1197,7 @@ private inline fun <
                             repositories.chatRepository,
                             repositories.userRepository,
                             repositories.readMarkerRepository,
+                            repositories.blockRepository,
                             currentUserId,
                         )
                 ),
