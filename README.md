@@ -200,4 +200,7 @@ short:
   with a merge commit; the branch is then deleted.
 - **AI agents** follow `AGENTS.md`: the MVVM boundaries, the strings in `strings_<feature>.xml`,
   colors from the theme, tests through the public API, and a `Co-authored-by` credit in each file
-  and commit they write.
+  and commit they write. The workflow around them — what to read before writing, the review
+  skill, and who owns the result — is on the wiki's
+  [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development)
+  page.

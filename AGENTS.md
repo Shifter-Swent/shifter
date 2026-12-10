@@ -104,7 +104,7 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 - Before planning an issue, read the [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page of the wiki: its tables list the repositories each feature's ViewModel uses, including what the current sprint plans. Follow it; if your plan adds or drops a dependency it shows, say so in the issue or the PR instead of diverging silently.
 - Once a PR is merged that delivers a planned item, adds a feature nobody planned, or wires a screen in `ShifterNavHost.kt`, update the tables of the Architecture page, and redraw the diagram or ask a teammate to. Then link the wiki commit in a comment on the PR.
 - Write the tests with the code. Read the failing tests carefully and iterate until the tests covering your change pass; never weaken a test to make it pass.
-- Before opening the PR, review your own diff with `.github/skills/SKILL.md`.
+- Before opening the PR, review your own diff with `.github/skills/SKILL.md`. It is a skill you load on request: nothing discovers it on its own, so invoke it by name. The whole workflow it sits in is on the wiki's [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development) page.
 - In the "Design choices" of the PR, explain how the change fits the architecture, so the human author can explain every line.
 - Stage only the files you changed; never `git add .` or `git add -A` (it can pull in local config like `local.properties`).
 - Commit, branch and open PRs as described in "Commits, branches and PRs" below.
