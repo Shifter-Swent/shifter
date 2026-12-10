@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
@@ -30,6 +31,8 @@ class TutorialScreenTest {
     composeTestRule.setContent { ShifterTheme { TutorialScreen(mode = mode, onDone = { done++ }) } }
   }
 
+  private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
+
   private fun next(times: Int) =
       repeat(times) {
         composeTestRule.onNodeWithTag(TutorialTestTags.NEXT).performClick()
@@ -40,9 +43,15 @@ class TutorialScreenTest {
   fun volunteer_opensOnHowToJoinAnEvent() {
     setScreen(UserMode.VOLUNTEER)
 
-    composeTestRule.onNodeWithText("Join an event").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Volunteer")
-    composeTestRule.onNode(hasContentDescription("Page 1 of 5")).assertExists()
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_volunteer_join_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(string(R.string.tutorial_role_volunteer))
+    composeTestRule
+        .onNode(hasContentDescription(string(R.string.tutorial_page_of, 1, 5)))
+        .assertExists()
   }
 
   @Test
@@ -51,8 +60,12 @@ class TutorialScreenTest {
 
     next(1)
 
-    composeTestRule.onNodeWithText("Wait for the answer").assertIsDisplayed()
-    composeTestRule.onNode(hasContentDescription("Page 2 of 5")).assertExists()
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_volunteer_answer_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNode(hasContentDescription(string(R.string.tutorial_page_of, 2, 5)))
+        .assertExists()
     assertEquals(0, done)
   }
 
@@ -63,7 +76,9 @@ class TutorialScreenTest {
     composeTestRule.onNodeWithTag(TutorialTestTags.page(0)).performTouchInput { swipeLeft() }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithText("Teams and missions").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_organizer_missions_title))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -93,8 +108,12 @@ class TutorialScreenTest {
 
     next(4)
 
-    composeTestRule.onNodeWithText("If you lead a team").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Manager")
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_volunteer_manager_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(string(R.string.tutorial_role_manager))
     // On the last page, Get started replaces Next, and Skip is gone.
     composeTestRule.onNodeWithTag(TutorialTestTags.NEXT).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TutorialTestTags.SKIP).assertDoesNotExist()
@@ -106,13 +125,21 @@ class TutorialScreenTest {
   @Test
   fun organizer_goesFromCreatingTheEventToTheChat() {
     setScreen(UserMode.ORGANIZER)
-    composeTestRule.onNodeWithText("Create your event").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Organizer")
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_organizer_create_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(string(R.string.tutorial_role_organizer))
 
     next(4)
 
-    composeTestRule.onNodeWithText("Stay in touch").assertIsDisplayed()
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Organizer")
+    composeTestRule
+        .onNodeWithText(string(R.string.tutorial_organizer_chat_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(string(R.string.tutorial_role_organizer))
     composeTestRule.onNodeWithTag(TutorialTestTags.GET_STARTED).assertIsDisplayed()
   }
 }

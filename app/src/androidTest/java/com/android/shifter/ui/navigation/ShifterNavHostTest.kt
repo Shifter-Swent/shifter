@@ -686,7 +686,9 @@ class ShifterNavHostTest {
         .performClick()
 
     waitForNode(TutorialTestTags.SCREEN)
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Volunteer")
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.tutorial_role_volunteer))
     composeTestRule.onNodeWithTag(TutorialTestTags.SKIP).performClick()
     waitForNode(SettingsScreenTestTags.SCREEN)
   }
@@ -702,7 +704,9 @@ class ShifterNavHostTest {
         .performClick()
 
     waitForNode(TutorialTestTags.SCREEN)
-    composeTestRule.onNodeWithTag(TutorialTestTags.ROLE).assertTextEquals("Organizer")
+    composeTestRule
+        .onNodeWithTag(TutorialTestTags.ROLE)
+        .assertTextEquals(composeTestRule.activity.getString(R.string.tutorial_role_organizer))
     pressBack()
     waitForNode(SettingsScreenTestTags.SCREEN)
   }
