@@ -2,9 +2,12 @@
 package com.swent.shifter.ui.tutorial
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,8 +30,16 @@ class TutorialScreenTest {
 
   private var done = 0
 
-  private fun setScreen(mode: UserMode) {
-    composeTestRule.setContent { ShifterTheme { TutorialScreen(mode = mode, onDone = { done++ }) } }
+  private fun setScreen(mode: UserMode, darkTheme: Boolean = false) {
+    composeTestRule.setContent {
+      ShifterTheme(darkTheme = darkTheme) { TutorialScreen(mode = mode, onDone = { done++ }) }
+    }
+  }
+
+  /** Lets the clock run past one step of the illustration and its fade. */
+  private fun nextStep() {
+    composeTestRule.mainClock.advanceTimeBy(STEP_AND_FADE_MILLIS)
+    composeTestRule.waitForIdle()
   }
 
   private fun string(id: Int, vararg args: Any) = composeTestRule.activity.getString(id, *args)
@@ -141,5 +152,64 @@ class TutorialScreenTest {
         .onNodeWithTag(TutorialTestTags.ROLE)
         .assertTextEquals(string(R.string.tutorial_role_organizer))
     composeTestRule.onNodeWithTag(TutorialTestTags.GET_STARTED).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustration_showsItsStepsInALoop() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.VOLUNTEER)
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+
+    nextStep()
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(1)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertDoesNotExist()
+
+    // The first page has 4 steps: after the last, the first comes back.
+    repeat(3) { nextStep() }
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustration_ofThePageNotTurnedToYet_waitsOnItsFirstStep() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.VOLUNTEER)
+
+    // The finger holds the next page partly in view, for longer than a step.
+    composeTestRule.onNodeWithTag(TutorialTestTags.page(0)).performTouchInput {
+      down(center)
+      moveBy(Offset(-width * 0.3f, 0f))
+    }
+    nextStep()
+
+    composeTestRule
+        .onNode(
+            hasTestTag(TutorialTestTags.step(0)) and
+                hasAnyAncestor(hasTestTag(TutorialTestTags.page(1)))
+        )
+        .assertExists()
+  }
+
+  @Test
+  fun illustration_inTheDarkTheme_showsItsStepsToo() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.ORGANIZER, darkTheme = true)
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+
+    nextStep()
+
+    composeTestRule.onNodeWithTag(TutorialTestTags.step(1)).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustrations_labelEachOfTheirSteps() {
+    UserMode.entries.flatMap(::tutorialPages).forEach { page ->
+      val labels = composeTestRule.activity.resources.getStringArray(page.labels)
+      assertEquals(string(page.title), page.steps.size, labels.size)
+    }
+  }
+
+  private companion object {
+    // Past a 2 s step and its 0.3 s fade; 4 × 2400 = 9600 ms stays before the 5th change at 10 s.
+    const val STEP_AND_FADE_MILLIS = 2_400L
   }
 }
