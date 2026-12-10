@@ -240,9 +240,8 @@ jobs:
       # tests by a hash of their name, so each runs in exactly one shard. The count and the index
       # come from the matrix, so they always agree with the jobs that run.
       #
-      # `firebase emulators:exec` starts the Auth, Firestore and Storage emulators on the runner
-      # (the host), runs the given command, and shuts the emulators down afterwards - also when the
-      # tests fail.
+      # `firebase emulators:exec` starts the Auth and Firestore emulators on the runner (the host),
+      # runs the given command, and shuts the emulators down afterwards - also when the tests fail.
       # Each shard has its own runner, so its own Firebase emulators. The Android emulator reaches
       # the host loopback interface through 10.0.2.2 (see FirestoreEmulator).
       - name: run tests
@@ -254,7 +253,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: firebase emulators:exec --only auth,firestore,storage "./gradlew connectedDebugAndroidTest --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.numShards=${{ strategy.job-total }} -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ strategy.job-index }}"
+          script: firebase emulators:exec --only auth,firestore "./gradlew connectedDebugAndroidTest --parallel --build-cache -Pandroid.testInstrumentationRunnerArguments.numShards=${{ strategy.job-total }} -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ strategy.job-index }}"
 
       # The count of each shard adds up to all the instrumented tests, each run once.
       - name: Count the tests of this shard

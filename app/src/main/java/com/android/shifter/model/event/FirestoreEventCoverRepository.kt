@@ -17,8 +17,8 @@ import kotlinx.coroutines.tasks.await
  * Names of the cover document of an event and of its fields (#1011).
  *
  * `/events/{eventId}/cover/image` holds the JPEG itself, as Firestore `bytes`: the project has no
- * Cloud Storage, which needs the Blaze plan. It is a document of its own, so reading an event or a
- * list of events never downloads its photo.
+ * Firebase Cloud Storage, which needs the Blaze plan. It is a document of its own, so reading an
+ * event or a list of events never downloads its photo.
  */
 internal object EventCoverSchema {
 
@@ -106,7 +106,7 @@ class FirestoreEventCoverRepository(
           .document(EventCoverSchema.DOCUMENT)
 
   companion object {
-    /** As long as the Storage upload of #920 retried, long enough for a slow connection. */
+    /** Long enough to upload a cover on a slow connection. */
     val UPLOAD_TIMEOUT: Duration = 30.seconds
 
     /** Translates a Firestore error into the [EventCoverRepositoryException] callers handle. */

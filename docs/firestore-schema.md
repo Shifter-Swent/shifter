@@ -373,8 +373,8 @@ organizer's Team setup and Overview call it when they open, so no script writes 
 ### `events/{eventId}/cover/image`
 
 The cover photo of the event (#1011), written by `FirestoreEventCoverRepository`. The project has
-no Cloud Storage, which needs the Blaze plan, so the JPEG itself is stored as `bytes`, in a document
-of its own: reading an event or a list of events never downloads its photo.
+no Firebase Cloud Storage, which needs the Blaze plan, so the JPEG itself is stored as `bytes`, in a
+document of its own: reading an event or a list of events never downloads its photo.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -800,12 +800,6 @@ can only be deleted once its volunteer is no longer a participant, and never onc
 An event being deleted is the other exception: while it is `deleting`, every write the table
 allows under it, and to its `eventParticipants`, is refused, except those its deletion needs, which
 only its organizer makes, and a volunteer's delete of their own position (see "Deleting an event").
-
-## Cloud Storage
-
-Not used: the event covers live in Firestore, in `events/{eventId}/cover/image` (#1011), since a
-Storage bucket needs the Blaze plan, which the project does not use. `storage.rules` and the Storage
-emulator in `firebase.json` are left from #920 until they are removed.
 
 ## Known gaps
 

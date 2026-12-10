@@ -7,7 +7,7 @@ Writing them down also helps the human team agree on how we build.
 
 **Shifter** is Kotlin/Android application for volunteer recruitment and workforce management, built with an **MVVM** architecture using Jetpack Compose and Firebase.
 
-- `model/` holds the data and repositories (Firebase Auth, Firestore, Cloud Storage, local cache/Room for offline mode, Location/GPS service, Camera/QR scanner, ...).
+- `model/` holds the data and repositories (Firebase Auth, Firestore, local cache/Room for offline mode, Location/GPS service, Camera/QR scanner, ...).
 - `ui/` holds the screens and their **ViewModels**.
 
 ## Architecture rules
