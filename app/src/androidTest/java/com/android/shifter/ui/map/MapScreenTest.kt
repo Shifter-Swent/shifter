@@ -646,6 +646,17 @@ class MapScreenTest {
     compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertIsDisplayed()
   }
 
+  // Two missions at one place make one pin, drawn inside the native map too: this checks the screen
+  // still shows with it, and the card of the mission selected under the stack.
+  @Test
+  fun loaded_withTwoMissionsAtOnePlace_showsTheMapAndTheSelectedCard() {
+    val sharing = WATER_PIN.copy(marker = CLEANUP.copy(position = WATER.position))
+    setContent(LOADED.copy(missions = listOf(WATER_PIN, sharing), selected = sharing.marker))
+
+    compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).assertTextEquals("Cleanup")
+  }
+
   private fun pin(phase: MissionPhase, isAssigned: Boolean = true) =
       MissionPin(
           marker = WATER.copy(id = "mission-${phase.name}"),

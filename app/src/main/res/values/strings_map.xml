@@ -17,6 +17,9 @@
     <string name="map_pin_description_upcoming">%1$s, from %2$s to %3$s</string>
     <string name="map_pin_description_past">%1$s, over</string>
     <string name="map_pin_description_yours">%1$s, your mission</string>
+    <!-- The badge of a pin that stands for several missions at one place, and what TalkBack adds. -->
+    <string name="map_pin_badge" translatable="false">+%1$d</string>
+    <string name="map_pin_description_stack">%1$s, and %2$d more at this place</string>
     <!-- The card of the mission tapped on the map: its phase, and how to close it. -->
     <string name="map_phase_live">Live now</string>
     <string name="map_phase_next">Next</string>
