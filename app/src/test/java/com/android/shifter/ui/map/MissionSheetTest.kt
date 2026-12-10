@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -193,6 +194,38 @@ class MissionSheetTest {
     compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).performClick()
 
     compose.runOnIdle { assertEquals(listOf(THREE[1]), directions) }
+  }
+
+  @Test
+  fun directions_ofTheExpandedCard_areAFullWidthButtonUnderTheDetails() {
+    expanded = true
+    val pin = pin(MissionPhase.LIVE, startHour = 11, endHour = 14)
+    show(pin)
+
+    // A single node with the tag: the disc of the title row gives way to this button.
+    val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS)
+    button.assertContentDescriptionEquals("Directions to Water").assertHeightIsEqualTo(48.dp)
+    val bounds = button.getUnclippedBoundsInRoot()
+    val details = compose.onNodeWithTag(MissionSheetTestTags.DETAILS).getUnclippedBoundsInRoot()
+    val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
+    assertTrue("under the details", bounds.top >= details.bottom)
+    assertTrue("as wide as the title row", bounds.right - bounds.left >= title.right - title.left)
+
+    button.performClick()
+
+    compose.runOnIdle { assertEquals(listOf(pin), directions) }
+  }
+
+  @Test
+  fun directions_whenTheCardFolds_goBackToTheTitleRow() {
+    expanded = true
+    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
+
+    expanded = false
+
+    val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
+    val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).getUnclippedBoundsInRoot()
+    assertTrue("on the title row", button.top < title.bottom && title.top < button.bottom)
   }
 
   @Test

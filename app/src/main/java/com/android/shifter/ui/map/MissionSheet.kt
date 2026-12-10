@@ -9,17 +9,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -385,11 +390,19 @@ private fun MissionCard(
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f).tagIfShown(isShown, MissionSheetTestTags.TITLE),
       )
-      DirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      // Expanded, the full-width button under the details takes its place: one at a time.
+      if (!state.expanded) {
+        DirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      }
     }
     MissionTimeBar(state.pin, state.now, zone)
     // Grows under the same header, so nothing above it moves.
-    AnimatedVisibility(visible = state.expanded) { MissionDetails(state.pin, isShown) }
+    AnimatedVisibility(visible = state.expanded) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MissionDetails(state.pin, isShown)
+        WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      }
+    }
   }
 }
 
@@ -472,6 +485,39 @@ private fun DirectionsButton(title: String, isShown: Boolean, onClick: () -> Uni
         imageVector = Icons.Outlined.NearMe,
         contentDescription = stringResource(R.string.map_card_directions_description, title),
         modifier = Modifier.size(20.dp),
+    )
+  }
+}
+
+/**
+ * Figma "Directions" of the expanded card: a full-width primary button under the details, which
+ * asks for the walking route to the mission titled [title], with the disc's tag and description.
+ * Only the card shown, [isShown], tags it. Not the app's `PrimaryButton`, which is taller and
+ * rounder for a screen's main action than this button inside a card.
+ */
+@Composable
+private fun WideDirectionsButton(title: String, isShown: Boolean, onClick: () -> Unit) {
+  val description = stringResource(R.string.map_card_directions_description, title)
+  Button(
+      onClick = onClick,
+      shape = RoundedCornerShape(14.dp),
+      contentPadding = PaddingValues(horizontal = 16.dp),
+      modifier =
+          Modifier.fillMaxWidth()
+              .height(48.dp)
+              .semantics { contentDescription = description }
+              .tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
+  ) {
+    Icon(
+        imageVector = Icons.Outlined.NearMe,
+        contentDescription = null,
+        modifier = Modifier.size(18.dp),
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(
+        text = stringResource(R.string.map_card_directions),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
     )
   }
 }

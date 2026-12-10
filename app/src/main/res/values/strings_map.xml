@@ -43,6 +43,7 @@
     <string name="map_card_next_mission">Next mission</string>
     <string name="map_card_previous_mission">Previous mission</string>
     <!-- The card's Directions button: the walking route to the mission, in a maps app (#879). -->
+    <string name="map_card_directions">Directions</string>
     <string name="map_card_directions_description">Directions to %1$s</string>
     <string name="map_card_directions_error">No app can show the route</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
