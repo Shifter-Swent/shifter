@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
@@ -182,49 +183,54 @@ fun ShifterMap(
       }
   val myPositionLabel = stringResource(R.string.map_my_position)
   Box(modifier = modifier.testTag(ShifterMapTestTags.MAP)) {
-    GoogleMap(
-        modifier = Modifier.matchParentSize(),
-        cameraPositionState = cameraPositionState,
-        properties = properties,
-        uiSettings = UI_SETTINGS,
-        contentPadding = contentPadding,
-        onMapClick = { onMapClick?.invoke(it.toGeoPosition()) },
-        onMapLoaded = onMapLoaded,
-    ) {
-      // Markers are always drawn above a tile overlay. Hidden, it fetches no tile.
-      if (satelliteZooms != null) {
-        TileOverlay(
-            tileProvider = SwissimageTiles,
-            transparency = 1f - opacity,
-            visible = opacity > 0f,
-        )
-      }
-      markers.forEach { marker ->
-        // Keyed so each marker keeps its own state when the list changes.
-        key(marker.id) {
-          val state = rememberUpdatedMarkerState(marker.position.toLatLng())
-          Marker(
-              state = state,
-              title = marker.title,
-              snippet = marker.info,
-              onClick = {
-                onMarkerClick(marker)
-                !centerOnMarkerClick
-              },
+    // Created again on a new lifecycle: a quick return to the Map tab keeps its screen but hands it
+    // the restored entry's lifecycle, while Maps follows only the one it was attached with, which
+    // then stops it and leaves it frozen.
+    key(LocalLifecycleOwner.current) {
+      GoogleMap(
+          modifier = Modifier.matchParentSize(),
+          cameraPositionState = cameraPositionState,
+          properties = properties,
+          uiSettings = UI_SETTINGS,
+          contentPadding = contentPadding,
+          onMapClick = { onMapClick?.invoke(it.toGeoPosition()) },
+          onMapLoaded = onMapLoaded,
+      ) {
+        // Markers are always drawn above a tile overlay. Hidden, it fetches no tile.
+        if (satelliteZooms != null) {
+          TileOverlay(
+              tileProvider = SwissimageTiles,
+              transparency = 1f - opacity,
+              visible = opacity > 0f,
           )
         }
-      }
-      content()
-      myPosition?.let {
-        MarkerComposable(
-            style,
-            state = rememberUpdatedMarkerState(it.toLatLng()),
-            contentDescription = myPositionLabel,
-            anchor = Offset(0.5f, 0.5f),
-            zIndex = MY_POSITION_Z_INDEX,
-            onClick = { true },
-        ) {
-          MyPositionDot()
+        markers.forEach { marker ->
+          // Keyed so each marker keeps its own state when the list changes.
+          key(marker.id) {
+            val state = rememberUpdatedMarkerState(marker.position.toLatLng())
+            Marker(
+                state = state,
+                title = marker.title,
+                snippet = marker.info,
+                onClick = {
+                  onMarkerClick(marker)
+                  !centerOnMarkerClick
+                },
+            )
+          }
+        }
+        content()
+        myPosition?.let {
+          MarkerComposable(
+              style,
+              state = rememberUpdatedMarkerState(it.toLatLng()),
+              contentDescription = myPositionLabel,
+              anchor = Offset(0.5f, 0.5f),
+              zIndex = MY_POSITION_Z_INDEX,
+              onClick = { true },
+          ) {
+            MyPositionDot()
+          }
         }
       }
     }
