@@ -16,7 +16,7 @@ class TutorialProgressTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
 
   @Test
-  fun noTutorialIsSeen_atFirst() {
+  fun isSeen_atFirst_isFalse() {
     val progress = TutorialProgress.of(context)
 
     assertFalse(progress.isSeen(UserMode.VOLUNTEER))
