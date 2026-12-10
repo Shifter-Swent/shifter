@@ -539,11 +539,11 @@ service cloud.firestore {
       }
 
       // cover/image: the cover photo of the event (#1011), a JPEG stored as bytes, since the
-      // project has no Cloud Storage. It is uploaded while the event is being created, before the
-      // event exists, so the rules cannot read the organizer from the event: the cover records who
-      // uploaded it (organizerId), and only that user writes and deletes it. Once the event exists,
-      // only its organizer writes it, and nobody while it is being deleted. Any signed-in user reads
-      // it, like the event itself.
+      // project has no Firebase Cloud Storage. It is uploaded while the event is being created,
+      // before the event exists, so the rules cannot read the organizer from the event: the cover
+      // records who uploaded it (organizerId), and only that user writes and deletes it. Once the
+      // event exists, only its organizer writes it, and nobody while it is being deleted. Any
+      // signed-in user reads it, like the event itself.
       match /cover/{coverId} {
         function event() {
           return /databases/$(database)/documents/events/$(eventId);

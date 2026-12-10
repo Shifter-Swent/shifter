@@ -373,8 +373,8 @@ organizer's Team setup and Overview call it when they open, so no script writes 
 ### `events/{eventId}/cover/image`
 
 The cover photo of the event (#1011), written by `FirestoreEventCoverRepository`. The project has
-no Cloud Storage, which needs the Blaze plan, so the JPEG itself is stored as `bytes`, in a document
-of its own: reading an event or a list of events never downloads its photo.
+no Firebase Cloud Storage, which needs the Blaze plan, so the JPEG itself is stored as `bytes`, in a
+document of its own: reading an event or a list of events never downloads its photo.
 
 | Field | Type | Notes |
 |---|---|---|

@@ -31,8 +31,8 @@ internal object EventSchema {
 
   /**
    * Whether the event has a cover photo, stored apart in [EventCoverSchema] (#1011). Absent reads
-   * as false, as for the events written before. The `imageUrl` of #920, which no Storage bucket
-   * could hold, is no longer read.
+   * as false, as for the events written before. Events written before #1011 may still hold an
+   * `imageUrl` field, which is ignored.
    */
   const val HAS_COVER = "hasCover"
   const val START_AT = "startAt"
