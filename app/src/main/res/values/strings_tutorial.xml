@@ -32,4 +32,63 @@
     <string name="tutorial_organizer_day">Accept the volunteers’ requests in People, then follow each day’s missions on the Overview.</string>
     <string name="tutorial_organizer_chat_title">Stay in touch</string>
     <string name="tutorial_organizer_chat">Write in General to reach everyone, or in a team’s channel. Turn on the megaphone and your announcement stays pinned on top.</string>
+
+    <!-- Volunteer: the label of each step of a page’s illustration -->
+    <string-array name="tutorial_volunteer_join_steps">
+        <item>Tap + to join an event</item>
+        <item>Type the organizer’s code</item>
+        <item>Find the event</item>
+        <item>Pick your team, then apply</item>
+    </string-array>
+    <string-array name="tutorial_volunteer_answer_steps">
+        <item>Pending? Change your shifts</item>
+        <item>Pick other slots, then save</item>
+        <item>You’re notified of the answer</item>
+    </string-array>
+    <string-array name="tutorial_volunteer_day_steps">
+        <item>Open your event</item>
+        <item>Pick a day</item>
+        <item>Checked in on arrival</item>
+    </string-array>
+    <string-array name="tutorial_volunteer_chat_steps">
+        <item>Open Chat</item>
+        <item>Open your team’s channel</item>
+        <item>Pinned on top</item>
+    </string-array>
+    <string-array name="tutorial_volunteer_manager_steps">
+        <item>Open the event you lead</item>
+        <item>See who is arriving</item>
+        <item>Check a volunteer in</item>
+        <item>Find your team on the Map</item>
+    </string-array>
+
+    <!-- Organizer: the label of each step of a page’s illustration -->
+    <string-array name="tutorial_organizer_create_steps">
+        <item>Tap Create my event</item>
+        <item>Fill in its details</item>
+        <item>Share its join code</item>
+    </string-array>
+    <string-array name="tutorial_organizer_missions_steps">
+        <item>Name a team</item>
+        <item>Then go on</item>
+        <item>Tap Add mission</item>
+        <item>Pick its team, time and staff</item>
+    </string-array>
+    <string-array name="tutorial_organizer_schedule_steps">
+        <item>Open the shifts</item>
+        <item>Tap the slots to open</item>
+        <item>Propose the schedule</item>
+        <item>Check it, then accept</item>
+    </string-array>
+    <string-array name="tutorial_organizer_day_steps">
+        <item>Open People</item>
+        <item>Accept a request</item>
+        <item>Follow the day’s missions</item>
+    </string-array>
+    <string-array name="tutorial_organizer_chat_steps">
+        <item>Open Chat</item>
+        <item>Open a team’s channel</item>
+        <item>Turn on the megaphone</item>
+        <item>Pinned on top</item>
+    </string-array>
 </resources>

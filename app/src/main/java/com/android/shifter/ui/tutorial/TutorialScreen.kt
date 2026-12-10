@@ -2,9 +2,14 @@
 package com.swent.shifter.ui.tutorial
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,11 +18,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -39,22 +47,34 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.theme.LocalDarkTheme
 import com.swent.shifter.ui.theme.shifterColors
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -71,178 +91,12 @@ object TutorialTestTags {
   fun step(index: Int) = "tutorialStep_$index"
 }
 
-/** How long each step of an illustration stays, as in the Figma prototype. */
-private const val STEP_MILLIS = 1_600L
+/** How long each step of an illustration stays, its tap included. */
+private const val STEP_MILLIS = 2_000L
 
-/** One step of a page's illustration, pictured once for the light theme and once for the dark. */
-private data class TutorialStep(@DrawableRes val light: Int, @DrawableRes val dark: Int)
-
-/**
- * One page of a tutorial: who it is for, what to do, and the steps of its illustration, the app's
- * own screens with the finger on what to tap, shown one after the other in a loop.
- */
-private data class TutorialPage(
-    @StringRes val role: Int,
-    @StringRes val title: Int,
-    @StringRes val text: Int,
-    val steps: List<TutorialStep>,
-)
-
-private fun steps(vararg pictures: Pair<Int, Int>) = pictures.map { (light, dark) ->
-  TutorialStep(light, dark)
-}
-
-private fun volunteer(@StringRes title: Int, @StringRes text: Int, steps: List<TutorialStep>) =
-    TutorialPage(R.string.tutorial_role_volunteer, title, text, steps)
-
-private fun organizer(@StringRes title: Int, @StringRes text: Int, steps: List<TutorialStep>) =
-    TutorialPage(R.string.tutorial_role_organizer, title, text, steps)
-
-/**
- * The pages of [mode]'s tutorial, in the order the user meets them. The Volunteer one ends with
- * what a manager does, for the Manager role, as any volunteer can be made one.
- */
-private fun tutorialPages(mode: UserMode): List<TutorialPage> =
-    when (mode) {
-      UserMode.VOLUNTEER ->
-          listOf(
-              volunteer(
-                  R.string.tutorial_volunteer_join_title,
-                  R.string.tutorial_volunteer_join,
-                  steps(
-                      R.drawable.tutorial_volunteer_1_1_light to
-                          R.drawable.tutorial_volunteer_1_1_dark,
-                      R.drawable.tutorial_volunteer_1_2_light to
-                          R.drawable.tutorial_volunteer_1_2_dark,
-                      R.drawable.tutorial_volunteer_1_3_light to
-                          R.drawable.tutorial_volunteer_1_3_dark,
-                      R.drawable.tutorial_volunteer_1_4_light to
-                          R.drawable.tutorial_volunteer_1_4_dark,
-                  ),
-              ),
-              volunteer(
-                  R.string.tutorial_volunteer_answer_title,
-                  R.string.tutorial_volunteer_answer,
-                  steps(
-                      R.drawable.tutorial_volunteer_2_1_light to
-                          R.drawable.tutorial_volunteer_2_1_dark,
-                      R.drawable.tutorial_volunteer_2_2_light to
-                          R.drawable.tutorial_volunteer_2_2_dark,
-                      // A locked phone, dark in both themes.
-                      R.drawable.tutorial_volunteer_2_3_dark to
-                          R.drawable.tutorial_volunteer_2_3_dark,
-                  ),
-              ),
-              volunteer(
-                  R.string.tutorial_volunteer_day_title,
-                  R.string.tutorial_volunteer_day,
-                  steps(
-                      R.drawable.tutorial_volunteer_3_1_light to
-                          R.drawable.tutorial_volunteer_3_1_dark,
-                      R.drawable.tutorial_volunteer_3_2_light to
-                          R.drawable.tutorial_volunteer_3_2_dark,
-                      R.drawable.tutorial_volunteer_3_3_light to
-                          R.drawable.tutorial_volunteer_3_3_dark,
-                  ),
-              ),
-              volunteer(
-                  R.string.tutorial_volunteer_chat_title,
-                  R.string.tutorial_volunteer_chat,
-                  steps(
-                      R.drawable.tutorial_volunteer_4_1_light to
-                          R.drawable.tutorial_volunteer_4_1_dark,
-                      R.drawable.tutorial_volunteer_4_2_light to
-                          R.drawable.tutorial_volunteer_4_2_dark,
-                      R.drawable.tutorial_volunteer_4_3_light to
-                          R.drawable.tutorial_volunteer_4_3_dark,
-                  ),
-              ),
-              TutorialPage(
-                  R.string.tutorial_role_manager,
-                  R.string.tutorial_volunteer_manager_title,
-                  R.string.tutorial_volunteer_manager,
-                  steps(
-                      R.drawable.tutorial_volunteer_5_1_light to
-                          R.drawable.tutorial_volunteer_5_1_dark,
-                      R.drawable.tutorial_volunteer_5_2_light to
-                          R.drawable.tutorial_volunteer_5_2_dark,
-                      R.drawable.tutorial_volunteer_5_3_light to
-                          R.drawable.tutorial_volunteer_5_3_dark,
-                      R.drawable.tutorial_volunteer_5_4_light to
-                          R.drawable.tutorial_volunteer_5_4_dark,
-                  ),
-              ),
-          )
-      UserMode.ORGANIZER ->
-          listOf(
-              organizer(
-                  R.string.tutorial_organizer_create_title,
-                  R.string.tutorial_organizer_create,
-                  steps(
-                      R.drawable.tutorial_organizer_1_1_light to
-                          R.drawable.tutorial_organizer_1_1_dark,
-                      R.drawable.tutorial_organizer_1_2_light to
-                          R.drawable.tutorial_organizer_1_2_dark,
-                      R.drawable.tutorial_organizer_1_3_light to
-                          R.drawable.tutorial_organizer_1_3_dark,
-                  ),
-              ),
-              organizer(
-                  R.string.tutorial_organizer_missions_title,
-                  R.string.tutorial_organizer_missions,
-                  steps(
-                      R.drawable.tutorial_organizer_2_1_light to
-                          R.drawable.tutorial_organizer_2_1_dark,
-                      R.drawable.tutorial_organizer_2_2_light to
-                          R.drawable.tutorial_organizer_2_2_dark,
-                      R.drawable.tutorial_organizer_2_3_light to
-                          R.drawable.tutorial_organizer_2_3_dark,
-                      R.drawable.tutorial_organizer_2_4_light to
-                          R.drawable.tutorial_organizer_2_4_dark,
-                  ),
-              ),
-              organizer(
-                  R.string.tutorial_organizer_schedule_title,
-                  R.string.tutorial_organizer_schedule,
-                  steps(
-                      R.drawable.tutorial_organizer_3_1_light to
-                          R.drawable.tutorial_organizer_3_1_dark,
-                      R.drawable.tutorial_organizer_3_2_light to
-                          R.drawable.tutorial_organizer_3_2_dark,
-                      R.drawable.tutorial_organizer_3_3_light to
-                          R.drawable.tutorial_organizer_3_3_dark,
-                      R.drawable.tutorial_organizer_3_4_light to
-                          R.drawable.tutorial_organizer_3_4_dark,
-                  ),
-              ),
-              organizer(
-                  R.string.tutorial_organizer_day_title,
-                  R.string.tutorial_organizer_day,
-                  steps(
-                      R.drawable.tutorial_organizer_4_1_light to
-                          R.drawable.tutorial_organizer_4_1_dark,
-                      R.drawable.tutorial_organizer_4_2_light to
-                          R.drawable.tutorial_organizer_4_2_dark,
-                      R.drawable.tutorial_organizer_4_3_light to
-                          R.drawable.tutorial_organizer_4_3_dark,
-                  ),
-              ),
-              organizer(
-                  R.string.tutorial_organizer_chat_title,
-                  R.string.tutorial_organizer_chat,
-                  steps(
-                      R.drawable.tutorial_organizer_5_1_light to
-                          R.drawable.tutorial_organizer_5_1_dark,
-                      R.drawable.tutorial_organizer_5_2_light to
-                          R.drawable.tutorial_organizer_5_2_dark,
-                      R.drawable.tutorial_organizer_5_3_light to
-                          R.drawable.tutorial_organizer_5_3_dark,
-                      R.drawable.tutorial_organizer_5_4_light to
-                          R.drawable.tutorial_organizer_5_4_dark,
-                  ),
-              ),
-          )
-    }
+/** How long the finger takes to reach the next point, and then to tap it. */
+private const val GLIDE_MILLIS = 600
+private const val TAP_MILLIS = 400
 
 /**
  * Figma "Tutorial": the pages of [mode]'s tutorial, swiped or turned with Next. Skip, on every page
@@ -327,7 +181,7 @@ private fun PageContent(page: TutorialPage, modifier: Modifier = Modifier) {
     val textMaxHeight = maxHeight / 2
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
       StepsLoop(
-          page.steps,
+          page,
           Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
       )
       Column(
@@ -354,26 +208,104 @@ private fun PageContent(page: TutorialPage, modifier: Modifier = Modifier) {
 }
 
 /**
- * The [steps] of a page's illustration, each for [STEP_MILLIS], fading into the next and starting
- * over after the last. Decorative: the page's text says the same for TalkBack.
+ * The steps of [page]'s illustration, one after the other in a loop: the finger glides to what to
+ * tap, taps it, and the next screen fades in. Decorative: the page's text says the same for
+ * TalkBack.
  */
 @Composable
-private fun StepsLoop(steps: List<TutorialStep>, modifier: Modifier = Modifier) {
+private fun StepsLoop(page: TutorialPage, modifier: Modifier = Modifier) {
+  val steps = page.steps
   var current by remember(steps) { mutableIntStateOf(0) }
+  // The tap of the current step, from 0, not yet, to 1, done.
+  val tap = remember(steps) { Animatable(0f) }
   LaunchedEffect(steps) {
     while (true) {
-      delay(STEP_MILLIS)
+      delay(STEP_MILLIS - TAP_MILLIS)
+      if (steps[current].taps) tap.animateTo(1f, tween(TAP_MILLIS)) else delay(TAP_MILLIS.toLong())
       current = (current + 1) % steps.size
+      tap.snapTo(0f)
     }
   }
   val dark = LocalDarkTheme.current
-  Crossfade(targetState = current, modifier = modifier, label = "tutorialStep") { index ->
-    val step = steps[index]
-    Image(
-        painter = painterResource(if (dark) step.dark else step.light),
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize().testTag(TutorialTestTags.step(index)),
-        contentScale = ContentScale.Fit,
+  Box(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.aspectRatio(PICTURE_WIDTH / PICTURE_HEIGHT)) {
+      val unit = maxWidth / PICTURE_WIDTH
+      Crossfade(targetState = current, label = "tutorialStep") { index ->
+        val step = steps[index]
+        Image(
+            painter = painterResource(if (dark) step.dark else step.light),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().testTag(TutorialTestTags.step(index)),
+            contentScale = ContentScale.Fit,
+        )
+      }
+      StepLabel(stringArrayResource(page.labels)[current], current, steps[current].y, unit)
+      Finger(steps[current], tap = { tap.value })
+    }
+  }
+}
+
+/** The label of the step, beside the phone, sliding to the height of what it is about. */
+@Composable
+private fun StepLabel(text: String, index: Int, y: Int, unit: Dp) {
+  val colors = MaterialTheme.colorScheme
+  val top by animateDpAsState(unit * (y - 28), tween(GLIDE_MILLIS), label = "tutorialLabel")
+  // Part of the picture: its text is sized with it rather than by the font scale.
+  val fontSize = with(LocalDensity.current) { (unit * 12).toSp() }
+  Box(
+      modifier =
+          Modifier.offset { IntOffset((unit * 234).roundToPx(), top.roundToPx()) }
+              .size(width = unit * 112, height = unit * 56)
+              .clearAndSetSemantics {},
+      contentAlignment = Alignment.CenterStart,
+  ) {
+    Row(
+        modifier =
+            Modifier.background(colors.primary, RoundedCornerShape(unit * 12))
+                .padding(horizontal = unit * 6, vertical = unit * 7),
+        horizontalArrangement = Arrangement.spacedBy(unit * 6),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+          modifier = Modifier.size(unit * 18).background(colors.onPrimary, CircleShape),
+          contentAlignment = Alignment.Center,
+      ) {
+        Text("${index + 1}", color = colors.primary, style = labelStyle(fontSize))
+      }
+      Text(text, color = colors.onPrimary, style = labelStyle(fontSize))
+    }
+  }
+}
+
+private fun labelStyle(fontSize: TextUnit) =
+    TextStyle(fontSize = fontSize, lineHeight = fontSize * 1.2f, fontWeight = FontWeight.SemiBold)
+
+/** The finger: it glides to the point of [step], and a ring spreads from it as it taps. */
+@Composable
+private fun Finger(step: TutorialStep, tap: () -> Float) {
+  val ink = MaterialTheme.colorScheme.onBackground
+  val point by
+      animateOffsetAsState(
+          Offset(step.x.toFloat(), step.y.toFloat()),
+          tween(GLIDE_MILLIS),
+          label = "tutorialFinger",
+      )
+  val alpha by animateFloatAsState(if (step.taps) 1f else 0f, label = "tutorialFingerAlpha")
+  Canvas(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
+    val unit = size.width / PICTURE_WIDTH
+    val center = point * unit
+    val tapped = tap()
+    // Pressed halfway through the tap, then released.
+    val pressed = 1f - 0.3f * sin(PI.toFloat() * tapped)
+    drawCircle(ink, radius = 22 * unit, center = center, alpha = 0.14f)
+    drawCircle(ink, radius = 22 * unit, center = center, alpha = 0.6f, style = Stroke(unit * 1.5f))
+    drawCircle(ink, radius = 10 * unit * pressed, center = center, alpha = 0.85f)
+    drawCircle(
+        ink,
+        radius = (10 + 30 * tapped) * unit,
+        center = center,
+        alpha = if (tapped == 0f) 0f else 0.6f * (1 - tapped),
+        style = Stroke(unit * 3),
     )
   }
 }

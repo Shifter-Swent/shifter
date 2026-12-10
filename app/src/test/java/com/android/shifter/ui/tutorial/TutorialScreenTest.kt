@@ -177,8 +177,16 @@ class TutorialScreenTest {
     composeTestRule.onNodeWithTag(TutorialTestTags.step(1)).assertIsDisplayed()
   }
 
+  @Test
+  fun illustrations_labelEachOfTheirSteps() {
+    UserMode.entries.flatMap(::tutorialPages).forEach { page ->
+      val labels = composeTestRule.activity.resources.getStringArray(page.labels)
+      assertEquals(string(page.title), page.steps.size, labels.size)
+    }
+  }
+
   private companion object {
-    // Past a 1.6 s step and its 0.3 s fade; 4 × 1950 = 7800 ms stays before the 5th change at 8000.
-    const val STEP_AND_FADE_MILLIS = 1_950L
+    // Past a 2 s step and its 0.3 s fade; 4 × 2400 = 9600 ms stays before the 5th change at 10 s.
+    const val STEP_AND_FADE_MILLIS = 2_400L
   }
 }
