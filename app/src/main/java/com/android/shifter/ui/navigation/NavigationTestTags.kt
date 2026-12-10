@@ -2,6 +2,7 @@ package com.swent.shifter.ui.navigation
 
 object NavigationTestTags {
   const val TOP_BAR_TITLE = "TopBarTitle"
+  const val TOP_BAR_TITLE_BUTTON = "TopBarTitleButton"
   const val GO_BACK_BUTTON = "GoBackButton"
   const val BOTTOM_NAVIGATION_MENU = "BottomNavigationMenu"
 

@@ -87,6 +87,7 @@ import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
+import com.swent.shifter.ui.events.components.EventSwitcherTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
@@ -1691,6 +1692,68 @@ class ShifterNavHostTest {
     composeTestRule.onAllNodesWithText(event.title).assertCountEquals(1)
   }
 
+  /**
+   * The title of an event's tabs switches to another of the user's events (#895): the menu lists
+   * them from the events list's loader, and picking one enters it, in the same mode.
+   */
+  @Test
+  fun organizerEvent_titleSwitchesToAnotherEventOfTheOrganizer() {
+    val organizer = signIn()
+    val first = createEvent(organizer)
+    val second = createEvent(organizer, title = "City marathon")
+    showSignedInApp(UserMode.ORGANIZER)
+    openEvent(first)
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(first.title)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
+    waitForNode(EventSwitcherTestTags.event(second.id))
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(first.id)).assertIsSelected()
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+
+    val secondTitle = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(second.title)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodes(secondTitle).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.MENU).assertDoesNotExist()
+    // Back leaves the event switched to for the list, not for the first event.
+    pressBack()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
+  }
+
+  /**
+   * A volunteer switches between the events they were accepted to (#895): the menu lists them from
+   * the staff events' loader, and picking one enters it as a volunteer.
+   */
+  @Test
+  fun volunteerEvent_titleSwitchesToAnotherEventOfTheVolunteer() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential()
+    val first = acceptedEvent(asManager = false, organizerAccount, volunteerAccount)
+    val second =
+        acceptedEvent(
+            asManager = false,
+            organizerAccount,
+            volunteerAccount,
+            title = "City marathon",
+        )
+    showApp()
+    openEvent(first)
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(first.title)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
+    waitForNode(EventSwitcherTestTags.event(second.id))
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(first.id)).assertIsSelected()
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+
+    val secondTitle = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(second.title)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodes(secondTitle).fetchSemanticsNodes().isNotEmpty()
+    }
+    // Entered as a volunteer: Back leads to the staff events, not the organizer's.
+    pressBack()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
   @Test
   fun organizerEvent_overviewListsTheMissionsAndFiltersThemByTeam() {
     val event = createEvent(signIn())
@@ -2764,10 +2827,15 @@ class ShifterNavHostTest {
       }
 
   /**
-   * Creates an event organized by [organizer], who must be the signed-in user: upcoming by default,
-   * or in progress now when [running], for the tests that need an event whose period is open.
+   * Creates an event organized by [organizer], who must be the signed-in user, named [title]:
+   * upcoming by default, or in progress now when [running], for the tests that need an event whose
+   * period is open.
    */
-  private fun createEvent(organizer: AuthUser, running: Boolean = false): Event {
+  private fun createEvent(
+      organizer: AuthUser,
+      running: Boolean = false,
+      title: String = "Beach cleanup",
+  ): Event {
     val now = Instant.now()
     // On a whole minute, as a mission's time is picked to the minute.
     val startAt =
@@ -2778,7 +2846,7 @@ class ShifterNavHostTest {
       repositories.eventRepository.createEvent(
           Event(
               organizerId = organizer.uid,
-              title = "Beach cleanup",
+              title = title,
               description = "Collect the litter left on the beach.",
               type = EventType.NATURE,
               startAt = startAt,
@@ -2817,8 +2885,9 @@ class ShifterNavHostTest {
       organizerAccount: GoogleIdTokenCredential = googleCredential("Olga"),
       volunteerAccount: GoogleIdTokenCredential = googleCredential(),
       running: Boolean = false,
+      title: String = "Beach cleanup",
   ): Event {
-    val event = createEvent(signIn(organizerAccount), running = running)
+    val event = createEvent(signIn(organizerAccount), running = running, title = title)
     val volunteer = signIn(volunteerAccount)
     applyTo(event, volunteer)
     signIn(organizerAccount)

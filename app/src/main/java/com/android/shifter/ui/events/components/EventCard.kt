@@ -354,7 +354,7 @@ private val EventBadge.labelRes: Int
  * no role.
  */
 @get:StringRes
-private val EventCardFooter.roleRes: Int?
+internal val EventCardFooter.roleRes: Int?
   get() =
       when (this) {
         EventCardFooter.VOLUNTEER,
