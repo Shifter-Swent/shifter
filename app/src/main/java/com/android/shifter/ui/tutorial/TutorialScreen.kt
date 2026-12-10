@@ -131,7 +131,11 @@ fun TutorialScreen(mode: UserMode, onDone: () -> Unit, modifier: Modifier = Modi
         }
       }
       HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
-        PageContent(pages[index], Modifier.testTag(TutorialTestTags.page(index)))
+        PageContent(
+            pages[index],
+            onScreen = index == current,
+            Modifier.testTag(TutorialTestTags.page(index)),
+        )
       }
       PageDots(count = pages.size, current = current)
       Button(
@@ -176,12 +180,13 @@ private fun RolePill(@StringRes role: Int) {
  * the illustration takes the rest, so it never disappears.
  */
 @Composable
-private fun PageContent(page: TutorialPage, modifier: Modifier = Modifier) {
+private fun PageContent(page: TutorialPage, onScreen: Boolean, modifier: Modifier = Modifier) {
   BoxWithConstraints(modifier.fillMaxSize()) {
     val textMaxHeight = maxHeight / 2
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
       StepsLoop(
           page,
+          onScreen,
           Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
       )
       Column(
@@ -209,16 +214,20 @@ private fun PageContent(page: TutorialPage, modifier: Modifier = Modifier) {
 
 /**
  * The steps of [page]'s illustration, one after the other in a loop: the finger glides to what to
- * tap, taps it, and the next screen fades in. Decorative: the page's text says the same for
- * TalkBack.
+ * tap, taps it, and the next screen fades in. It runs from the first step while the page is
+ * [onScreen], as the pager prepares the next page before it is shown. Decorative: the page's text
+ * says the same for TalkBack.
  */
 @Composable
-private fun StepsLoop(page: TutorialPage, modifier: Modifier = Modifier) {
+private fun StepsLoop(page: TutorialPage, onScreen: Boolean, modifier: Modifier = Modifier) {
   val steps = page.steps
   var current by remember(steps) { mutableIntStateOf(0) }
   // The tap of the current step, from 0, not yet, to 1, done.
   val tap = remember(steps) { Animatable(0f) }
-  LaunchedEffect(steps) {
+  LaunchedEffect(steps, onScreen) {
+    if (!onScreen) return@LaunchedEffect
+    current = 0
+    tap.snapTo(0f)
     while (true) {
       delay(STEP_MILLIS - TAP_MILLIS)
       if (steps[current].taps) tap.animateTo(1f, tween(TAP_MILLIS)) else delay(TAP_MILLIS.toLong())

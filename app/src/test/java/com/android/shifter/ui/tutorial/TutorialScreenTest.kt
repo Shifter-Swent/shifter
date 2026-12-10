@@ -2,9 +2,12 @@
 package com.swent.shifter.ui.tutorial
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -164,6 +167,26 @@ class TutorialScreenTest {
     // The first page has 4 steps: after the last, the first comes back.
     repeat(3) { nextStep() }
     composeTestRule.onNodeWithTag(TutorialTestTags.step(0)).assertIsDisplayed()
+  }
+
+  @Test
+  fun illustration_ofThePageNotTurnedToYet_waitsOnItsFirstStep() {
+    composeTestRule.mainClock.autoAdvance = false
+    setScreen(UserMode.VOLUNTEER)
+
+    // The finger holds the next page partly in view, for longer than a step.
+    composeTestRule.onNodeWithTag(TutorialTestTags.page(0)).performTouchInput {
+      down(center)
+      moveBy(Offset(-width * 0.3f, 0f))
+    }
+    nextStep()
+
+    composeTestRule
+        .onNode(
+            hasTestTag(TutorialTestTags.step(0)) and
+                hasAnyAncestor(hasTestTag(TutorialTestTags.page(1)))
+        )
+        .assertExists()
   }
 
   @Test
