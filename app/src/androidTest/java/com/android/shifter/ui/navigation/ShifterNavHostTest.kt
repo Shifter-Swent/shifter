@@ -124,6 +124,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -1501,14 +1502,14 @@ class ShifterNavHostTest {
             userRepository = repositories.userRepository,
             membershipRequestRepository =
                 object : MembershipRequestRepository by requestRepository {
-                  override suspend fun getMembershipRequestsByEId(
+                  override fun observeMembershipRequestsByEId(
                       eventId: String
-                  ): List<MembershipRequest> {
+                  ): Flow<List<MembershipRequest>> = flow {
                     if (holdReads.get()) {
                       reloadStarted.complete(Unit)
                       reload.await()
                     }
-                    return requestRepository.getMembershipRequestsByEId(eventId)
+                    emitAll(requestRepository.observeMembershipRequestsByEId(eventId))
                   }
                 },
             missionRepository = repositories.missionRepository,

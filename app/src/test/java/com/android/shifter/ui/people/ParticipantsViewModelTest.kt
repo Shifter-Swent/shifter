@@ -15,14 +15,11 @@ import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
 import java.time.Instant
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -206,76 +203,141 @@ class ParticipantsViewModelTest {
   }
 
   @Test
-  fun load_whenAReloadFails_keepsTheListAndShowsTheError() = runTest {
+  fun load_requestsConnectionLostAfterShown_keepsTheListAndFollowsAgain() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann", "bob"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+
+    // The reads following again fail as the connection is lost.
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.load()
+    runCurrent()
+    assertEquals(ParticipantsError.OFFLINE, viewModel.uiState.value.error)
+    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
+    assertFalse(viewModel.uiState.value.isLoading)
+
+    requests.failure = null
+    request("bob", MembershipRequestStatus.ACCEPTED)
+    advanceTimeBy(ParticipantsViewModel.RETRY_DELAY_MILLIS + 1)
+    runCurrent()
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(listOf("ann", "bob"), viewModel.userIdsOf("bar"))
+  }
+
+  @Test
+  fun load_teamsConnectionLostAfterShown_keepsTheListAndFollowsAgain() = runTest {
     request("ann", MembershipRequestStatus.ACCEPTED)
     team("bar", memberIds = listOf("ann"))
     val viewModel = viewModel()
     advanceUntilIdle()
 
-    requests.failure = MembershipRequestRepositoryException.Unavailable()
-    viewModel.load()
-    advanceUntilIdle()
-
+    teams.failure = TeamRepositoryException.Unavailable()
+    runCurrent()
     assertEquals(ParticipantsError.OFFLINE, viewModel.uiState.value.error)
+    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
+
+    teams.failure = null
+    advanceTimeBy(ParticipantsViewModel.RETRY_DELAY_MILLIS + 1)
+    runCurrent()
+    assertNull(viewModel.uiState.value.error)
     assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
   }
 
   @Test
-  fun load_isIgnoredWhileAReloadRuns() = runTest {
-    var reads = 0
+  fun load_calledAgain_followsFromANewRead() = runTest {
+    var follows = 0
     val counted =
         object : MembershipRequestRepository by requests {
-          override suspend fun getMembershipRequestsByEId(
-              eventId: String
-          ): List<MembershipRequest> {
-            reads++
-            return requests.getMembershipRequestsByEId(eventId)
-          }
+          override fun observeMembershipRequestsByEId(eventId: String) =
+              requests.observeMembershipRequestsByEId(eventId).onStart { follows++ }
         }
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
     val viewModel = ParticipantsViewModel(EVENT_ID, counted, teams, users)
     advanceUntilIdle()
 
     viewModel.load()
+    runCurrent()
     viewModel.load()
     advanceUntilIdle()
 
-    assertEquals(2, reads)
+    assertEquals(3, follows)
+    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 
   @Test
   fun load_mapsEachFailureToItsError() = runTest {
-    requests.failure = MembershipRequestRepositoryException.PermissionDenied()
-    val viewModel = viewModel()
-    advanceUntilIdle()
-    assertEquals(ParticipantsError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    val errorAfter =
+        mapOf(
+            MembershipRequestRepositoryException.PermissionDenied() to
+                ParticipantsError.PERMISSION_DENIED,
+            TeamRepositoryException.PermissionDenied() to ParticipantsError.PERMISSION_DENIED,
+            TeamRepositoryException.Unavailable() to ParticipantsError.OFFLINE,
+            IllegalStateException("Teams cannot be read") to ParticipantsError.UNEXPECTED,
+        )
 
-    requests.failure = null
-    teams.failure = IllegalStateException("Teams cannot be read")
-    viewModel.load()
-    advanceUntilIdle()
-    assertEquals(ParticipantsError.UNEXPECTED, viewModel.uiState.value.error)
+    errorAfter.forEach { (failure, error) ->
+      requests.failure = failure as? MembershipRequestRepositoryException
+      teams.failure = failure.takeUnless { it is MembershipRequestRepositoryException }
+      val viewModel = viewModel()
+      advanceUntilIdle()
+      assertEquals("after $failure", error, viewModel.uiState.value.error)
+    }
   }
 
   @Test
-  fun load_isIgnoredWhileLoading() = runTest {
-    var reads = 0
-    val counted =
-        object : MembershipRequestRepository by requests {
-          override suspend fun getMembershipRequestsByEId(
-              eventId: String
-          ): List<MembershipRequest> {
-            reads++
-            return requests.getMembershipRequestsByEId(eventId)
-          }
-        }
-    val viewModel = ParticipantsViewModel(EVENT_ID, counted, teams, users)
-    assertTrue(viewModel.uiState.value.isLoading)
+  fun load_participantAcceptedWhileShown_appears() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    request("bob", MembershipRequestStatus.PENDING)
+    team("bar", memberIds = listOf("ann", "bob"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
 
-    viewModel.load()
+    requests.accept(EVENT_ID, "bob")
     advanceUntilIdle()
 
-    assertEquals(1, reads)
-    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(listOf("ann", "bob"), viewModel.userIdsOf("bar"))
+  }
+
+  @Test
+  fun load_movedOrMadeManagerWhileShown_showsTheChange() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", memberIds = listOf("ann", "bob"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+
+    // Changed elsewhere, e.g. by the organizer on another phone.
+    teams.setManager(EVENT_ID, "bar", "ann")
+    requests.moveToTeam(EVENT_ID, "bob", "kitchen")
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf(ParticipantItem("ann", "ann Smith", true)),
+        viewModel.uiState.value.groups.single { it.team?.id == "bar" }.participants,
+    )
+    assertEquals(listOf("bob"), viewModel.userIdsOf("kitchen"))
+  }
+
+  @Test
+  fun load_cachedTeamsThenServer_showsTheServerList() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar")
+    teams.fromCache = true
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    assertEquals(emptyList<String>(), viewModel.userIdsOf("bar"))
+
+    // The server answers that Ann joined the team.
+    teams.teams.replaceAll { if (it.id == "bar") it.copy(memberIds = listOf("ann")) else it }
+    teams.teamsChanged()
+    teams.fromCache = false
+    advanceUntilIdle()
+
+    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
   }
 
   @Test
@@ -340,21 +402,21 @@ class ParticipantsViewModelTest {
   }
 
   @Test
-  fun appointManager_whenTheWriteFails_reloadsWithoutLosingTheListOrTheFailure() = runTest {
+  fun appointManager_whenTheWriteFails_keepsTheListAndTheFailureThenFollowsAgain() = runTest {
     request("ann", MembershipRequestStatus.ACCEPTED)
     team("bar", memberIds = listOf("ann"))
     val viewModel = viewModel()
     advanceUntilIdle()
     val before = viewModel.uiState.value.groups
 
-    // Every call fails, so the reload after the failure fails too.
+    // Every call fails: the following stops too, and following again fails the same way.
     teams.failure = IllegalStateException("Offline")
     viewModel.appointManager("bar", "ann")
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
     assertEquals(ManagerChangeFailure("bar", "ann", canRetry = true), state.managerChangeFailure)
-    // The reload failed too, and says so above the list it kept.
+    // The following failed too, and says so above the list it kept.
     assertEquals(ParticipantsError.UNEXPECTED, state.error)
     assertFalse(state.isUpdating)
     assertFalse(state.isLoading)
@@ -367,6 +429,9 @@ class ParticipantsViewModelTest {
     advanceUntilIdle()
     assertNull(viewModel.uiState.value.managerChangeFailure)
     assertEquals("ann", teamOf("bar").managerId)
+    // The following had stopped: it runs again, so the change shows.
+    assertTrue(viewModel.uiState.value.groups.single().participants.single().isManager)
+    assertNull(viewModel.uiState.value.error)
   }
 
   @Test
@@ -396,6 +461,7 @@ class ParticipantsViewModelTest {
     advanceUntilIdle()
 
     teams.teams.removeAll { it.id == "bar" }
+    teams.teamsChanged()
     viewModel.removeManager("bar")
     advanceUntilIdle()
 
@@ -463,83 +529,6 @@ class ParticipantsViewModelTest {
   }
 
   @Test
-  fun appointManager_whenItFailsDuringALoad_replacesThatLoad() = runTest {
-    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
-    team("bar", memberIds = listOf("ann", "bob"))
-    // Reads the requests at once but answers a second later, so the load straddles the failure.
-    val slowRequests =
-        object : MembershipRequestRepository by requests {
-          override suspend fun getMembershipRequestsByEId(
-              eventId: String
-          ): List<MembershipRequest> {
-            val read = requests.getMembershipRequestsByEId(eventId)
-            delay(1_000)
-            return read
-          }
-        }
-    val failing =
-        object : TeamRepository by teams {
-          override suspend fun setManager(eventId: String, teamId: String, managerId: String?) {
-            throw IllegalArgumentException("Not a member")
-          }
-        }
-    val viewModel = ParticipantsViewModel(EVENT_ID, slowRequests, failing, users)
-    runCurrent()
-    assertTrue(viewModel.uiState.value.isLoading)
-
-    requests.withdraw(EVENT_ID, "bob")
-    viewModel.appointManager("bar", "bob")
-    advanceUntilIdle()
-
-    assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
-    assertFalse(viewModel.uiState.value.isLoading)
-  }
-
-  @Test
-  fun load_duringAChange_isLoadingUntilTheReloadEnds() = runTest {
-    request("ann", MembershipRequestStatus.ACCEPTED)
-    team("bar", memberIds = listOf("ann"))
-    val slowRequests =
-        object : MembershipRequestRepository by requests {
-          override suspend fun getMembershipRequestsByEId(
-              eventId: String
-          ): List<MembershipRequest> {
-            delay(1_000)
-            return requests.getMembershipRequestsByEId(eventId)
-          }
-        }
-    val written = CompletableDeferred<Unit>()
-    val slowWrite =
-        object : TeamRepository by teams {
-          override suspend fun setManager(eventId: String, teamId: String, managerId: String?) {
-            written.await()
-            teams.setManager(eventId, teamId, managerId)
-          }
-        }
-    val viewModel = ParticipantsViewModel(EVENT_ID, slowRequests, slowWrite, users)
-    advanceUntilIdle()
-    viewModel.appointManager("bar", "ann")
-    runCurrent()
-    val loading = mutableListOf<Boolean>()
-    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-      viewModel.uiState.collect { loading += it.isLoading }
-    }
-
-    // A pull during the change starts a load, which the change replaces once written.
-    viewModel.load()
-    written.complete(Unit)
-    advanceUntilIdle()
-
-    assertEquals(listOf(false, true, false), loading.distinctUntilChanged())
-    assertTrue(viewModel.uiState.value.groups.single().participants.single().isManager)
-  }
-
-  /** The values in order, without the repeats in a row. */
-  private fun <T> List<T>.distinctUntilChanged() = filterIndexed { i, v ->
-    i == 0 || v != this[i - 1]
-  }
-
-  @Test
   fun load_afterAFailedChange_doesNotHideTheFailure() = runTest {
     request("ann", MembershipRequestStatus.ACCEPTED)
     team("bar", memberIds = listOf("ann"))
@@ -582,37 +571,6 @@ class ParticipantsViewModelTest {
     viewModel.onManagerChangeFailureShown()
 
     assertNull(viewModel.uiState.value.managerChangeFailure)
-  }
-
-  @Test
-  fun appointManager_whileALoadIsRunning_isAppliedAndShown() = runTest {
-    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
-    team("bar", managerId = "ann", memberIds = listOf("bob"))
-    // Reads the teams at once but answers a second later, so the load straddles the write.
-    val slowTeams =
-        object : TeamRepository by teams {
-          override suspend fun getTeamsByEvent(eventId: String): List<Team> {
-            val read = teams.getTeamsByEvent(eventId)
-            delay(1_000)
-            return read
-          }
-        }
-    val viewModel = ParticipantsViewModel(EVENT_ID, requests, slowTeams, users)
-    runCurrent()
-    assertTrue(viewModel.uiState.value.isLoading)
-
-    viewModel.appointManager("bar", "bob")
-    advanceUntilIdle()
-
-    assertEquals("bob", teamOf("bar").managerId)
-    assertEquals(
-        listOf(
-            ParticipantItem("bob", "bob Smith", true),
-            ParticipantItem("ann", "ann Smith", false),
-        ),
-        viewModel.uiState.value.groups.single().participants,
-    )
-    assertFalse(viewModel.uiState.value.isLoading)
   }
 
   @Test

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -17,12 +18,13 @@ import com.swent.shifter.model.user.displayNames
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -68,13 +70,13 @@ data class ParticipantGroup(val team: Team?, val participants: List<ParticipantI
  *
  * @property groups one group per team of the event, in the order the repository returns them and
  *   including the teams nobody has joined yet, then the participants of no team when there are any.
- * @property isLoading whether the list is being read. A list already loaded stays on screen until
- *   the answer replaces it.
+ * @property isLoading whether the list is being read, until its first answer. A list already loaded
+ *   stays on screen until the answer replaces it.
  * @property hasLoaded whether a load has succeeded: until then, a load shows the spinner instead of
  *   the list, or of the message that there is nobody.
  * @property isUpdating whether a team's manager is being changed, or a volunteer moved.
  * @property managerChangeFailure the last change of manager that failed, until it has been shown.
- *   Loading the list does not clear it, so the reload that follows the failure cannot hide it.
+ *   Loading the list does not clear it, so a new list cannot hide it.
  */
 data class ParticipantsUiState(
     val groups: List<ParticipantGroup> = emptyList(),
@@ -86,7 +88,7 @@ data class ParticipantsUiState(
 )
 
 /**
- * Loads the participants of the event [eventId], grouped by the team they belong to.
+ * Follows the participants of the event [eventId], grouped by the team they belong to.
  *
  * The participants are the volunteers whose request was accepted. A volunteer belongs to at most
  * one team per event: either among its [Team.memberIds], or as its [Team.managerId], since a
@@ -105,40 +107,86 @@ class ParticipantsViewModel(
   private val _uiState = MutableStateFlow(ParticipantsUiState())
   val uiState: StateFlow<ParticipantsUiState> = _uiState.asStateFlow()
 
-  /** The load running, if any: a change of manager replaces it, as it may predate the write. */
-  private var loadJob: Job? = null
+  /** The following of the participants, if any: [load] replaces it. */
+  private var followJob: Job? = null
+
+  /**
+   * The names read so far, by user id, null for a user without a public name. A profile that could
+   * not be read is left out, so it is read again with the next list. [load] clears them, so Retry
+   * or coming back to the tab shows a name changed since.
+   */
+  private val names = mutableMapOf<String, String?>()
 
   init {
     load()
   }
 
-  /** Loads the participants again, e.g. to retry after an error. Ignored while loading. */
+  /**
+   * Follows the participants and the teams of the event until the ViewModel is cleared (#928): a
+   * volunteer accepted, moved or made manager elsewhere shows without reloading. Called again, e.g.
+   * by Retry, it follows them from a new read, keeping the list shown until it answers.
+   *
+   * A failure before the list is shown shows its error. Once it is shown, it stays: a lost
+   * connection says so and follows them again after [RETRY_DELAY_MILLIS], as the Overviews do
+   * (#809), while any other failure shows its error and stops, as following again would fail the
+   * same way.
+   */
   fun load() {
-    if (loadJob?.isActive == true) return
+    followJob?.cancel()
+    names.clear()
     _uiState.update { it.copy(isLoading = true, error = null) }
-    loadJob = viewModelScope.launch {
+    followJob = viewModelScope.launch {
       try {
-        val participantIds =
-            membershipRequestRepository
-                .getMembershipRequestsByEId(eventId)
-                .filter { it.status == MembershipRequestStatus.ACCEPTED }
-                .map { it.userId }
-        val teams = teamRepository.getTeamsByEvent(eventId)
-        val names = userRepository.displayNames(participantIds)
-        _uiState.update { it.copy(groups = group(participantIds, teams, names), hasLoaded = true) }
+        combine(
+                membershipRequestRepository.observeMembershipRequestsByEId(eventId),
+                teamRepository.observeTeamsByEvent(eventId),
+                ::Pair,
+            )
+            .retryWhen { cause, _ ->
+              val retry = _uiState.value.hasLoaded && cause.isLostConnection()
+              if (retry) {
+                // Ends the loading, as showError() does, but a move failure stays shown, as show()
+                // keeps it.
+                _uiState.update {
+                  it.copy(
+                      error =
+                          it.error.takeIf { error -> error == ParticipantsError.MOVE_FAILED }
+                              ?: ParticipantsError.OFFLINE,
+                      isLoading = false,
+                  )
+                }
+                delay(RETRY_DELAY_MILLIS)
+              }
+              retry
+            }
+            .collect { (requests, teams) -> show(requests, teams.value) }
       } catch (e: CancellationException) {
         throw e
-      } catch (e: MembershipRequestRepositoryException.Unavailable) {
-        showError(ParticipantsError.OFFLINE)
-      } catch (e: MembershipRequestRepositoryException.PermissionDenied) {
-        showError(ParticipantsError.PERMISSION_DENIED)
       } catch (e: Exception) {
-        showError(ParticipantsError.UNEXPECTED)
-      } finally {
-        // A load cancelled by a change runs again once it is written: it is still loading.
-        if (isActive) _uiState.update { it.copy(isLoading = false) }
+        showError(errorOf(e))
       }
     }
+  }
+
+  /** Shows the accepted [requests] grouped by [teams], with the names of their volunteers. */
+  private suspend fun show(requests: List<MembershipRequest>, teams: List<Team>) {
+    val participantIds =
+        requests.filter { it.status == MembershipRequestStatus.ACCEPTED }.map { it.userId }
+    names += userRepository.displayNames(participantIds.filter { it !in names })
+    _uiState.update {
+      it.copy(
+          groups = group(participantIds, teams, names),
+          isLoading = false,
+          hasLoaded = true,
+          // Keeps the failure of a move, which a new list does not answer.
+          error = it.error.takeIf { error -> error == ParticipantsError.MOVE_FAILED },
+      )
+    }
+  }
+
+  /** Shows [error], ending the loading: a list already shown stays below it. */
+  private fun showError(error: ParticipantsError) = _uiState.update {
+    it.copy(error = error, isLoading = false)
   }
 
   /**
@@ -166,8 +214,8 @@ class ParticipantsViewModel(
   /**
    * Writes [managerId] as the manager of the team [teamId], waiting at most
    * [MANAGER_CHANGE_TIMEOUT_MILLIS] for the backend. A failure is reported through
-   * [ParticipantsUiState.managerChangeFailure], and the list is loaded again too, so a volunteer
-   * who left or a deleted team disappears from it.
+   * [ParticipantsUiState.managerChangeFailure]. The list followed shows the change, as it shows a
+   * volunteer who left or a deleted team.
    */
   private fun changeManager(teamId: String, managerId: String?) {
     if (_uiState.value.isUpdating) return
@@ -183,7 +231,6 @@ class ParticipantsViewModel(
           val failure = ManagerChangeFailure(teamId, managerId, canRetry = canRetryAfter(e))
           _uiState.update { it.copy(managerChangeFailure = failure) }
         },
-        reloadOnFailure = true,
     )
   }
 
@@ -193,17 +240,18 @@ class ParticipantsViewModel(
   }
 
   /**
-   * Runs [write], then loads the list again to show it, or reports the failure with [onFailure],
-   * loading the list again too when [reloadOnFailure]. A load still running may have read the teams
-   * before the write, so it is cancelled first rather than left to show them.
+   * Runs [write], or reports its failure with [onFailure]. The list followed shows what was
+   * written, as well as a volunteer who left or a team deleted meanwhile; when its following has
+   * stopped after a failure, it is followed again, so the change still shows.
    */
-  private fun change(
-      write: suspend () -> Unit,
-      onFailure: (Exception) -> Unit,
-      reloadOnFailure: Boolean = false,
-  ) {
+  private fun change(write: suspend () -> Unit, onFailure: (Exception) -> Unit) {
     if (_uiState.value.isUpdating) return
-    _uiState.update { it.copy(isUpdating = true, error = null) }
+    _uiState.update {
+      it.copy(
+          isUpdating = true,
+          error = it.error.takeUnless { error -> error == ParticipantsError.MOVE_FAILED },
+      )
+    }
     viewModelScope.launch {
       val failure =
           try {
@@ -217,19 +265,11 @@ class ParticipantsViewModel(
           } catch (e: Exception) {
             e
           }
-      if (failure != null && !reloadOnFailure) {
-        _uiState.update { it.copy(isUpdating = false) }
-        onFailure(failure)
-        return@launch
-      }
-      loadJob?.cancelAndJoin()
       _uiState.update { it.copy(isUpdating = false) }
+      if (followJob?.isActive != true) load()
       failure?.let(onFailure)
-      load()
     }
   }
-
-  private fun showError(error: ParticipantsError) = _uiState.update { it.copy(error = error) }
 
   companion object {
     /**
@@ -237,6 +277,23 @@ class ParticipantsViewModel(
      * for a plain write, since a transaction retries by itself before giving up.
      */
     const val MANAGER_CHANGE_TIMEOUT_MILLIS = 15_000L
+
+    /** How long a list shown waits before being followed again after a lost connection. */
+    const val RETRY_DELAY_MILLIS = 10_000L
+
+    /** Whether this failure of the following only says the connection was lost. */
+    private fun Throwable.isLostConnection() =
+        this is MembershipRequestRepositoryException.Unavailable ||
+            this is TeamRepositoryException.Unavailable
+
+    /** The error the screen shows for a failure of the following. */
+    private fun errorOf(e: Exception): ParticipantsError =
+        when {
+          e.isLostConnection() -> ParticipantsError.OFFLINE
+          e is MembershipRequestRepositoryException.PermissionDenied ||
+              e is TeamRepositoryException.PermissionDenied -> ParticipantsError.PERMISSION_DENIED
+          else -> ParticipantsError.UNEXPECTED
+        }
 
     /** Whether trying the change again can help after [e], per [TeamRepository.setManager]. */
     private fun canRetryAfter(e: Exception): Boolean =
