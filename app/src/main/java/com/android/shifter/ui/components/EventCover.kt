@@ -64,8 +64,9 @@ private val iconCenterFromTop = 40.dp
  * @param photo the event's cover photo, cropped to fill the cover, or null for the default cover.
  *   It is decorative: the card or the screen it is on names the event.
  * @param title the event's title under the pill, or null to leave it out, as on a card that shows
- *   it below the cover. It takes the theme's text colour, which reads on every cover: they are
- *   light in the light theme and dark in the dark one.
+ *   it below the cover. It takes the theme's text colour, which reads on every default cover: they
+ *   are light in the light theme and dark in the dark one. Its contrast is not guaranteed on a
+ *   [photo]; no screen shows a title on one.
  * @param pillModifier for the pill, such as its test tag.
  * @param titleModifier for the title, such as its test tag.
  * @param dimmed fades the colour, the rings and the icon, or the photo, as for an event that no

@@ -43,8 +43,10 @@ fun interface EventWithdrawer {
  *
  * The cover photo of each card that [EventCardUi.hasCover] is read once through [covers] and kept
  * in [MyEventsUiState.covers]: each read downloads the whole JPEG, and the cards come again at
- * every change. A cover that could not be read is read again at the next [refresh]. The cover of a
- * card that is gone is dropped, to free its photo.
+ * every change. Only a read that threw, as when the backend fails, is tried again at the next
+ * [refresh]; a read that gave no photo, as when the cover was removed or does not decode, is not
+ * tried again until its card leaves the list or the ViewModel is made again. The cover of a card
+ * that is gone is dropped, to free its photo.
  */
 open class MyEventsViewModel(
     private val loader: MyEventsLoader,
