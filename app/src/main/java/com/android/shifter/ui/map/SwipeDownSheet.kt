@@ -54,7 +54,7 @@ private const val MAX_FADE = 0.6f
  * A card rising over the map, under a handle: pulled down past [DISMISS_DISTANCE], or flung down,
  * it closes ([onDismiss]); let go before, it springs back. It fades a little as it is pulled. A
  * screen reader closes it from the handle, which carries the dismiss action, as Material's bottom
- * sheets do. Shared by the cards of the map, the mission's and the person's (#886).
+ * sheets do. Shared by the cards of the map.
  *
  * @param handleTag the test tag of the handle, the card's own.
  */
