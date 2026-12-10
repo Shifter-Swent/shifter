@@ -214,7 +214,11 @@ private fun ConfirmationText(deleting: Boolean) {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-        Text(stringResource(R.string.event_deletion_deleting))
+        // Said by screen readers as it appears, as the focus stays on the disabled button.
+        Text(
+            stringResource(R.string.event_deletion_deleting),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
       }
     }
   }

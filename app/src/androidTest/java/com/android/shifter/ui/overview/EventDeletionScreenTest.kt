@@ -5,6 +5,10 @@ package com.swent.shifter.ui.overview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -129,7 +133,10 @@ class EventDeletionScreenTest {
     var kept = 0
     show(EventDeletion.DELETING, OrganizerOverviewActions(onKeepEvent = { kept++ }))
 
-    compose.onNodeWithText("Deleting…").assertIsDisplayed()
+    compose
+        .onNodeWithText("Deleting…")
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     compose.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).assertIsNotEnabled()
     compose.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).assertIsNotEnabled()
     pressBack()
