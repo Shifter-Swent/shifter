@@ -7,7 +7,7 @@ Writing them down also helps the human team agree on how we build.
 
 **Shifter** is Kotlin/Android application for volunteer recruitment and workforce management, built with an **MVVM** architecture using Jetpack Compose and Firebase.
 
-- `model/` holds the data and repositories (Firebase Auth, Firestore, local cache/Room for offline mode, Location/GPS service, Camera/QR scanner, ...).
+- `model/` holds the data and repositories (Firebase Auth, Firestore with its offline cache, local stores in DataStore and SharedPreferences, Location/GPS service, Camera/QR scanner, ...). There is no Room in the project: what has to outlive the process either rides Firestore's own persisted queue and cache, or goes in DataStore (`DataStoreReadMarkerRepository`) or SharedPreferences (`TutorialProgress`, the notification stores, `AndroidAccountLocalData`).
 - `ui/` holds the screens and their **ViewModels**.
 
 ## Build and test
@@ -146,7 +146,10 @@ Agreed by the team in #334.
 - A new color is added to `ShifterColors` with a value for each theme, under the name of its variable in the Figma's "Shifter colors" collection.
 - Only what never follows the theme stays a constant: the QR code (`shifter_qrDark` / `shifter_qrLight`), what is drawn over the camera (the viewfinder, its scrim and its hint, in `ui/scan/ScanViewfinder.kt`), which keeps the dark colors, and the people's dots on the map (`ui/map/PersonDot.kt`), drawn in the dark theme's colors as in the Figma.
 
-## Packages names
+## Package names
 
-- Only add files in android.shifter, do no create a new package swent.shifter, do not modify existing files about packages names.
-- At the top of the file for the package name, use swent.shifter, not android.shifter
+The source directory and the package declaration deliberately differ. Both are already correct everywhere; keep them that way.
+
+- Files live under `app/src/main/java/com/android/shifter/…` (and the matching `test/` and `androidTest/` trees). Put a new file in that tree, never in a new source root.
+- The `package` declaration at the top of each file, and every `import`, use `com.swent.shifter.…` — the module's `namespace` and `applicationId` in `app/build.gradle.kts`. So a file in `.../com/android/shifter/ui/mission/` declares `package com.swent.shifter.ui.mission`.
+- Do not rename a package or move files between the two, and do not "fix" this mismatch: it is intentional.

@@ -188,8 +188,8 @@ short:
   `docs`, `chore`; e.g. `fix/325-app-name`), updated with
   `git rebase origin/main`, never by merging `main`.
 - **Commits**: `<type>: <Subject>` (`feat`, `fix`, `refactor`, `test`, `style`, `docs`, `chore`),
-  imperative, 50 characters at most; a body in two paragraphs, `What:` and `Why:`, when the subject
-  is not enough.
+  imperative, 50 characters at most including the type; a body in two paragraphs, `What:` and
+  `Why:`, when the subject is not enough.
 - **Pull requests**: one bounded change, titled like its main commit, filled from
   `.github/pull_request_template.md`: what it does, its design choices, what it leaves out,
   screenshots for any UI change (or a short video when it helps), the Definition of Done checked,
