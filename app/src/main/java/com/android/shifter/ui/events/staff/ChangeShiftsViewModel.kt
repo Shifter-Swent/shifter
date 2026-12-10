@@ -140,7 +140,8 @@ class ChangeShiftsViewModel(
     return ChangeShiftsUiState(
         eventId = eventId,
         event = event,
-        shiftPicking = ShiftPicking.of(shifts, now(), requestShiftIds, kept = requestShiftIds),
+        shiftPicking =
+            ShiftPicking.of(shifts, now(), picked = requestShiftIds, kept = requestShiftIds),
     )
   }
 
