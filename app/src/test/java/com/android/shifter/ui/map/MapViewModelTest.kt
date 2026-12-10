@@ -14,6 +14,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LiveLocation
 import com.swent.shifter.model.location.LiveLocationRepository
 import com.swent.shifter.model.location.LiveLocationRepositoryException
+import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.location.MeasuredPosition
@@ -455,7 +456,7 @@ class MapViewModelTest {
   private fun volunteerMap(
       repository: LiveLocationRepository = liveLocations,
       userRepository: UserRepository = users,
-      audience: MapAudienceSource = MapAudiences.staff(teams),
+      audience: MapAudienceSource = MapAudiences.staff(teams, events),
   ) =
       MapViewModel(
           EVENT.id,
@@ -996,8 +997,9 @@ class MapViewModelTest {
   }
 
   @Test
-  fun people_ofAManager_leaveOutTheOtherManagersAndTheOrganizer() = runTest {
-    // Positions the rules would not let them share there: the audience alone keeps them out.
+  fun people_ofAManager_leaveOutTheOtherManagersAndTheOrganizerOutsideTheStaffChannel() = runTest {
+    // Positions the rules would not let them share there: the audience alone keeps them out. The
+    // organizer is only read in the staff channel.
     share("someone-else", "bar", TENT.position)
     share(EVENT.organizerId, "stage", STAND.position)
     share("alice", "bar", TENT.position)
@@ -1021,12 +1023,15 @@ class MapViewModelTest {
   }
 
   @Test
-  fun people_ofAManager_areReadInTheChannelsOfTheirTeamsOnly() = runTest {
+  fun people_ofAManager_areReadInTheirTeamsAndTheStaffChannelOnly() = runTest {
     val counting = CountsObservations(liveLocations)
 
     open(volunteerMap(counting))
 
-    assertEquals(listOf("bar", "stage"), counting.teamIds.sorted())
+    assertEquals(
+        listOf("bar", LiveLocationTarget.STAFF_CHANNEL, "stage"),
+        counting.teamIds.sorted(),
+    )
   }
 
   @Test
@@ -1211,7 +1216,8 @@ class MapViewModelTest {
           viewModel.people.collect {}
         }
     runCurrent()
-    assertEquals(2, counting.active)
+    // The bar, the stage and the staff channel, where the organizer shares.
+    assertEquals(3, counting.active)
     assertTrue(clock.subscriptionCount.value > 0)
 
     screen.cancel()
@@ -1243,13 +1249,14 @@ class MapViewModelTest {
     liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
-    assertEquals(2, counting.observations)
+    assertEquals(3, counting.observations)
 
     advanceTimeBy(3 * MapViewModel.REFUSED_TEAM_RETRY_MILLIS)
     runCurrent()
 
-    // The bar and the stage, tried at once and then after each of the three minutes: no fast loop.
-    assertEquals(8, counting.observations)
+    // The bar, the stage and the staff channel, tried at once and then after each of the three
+    // minutes: no fast loop.
+    assertEquals(12, counting.observations)
   }
 
   @Test
@@ -1330,14 +1337,15 @@ class MapViewModelTest {
   fun people_whenTheUserJoinsATeamTheyDoNotManage_keepTheirListeners() = runTest {
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
-    assertEquals(2, counting.observations)
+    // The bar, the stage and the staff channel, where the organizer shares.
+    assertEquals(3, counting.observations)
 
     // Only the teams whose missions are shown change: the people and channels stay the same.
     teams.addMember(EVENT.id, "parking", USER)
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
-    assertEquals(2, counting.observations)
+    assertEquals(3, counting.observations)
   }
 
   @Test
@@ -1370,14 +1378,15 @@ class MapViewModelTest {
   fun people_whenTheTeamsDoNotChange_areNotObservedAgain() = runTest {
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
-    assertEquals(2, counting.observations)
+    // The bar, the stage and the staff channel, where the organizer shares.
+    assertEquals(3, counting.observations)
 
     repeat(3) {
       clock.advance(Duration.ofMinutes(1))
       runCurrent()
     }
 
-    assertEquals(2, counting.observations)
+    assertEquals(3, counting.observations)
   }
 
   @Test
@@ -1476,7 +1485,7 @@ class MapViewModelTest {
         UTC,
         FakeLocationProvider(),
         liveLocations = repository,
-        audience = MapAudiences.volunteerApp(teamRepository),
+        audience = MapAudiences.volunteerApp(teamRepository, events),
         userRepository = users,
     )
   }
@@ -1599,7 +1608,8 @@ class MapViewModelTest {
     val shown = open(teammateMap(counting, asUser = "boss")).people.value
 
     assertEquals(listOf("alice"), shown.map { it.userId })
-    assertEquals(1, counting.teamObservations)
+    // The kitchen and the staff channel, where the organizer shares.
+    assertEquals(2, counting.teamObservations)
     assertTrue(counting.asked.isEmpty())
   }
 
@@ -1628,8 +1638,9 @@ class MapViewModelTest {
         ),
         shown.map { it.userId to it.role },
     )
-    // The kitchen is read whole, as its manager may, and the gate one person at a time.
-    assertEquals(1, counting.teamObservations)
+    // The kitchen and the staff channel are read whole, as their manager may, and the gate one
+    // person at a time.
+    assertEquals(2, counting.teamObservations)
     assertEquals(setOf("chief", "dave"), counting.asked.toSet())
   }
 
@@ -1677,6 +1688,63 @@ class MapViewModelTest {
     assertEquals(PersonRole.MANAGER, audience.people["carol"])
     assertEquals(PersonRole.VOLUNTEER, audience.people["alice"])
     assertEquals(setOf("a", "b"), audience.readOneByOne)
+  }
+
+  @Test
+  fun people_ofAManager_showTheOrganizerReadInTheStaffChannel() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+
+    val people = open(teammateMap(asUser = "boss")).people.value
+
+    assertEquals(
+        listOf("alice" to PersonRole.VOLUNTEER, EVENT.organizerId to PersonRole.ORGANIZER),
+        people.map { it.userId to it.role },
+    )
+    assertEquals(STAND.position, people.last().position)
+  }
+
+  @Test
+  fun people_ofAVolunteer_neverReadTheStaffChannel() = runTest {
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+    val counting = CountsReads(liveLocations)
+
+    assertTrue(open(teammateMap(counting)).people.value.isEmpty())
+    assertEquals(0, counting.teamObservations)
+    assertFalse(EVENT.organizerId in counting.asked)
+  }
+
+  @Test
+  fun people_ofAManagerWhoIsTheOrganizer_doNotReadTheStaffChannel() = runTest {
+    val organizing =
+        FakeTeamRepository(listOf(team("kitchen", manager = EVENT.organizerId, "alice")))
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+    val counting = CountsObservations(liveLocations)
+
+    val viewModel =
+        open(teammateMap(counting, asUser = EVENT.organizerId, teamRepository = organizing))
+
+    assertTrue(viewModel.people.value.isEmpty())
+    assertEquals(listOf("kitchen"), counting.teamIds)
+  }
+
+  @Test
+  fun people_ofAManager_whenTheStaffChannelIsRefused_keepTheirVolunteers() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+    val refusing =
+        FailsTeam(
+            liveLocations,
+            LiveLocationTarget.STAFF_CHANNEL,
+            LiveLocationRepositoryException.PermissionDenied(),
+        )
+    val viewModel = open(teammateMap(refusing, asUser = "boss"))
+    assertEquals(listOf("alice", EVENT.organizerId), viewModel.people.value.map { it.userId })
+
+    refusing.fail()
+    runCurrent()
+
+    assertEquals(listOf("alice"), viewModel.people.value.map { it.userId })
   }
 
   /**

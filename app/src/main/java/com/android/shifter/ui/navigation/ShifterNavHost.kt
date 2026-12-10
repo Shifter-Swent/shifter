@@ -619,8 +619,13 @@ private fun ShifterNavGraph(
             currentUserId,
             locationProvider,
             // Each user sees the missions of their teams; a manager also follows the volunteers
-            // of the teams they manage, and a volunteer their teammates and manager.
-            audience = MapAudiences.volunteerApp(repositories.teamRepository),
+            // of the teams they manage and the event's organizer, and a volunteer their
+            // teammates and manager.
+            audience =
+                MapAudiences.volunteerApp(
+                    repositories.teamRepository,
+                    repositories.eventRepository,
+                ),
         )
         chatTab<
             VolunteerTabs.Chat,
