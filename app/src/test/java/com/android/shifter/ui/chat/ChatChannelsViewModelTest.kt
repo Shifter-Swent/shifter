@@ -415,6 +415,41 @@ class ChatChannelsViewModelTest {
   }
 
   @Test
+  fun activity_readsOnlyTheNameOfTheSenderShown() = runTest {
+    val asked = mutableListOf<String>()
+    val countingUsers =
+        object : UserRepository by users {
+          override suspend fun getPublicProfile(uid: String): PublicProfile? {
+            asked += uid
+            return users.getPublicProfile(uid)
+          }
+        }
+    blocks.add(ME, BlockedUser(TROLL, Instant.EPOCH))
+    say(GENERAL, "Hello", from = ME, at = 1)
+    say(GENERAL, "Welcome", at = 2)
+    say(GENERAL, "Spam", from = TROLL, at = 3)
+
+    val viewModel =
+        ChatChannelsViewModel(EVENT, false, teams, chat, countingUsers, readMarkers, blocks) { ME }
+
+    assertEquals("Sam", viewModel.uiState.value.general.lastSender)
+    assertEquals(listOf(OTHER), asked)
+  }
+
+  @Test
+  fun activity_whenTheSenderNameFailed_readsItAgainWithTheNextMessage() = runTest {
+    users.failure = UserRepositoryException.Unavailable()
+    say(GENERAL, "Welcome", at = 1)
+    val viewModel = viewModel()
+    assertNull(viewModel.uiState.value.general.lastSender)
+
+    users.failure = null
+    say(GENERAL, "Doors open", at = 2)
+
+    assertEquals("Sam", viewModel.uiState.value.general.lastSender)
+  }
+
+  @Test
   fun activity_whileTheSenderNameIsRead_showsTheMessageThenTheName() = runTest {
     val profileRead = CompletableDeferred<Unit>()
     val slowUsers =

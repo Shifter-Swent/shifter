@@ -9,7 +9,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
-import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.chat.countUnread
@@ -135,7 +134,10 @@ class ChatChannelsViewModel(
    */
   private val names = MutableStateFlow<Map<String, String?>>(emptyMap())
 
-  /** The senders whose name was asked for, read or not: each is read once per [load]. */
+  /**
+   * The senders whose name is read or being read. One that failed is left out, so the next change
+   * of its channel tries again.
+   */
   private val requested = mutableSetOf<String>()
 
   /** The ids of the people the user blocked, as last read. */
@@ -148,8 +150,6 @@ class ChatChannelsViewModel(
   /** Lists the channels, and again after an error. */
   fun load() {
     loading?.cancel()
-    // A name that failed to be read is tried again.
-    requested.retainAll(names.value.keys)
     _uiState.value = ChatChannelsUiState(asOrganizer)
     loading = viewModelScope.launch {
       try {
@@ -234,7 +234,7 @@ class ChatChannelsViewModel(
    */
   private fun activity(userId: String, channel: ChatChannelId): Flow<ChannelActivity> =
       combine(
-              chatRepository.messages(channel).onEach(::loadNames),
+              chatRepository.messages(channel),
               readMarkerRepository.lastRead(userId, channel),
               blockedIds(userId),
               names,
@@ -242,6 +242,7 @@ class ChatChannelsViewModel(
             val latest =
                 messages.lastOrNull { it.senderId !in blockedIds }
                     ?: return@combine ChannelActivity()
+            loadName(latest.senderId)
             ChannelActivity(
                 lastMessage = latest.text,
                 lastSender = names[latest.senderId],
@@ -268,16 +269,15 @@ class ChatChannelsViewModel(
           .catch { emit(blocked) }
 
   /**
-   * Reads, apart from the messages, the names of their senders not asked for yet: [names] then
-   * shows them, so a slow profile read does not hold the preview and the count back.
+   * Reads apart, unless it is read or being read, the name of [senderId], the sender a row shows:
+   * [names] then shows it, so a slow profile read does not hold the preview and the count back. A
+   * name that cannot be read is tried again with the next change of a channel it shows in.
    */
-  private fun loadNames(messages: List<ChatMessage>) {
-    val unknown = messages.map { it.senderId }.distinct().filter { it !in requested }
-    if (unknown.isEmpty()) return
-    requested += unknown
+  private fun loadName(senderId: String) {
+    if (!requested.add(senderId)) return
     viewModelScope.launch {
-      val read = userRepository.displayNames(unknown)
-      names.update { it + read }
+      val read = userRepository.displayNames(listOf(senderId))
+      if (senderId in read) names.update { it + read } else requested -= senderId
     }
   }
 
