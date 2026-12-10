@@ -50,6 +50,7 @@ import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.navigation.ShifterNavHost
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.schedule.AutoScheduleTestTags
+import com.swent.shifter.ui.settings.DeleteAccountDialogTestTags
 import com.swent.shifter.ui.settings.SettingsScreenTestTags
 import com.swent.shifter.ui.shifts.ShiftsScreenTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
@@ -199,6 +200,24 @@ class EndToEndDriver(
       createdPaths += "publicProfiles/$uid"
     }
     return uid
+  }
+
+  /**
+   * Deletes the signed-in account from Settings, confirming with [account] at the picker, and waits
+   * for the sign-in screen the deletion ends on. The account is new again afterwards, so signing in
+   * with it asks for the terms and the mode once more.
+   */
+  fun deleteAccount(account: GoogleAccount) {
+    pickedAccount = account
+    click(MyEventsTestTags.AVATAR)
+    waitForNode(SettingsScreenTestTags.DELETE_ACCOUNT)
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.DELETE_ACCOUNT)
+        .performScrollTo()
+        .performClick()
+    click(DeleteAccountDialogTestTags.CONFIRM)
+    waitForNode(SignInScreenTestTags.LOGIN_BUTTON)
+    knownAccounts.remove(account)
   }
 
   /** Signs out from Settings, opened from the avatar of the events list on screen. */

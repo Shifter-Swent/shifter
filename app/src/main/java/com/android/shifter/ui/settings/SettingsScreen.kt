@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,18 +24,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +81,7 @@ object SettingsScreenTestTags {
   const val PRIVACY_POLICY = "SettingsPrivacyPolicy"
   const val TERMS_OF_USE = "SettingsTermsOfUse"
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
+  const val DELETE_ACCOUNT = "SettingsDeleteAccount"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -89,10 +101,20 @@ fun SettingsRoute(
     onModeChanged: (UserMode) -> Unit,
     onOpenBlockedPeople: () -> Unit,
     viewModel: SettingsViewModel,
+    deletion: AccountDeletionViewModel,
+    onDeletionStarted: () -> Unit,
     credentialManager: CredentialManager = CredentialManager.create(LocalContext.current),
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsState()
+  val deletionState by deletion.state.collectAsState()
+  var asking by rememberSaveable { mutableStateOf(false) }
+  val snackbarHostState = remember { SnackbarHostState() }
+  val deletionFailed = stringResource(R.string.delete_account_failed)
+  // Whether a deletion has run since the dialog opened, so that a return to Idle is read as
+  // a picker closed by hand and not as a failure just answered.
+  var wasRunning by remember { mutableStateOf(false) }
+  val retry = stringResource(R.string.delete_account_retry)
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
@@ -115,6 +137,43 @@ fun SettingsRoute(
     }
   }
 
+  // The ViewModel Settings opens starts Idle, so every state below belongs to a deletion of its
+  // own: nothing of this screen has to outlive a recreation to know that.
+  LaunchedEffect(deletionState) {
+    when (val current = deletionState) {
+      // The account is gone and the session with it, so sign-in is all that is left.
+      is AccountDeletionState.Finished -> onSignedOut()
+      // The picker was closed by hand: nothing was asked of the server, and nothing is said.
+      is AccountDeletionState.Idle -> if (wasRunning) asking = false
+      is AccountDeletionState.Running -> wasRunning = true
+      // An attempt that destroyed nothing, which the user is told of and may make again.
+      is AccountDeletionState.Failed -> {
+        asking = false
+        // Said once and then forgotten, whether or not Retry asks again, so neither a
+        // return to Settings nor a recreation reports an attempt already answered.
+        val retried =
+            snackbarHostState.showSnackbar(deletionFailed, retry) == SnackbarResult.ActionPerformed
+        wasRunning = false
+        deletion.failureShown()
+        asking = retried
+      }
+      // Started, or impossible to prove it did not: the app is closed to the account from here on.
+      is AccountDeletionState.MustFinish,
+      is AccountDeletionState.Unreachable -> onDeletionStarted()
+      // The events go first either way; a deletion already started is finished from its own screen.
+      is AccountDeletionState.OwnsEvents -> if (current.mustFinish) onDeletionStarted()
+      else -> Unit
+    }
+  }
+
+  if (asking) {
+    DeleteAccountDialog(
+        state = deletionState,
+        onConfirm = { deletion.start(context, credentialManager) },
+        onDismiss = { asking = false },
+    )
+  }
+
   SettingsScreen(
       state = uiState,
       onBack = onBack,
@@ -123,6 +182,9 @@ fun SettingsRoute(
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onOpenBlockedPeople = onOpenBlockedPeople,
+      onDeleteAccount = { asking = true },
+      deleting = deletionState is AccountDeletionState.Running,
+      snackbarHostState = snackbarHostState,
   )
 }
 
@@ -144,10 +206,15 @@ fun SettingsScreen(
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
     onOpenBlockedPeople: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
+    /** True while a deletion runs: every action that would leave or change the account waits. */
+    deleting: Boolean = false,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   Scaffold(
       modifier = modifier.fillMaxSize().testTag(SettingsScreenTestTags.SCREEN),
       containerColor = MaterialTheme.colorScheme.background,
+      snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = { ShifterTopBar(title = stringResource(R.string.settings_title), onBack = onBack) },
   ) { padding ->
     Column(
@@ -159,11 +226,16 @@ fun SettingsScreen(
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
       AboutSection()
-      ChangeModeButton(mode = state.mode, enabled = !state.changingMode, onClick = onChangeMode)
+      ChangeModeButton(
+          mode = state.mode,
+          enabled = !state.changingMode && !deleting,
+          onClick = onChangeMode,
+      )
       // Signing out while a change of location sharing is saved would make its remaining reads
       // fail before anything is written, with the error shown on a screen already left. Waiting is
       // bounded: once written, the change is either confirmed or queued by Firestore.
-      SignOutButton(enabled = !state.savingLocationSharing, onClick = onSignOut)
+      SignOutButton(enabled = !state.savingLocationSharing && !deleting, onClick = onSignOut)
+      DeleteAccountButton(enabled = !deleting, onClick = onDeleteAccount)
     }
   }
 }
@@ -544,6 +616,33 @@ private fun SignOutButton(enabled: Boolean, onClick: () -> Unit) {
         text = stringResource(R.string.settings_sign_out),
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
+    )
+  }
+}
+
+/** Figma "Settings · Delete my account": the row that opens the confirmation, and what it does. */
+@Composable
+private fun DeleteAccountButton(enabled: Boolean, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.testTag(SettingsScreenTestTags.DELETE_ACCOUNT),
+        colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+    ) {
+      Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(8.dp))
+      Text(
+          text = stringResource(R.string.settings_delete_account),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+    }
+    Text(
+        text = stringResource(R.string.settings_delete_account_explanation),
+        color = colors.onSurfaceVariant,
+        fontSize = 11.sp,
     )
   }
 }

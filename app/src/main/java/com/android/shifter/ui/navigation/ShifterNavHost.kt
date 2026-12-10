@@ -111,6 +111,7 @@ import com.swent.shifter.ui.scan.ScanScreen
 import com.swent.shifter.ui.scan.toScanResult
 import com.swent.shifter.ui.schedule.AutoScheduleScreen
 import com.swent.shifter.ui.schedule.AutoScheduleViewModel
+import com.swent.shifter.ui.settings.AccountDeletionState
 import com.swent.shifter.ui.settings.AccountDeletionViewModel
 import com.swent.shifter.ui.settings.BlockedPeopleRoute
 import com.swent.shifter.ui.settings.BlockedPeopleViewModel
@@ -407,6 +408,12 @@ private fun ShifterNavGraph(
             onOpenBlockedPeople = { nav.navigateTo(Volunteer.BlockedPeople) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
+            deletion =
+                viewModel(
+                    factory =
+                        AccountDeletionViewModel.factory(repositories, AccountDeletionState.Idle)
+                ),
+            onDeletionStarted = { nav.enterApp(FinishingDeletion) },
             credentialManager = credentialManager,
         )
       }
@@ -642,6 +649,12 @@ private fun ShifterNavGraph(
             onOpenBlockedPeople = { nav.navigateTo(Organizer.BlockedPeople) },
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.ORGANIZER)),
+            deletion =
+                viewModel(
+                    factory =
+                        AccountDeletionViewModel.factory(repositories, AccountDeletionState.Idle)
+                ),
+            onDeletionStarted = { nav.enterApp(FinishingDeletion) },
             credentialManager = credentialManager,
         )
       }

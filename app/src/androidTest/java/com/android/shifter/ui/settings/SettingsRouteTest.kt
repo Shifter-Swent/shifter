@@ -85,6 +85,8 @@ class SettingsRouteTest {
             onOpenBlockedPeople = {},
             viewModel =
                 viewModel(factory = SettingsViewModel.factory(repositories, UserMode.VOLUNTEER)),
+            deletion = viewModel(factory = AccountDeletionViewModel.factory(repositories)),
+            onDeletionStarted = {},
             credentialManager = credentialManager,
         )
       }
@@ -149,6 +151,8 @@ class SettingsRouteTest {
             onModeChanged = onModeChanged,
             onOpenBlockedPeople = {},
             viewModel = viewModel,
+            deletion = viewModel(factory = AccountDeletionViewModel.factory(repositories)),
+            onDeletionStarted = {},
             credentialManager = credentialManager,
         )
       }
