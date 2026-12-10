@@ -30,9 +30,11 @@ enum class PersonRole {
  * @property readOneByOne the ids of the channels where each person is read on their own, as the
  *   rules give a team's members, instead of the whole channel at once, which only a team's manager
  *   may read.
- * @property teamNames the name of each team read for this audience, by id, which the expanded card
- *   of a mission names its team with (#880). A team the user is not part of is not read, so the
- *   cards of its missions leave the team out.
+ * @property teamNames the name of each team read for this audience, by id, so it costs no read of
+ *   its own: the expanded card of a mission names its team with it (#880), and a person's card the
+ *   teams their position is read in (#886). A team the user is not part of is not read, so the
+ *   cards of its missions leave the team out. The [LiveLocationTarget.STAFF_CHANNEL] is no team, so
+ *   it has no name and the organizer's card has no team.
  */
 data class MapAudience(
     val people: Map<String, PersonRole> = emptyMap(),
@@ -145,17 +147,16 @@ object MapAudiences {
   ): MapAudience {
     if (managed.isEmpty()) return MapAudience()
     val managedIds = managed.map { it.id }.toSet()
-    val channels =
-        getTeamsByEvent(eventId)
-            .filter { it.id !in managedIds }
-            // The other teams are managed by someone else, or by nobody yet.
-            .mapNotNull { team -> team.managerId?.let { team.id to setOf(it) } }
-            .toMap()
+    // The other teams managed by someone else, not those managed by nobody yet.
+    val others = getTeamsByEvent(eventId).filter { it.id !in managedIds && it.managerId != null }
+    val channels = others.associate { team -> team.id to setOfNotNull(team.managerId) }
     return MapAudience(
         people = channels.values.flatten().associateWith { PersonRole.MANAGER },
         channels = channels,
         missionTeamIds = emptySet(),
         readOneByOne = channels.keys,
+        // Already read, so the card of each of these managers names their team.
+        teamNames = others.namesById(),
     )
   }
 
