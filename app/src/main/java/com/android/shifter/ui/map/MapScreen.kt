@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -139,6 +141,7 @@ fun MapScreen(
   val roleFilters by viewModel.roleFilters.collectAsStateWithLifecycle()
   val peopleUnreadable by viewModel.peopleUnreadable.collectAsStateWithLifecycle()
   val locationStatus by viewModel.locationStatus.collectAsStateWithLifecycle()
+  val snackbarHostState = remember { SnackbarHostState() }
   MapContent(
       uiState = uiState,
       onMarkerClick = viewModel::selectMarker,
@@ -155,6 +158,8 @@ fun MapScreen(
       locationStatus = locationStatus,
       onRefreshLocation = viewModel::refreshLocation,
       contentPadding = contentPadding,
+      onDirections = rememberDirections(snackbarHostState),
+      snackbarHostState = snackbarHostState,
   )
 }
 
@@ -188,6 +193,10 @@ fun MapScreen(
  * @param contentPadding the space taken by the bars around the screen. The map runs behind the top
  *   and the bottom ones, while its controls, its cards, the notices and chips over its top and its
  *   logo stay clear of them.
+ * @param onDirections asks for the walking route to a mission, from the Directions button of its
+ *   card (#879).
+ * @param snackbarHostState where the screen's messages show, above the card, such as a route no app
+ *   can show.
  *
  * The card of [MapUiState.selectedMission] rises from the bottom, and the camera follows it. Pulled
  * down, or with a tap on the map away from the markers, it closes through [onCloseCard].
@@ -212,6 +221,8 @@ fun MapContent(
       position = CameraPosition.fromLatLngZoom(DEFAULT_CENTER, DEFAULT_ZOOM)
     },
     contentPadding: PaddingValues = PaddingValues(),
+    onDirections: (MissionPin) -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   val topPadding = contentPadding.calculateTopPadding()
   val bottomPadding = contentPadding.calculateBottomPadding()
@@ -432,7 +443,12 @@ fun MapContent(
               Text(stringResource(R.string.map_no_missions))
             }
       }
-      SelectedMissionSheet(uiState, onCloseCard, onMarkerClick)
+      // Only while a message shows: an empty host, 0 dp high, would still take a gap of the
+      // column, raising the buttons above the card.
+      if (snackbarHostState.currentSnackbarData != null) {
+        SnackbarHost(snackbarHostState, modifier = Modifier.fillMaxWidth())
+      }
+      SelectedMissionSheet(uiState, onCloseCard, onMarkerClick, onDirections)
       SelectedPersonSheet(selectedPerson, onCloseCard)
     }
   }
@@ -476,6 +492,7 @@ private fun SelectedMissionSheet(
     uiState: MapUiState,
     onClose: () -> Unit,
     onSelect: (MapMarker) -> Unit,
+    onDirections: (MissionPin) -> Unit,
 ) {
   val selectedMission =
       uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
@@ -505,6 +522,7 @@ private fun SelectedMissionSheet(
             zone = uiState.zone,
             expanded = expanded,
             onExpandedChange = { expanded = it },
+            onDirections = onDirections,
         )
       }
     }
