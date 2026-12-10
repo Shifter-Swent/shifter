@@ -10,7 +10,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Unit tests for [Mission.conflictsWith], [MissionLocation] and [isCompleted]. */
+/**
+ * Unit tests for [Mission.conflictsWith], [Mission.overlaps], [MissionLocation] and [isCompleted].
+ */
 class MissionTest {
 
   @Test
@@ -69,6 +71,15 @@ class MissionTest {
     assertConflict(false, geoTimed(10, 12), geoTimed(10, 12).copy(eventId = "event-2"))
   }
 
+  @Test
+  fun overlaps_slotsOfAnyTeamOrPlace_comparesTheTimesOnly() {
+    val general = geoTimed(10, 12).copy(teamId = null, location = null)
+
+    assertTrue(general.overlaps(geoTimed(11, 13)))
+    assertFalse(general.overlaps(geoTimed(12, 13)))
+    assertFalse(geoTimed(12, 13).overlaps(general))
+  }
+
   // The coordinate ranges are checked by GeoPosition, see GeoPositionTest.
   @Test
   fun location_rejectsABlankAddress() {
@@ -88,6 +99,50 @@ class MissionTest {
   fun isCompleted_fromItsEnd_isTrueWithoutBeingClosed() {
     assertTrue(isCompleted(completed = false, endAt = at(12), now = at(12)))
     assertTrue(isCompleted(completed = false, endAt = at(12), now = at(13)))
+  }
+
+  // ── requireFreeAssignees (#784) ──
+
+  @Test
+  fun requireFreeAssignees_onAnOverlappingMission_throws() {
+    // Any mission they hold counts, even one of no team and no place.
+    val held =
+        mission("held", 10, 12).copy(teamId = null, location = null, assigneeIds = listOf("ana"))
+
+    val failure =
+        assertThrows(MissionOverlapException::class.java) {
+          requireFreeAssignees(listOf(adding("ana", 11, 13)), listOf(held))
+        }
+
+    assertEquals("held", failure.conflictingMission.id)
+    assertEquals("ana", failure.busyUserId)
+  }
+
+  @Test
+  fun requireFreeAssignees_onMissionsThatOnlyTouch_passes() {
+    val held = mission("held", 10, 12).copy(assigneeIds = listOf("ana"))
+
+    requireFreeAssignees(listOf(adding("ana", 12, 13)), listOf(held))
+  }
+
+  @Test
+  fun requireFreeAssignees_twiceAtTheSameTimeInOneCall_throws() {
+    val first = adding("ana", 10, 12, id = "first")
+    val second = adding("ana", 11, 13, id = "second")
+
+    assertThrows(MissionOverlapException::class.java) {
+      requireFreeAssignees(listOf(first, second), emptyList())
+    }
+  }
+
+  @Test
+  fun requireFreeAssignees_ofSomeoneAlreadyOnTheMission_passes() {
+    // Already booked twice by hand: only who is added now is checked, so a repeated call passes.
+    val stored = mission("wanted", 10, 12).copy(assigneeIds = listOf("ana"))
+    val updated = stored.copy(assigneeIds = listOf("ana", "ben"))
+    val held = mission("held", 11, 13).copy(assigneeIds = listOf("ana"))
+
+    requireFreeAssignees(listOf(stored to updated), listOf(held, updated))
   }
 
   @Test
@@ -187,4 +242,11 @@ class MissionTest {
 
   private fun at(hour: Int): Instant =
       Instant.parse("2026-06-20T00:00:00Z").plusSeconds(hour * 3600L)
+
+  private fun mission(id: String, startHour: Int, endHour: Int) =
+      geoTimed(startHour, endHour).copy(id = id)
+
+  /** The mission [id] from [startHour] to [endHour], before and after [userId] is added to it. */
+  private fun adding(userId: String, startHour: Int, endHour: Int, id: String = "wanted") =
+      mission(id, startHour, endHour).let { it to it.copy(assigneeIds = listOf(userId)) }
 }

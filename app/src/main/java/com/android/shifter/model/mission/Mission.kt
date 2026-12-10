@@ -62,8 +62,13 @@ data class Mission(
           teamId != null &&
           teamId == other.teamId &&
           eventId == other.eventId &&
-          startAt < other.endAt &&
-          other.startAt < endAt
+          overlaps(other)
+
+  /**
+   * Whether the time slots of this mission and [other] overlap, whatever their team or place.
+   * Adjacent slots, where one ends exactly when the other starts, do not.
+   */
+  fun overlaps(other: Mission): Boolean = startAt < other.endAt && other.startAt < endAt
 
   /**
    * This mission with the values [MissionRepository.updateMission] saves taken from [edited]: its
@@ -177,6 +182,29 @@ internal fun Mission.withAdded(userIds: List<String>, now: Instant): Mission? {
   requireNotCompleted(this, now)
   requireRoomInMission(volunteersNeeded, assigneeIds.size + added.size)
   return copy(assigneeIds = assigneeIds + added)
+}
+
+/**
+ * Throws [MissionOverlapException] when someone added by [changes], pairs of a stored mission and
+ * its version with the people added, would then hold two missions whose slots
+ * [overlap][Mission.overlaps] (#784): another mission of [changes], or one of [others], the other
+ * missions of the event, those of the call that change nothing included. Every mission counts,
+ * General, without a place, past or completed ones included, as in `proposeSchedule`, which never
+ * books a volunteer twice.
+ *
+ * Only the people really added are checked, so a call repeated after it went through, or one
+ * listing someone already on the mission, refuses nothing.
+ */
+internal fun requireFreeAssignees(changes: List<Pair<Mission, Mission>>, others: List<Mission>) {
+  val ids = changes.map { (_, updated) -> updated.id }.toSet()
+  val held = changes.map { (_, updated) -> updated } + others.filter { it.id !in ids }
+  for ((stored, updated) in changes) {
+    for (userId in updated.assigneeIds - stored.assigneeIds.toSet()) {
+      held
+          .firstOrNull { it.id != updated.id && userId in it.assigneeIds && it.overlaps(updated) }
+          ?.let { throw MissionOverlapException(it, userId) }
+    }
+  }
 }
 
 /**

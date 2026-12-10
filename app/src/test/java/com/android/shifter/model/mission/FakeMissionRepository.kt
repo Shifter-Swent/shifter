@@ -196,6 +196,7 @@ class FakeMissionRepository(
     val changes = stored.mapNotNull { mission ->
       mission.withAdded(wanted.getValue(mission.id), now)?.let { mission to it }
     }
+    requireFreeAssignees(changes, missions.filter { it.eventId == eventId })
     val updated = changes.associate { (_, mission) -> mission.id to mission }
     // Ids are unique across events here, as each mission gets the next number.
     state.update { all -> all.map { updated[it.id] ?: it } }

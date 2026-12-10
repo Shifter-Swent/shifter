@@ -16,6 +16,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.model.mission.MissionOverlapException
 import com.swent.shifter.model.mission.MissionRepositoryException
 
 /** Test tags of [AssignDialog], the same on every screen that shows it. */
@@ -37,6 +38,11 @@ object AssignDialogTestTags {
  * @property saveNeedsConnection whether that failure came from the backend being out of reach:
  *   saving them reads the mission from the server, so it needs a connection. Read only with
  *   [saveFailed].
+ * @property busyWith the title of the mission someone picked already holds at the same time, when
+ *   that refused the save (#784), or null. Read only with [saveFailed].
+ * @property busyName the name of the person picked who holds [busyWith], so the organizer knows
+ *   whom to unpick; null when it is unknown, e.g. a candidate without a name. Read only with
+ *   [busyWith].
  */
 data class AssignState(
     val missionId: String,
@@ -46,6 +52,8 @@ data class AssignState(
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
     val saveNeedsConnection: Boolean = false,
+    val busyWith: String? = null,
+    val busyName: String? = null,
 ) {
   /**
    * Whether more people are picked than [limit], e.g. after the limit was lowered while they were
@@ -57,14 +65,18 @@ data class AssignState(
 
   /**
    * This state once saving failed with [cause]: the selection is kept to try again, and the dialog
-   * says when it was for want of a connection.
+   * says when it was for want of a connection, or who is busy elsewhere and where.
    */
-  fun failedSaving(cause: Exception): AssignState =
-      copy(
-          isSaving = false,
-          saveFailed = true,
-          saveNeedsConnection = cause is MissionRepositoryException.Unavailable,
-      )
+  fun failedSaving(cause: Exception): AssignState {
+    val overlap = cause as? MissionOverlapException
+    return copy(
+        isSaving = false,
+        saveFailed = true,
+        saveNeedsConnection = cause is MissionRepositoryException.Unavailable,
+        busyWith = overlap?.conflictingMission?.title,
+        busyName = selection.candidates.firstOrNull { it.id == overlap?.busyUserId }?.name,
+    )
+  }
 }
 
 /**
@@ -117,11 +129,7 @@ internal fun AssignDialog(
           }
           if (assigning.saveFailed) {
             Text(
-                text =
-                    stringResource(
-                        if (assigning.saveNeedsConnection) R.string.assign_dialog_needs_connection
-                        else R.string.assign_dialog_failed
-                    ),
+                text = saveErrorText(assigning),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(AssignDialogTestTags.ERROR),
@@ -154,4 +162,18 @@ internal fun AssignDialog(
         }
       },
   )
+}
+
+/** Why saving [assigning] failed, naming who is busy and where when it is known (#784). */
+@Composable
+private fun saveErrorText(assigning: AssignState): String {
+  val busyWith = assigning.busyWith
+  val busyName = assigning.busyName
+  return when {
+    busyWith != null && busyName != null ->
+        stringResource(R.string.assign_dialog_busy_named, busyName, busyWith)
+    busyWith != null -> stringResource(R.string.assign_dialog_busy, busyWith)
+    assigning.saveNeedsConnection -> stringResource(R.string.assign_dialog_needs_connection)
+    else -> stringResource(R.string.assign_dialog_failed)
+  }
 }

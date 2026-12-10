@@ -329,6 +329,10 @@ class FirestoreMissionRepository(
    * [MissionCompletedException]. `firestore.rules` checks the same by the server's clock (#753): on
    * a device whose clock is behind, a mission the server sees over fails the whole commit with
    * [MissionRepositoryException.PermissionDenied].
+   *
+   * The other missions a person added already holds at the same time are found before it, by
+   * [missionsInTheWay], as a transaction cannot query, and read again in it, so one they left
+   * meanwhile no longer counts (#784).
    */
   override suspend fun addAssignees(eventId: String, additions: Map<String, List<String>>) {
     requireValidAdditions(additions)
@@ -336,17 +340,25 @@ class FirestoreMissionRepository(
     if (wanted.isEmpty()) return
     val senderId = signedInUserId()
     translatingErrors {
+      val inTheWay = missionsInTheWay(eventId, wanted)
       firestore
           .runTransaction { transaction ->
             val eventTitle = transaction.get(eventOf(eventId)).toEventTitle()
-            val stored = wanted.keys.map { transaction.get(missionsOf(eventId).document(it)) }
+            val stored =
+                wanted.keys.map {
+                  transaction.get(missionsOf(eventId).document(it)).toStoredMission()
+                }
             val now = clock.instant()
-            val changes =
-                stored
-                    .map { it.toStoredMission() }
-                    .mapNotNull { mission ->
-                      mission.withAdded(wanted.getValue(mission.id), now)?.let { mission to it }
-                    }
+            val changes = stored.mapNotNull { mission ->
+              mission.withAdded(wanted.getValue(mission.id), now)?.let { mission to it }
+            }
+            // A mission of the call that adds nobody new still holds its people, so it counts too.
+            // The others are read again, before any write: one gone or malformed meanwhile is left
+            // out.
+            requireFreeAssignees(
+                changes,
+                stored + inTheWay.mapNotNull { transaction.get(it).toMissionOrNull() },
+            )
             for ((_, updated) in changes) {
               transaction.update(
                   missionsOf(eventId).document(updated.id),
@@ -366,6 +378,50 @@ class FirestoreMissionRepository(
           .await()
     }
   }
+
+  /**
+   * The other missions of [eventId] in the way of [wanted]: those that hold someone added to a
+   * mission of [wanted] and whose slot overlaps it, read with one query of the event's missions.
+   * The missions of [wanted] are left out, as the transaction reads each of them anyway. In a
+   * schedule just proposed there are none, so the transaction reads nothing more.
+   *
+   * A query the backend refuses finds none: the rules refuse it for an event that is gone or that
+   * the user may not read, which the transaction then reports as it reads the event and the
+   * missions, as [MissionRepositoryException.NotFound] or
+   * [MissionRepositoryException.PermissionDenied].
+   */
+  private suspend fun missionsInTheWay(
+      eventId: String,
+      wanted: Map<String, List<String>>,
+  ): List<DocumentReference> {
+    val missions =
+        try {
+          missionsOf(eventId).get().await().documents.mapNotNull { it.toMissionOrNull() }
+        } catch (e: FirebaseFirestoreException) {
+          if (e.code != Code.PERMISSION_DENIED) throw e
+          emptyList()
+        }
+    val byId = missions.associateBy { it.id }
+    return missions
+        .filter { other ->
+          other.id !in wanted &&
+              wanted.any { (id, people) ->
+                people.any { it in other.assigneeIds } && byId[id]?.overlaps(other) == true
+              }
+        }
+        .map { missionsOf(eventId).document(it.id) }
+  }
+
+  /** The mission stored in this snapshot, or null when it is gone or does not match the schema. */
+  private fun DocumentSnapshot.toMissionOrNull(): Mission? =
+      if (!exists()) null
+      else
+          try {
+            toMission()
+          } catch (_: IllegalStateException) {
+            // Only around this pure mapping: around an await() it would swallow cancellation.
+            null
+          }
 
   /**
    * Sets, for each person of [missionsByPerson], one MISSION_ASSIGNED listing their missions, in

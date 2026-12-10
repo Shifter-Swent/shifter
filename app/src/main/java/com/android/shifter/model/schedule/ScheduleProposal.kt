@@ -129,7 +129,7 @@ private class Load(val candidate: ScheduleCandidate, missions: List<Mission>) {
       mission.teamId in candidate.teamIds &&
           candidate.userId !in mission.assigneeIds &&
           free.any { it.start <= mission.startAt && mission.endAt <= it.end } &&
-          held.none { it.startAt < mission.endAt && mission.startAt < it.endAt }
+          held.none { it.overlaps(mission) }
 }
 
 /** The planned length of this mission, past or completed alike. */

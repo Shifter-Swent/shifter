@@ -131,6 +131,27 @@ class AssignDialogTest {
   }
 
   @Test
+  fun assignDialog_withSomeoneBusy_namesTheMissionInTheWay() {
+    showDialog(assigning(saveFailed = true, busyWith = "Gate"))
+
+    composeTestRule
+        .onNodeWithTag(AssignDialogTestTags.ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals("Someone you picked is already on \"Gate\" at that time.")
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsEnabled()
+  }
+
+  @Test
+  fun assignDialog_withSomeoneBusyAndNamed_namesThemAndTheMission() {
+    showDialog(assigning(saveFailed = true, busyWith = "Gate", busyName = "Ada"))
+
+    composeTestRule
+        .onNodeWithTag(AssignDialogTestTags.ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals("Ada is already on \"Gate\" at that time.")
+  }
+
+  @Test
   fun assignDialog_withSomeoneLocked_showsThemPickedButNotTappable() {
     showDialog(assigning(selectedIds = listOf("u1"), lockedIds = setOf("u1")))
 
@@ -160,6 +181,8 @@ class AssignDialogTest {
       saveFailed: Boolean = false,
       saveNeedsConnection: Boolean = false,
       lockedIds: Set<String> = emptySet(),
+      busyWith: String? = null,
+      busyName: String? = null,
   ) =
       AssignState(
           missionId = "m1",
@@ -176,5 +199,7 @@ class AssignDialogTest {
           isSaving = isSaving,
           saveFailed = saveFailed,
           saveNeedsConnection = saveNeedsConnection,
+          busyWith = busyWith,
+          busyName = busyName,
       )
 }

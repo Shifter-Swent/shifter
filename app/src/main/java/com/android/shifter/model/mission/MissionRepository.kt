@@ -161,6 +161,12 @@ interface MissionRepository {
    *   [additions], each for this then for the next error.
    * @throws AssigneesAboveVolunteersException when the people of a mission no longer fit in its
    *   stored [Mission.volunteersNeeded].
+   * @throws MissionOverlapException once every mission passed the checks above, when someone added
+   *   would hold two missions of the event whose slots [overlap][Mission.overlaps], one of this
+   *   call or one they already hold, whatever its team, place or completion (#784). A mission that
+   *   only touches does not count. A Firestore-backed implementation finds the missions they hold
+   *   before its transaction, which cannot query, and reads them again in it, so one they left
+   *   meanwhile is not counted; one put in their way in between can go unseen.
    * @throws IllegalStateException when the stored event or a stored mission is malformed, e.g. an
    *   event without a title.
    */
