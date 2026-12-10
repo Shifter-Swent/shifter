@@ -512,16 +512,22 @@ class MapViewModel(
     // restart the listeners.
     val locations = flow {
       val userId = currentUserId()
-      // An open listener is only refused on the next change of a channel's positions, which may
-      // never come once the event is over: past the end of reading, nobody is followed any more.
-      val readableUntil = eventRepository.getEvent(eventId)?.endAt?.plus(READABLE_AFTER_END)
-      if (userId == null || readableUntil == null) emit(MapAudience())
-      else
-          emitAll(
-              clock.ticks.map { now ->
-                if (now > readableUntil) MapAudience() else source.of(eventId, userId)
-              }
-          )
+      // Nobody is followed outside the reading window of the rules. Before it, a refusal would
+      // stop a one-by-one read for good, so the audience stays empty until the window opens and
+      // the reads then start with it. After it, an open listener is only refused on the next
+      // change of a channel's positions, which may never come.
+      val event = eventRepository.getEvent(eventId)
+      if (userId == null || event == null) emit(MapAudience())
+      else {
+        val readableFrom = event.startAt - READABLE_BEFORE_START
+        val readableUntil = event.endAt + READABLE_AFTER_END
+        emitAll(
+            clock.ticks.map { now ->
+              if (now < readableFrom || now > readableUntil) MapAudience()
+              else source.of(eventId, userId)
+            }
+        )
+      }
     }
         .distinctUntilChanged { old, new ->
           old.people == new.people && old.channels == new.channels
@@ -597,11 +603,11 @@ class MapViewModel(
                   ?.let { role -> location to role }
             }
           }
-          // A channel that cannot be read, before the event or once the user no longer manages
-          // its team, just has nobody to show: the other channels keep working. It is tried
-          // again after [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock,
-          // since reading only opens with the event; a channel no longer in the audience stops
-          // being tried at its next read, and every channel once the event is over.
+          // A channel that cannot be read, such as one of a team the user no longer manages,
+          // just has nobody to show: the other channels keep working. It is tried again after
+          // [REFUSED_TEAM_RETRY_MILLIS], on its own delay rather than the clock; a channel no
+          // longer in the audience stops being tried at its next read, and every channel once
+          // the event is over.
           .retryWhen { cause, _ ->
             val refused = cause is LiveLocationRepositoryException.PermissionDenied
             if (refused) {
@@ -684,6 +690,12 @@ class MapViewModel(
 
     /** How long to wait before reading the positions again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
+
+    /**
+     * How long before the event's start the positions can be read, as `firestore.rules` allow: the
+     * map starts following them then.
+     */
+    val READABLE_BEFORE_START: Duration = Duration.ofHours(1)
 
     /**
      * How long after the event's end the positions can still be read, as `firestore.rules` allow:

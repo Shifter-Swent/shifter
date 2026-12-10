@@ -1253,15 +1253,18 @@ class MapViewModelTest {
   }
 
   @Test
-  fun people_whenTheMapIsOpenedBeforeTheEvent_showUpOnceReadingOpens() = runTest {
-    share("alice", "bar", TENT.position)
-    // Too early: the rules refuse to read the positions until the event starts.
-    liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
-    val viewModel = open(volunteerMap())
-    assertTrue(viewModel.people.value.isEmpty())
+  fun people_whenTheMapIsOpenedBeforeTheEvent_areReadOnceReadingOpens() = runTest {
+    val opensAt = EVENT.startAt - MapViewModel.READABLE_BEFORE_START
+    clock.set(opensAt - Duration.ofMinutes(1))
+    share("alice", "kitchen", TENT.position)
+    val counting = CountsReads(liveLocations)
+    val viewModel = open(teammateMap(counting))
 
-    liveLocations.failure = null
-    advanceTimeBy(MapViewModel.REFUSED_TEAM_RETRY_MILLIS)
+    // Too early: the rules would refuse, so nobody is read.
+    assertTrue(viewModel.people.value.isEmpty())
+    assertTrue(counting.asked.isEmpty())
+
+    clock.set(opensAt)
     runCurrent()
 
     assertEquals("alice", viewModel.people.value.single().userId)
