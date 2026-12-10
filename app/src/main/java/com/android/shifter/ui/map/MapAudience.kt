@@ -42,7 +42,13 @@ data class MapAudience(
     val teamNames: Map<String, String> = emptyMap(),
 )
 
-/** Gives the map's [MapAudience] of the user [userId] in the event [eventId]. */
+/**
+ * Gives the map's [MapAudience] of the user [userId] in the event [eventId].
+ *
+ * Only Kotlin code implements it, so its default method needs no `DefaultImpls` class for Java
+ * callers: that class would never run.
+ */
+@JvmDefaultWithoutCompatibility
 fun interface MapAudienceSource {
   suspend fun of(eventId: String, userId: String): MapAudience
 
