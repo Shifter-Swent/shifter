@@ -144,6 +144,18 @@ class FirestoreMissionAddAssigneesTest {
   }
 
   @Test
+  fun addAssignees_withAMissionOfTheCallAddingNobody_stillCountsIt() = emulatorTest {
+    // Alice is already on `held`, listed again in the call: it adds nobody, but still holds her.
+    val held = create(day = 20, volunteersNeeded = 2, alice.uid)
+    val other = create(day = 20, volunteersNeeded = 2)
+
+    val failure = failureOf(mapOf(held.id to listOf(alice.uid), other.id to listOf(alice.uid)))
+
+    assertEquals(held.id, (failure as? MissionOverlapException)?.conflictingMission?.id)
+    assertNothingWritten(other)
+  }
+
+  @Test
   fun addAssignees_ofSomeoneWhoLeftTheOverlappingMission_savesIt() = emulatorTest {
     val held = create(day = 20, volunteersNeeded = 2, alice.uid)
     val other = create(day = 20, volunteersNeeded = 2)

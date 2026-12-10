@@ -344,18 +344,20 @@ class FirestoreMissionRepository(
       firestore
           .runTransaction { transaction ->
             val eventTitle = transaction.get(eventOf(eventId)).toEventTitle()
-            val stored = wanted.keys.map { transaction.get(missionsOf(eventId).document(it)) }
+            val stored =
+                wanted.keys.map {
+                  transaction.get(missionsOf(eventId).document(it)).toStoredMission()
+                }
             val now = clock.instant()
-            val changes =
-                stored
-                    .map { it.toStoredMission() }
-                    .mapNotNull { mission ->
-                      mission.withAdded(wanted.getValue(mission.id), now)?.let { mission to it }
-                    }
-            // Read again, before any write: one gone or malformed meanwhile is left out.
+            val changes = stored.mapNotNull { mission ->
+              mission.withAdded(wanted.getValue(mission.id), now)?.let { mission to it }
+            }
+            // A mission of the call that adds nobody new still holds its people, so it counts too.
+            // The others are read again, before any write: one gone or malformed meanwhile is left
+            // out.
             requireFreeAssignees(
                 changes,
-                inTheWay.mapNotNull { transaction.get(it).toMissionOrNull() },
+                stored + inTheWay.mapNotNull { transaction.get(it).toMissionOrNull() },
             )
             for ((_, updated) in changes) {
               transaction.update(
@@ -379,8 +381,9 @@ class FirestoreMissionRepository(
 
   /**
    * The other missions of [eventId] in the way of [wanted]: those that hold someone added to a
-   * mission of [wanted] and whose slot overlaps it, read with one query of the event's missions. In
-   * a schedule just proposed there are none, so the transaction reads nothing more.
+   * mission of [wanted] and whose slot overlaps it, read with one query of the event's missions.
+   * The missions of [wanted] are left out, as the transaction reads each of them anyway. In a
+   * schedule just proposed there are none, so the transaction reads nothing more.
    *
    * A query the backend refuses finds none: the rules refuse it for an event that is gone or that
    * the user may not read, which the transaction then reports as it reads the event and the

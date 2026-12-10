@@ -188,7 +188,7 @@ internal fun Mission.withAdded(userIds: List<String>, now: Instant): Mission? {
  * Throws [MissionOverlapException] when someone added by [changes], pairs of a stored mission and
  * its version with the people added, would then hold two missions whose slots
  * [overlap][Mission.overlaps] (#784): another mission of [changes], or one of [others], the other
- * missions of the event. Every mission counts,
+ * missions of the event, those of the call that change nothing included. Every mission counts,
  * General, without a place, past or completed ones included, as in `proposeSchedule`, which never
  * books a volunteer twice.
  *
