@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -35,18 +37,30 @@ class ReportsTabTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   private val dismissed = mutableListOf<ReportSubject.Message>()
+  private val deleted = mutableListOf<ReportSubject.Message>()
+  private val removed = mutableListOf<ReportSubject.Message>()
+  private val actions =
+      ReportActions(
+          onDismiss = { dismissed += it },
+          onDeleteMessage = { deleted += it },
+          onRemoveSender = { removed += it },
+      )
   private var retries = 0
-  private var dismissErrorsShown = 0
+  private var noticesShown = 0
   // Changed by a test to show the screen update.
   private var peopleReports by mutableStateOf(ReportsUiState())
 
+  // Changed by a test to show the tab update.
+  private var tabState by mutableStateOf(ReportsUiState())
+
   private fun setTab(state: ReportsUiState) {
+    tabState = state
     composeTestRule.setContent {
       ShifterTheme {
         ReportsTab(
-            state = state,
+            state = tabState,
             eventTitle = "Summer Festival",
-            onDismiss = { dismissed += it },
+            actions = actions,
             onRetry = { retries++ },
             zone = ZoneOffset.UTC,
             now = NOW,
@@ -80,10 +94,7 @@ class ReportsTabTest {
             clock = FakeMinuteClock(),
             reports = peopleReports,
             reportsCallbacks =
-                ReportsCallbacks(
-                    onDismiss = { dismissed += it },
-                    onDismissErrorShown = { dismissErrorsShown++ },
-                ),
+                ReportsCallbacks(actions = actions, onNoticeShown = { noticesShown++ }),
         )
       }
     }
@@ -266,34 +277,152 @@ class ReportsTabTest {
   fun peopleScreen_whenADismissalFails_saysSoOnce() {
     // Held, so the Snackbar cannot time out before it is checked.
     composeTestRule.mainClock.autoAdvance = false
-    setPeopleScreen(ReportsUiState(isLoading = false, dismissFailures = 1))
+    setPeopleScreen(ReportsUiState(isLoading = false, notices = queued(ReportNotice.DismissFailed)))
     composeTestRule.mainClock.advanceTimeBy(500)
 
     text("The report could not be dismissed, try again").assertIsDisplayed()
-    assertEquals(0, dismissErrorsShown)
+    assertEquals(0, noticesShown)
     // The short duration of a Snackbar.
     composeTestRule.mainClock.advanceTimeBy(5_000)
 
-    composeTestRule.runOnIdle { assertEquals(1, dismissErrorsShown) }
+    composeTestRule.runOnIdle { assertEquals(1, noticesShown) }
   }
 
   @Test
-  fun peopleScreen_whenAnotherDismissalFailsWhileToldOfOne_saysSoAgain() {
+  fun peopleScreen_aNoticeQueuedWhileOneIsShown_isToldAfterIt() {
+    val dismissFailed = "The report could not be dismissed, try again"
     composeTestRule.mainClock.autoAdvance = false
-    setPeopleScreen(ReportsUiState(isLoading = false, dismissFailures = 1))
+    setPeopleScreen(ReportsUiState(isLoading = false, notices = queued(ReportNotice.DismissFailed)))
     composeTestRule.mainClock.advanceTimeBy(3_000)
 
-    peopleReports = peopleReports.copy(dismissFailures = 2)
+    // A second notice alike, with its own id, queued after the one shown.
+    peopleReports =
+        peopleReports.copy(
+            notices = peopleReports.notices + QueuedNotice(1, ReportNotice.DismissFailed)
+        )
     // The clock is held, so the change is sent to the composition by hand.
     Snapshot.sendApplyNotifications()
-    // Past the time the first Snackbar would have closed: the second one is still shown.
-    composeTestRule.mainClock.advanceTimeBy(3_000)
+    // The first Snackbar is not restarted: it closes on time.
+    composeTestRule.mainClock.advanceTimeBy(2_000)
+    composeTestRule.runOnIdle { assertEquals(1, noticesShown) }
 
-    text("The report could not be dismissed, try again").assertIsDisplayed()
-    assertEquals(0, dismissErrorsShown)
+    // The ViewModel drops it, which shows the second one.
+    peopleReports = peopleReports.copy(notices = peopleReports.notices.drop(1))
+    Snapshot.sendApplyNotifications()
+    composeTestRule.mainClock.advanceTimeBy(500)
+    text(dismissFailed).assertIsDisplayed()
     composeTestRule.mainClock.advanceTimeBy(5_000)
 
-    composeTestRule.runOnIdle { assertEquals(1, dismissErrorsShown) }
+    composeTestRule.runOnIdle { assertEquals(2, noticesShown) }
+  }
+
+  @Test
+  fun deleteMessage_deletesItsMessage() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont")))
+
+    composeTestRule
+        .onNode(hasContentDescription("Delete Maya Bernard's message"))
+        .assertIsDisplayed()
+    tag(ReportsTabTestTags.deleteMessage(IN_BAR.messageId)).performClick()
+
+    assertEquals(listOf(IN_BAR), deleted)
+    assertEquals(emptyList<ReportSubject.Message>(), dismissed)
+  }
+
+  @Test
+  fun removeMember_asksFirst_andRemovesOnceConfirmed() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont")))
+
+    tag(ReportsTabTestTags.removeMember(IN_BAR.messageId))
+        .assert(hasText("Remove Maya Bernard from the event"))
+        .performClick()
+
+    tag(RemoveMemberDialogTestTags.DIALOG).assertIsDisplayed()
+    text("Remove Maya Bernard from Summer Festival?").assertIsDisplayed()
+    assertEquals(emptyList<ReportSubject.Message>(), removed)
+    tag(RemoveMemberDialogTestTags.CONFIRM).performClick()
+
+    assertEquals(listOf(IN_BAR), removed)
+    tag(RemoveMemberDialogTestTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun removeMember_cancelled_removesNobody() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont")))
+
+    tag(ReportsTabTestTags.removeMember(IN_BAR.messageId)).performClick()
+    tag(RemoveMemberDialogTestTags.CANCEL).performClick()
+
+    tag(RemoveMemberDialogTestTags.DIALOG).assertDoesNotExist()
+    assertEquals(emptyList<ReportSubject.Message>(), removed)
+  }
+
+  @Test
+  fun removeMember_ofAReportHandledMeanwhile_closesTheQuestion() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont")))
+    tag(ReportsTabTestTags.removeMember(IN_BAR.messageId)).performClick()
+
+    tabState = ReportsUiState(isLoading = false)
+
+    tag(RemoveMemberDialogTestTags.DIALOG).assertDoesNotExist()
+    tag(ReportsTabTestTags.EMPTY).assertIsDisplayed()
+    // Reported again: the question is not asked again by itself.
+    tabState = ReportsUiState(listOf(reported(IN_BAR, entry("r2", "Léa Petit"))), isLoading = false)
+    tag(ReportsTabTestTags.card(IN_BAR.messageId)).assertIsDisplayed()
+    tag(RemoveMemberDialogTestTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun theOrganizersOwnMessage_cannotRemoveThem() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont"), canRemoveSender = false))
+
+    tag(ReportsTabTestTags.removeMember(IN_BAR.messageId)).assertDoesNotExist()
+    tag(ReportsTabTestTags.deleteMessage(IN_BAR.messageId)).assertIsEnabled()
+  }
+
+  @Test
+  fun aReportBeingHandled_disablesItsActions() {
+    showMessages(reported(IN_BAR, entry("r1", "Sam Dupont"), isHandling = true))
+
+    tag(ReportsTabTestTags.dismiss(IN_BAR.messageId)).assertIsNotEnabled()
+    tag(ReportsTabTestTags.deleteMessage(IN_BAR.messageId)).assertIsNotEnabled()
+    tag(ReportsTabTestTags.removeMember(IN_BAR.messageId)).assertIsNotEnabled()
+  }
+
+  @Test
+  fun peopleScreen_tellsEachNotice_inTurn() {
+    composeTestRule.mainClock.autoAdvance = false
+    setPeopleScreen(
+        ReportsUiState(
+            isLoading = false,
+            notices =
+                queued(
+                    ReportNotice.MessageDeleted,
+                    ReportNotice.SenderRemoved("Maya Bernard"),
+                    ReportNotice.DeleteFailed,
+                    ReportNotice.RemoveFailed(null),
+                    ReportNotice.SenderGone("Maya Bernard"),
+                ),
+        )
+    )
+    val expected =
+        listOf(
+            "Message deleted. Report closed.",
+            "Maya Bernard removed from the event. Report closed.",
+            "The message could not be deleted, try again",
+            "Unnamed member could not be removed from the event, try again",
+            "Maya Bernard is no longer in the event. You can still delete their message.",
+        )
+
+    expected.forEachIndexed { shown, notice ->
+      composeTestRule.mainClock.advanceTimeBy(500)
+      text(notice).assertIsDisplayed()
+      // The short duration of a Snackbar.
+      composeTestRule.mainClock.advanceTimeBy(5_000)
+      composeTestRule.runOnIdle { assertEquals(shown + 1, noticesShown) }
+      peopleReports = peopleReports.copy(notices = peopleReports.notices.drop(1))
+      Snapshot.sendApplyNotifications()
+    }
   }
 
   @Test
@@ -308,12 +437,18 @@ class ReportsTabTest {
         .assert(hasText("0").not())
   }
 
+  private fun queued(vararg notices: ReportNotice) = notices.mapIndexed { id, notice ->
+    QueuedNotice(id.toLong(), notice)
+  }
+
   private fun reported(
       message: ReportSubject.Message,
       vararg reports: ReportEntry,
       senderName: String? = "Maya Bernard",
       teamName: String? = "Bar",
-  ) = ReportedMessage(message, senderName, teamName, reports.toList())
+      canRemoveSender: Boolean = true,
+      isHandling: Boolean = false,
+  ) = ReportedMessage(message, senderName, teamName, reports.toList(), canRemoveSender, isHandling)
 
   private fun entry(
       id: String,

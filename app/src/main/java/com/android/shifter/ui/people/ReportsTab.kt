@@ -21,12 +21,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -64,14 +74,39 @@ object ReportsTabTestTags {
   fun card(messageId: String) = "ReportsCard_$messageId"
 
   fun dismiss(messageId: String) = "ReportsDismiss_$messageId"
+
+  fun deleteMessage(messageId: String) = "ReportsDeleteMessage_$messageId"
+
+  fun removeMember(messageId: String) = "ReportsRemoveMember_$messageId"
+}
+
+object RemoveMemberDialogTestTags {
+  const val DIALOG = "RemoveMemberDialog"
+  const val CANCEL = "RemoveMemberDialogCancel"
+  const val CONFIRM = "RemoveMemberDialogConfirm"
 }
 
 /**
- * Figma "People · Reports": the messages reported in the event, the one reported last first, each
- * on a card with why and by whom, and Dismiss. Stateless: the caller dismisses them.
+ * What the organizer does with a report from its card.
  *
- * @param eventTitle the event's name, which the message shown when there is no report names.
- * @param onDismiss called with a message whose reports the organizer dismisses.
+ * @property onDismiss closes the reports of a message, which stays in its channel.
+ * @property onDeleteMessage deletes a message for everyone and closes its reports.
+ * @property onRemoveSender removes the sender of a message from the event, once confirmed, then
+ *   deletes the message and closes its reports.
+ */
+data class ReportActions(
+    val onDismiss: (message: ReportSubject.Message) -> Unit = {},
+    val onDeleteMessage: (message: ReportSubject.Message) -> Unit = {},
+    val onRemoveSender: (message: ReportSubject.Message) -> Unit = {},
+)
+
+/**
+ * Figma "People · Reports": the messages reported in the event, the one reported last first, each
+ * on a card with why and by whom, and what the organizer can do with it. Stateless but for the
+ * confirmation of a removal: the caller handles the reports.
+ *
+ * @param eventTitle the event's name, which the message shown when there is no report and the
+ *   confirmation of a removal name.
  * @param zone the time zone the times are read in, replaceable in tests.
  * @param now the time "2 h ago" counts from, replaceable in tests.
  */
@@ -79,12 +114,15 @@ object ReportsTabTestTags {
 fun ReportsTab(
     state: ReportsUiState,
     eventTitle: String,
-    onDismiss: (message: ReportSubject.Message) -> Unit,
+    actions: ReportActions,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
 ) {
+  // The card whose sender the organizer is asked to remove, by its key so it survives a
+  // configuration change.
+  var removing by rememberSaveable { mutableStateOf<String?>(null) }
   // The reports shown stay while they are read again or could not be, so they can still be handled.
   when {
     state.messages.isNotEmpty() ->
@@ -96,8 +134,8 @@ fun ReportsTab(
           if (state.loadFailed) item { LoadFailed(onRetry) }
           // By channel and id, as an id is unique within its channel only; as a String, which a
           // key must be on Android, where it is saved.
-          items(state.messages, key = { "${it.message.channel}/${it.messageId}" }) { message ->
-            ReportCard(message, onDismiss, zone, now)
+          items(state.messages, key = { it.key }) { message ->
+            ReportCard(message, actions, onRemove = { removing = message.key }, zone, now)
           }
         }
     state.loadFailed -> LoadFailed(onRetry, modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -107,6 +145,67 @@ fun ReportsTab(
         }
     else -> NoReports(eventTitle, modifier)
   }
+  val toRemove = state.messages.firstOrNull { it.key == removing }?.takeIf { it.canRemoveSender }
+  // Gone from a list read fine, e.g. handled on another phone: there is no one left to remove. A
+  // list being read keeps the question for when it is back.
+  LaunchedEffect(removing, toRemove, state.isLoading) {
+    if (removing != null && toRemove == null && !state.isLoading) removing = null
+  }
+  if (toRemove != null) {
+    RemoveMemberDialog(
+        senderName = toRemove.senderName ?: stringResource(R.string.reports_unnamed),
+        eventTitle = eventTitle,
+        onConfirm = {
+          actions.onRemoveSender(toRemove.message)
+          removing = null
+        },
+        onDismiss = { removing = null },
+    )
+  }
+}
+
+/**
+ * The card's key, by channel and id, as an id is unique within its channel only; a String, which a
+ * key must be on Android, where it is saved.
+ */
+private val ReportedMessage.key: String
+  get() = "${message.channel}/${messageId}"
+
+/**
+ * Figma "Remove Maya?": asks the organizer to confirm removing [senderName] from the event, and
+ * says what it does.
+ */
+@Composable
+private fun RemoveMemberDialog(
+    senderName: String,
+    eventTitle: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text(stringResource(R.string.reports_remove_title, senderName, eventTitle)) },
+      text = { Text(stringResource(R.string.reports_remove_message, senderName)) },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            colors =
+                ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.testTag(RemoveMemberDialogTestTags.CONFIRM),
+        ) {
+          Text(stringResource(R.string.reports_remove_confirm), fontWeight = FontWeight.SemiBold)
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(RemoveMemberDialogTestTags.CANCEL),
+        ) {
+          Text(stringResource(R.string.dialog_cancel))
+        }
+      },
+      modifier = Modifier.testTag(RemoveMemberDialogTestTags.DIALOG),
+  )
 }
 
 /** Why the reports could not be read, with Retry. */
@@ -166,19 +265,23 @@ private fun NoReports(eventTitle: String, modifier: Modifier) {
 
 /**
  * Figma "Report card": the reasons and how many reports, when it was last reported, the message as
- * it was sent, who reported it, and Dismiss.
+ * it was sent, who reported it, then Dismiss, Delete message and Remove from the event, this one
+ * left out for the organizer's own message.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReportCard(
     message: ReportedMessage,
-    onDismiss: (message: ReportSubject.Message) -> Unit,
+    actions: ReportActions,
+    onRemove: () -> Unit,
     zone: ZoneId,
     now: Instant,
 ) {
   val colors = MaterialTheme.colorScheme
   val senderName = message.senderName ?: stringResource(R.string.reports_unnamed)
   val dismissLabel = stringResource(R.string.reports_dismiss_named, senderName)
+  val deleteLabel = stringResource(R.string.reports_delete_message_named, senderName)
+  val enabled = !message.isHandling
   RoundedCard(Modifier.testTag(ReportsTabTestTags.card(message.messageId))) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,16 +317,44 @@ private fun ReportCard(
           fontSize = 12.sp,
           lineHeight = 16.sp,
       )
-      OutlinedButton(
-          onClick = { onDismiss(message.message) },
-          modifier =
-              Modifier.fillMaxWidth()
-                  // "Dismiss the report of Maya Bernard's message", so TalkBack tells the cards
-                  // apart.
-                  .semantics { contentDescription = dismissLabel }
-                  .testTag(ReportsTabTestTags.dismiss(message.messageId)),
-      ) {
-        Text(stringResource(R.string.reports_dismiss), fontSize = 13.sp)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { actions.onDismiss(message.message) },
+            enabled = enabled,
+            modifier =
+                Modifier.weight(1f)
+                    // "Dismiss the report of Maya Bernard's message", so TalkBack tells the cards
+                    // apart.
+                    .semantics { contentDescription = dismissLabel }
+                    .testTag(ReportsTabTestTags.dismiss(message.messageId)),
+        ) {
+          Text(stringResource(R.string.reports_dismiss), fontSize = 13.sp)
+        }
+        Button(
+            onClick = { actions.onDeleteMessage(message.message) },
+            enabled = enabled,
+            modifier =
+                Modifier.weight(1f)
+                    .semantics { contentDescription = deleteLabel }
+                    .testTag(ReportsTabTestTags.deleteMessage(message.messageId)),
+        ) {
+          Text(stringResource(R.string.reports_delete_message), fontSize = 13.sp)
+        }
+      }
+      if (message.canRemoveSender) {
+        FilledTonalButton(
+            onClick = onRemove,
+            enabled = enabled,
+            colors =
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.errorContainer,
+                    contentColor = colors.error,
+                ),
+            modifier =
+                Modifier.fillMaxWidth().testTag(ReportsTabTestTags.removeMember(message.messageId)),
+        ) {
+          Text(stringResource(R.string.reports_remove_member, senderName), fontSize = 13.sp)
+        }
       }
     }
   }

@@ -105,6 +105,7 @@ import com.swent.shifter.ui.overview.VolunteerOverview
 import com.swent.shifter.ui.people.ParticipantsViewModel
 import com.swent.shifter.ui.people.PeopleScreen
 import com.swent.shifter.ui.people.PeopleTab
+import com.swent.shifter.ui.people.ReportActions
 import com.swent.shifter.ui.people.ReportsCallbacks
 import com.swent.shifter.ui.people.ReportsViewModel
 import com.swent.shifter.ui.planning.PlanningViewModel
@@ -916,6 +917,9 @@ private fun ShifterNavGraph(
                             repositories.reportRepository,
                             repositories.userRepository,
                             repositories.teamRepository,
+                            repositories.chatRepository,
+                            repositories.membershipRequestRepository,
+                            currentUserId,
                         )
                 )
             // Shows the participants that changed while another tab was on top; the requests and
@@ -940,9 +944,14 @@ private fun ShifterNavGraph(
                 reports = reports.uiState.collectAsState().value,
                 reportsCallbacks =
                     ReportsCallbacks(
-                        onDismiss = reports::dismiss,
+                        actions =
+                            ReportActions(
+                                onDismiss = reports::dismiss,
+                                onDeleteMessage = reports::deleteMessage,
+                                onRemoveSender = reports::removeSender,
+                            ),
                         onRetry = reports::load,
-                        onDismissErrorShown = reports::onDismissErrorShown,
+                        onNoticeShown = reports::onNoticeShown,
                     ),
                 clock = repositories.minuteClock,
                 initialTab = initialTab,

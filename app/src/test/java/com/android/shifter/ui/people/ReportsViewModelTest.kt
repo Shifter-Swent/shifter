@@ -3,6 +3,15 @@ package com.swent.shifter.ui.people
 
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.ChatMessage
+import com.swent.shifter.model.chat.ChatRepositoryException
+import com.swent.shifter.model.chat.FakeChatRepository
+import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.FakeMembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequest
+import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.report.FakeReportRepository
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
@@ -17,6 +26,7 @@ import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -36,8 +46,11 @@ class ReportsViewModelTest {
           listOf(user(MAYA, "Maya Bernard"), user(SAM, "Sam Dupont"), user(LEA, "Léa Petit"))
       )
   private val teams = FakeTeamRepository(listOf(BAR))
+  private val chat = FakeChatRepository(currentUserId = ORGANIZER)
+  private val requests = FakeMembershipRequestRepository()
 
-  private fun viewModel() = ReportsViewModel(EVENT, reports, users, teams)
+  private fun viewModel() =
+      ReportsViewModel(EVENT, reports, users, teams, chat, requests, currentUserId = { ORGANIZER })
 
   @Test
   fun load_showsEachReportWithTheNames_mostRecentFirst() = runTest {
@@ -250,11 +263,11 @@ class ReportsViewModelTest {
     viewModel.dismiss(IN_BAR.copy(messageId = "unknown"))
 
     assertEquals(listOf("r1"), reportsOf().map { it.id })
-    assertEquals(0, viewModel.uiState.value.dismissFailures)
+    assertTrue(viewModel.uiState.value.notices.isEmpty())
   }
 
   @Test
-  fun dismiss_whenItFails_keepsTheReportAndCountsEachFailure() = runTest {
+  fun dismiss_whenItFails_keepsTheReportAndTellsEachFailure() = runTest {
     reports.add(report("r1", IN_BAR, SAM))
     val viewModel = viewModel()
     // The fake fails every call: the list stops too, which the tab shows with Retry.
@@ -263,13 +276,284 @@ class ReportsViewModelTest {
     viewModel.dismiss(IN_BAR)
     viewModel.dismiss(IN_BAR)
 
-    assertEquals(2, viewModel.uiState.value.dismissFailures)
+    assertEquals(
+        listOf(ReportNotice.DismissFailed, ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
     assertTrue(viewModel.uiState.value.loadFailed)
     reports.failure = null
     assertEquals(listOf("r1"), reportsOf().map { it.id })
 
-    viewModel.onDismissErrorShown()
-    assertEquals(0, viewModel.uiState.value.dismissFailures)
+    viewModel.onNoticeShown()
+    assertEquals(
+        listOf(ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun deleteMessage_removesItInItsChannel_andClosesOnlyItsReports() = runTest {
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    reports.add(report("r2", IN_BAR, LEA))
+    reports.add(report("r3", IN_GENERAL, LEA))
+    val viewModel = viewModel()
+
+    viewModel.deleteMessage(IN_BAR)
+
+    val inChannel = chat.messages(IN_BAR.channel).first().single()
+    assertTrue(inChannel.removed)
+    assertEquals("", inChannel.text)
+    assertEquals(listOf("r3"), reportsOf().map { it.id })
+    assertEquals(listOf(IN_GENERAL), viewModel.uiState.value.messages.map { it.message })
+    assertEquals(
+        listOf(ReportNotice.MessageDeleted),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun deleteMessage_whenItFails_keepsTheReportOpenAndSaysSo() = runTest {
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    chat.failure = ChatRepositoryException.Unknown()
+
+    viewModel.deleteMessage(IN_BAR)
+
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    val card = viewModel.uiState.value.messages.single()
+    assertFalse(card.isHandling)
+    assertEquals(
+        listOf(ReportNotice.DeleteFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun deleteMessage_whenOnlyClosingTheReportFails_saysTheReportIsStillOpen() = runTest {
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.deleteMessage(IN_BAR)
+
+    assertTrue(chat.messages(IN_BAR.channel).first().single().removed)
+    assertFalse(viewModel.uiState.value.messages.single().isHandling)
+    assertEquals(
+        listOf(ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun deleteMessage_ofAMessageNotListed_doesNothing() = runTest {
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    viewModel.deleteMessage(IN_BAR.copy(messageId = "unknown"))
+
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertTrue(viewModel.uiState.value.notices.isEmpty())
+  }
+
+  @Test
+  fun removeSender_rejectsThem_deletesTheMessage_andClosesItsReports() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    requests.participants[EVENT] = mutableSetOf(MAYA, SAM)
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    reports.add(report("r2", IN_GENERAL, LEA))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertEquals(setOf(SAM), requests.participants[EVENT])
+    assertTrue(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r2"), reportsOf().map { it.id })
+    assertEquals(
+        listOf(ReportNotice.SenderRemoved("Maya Bernard")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_whenTheRemovalFails_changesNothingAndSaysSo() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    requests.failure = MembershipRequestRepositoryException.PermissionDenied()
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(IN_BAR)
+
+    requests.failure = null
+    assertEquals(
+        MembershipRequestStatus.ACCEPTED,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertFalse(viewModel.uiState.value.messages.single().isHandling)
+    assertEquals(
+        listOf(ReportNotice.RemoveFailed("Maya Bernard")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_whenOnlyTheDeletionFails_keepsTheReportToDeleteItAgain() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    chat.failure = ChatRepositoryException.Unknown()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertEquals(
+        listOf(ReportNotice.SenderRemoved("Maya Bernard"), ReportNotice.DeleteFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_whenOnlyClosingTheReportFails_saysTheReportIsStillOpen() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertTrue(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(
+        listOf(ReportNotice.SenderRemoved("Maya Bernard"), ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_ofAPendingApplicant_isNotRemoved_andTheReportStays() = runTest {
+    // Only a participant is removed: a pending applicant is not in the event yet.
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.PENDING))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.PENDING,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertEquals(
+        listOf(ReportNotice.SenderGone("Maya Bernard")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_noLongerInTheEvent_isNotRemovedAgain_andTheReportStays() = runTest {
+    // Maya withdrew: her request is gone. Léa was removed already.
+    val fromLea = IN_GENERAL.copy(senderId = LEA)
+    requests.add(EVENT, request(LEA, MembershipRequestStatus.REJECTED))
+    reports.add(report("r1", IN_BAR, SAM))
+    reports.add(report("r2", fromLea, SAM))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(IN_BAR)
+    viewModel.removeSender(fromLea)
+
+    assertEquals(setOf("r1", "r2"), reportsOf().map { it.id }.toSet())
+    assertEquals(
+        listOf(ReportNotice.SenderGone("Maya Bernard"), ReportNotice.SenderGone("Léa Petit")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun notices_alike_haveIdsOfTheirOwn() = runTest {
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.dismiss(IN_BAR)
+    viewModel.dismiss(IN_BAR)
+
+    val ids = viewModel.uiState.value.notices.map { it.id }
+    assertEquals(2, ids.distinct().size)
+  }
+
+  @Test
+  fun removeSender_ofTheOrganizersOwnMessage_isNotOffered_andDoesNothing() = runTest {
+    val own = IN_GENERAL.copy(senderId = ORGANIZER)
+    requests.add(EVENT, request(ORGANIZER, MembershipRequestStatus.ACCEPTED))
+    reports.add(report("r1", own, SAM))
+    reports.add(report("r2", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(own)
+
+    val byMessage = viewModel.uiState.value.messages.associate { it.message to it.canRemoveSender }
+    assertEquals(mapOf(own to false, IN_BAR to true), byMessage)
+    assertEquals(
+        MembershipRequestStatus.ACCEPTED,
+        requests.getMembershipRequest(EVENT, ORGANIZER)?.status,
+    )
+    assertEquals(setOf("r1", "r2"), reportsOf().map { it.id }.toSet())
+  }
+
+  @Test
+  fun actions_whileTheRemovalRuns_disableTheCard_andAreIgnored() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val gate = CompletableDeferred<Unit>()
+    val slowRequests =
+        object : MembershipRequestRepository by requests {
+          override suspend fun reject(eventId: String, userId: String) {
+            gate.await()
+            requests.reject(eventId, userId)
+          }
+        }
+    val viewModel =
+        ReportsViewModel(EVENT, reports, users, teams, chat, slowRequests, { ORGANIZER })
+
+    viewModel.removeSender(IN_BAR)
+    assertTrue(viewModel.uiState.value.messages.single().isHandling)
+    viewModel.dismiss(IN_BAR)
+    viewModel.deleteMessage(IN_BAR)
+    viewModel.removeSender(IN_BAR)
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+
+    gate.complete(Unit)
+
+    assertTrue(viewModel.uiState.value.messages.isEmpty())
+    assertEquals(
+        listOf(ReportNotice.SenderRemoved("Maya Bernard")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
   }
 
   @Test
@@ -277,7 +561,7 @@ class ReportsViewModelTest {
     reports.add(report("r1", IN_BAR, SAM))
 
     val built =
-        ReportsViewModel.factory(EVENT, reports, users, teams)
+        ReportsViewModel.factory(EVENT, reports, users, teams, chat, requests) { ORGANIZER }
             .create(ReportsViewModel::class.java, CreationExtras.Empty)
 
     assertEquals(listOf(MESSAGE_ID), built.uiState.value.messages.map { it.messageId })
@@ -294,6 +578,23 @@ class ReportsViewModelTest {
       at: Instant = EARLIER,
   ) = Report(id, message, reporterId, reason, details, at)
 
+  private fun chatMessage(message: ReportSubject.Message) =
+      ChatMessage(
+          id = message.messageId,
+          senderId = message.senderId,
+          text = message.text,
+          sentAt = message.sentAt,
+      )
+
+  private fun request(userId: String, status: MembershipRequestStatus) =
+      MembershipRequest(
+          userId = userId,
+          teamId = BAR.id,
+          availability = listOf(AvailabilitySlot(EARLIER, LATER)),
+          status = status,
+          createdAt = EARLIER,
+      )
+
   private fun user(uid: String, name: String) =
       User(uid = uid, displayName = name, email = "$uid@example.com", createdAt = EARLIER)
 
@@ -302,6 +603,7 @@ class ReportsViewModelTest {
     const val MAYA = "maya"
     const val SAM = "sam"
     const val LEA = "lea"
+    const val ORGANIZER = "organizer"
     const val MESSAGE_ID = "m0"
     val EARLIER: Instant = Instant.parse("2027-06-20T09:30:00Z")
     val LATER: Instant = Instant.parse("2027-06-20T11:30:00Z")
