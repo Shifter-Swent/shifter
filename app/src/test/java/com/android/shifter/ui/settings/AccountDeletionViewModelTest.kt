@@ -476,6 +476,9 @@ class AccountDeletionViewModelTest {
 
     coVerify(exactly = 1) { accountDeletion.delete(UID) }
     assertEquals(AccountDeletionState.Running, model.state.value)
+    // Only a failure is forgotten: a deletion under way is left where it is.
+    model.failureShown()
+    assertEquals(AccountDeletionState.Running, model.state.value)
     running.complete(Unit)
   }
 
@@ -524,6 +527,9 @@ class AccountDeletionViewModelTest {
     assertEquals(AccountDeletionState.Failed, model.state.value)
     coVerify(exactly = 0) { accountDeletion.delete(any()) }
     assertEquals(ACCOUNT, auth.currentUser())
+    // Said once: the screen forgets it, so coming back never reports it again.
+    model.failureShown()
+    assertEquals(AccountDeletionState.Idle, model.state.value)
   }
 
   @Test
