@@ -1688,7 +1688,116 @@ class MapViewModelTest {
     assertEquals(listOf("alice"), shown.map { it.userId })
     // The kitchen and the staff channel, where the organizer shares.
     assertEquals(2, counting.teamObservations)
-    assertTrue(counting.asked.isEmpty())
+    // The gate's manager, another manager of the event, is read on their own.
+    assertEquals(listOf("chief"), counting.asked)
+  }
+
+  /** The teams of a manager, "me", of the kitchen, beside the gate and a team with no manager. */
+  private val league =
+      FakeTeamRepository(
+          listOf(
+              team("kitchen", manager = "me", "alice"),
+              team("gate", manager = "chief", "dave"),
+              team("lost", manager = "nobody", "erin").copy(managerId = null),
+          )
+      )
+
+  /** The map of "me", who manages the kitchen, among the teams of [league]. */
+  private fun managerMap(repository: LiveLocationRepository = liveLocations) =
+      teammateMap(repository, teamRepository = league)
+
+  @Test
+  fun people_ofAManager_showTheOtherTeamsManagersAsManagers() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("chief", "gate", STAND.position)
+
+    val shown = open(managerMap()).people.value
+
+    assertEquals(
+        listOf("alice" to PersonRole.VOLUNTEER, "chief" to PersonRole.MANAGER),
+        shown.map { it.userId to it.role },
+    )
+    assertEquals(STAND.position, shown.last().position)
+  }
+
+  @Test
+  fun people_ofAManager_leaveOutTheOtherTeamsVolunteers() = runTest {
+    share("dave", "gate", STAND.position)
+    share("erin", "lost", TENT.position)
+
+    assertTrue(open(managerMap()).people.value.isEmpty())
+  }
+
+  @Test
+  fun people_ofAManager_readTheOtherManagersOneByOne() = runTest {
+    val counting = CountsReads(liveLocations)
+
+    open(managerMap(counting))
+
+    // The kitchen and the staff channel, where the organizer shares, are read whole; the gate
+    // only for its manager, and the team without one not at all.
+    assertEquals(2, counting.teamObservations)
+    assertEquals(listOf("chief"), counting.asked)
+  }
+
+  @Test
+  fun people_ofAManagerAlsoInAnotherTeam_readThatTeamsManagerOnce() = runTest {
+    val mixed =
+        FakeTeamRepository(
+            listOf(
+                team("kitchen", manager = "me", "alice"),
+                team("gate", manager = "chief", "me", "dave"),
+            )
+        )
+    val counting = CountsReads(liveLocations)
+
+    open(teammateMap(counting, teamRepository = mixed))
+
+    // The gate is read as the user's team, whose manager is one of its people: never twice.
+    assertEquals(listOf("chief", "dave"), counting.asked.sorted())
+  }
+
+  @Test
+  fun people_ofAVolunteer_neverReadTheOtherManagers() = runTest {
+    share("chief", "gate", STAND.position)
+    val counting = CountsReads(liveLocations)
+
+    val shown = open(teammateMap(counting)).people.value
+
+    assertTrue(shown.isEmpty())
+    assertFalse("chief" in counting.asked)
+  }
+
+  @Test
+  fun people_ofAManager_showAReplacedManagerAfterTheNextRefresh() = runTest {
+    share("chief", "gate", STAND.position)
+    share("deputy", "gate", TENT.position)
+    val viewModel = open(managerMap())
+    assertEquals(listOf("chief"), viewModel.people.value.map { it.userId })
+
+    league.setManager(EVENT.id, "gate", "deputy")
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertEquals(listOf("deputy"), viewModel.people.value.map { it.userId })
+  }
+
+  @Test
+  fun people_ofAManager_whoseOtherManagerIsRefused_keepTheirVolunteers() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("chief", "gate", STAND.position)
+    val refusing =
+        object : LiveLocationRepository by liveLocations {
+          override fun observeLocation(
+              eventId: String,
+              teamId: String,
+              userId: String,
+          ): Flow<LiveLocation?> = flow { throw LiveLocationRepositoryException.PermissionDenied() }
+        }
+
+    val shown = open(managerMap(refusing)).people.value
+
+    assertEquals(listOf("alice"), shown.map { it.userId })
   }
 
   @Test
@@ -1775,7 +1884,10 @@ class MapViewModelTest {
     val counting = CountsEvents(events)
     val source = MapAudiences.staff(teams, counting)
 
-    repeat(2) { assertEquals(setOf("bar", "stage"), source.of(EVENT.id, USER).channels.keys) }
+    // The bar and the stage, and the parking for its manager, but no staff channel.
+    repeat(2) {
+      assertEquals(setOf("bar", "stage", "parking"), source.of(EVENT.id, USER).channels.keys)
+    }
 
     assertEquals(2, counting.reads)
   }
