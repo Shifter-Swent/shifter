@@ -409,7 +409,7 @@ fun MapContent(
                 Text(stringResource(R.string.map_no_missions))
               }
         }
-        SelectedMissionSheet(uiState, onCloseCard)
+        SelectedMissionSheet(uiState, onCloseCard, onMarkerClick)
       }
     }
   }
@@ -441,17 +441,23 @@ private fun FollowSelection(
 }
 
 /**
- * The card of [MapUiState.selectedMission], rising from the bottom and sliding away when it is
- * closed; hidden while the map loads or shows an error. Its hours are in [MapUiState.zone], like
- * the pins'.
+ * The cards of the missions, opened on [MapUiState.selectedMission], rising from the bottom and
+ * sliding away when they are closed; hidden while the map loads or shows an error. A swipe to
+ * another mission selects it with [onSelect], as a tap on its pin would. Their hours are in
+ * [MapUiState.zone], like the pins'.
  */
 @Composable
-private fun SelectedMissionSheet(uiState: MapUiState, onClose: () -> Unit) {
+private fun SelectedMissionSheet(
+    uiState: MapUiState,
+    onClose: () -> Unit,
+    onSelect: (MapMarker) -> Unit,
+) {
   val selectedMission =
       uiState.selectedMission.takeIf { !uiState.isLoading && uiState.error == null }
-  // New with each selection, even of the same mission again while its card slides away, so the
-  // card of each one starts at its place, not pulled down nor faded by the last one's gesture.
-  val selection = remember(selectedMission?.marker?.id) { Any() }
+  // New each time the sheet opens, even on the same mission again while it slides away, so it
+  // starts at its place, not pulled down nor faded by the last gesture. Not with each selection:
+  // a swipe to another mission keeps the pager where it is.
+  val selection = remember(selectedMission != null) { Any() }
   AnimatedVisibility(
       visible = selectedMission != null,
       enter = slideInVertically { it } + fadeIn(),
@@ -461,7 +467,16 @@ private fun SelectedMissionSheet(uiState: MapUiState, onClose: () -> Unit) {
     val shown = remember { mutableStateOf(selectedMission?.let { it to selection }) }
     if (selectedMission != null) shown.value = selectedMission to selection
     shown.value?.let { (pin, opened) ->
-      key(opened) { MissionSheet(pin, uiState.now, onClose, uiState.zone) }
+      key(opened) {
+        MissionSheet(
+            missions = uiState.missions,
+            selected = pin,
+            now = uiState.now,
+            onDismiss = onClose,
+            onSelect = { onSelect(it.marker) },
+            zone = uiState.zone,
+        )
+      }
     }
   }
 }

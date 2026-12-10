@@ -25,6 +25,10 @@
     <string name="map_card_ended_at">Ended at %1$s</string>
     <string name="map_card_completed">Completed</string>
     <string name="map_card_handle_close">Swipe down to close</string>
+    <!-- Swiping between the missions' cards (#878): what TalkBack reads of the page dots, and its actions. -->
+    <string name="map_card_page">Mission %1$d of %2$d</string>
+    <string name="map_card_next_mission">Next mission</string>
+    <string name="map_card_previous_mission">Previous mission</string>
     <!-- The source of the aerial photos, required by swisstopo's terms of use. -->
     <string name="map_photo_attribution" translatable="false">© swisstopo</string>
     <!-- The location gate over the map: short, so the message fits beside its button. -->
