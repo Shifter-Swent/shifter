@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertTrue
@@ -126,6 +127,77 @@ class NowCardContainerTest {
 
     composeTestRule.onNodeWithTag(NowCardTestTags.HEADLINE).assertTextEquals("Done")
     composeTestRule.onNodeWithTag(NowCardTestTags.STATUS).assertTextEquals("Today")
+  }
+
+  /** Shows a card with a headline, a pill and a body, [compact] or not. */
+  private fun showCard(compact: Boolean) {
+    composeTestRule.setContent {
+      ShifterTheme {
+        NowCardContainer(
+            tone = NowTone.LIVE,
+            status = "Live now",
+            headline = "1h 19 left",
+            state = Unit,
+            compact = compact,
+        ) {
+          Text("Water")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun nowCardContainer_compact_putsThePillOnTheRowOfTheHeadline() {
+    showCard(compact = true)
+
+    val headline = composeTestRule.onNodeWithTag(NowCardTestTags.HEADLINE)
+    val pill = composeTestRule.onNodeWithTag(NowCardTestTags.STATUS).assertTextEquals("Live now")
+    val headlineBounds = headline.assert(isHeading()).getUnclippedBoundsInRoot()
+    val pillBounds = pill.getUnclippedBoundsInRoot()
+    val body = composeTestRule.onNodeWithText("Water").getUnclippedBoundsInRoot()
+    assertTrue("the pill is right of the headline", pillBounds.left >= headlineBounds.right)
+    assertTrue("on the same row", pillBounds.top < headlineBounds.bottom)
+    assertTrue(
+        "the body is under both",
+        body.top >= maxOf(headlineBounds.bottom, pillBounds.bottom),
+    )
+  }
+
+  @Test
+  fun nowCardContainer_byDefault_putsThePillAboveTheHeadline() {
+    showCard(compact = false)
+
+    val headline =
+        composeTestRule.onNodeWithTag(NowCardTestTags.HEADLINE).getUnclippedBoundsInRoot()
+    val pill = composeTestRule.onNodeWithTag(NowCardTestTags.STATUS).getUnclippedBoundsInRoot()
+    assertTrue("the pill is above the headline", pill.bottom <= headline.top)
+    assertTrue("aligned on its left", pill.left == headline.left)
+  }
+
+  @Test
+  fun nowCardContainer_compact_isShorterThanTheDefault() {
+    var compact by mutableStateOf(false)
+    composeTestRule.setContent {
+      ShifterTheme {
+        NowCardContainer(
+            tone = NowTone.LIVE,
+            status = "Live now",
+            headline = "1h 19 left",
+            state = Unit,
+            compact = compact,
+        )
+      }
+    }
+    val regular = composeTestRule.onNodeWithTag(NowCardTestTags.CARD).getUnclippedBoundsInRoot()
+
+    compact = true
+    composeTestRule.waitForIdle()
+
+    val folded = composeTestRule.onNodeWithTag(NowCardTestTags.CARD).getUnclippedBoundsInRoot()
+    assertTrue(
+        "compact ${folded.height}, regular ${regular.height}",
+        folded.height < regular.height,
+    )
   }
 
   @Test
