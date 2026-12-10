@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.Marker
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
@@ -68,6 +70,7 @@ object MapScreenTestTags {
   const val RECENTER_BUTTON = "MapRecenterButton"
   const val CENTER_ON_ME_BUTTON = "MapCenterOnMeButton"
   const val STALE_PERSON = "MapStalePerson"
+  const val PERSON_NAME = "MapPersonName"
   const val LOCATION_GATE = "MapLocationGate"
 
   /** The dot of the person [userId]. */
@@ -121,6 +124,7 @@ fun MapScreen(
       uiState = uiState,
       onMarkerClick = viewModel::selectMarker,
       onCloseCard = viewModel::clearSelection,
+      onPersonClick = viewModel::selectPerson,
       onRetry = viewModel::load,
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
@@ -139,7 +143,9 @@ fun MapScreen(
  * @param onFocusShown called once the camera was sent to [MapUiState.focus]; the move itself may
  *   wait for the map to be ready.
  * @param people the people of the user's map audience who share their position, each a dot with
- *   their initials above the missions' pins. A tap on one only centres the map on them.
+ *   their initials above the missions' pins. A tap on one centres the map on them and shows their
+ *   name and age under it, through [onPersonClick]; zoomed in to the street, every name shows.
+ * @param onPersonClick called with the id of the person whose dot was tapped.
  * @param locationStatus whether the user's position can be read: until it is
  *   [LocationStatus.GRANTED], a compact [LocationPermissionGate] over the top of the map asks for
  *   it, and the map's own controls move below it. Null, for a map that locates nobody, asks for
@@ -162,6 +168,7 @@ fun MapContent(
     onFocusShown: () -> Unit = {},
     myPosition: GeoPosition? = null,
     people: List<MapPerson> = emptyList(),
+    onPersonClick: (String) -> Unit = {},
     locationStatus: LocationStatus? = null,
     onRefreshLocation: () -> Unit = {},
     cameraPositionState: CameraPositionState = rememberCameraPositionState {
@@ -216,6 +223,12 @@ fun MapContent(
       var gateHeight by remember { mutableStateOf(0.dp) }
       val density = LocalDensity.current
       val style = mapStyle()
+      // Read through a derived state, so the map is composed again only when the zoom crosses
+      // the threshold, not at each frame of a pinch.
+      val namesShown by
+          remember(cameraPositionState) {
+            derivedStateOf { showsAllNames(cameraPositionState.position.zoom) }
+          }
       ShifterMap(
           markers = emptyList(),
           onMarkerClick = {},
@@ -254,19 +267,43 @@ fun MapContent(
         }
         people.forEach { person ->
           key(person.userId) {
-            // Redrawn when the person changes, their age included. Not with the theme: the dot
-            // keeps the dark theme's colours.
+            val isSelected = person.userId == uiState.selectedPersonId
+            val position = person.position.toLatLng()
+            // A tap on the dot or the label selects them, and lets the map centre the camera on
+            // them.
+            val select = { _: Marker ->
+              onPersonClick(person.userId)
+              false
+            }
+            // Redrawn when the person or their selection changes, their age included. Not with
+            // the theme: the dot keeps the dark theme's colours.
             MarkerComposable(
                 person,
-                state = rememberUpdatedMarkerState(person.position.toLatLng()),
+                isSelected,
+                state = rememberUpdatedMarkerState(position),
                 contentDescription = personDescription(person),
                 // Centred on their position, as the user's own dot is.
                 anchor = Offset(0.5f, 0.5f),
-                zIndex = PEOPLE_Z_INDEX,
-                // A tap only lets the map centre the camera on them.
-                onClick = { false },
+                zIndex = personZIndex(isSelected),
+                onClick = select,
             ) {
-              PersonDot(person)
+              PersonDot(person, isSelected)
+            }
+            if (isSelected || namesShown) {
+              // Its own marker, anchored by its top on the same place: the dot keeps its centre
+              // on the position whatever the length of the name.
+              MarkerComposable(
+                  person,
+                  isSelected,
+                  state = rememberUpdatedMarkerState(position),
+                  // The dot's, so TalkBack never lands on an unnamed marker beside it.
+                  contentDescription = personDescription(person),
+                  anchor = Offset(0.5f, 0f),
+                  zIndex = personZIndex(isSelected) - LABEL_BELOW_DOT,
+                  onClick = select,
+              ) {
+                PersonLabel(person)
+              }
             }
           }
         }
@@ -425,6 +462,24 @@ private const val MISSIONS_Z_INDEX = 1f
  * position.
  */
 private const val PEOPLE_Z_INDEX = 10f
+
+/** The selected person over the others, so their dot and name are never hidden by another dot. */
+private const val SELECTED_PERSON_Z_INDEX = 20f
+
+/** How far below its dot a label is drawn: over the pins and the other labels' gaps, under dots. */
+private const val LABEL_BELOW_DOT = 0.5f
+
+/** The least zoom every person's name shows at, not only the tapped one's: the street. */
+private const val NAMES_ZOOM = 17f
+
+private fun personZIndex(selected: Boolean): Float =
+    if (selected) SELECTED_PERSON_Z_INDEX else PEOPLE_Z_INDEX
+
+/**
+ * Whether the camera's [zoom] is close enough for every person's name to show under their dot:
+ * further out, names would cover one another and the pins, so only the tapped one shows.
+ */
+internal fun showsAllNames(zoom: Float): Boolean = zoom >= NAMES_ZOOM
 
 /** The selected pin on top, then the live and the next ones, the past ones underneath. */
 private fun MissionPin.zIndex(selected: Boolean): Float =
