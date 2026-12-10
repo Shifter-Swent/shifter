@@ -30,12 +30,16 @@ enum class PersonRole {
  * @property readOneByOne the ids of the channels where each person is read on their own, as the
  *   rules give a team's members, instead of the whole channel at once, which only a team's manager
  *   may read.
+ * @property teamNames the name of each team read for this audience, by id, which the expanded card
+ *   of a mission names its team with (#880). A team the user is not part of is not read, so the
+ *   cards of its missions leave the team out.
  */
 data class MapAudience(
     val people: Map<String, PersonRole> = emptyMap(),
     val channels: Map<String, Set<String>> = emptyMap(),
     val missionTeamIds: Set<String>? = null,
     val readOneByOne: Set<String> = emptySet(),
+    val teamNames: Map<String, String> = emptyMap(),
 )
 
 /** Gives the map's [MapAudience] of the user [userId] in the event [eventId]. */
@@ -101,6 +105,7 @@ object MapAudiences {
           people = managed.flatMap { it.memberIds }.associateWith { PersonRole.VOLUNTEER },
           channels = managed.associate { it.id to it.memberIds.toSet() },
           missionTeamIds = (managed + joined).map { it.id }.toSet(),
+          teamNames = (managed + joined).namesById(),
       )
 
   /**
@@ -148,8 +153,12 @@ object MapAudiences {
         channels,
         missionTeamIds = teams.map { it.id }.toSet(),
         readOneByOne = channels.keys.toSet(),
+        teamNames = teams.namesById(),
     )
   }
+
+  /** The name of each of these teams, by id. */
+  private fun List<Team>.namesById(): Map<String, String> = associate { it.id to it.name }
 
   /**
    * Both audiences at once, such as the one of the teams a user manages and the one of the teams
@@ -165,5 +174,6 @@ object MapAudiences {
           channels = other.channels + channels,
           missionTeamIds = missionTeamIds.orEmpty() + other.missionTeamIds.orEmpty(),
           readOneByOne = other.readOneByOne + readOneByOne,
+          teamNames = teamNames + other.teamNames,
       )
 }

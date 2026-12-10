@@ -622,6 +622,61 @@ class MapViewModelTest {
   }
 
   @Test
+  fun load_givesEachMissionTheDetailsOfItsExpandedCard() = runTest {
+    missions.createMission(
+        mission("Bar", 14, 15, TENT, assignees = listOf("alice"))
+            .copy(teamId = "bar", description = "  Fill the cups.  ")
+    )
+
+    val pin = volunteerMap().uiState.value.missions.single()
+
+    assertEquals("Tent", pin.address)
+    // Trimmed, as it is shown under the staffing.
+    assertEquals("Fill the cups.", pin.description)
+    assertEquals(1, pin.assigned)
+    assertEquals(2, pin.volunteersNeeded)
+    assertEquals("Bar team", pin.teamName)
+  }
+
+  @Test
+  fun load_withABlankDescriptionAndNoTeam_leavesThemOut() = runTest {
+    missions.createMission(mission("General", 14, 15, TENT).copy(description = "   "))
+
+    val pin = volunteerMap().uiState.value.missions.single()
+
+    assertNull(pin.description)
+    assertNull(pin.teamName)
+    assertEquals(0, pin.assigned)
+  }
+
+  @Test
+  fun load_ofAVolunteer_namesTheirTeamsOnly() = runTest {
+    missionsOfEachTeam()
+    userId = "alice"
+
+    val names =
+        volunteerMap(audience = MapAudiences.volunteerApp(teams, events))
+            .uiState
+            .value
+            .missions
+            .associate { it.marker.title to it.teamName }
+
+    // The parking's mission is shown as Alice is assigned to it, but she is not in its team.
+    assertEquals(
+        mapOf("Bar" to "Bar team", "General" to null, "Parking for Alice" to null),
+        names,
+    )
+  }
+
+  @Test
+  fun load_withoutAudience_namesNoTeam() = runTest {
+    missionsOfEachTeam()
+    userId = EVENT.organizerId
+
+    assertTrue(viewModel().uiState.value.missions.all { it.teamName == null })
+  }
+
+  @Test
   fun load_withMissionsClosedByHand_givesThemThePastPhase() = runTest {
     // At noon, Lunch was closed before its end, and Briefing before its start, as a manager's phone
     // ahead of time can: the user's next mission is the one after them.
@@ -1873,7 +1928,7 @@ class MapViewModelTest {
       Team(
           id = id,
           eventId = EVENT.id,
-          name = id,
+          name = "${id.replaceFirstChar { it.uppercase() }} team",
           description = "",
           icon = "",
           managerId = manager,

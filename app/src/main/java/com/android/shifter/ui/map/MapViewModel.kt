@@ -78,13 +78,19 @@ enum class MissionPhase {
 }
 
 /**
- * A mission on the map: its marker, where it stands in time, and its hours.
+ * A mission on the map: its marker, where it stands in time, its hours, and the details its
+ * expanded card shows (#880).
  *
  * @property startTime when it starts, formatted in the map's time zone.
  * @property endTime when it ends, formatted the same way.
  * @property startAt when it starts, which its card's time bar fills from.
  * @property endAt when it ends.
  * @property isAssigned whether the signed-in user is assigned to it.
+ * @property address where it takes place, as written for the volunteers; null when unknown.
+ * @property description what it is about; null when it has none.
+ * @property assigned how many people are assigned to it.
+ * @property volunteersNeeded how many people it needs; 0 when unknown, which hides the staffing.
+ * @property teamName the name of its team; null for a General mission or a team not read.
  */
 data class MissionPin(
     val marker: MapMarker,
@@ -94,6 +100,11 @@ data class MissionPin(
     val startAt: Instant,
     val endAt: Instant,
     val isAssigned: Boolean,
+    val address: String? = null,
+    val description: String? = null,
+    val assigned: Int = 0,
+    val volunteersNeeded: Int = 0,
+    val teamName: String? = null,
 )
 
 /**
@@ -217,6 +228,9 @@ class MapViewModel(
    */
   private var placed: List<Pair<Mission, MapMarker>> = emptyList()
 
+  /** The names of the teams read with the audience when the missions were loaded, by id. */
+  private var teamNames: Map<String, String> = emptyMap()
+
   /**
    * Where the user is, or null when unknown: no access, a failed GPS, or no position yet. Positions
    * only come while the screen collects this, and the last one is forgotten when it stops, so
@@ -306,7 +320,9 @@ class MapViewModel(
           return@launch
         }
         val userId = currentUserId()
-        val teamIds = missionTeamIds(userId)
+        val shownTo = audienceOf(userId)
+        val teamIds = shownTo.missionTeamIds
+        teamNames = shownTo.teamNames
         placed =
             missionRepository
                 .getMissionsByEvent(eventId)
@@ -342,13 +358,14 @@ class MapViewModel(
   }
 
   /**
-   * The ids of the teams whose missions the map shows to [userId], read from the [audience], or
-   * null to show them all. A map with an audience and nobody signed in shows no team's missions.
+   * The [audience] of [userId], whose [MapAudience.missionTeamIds] are the teams whose missions the
+   * map shows, null to show them all, as without an audience. A map with an audience and nobody
+   * signed in shows no team's missions.
    */
-  private suspend fun missionTeamIds(userId: String?): Set<String>? {
-    val source = audience ?: return null
-    if (userId == null) return emptySet()
-    return source.of(eventId, userId).missionTeamIds
+  private suspend fun audienceOf(userId: String?): MapAudience {
+    val source = audience ?: return MapAudience()
+    if (userId == null) return MapAudience(missionTeamIds = emptySet())
+    return source.of(eventId, userId)
   }
 
   /**
@@ -404,6 +421,11 @@ class MapViewModel(
               startAt = mission.startAt,
               endAt = mission.endAt,
               isAssigned = userId in mission.assigneeIds,
+              address = mission.location?.address,
+              description = mission.description.trim().ifEmpty { null },
+              assigned = mission.assigneeIds.size,
+              volunteersNeeded = mission.volunteersNeeded,
+              teamName = mission.teamId?.let { teamNames[it] },
           )
         }
         // A stable sort: within a phase, the missions stay by start time.
