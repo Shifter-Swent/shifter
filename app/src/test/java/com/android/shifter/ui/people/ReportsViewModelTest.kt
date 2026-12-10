@@ -531,7 +531,11 @@ class ReportsViewModelTest {
     val gate = CompletableDeferred<Unit>()
     val slowRequests =
         object : MembershipRequestRepository by requests {
-          override suspend fun reject(eventId: String, userId: String) {
+          override suspend fun reject(
+              eventId: String,
+              userId: String,
+              seen: MembershipRequestStatus?,
+          ) {
             gate.await()
             requests.reject(eventId, userId)
           }

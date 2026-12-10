@@ -49,8 +49,14 @@ interface MembershipRequestRepository {
    * sent by the signed-in user: without one, it fails with
    * [MembershipRequestRepositoryException.PermissionDenied] before writing anything. Accepting a
    * rejected request puts the volunteer back in their shifts, as [undoRejection] does.
+   *
+   * With [seen], the status the organizer decided on, a request whose status is now neither [seen]
+   * nor accepted fails with [MembershipRequestRepositoryException.Conflict], writing nothing, so
+   * two concurrent decisions cannot both succeed (#200). A request accepted already is accepted
+   * again without effect, so a call retried after a lost answer still succeeds. Without [seen], the
+   * request is accepted whatever its status.
    */
-  suspend fun accept(eventId: String, userId: String)
+  suspend fun accept(eventId: String, userId: String, seen: MembershipRequestStatus? = null)
 
   /**
    * Marks the request from [userId] for [eventId] as [MembershipRequestStatus.REJECTED] and removes
@@ -68,8 +74,11 @@ interface MembershipRequestRepository {
    * volunteer joining one at the same time makes it run again. The in-memory fakes do not model it.
    * It also drops an APPLICATION_DECIDED (REJECTED) in the volunteer's inbox, unless the request
    * was rejected already, as [accept] does.
+   *
+   * With [seen], a request whose status is now neither [seen] nor rejected fails with
+   * [MembershipRequestRepositoryException.Conflict], writing nothing, as in [accept].
    */
-  suspend fun reject(eventId: String, userId: String)
+  suspend fun reject(eventId: String, userId: String, seen: MembershipRequestStatus? = null)
 
   /**
    * Undoes the rejection of the request from [userId] for [eventId] (#200): it is
@@ -78,8 +87,9 @@ interface MembershipRequestRepository {
    *
    * Only the organizer can undo a rejection, while the event runs and the team of the request
    * exists and is not being deleted: security rules deny it otherwise with
-   * [MembershipRequestRepositoryException.PermissionDenied]. A request that is no longer rejected
-   * fails with [MembershipRequestRepositoryException.Conflict] and a missing one with
+   * [MembershipRequestRepositoryException.PermissionDenied]. A request pending already is left as
+   * it is, so a call retried after a lost answer still succeeds. One accepted meanwhile fails with
+   * [MembershipRequestRepositoryException.Conflict] and a missing one with
    * [MembershipRequestRepositoryException.Unknown], writing nothing.
    *
    * A Firestore-backed implementation puts the volunteer back, in the same transaction, in the

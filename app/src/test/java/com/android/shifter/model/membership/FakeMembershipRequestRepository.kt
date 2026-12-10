@@ -50,14 +50,14 @@ class FakeMembershipRequestRepository(
         .also { changed() }
   }
 
-  override suspend fun accept(eventId: String, userId: String) {
-    val request = decide(eventId, userId, MembershipRequestStatus.ACCEPTED)
+  override suspend fun accept(eventId: String, userId: String, seen: MembershipRequestStatus?) {
+    val request = decide(eventId, userId, MembershipRequestStatus.ACCEPTED, seen)
     participants.getOrPut(eventId) { mutableSetOf() } += userId
     teams?.addMember(eventId, request.teamId, userId)
   }
 
-  override suspend fun reject(eventId: String, userId: String) {
-    val request = decide(eventId, userId, MembershipRequestStatus.REJECTED)
+  override suspend fun reject(eventId: String, userId: String, seen: MembershipRequestStatus?) {
+    val request = decide(eventId, userId, MembershipRequestStatus.REJECTED, seen)
     participants.getOrPut(eventId) { mutableSetOf() } -= userId
     leaveTeam(eventId, request.teamId, userId)
   }
@@ -67,7 +67,7 @@ class FakeMembershipRequestRepository(
         eventId,
         userId,
         MembershipRequestStatus.PENDING,
-        expected = MembershipRequestStatus.REJECTED,
+        seen = MembershipRequestStatus.REJECTED,
     )
   }
 
@@ -190,16 +190,17 @@ class FakeMembershipRequestRepository(
       eventId: String,
       userId: String,
       status: MembershipRequestStatus,
-      expected: MembershipRequestStatus? = null,
+      seen: MembershipRequestStatus? = null,
   ): MembershipRequest {
     failure?.let { throw it }
     val byUser = requests[eventId]
     val request =
         byUser?.get(userId)
             ?: throw MembershipRequestRepositoryException.Unknown(
-                IllegalStateException("No request from '$userId' for event '$eventId'")
+                NoSuchElementException("No request from '$userId' for event '$eventId'")
             )
-    if (expected != null && request.status != expected) {
+    // As in Firestore: the status decided on, or the one wanted, reached by a lost call.
+    if (seen != null && request.status != seen && request.status != status) {
       throw MembershipRequestRepositoryException.Conflict(request.status)
     }
     return request.copy(status = status).also {

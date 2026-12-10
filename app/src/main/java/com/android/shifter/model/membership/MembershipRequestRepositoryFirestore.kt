@@ -119,7 +119,7 @@ class MembershipRequestRepositoryFirestore(
    * shows. Only a request it reads as rejected has its shifts read, to put the volunteer back in
    * them, so volunteers joining the shifts of a pending one never make it run again.
    */
-  override suspend fun accept(eventId: String, userId: String) {
+  override suspend fun accept(eventId: String, userId: String, seen: MembershipRequestStatus?) {
     val senderId = signedInUserId()
     translatingErrors {
       val request = requests(eventId).document(userId)
@@ -127,7 +127,8 @@ class MembershipRequestRepositoryFirestore(
       val refusal =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                snapshot.refusalUnless(ANY_STATUS, eventId, userId)?.let {
+                val allowed = allowedFor(seen, MembershipRequestStatus.ACCEPTED)
+                snapshot.refusalUnless(allowed, eventId, userId)?.let {
                   return@runTransaction it
                 }
                 val stored = snapshot.toRequestOrThrow()
@@ -178,7 +179,7 @@ class MembershipRequestRepositoryFirestore(
    * The volunteer is told only when the request was not rejected already, as in [accept]. The
    * event's title is read in the transaction, with the other reads.
    */
-  override suspend fun reject(eventId: String, userId: String) {
+  override suspend fun reject(eventId: String, userId: String, seen: MembershipRequestStatus?) {
     val senderId = signedInUserId()
     translatingErrors {
       val request = requests(eventId).document(userId)
@@ -189,7 +190,8 @@ class MembershipRequestRepositoryFirestore(
       val refusal =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                snapshot.refusalUnless(ANY_STATUS, eventId, userId)?.let {
+                val allowed = allowedFor(seen, MembershipRequestStatus.REJECTED)
+                snapshot.refusalUnless(allowed, eventId, userId)?.let {
                   return@runTransaction it
                 }
                 val stored = snapshot.toRequestOrThrow()
@@ -249,11 +251,16 @@ class MembershipRequestRepositoryFirestore(
       val refusal =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                snapshot
-                    .refusalUnless(setOf(MembershipRequestStatus.REJECTED), eventId, userId)
-                    ?.let {
-                      return@runTransaction it
-                    }
+                val allowed =
+                    allowedFor(MembershipRequestStatus.REJECTED, MembershipRequestStatus.PENDING)
+                snapshot.refusalUnless(allowed, eventId, userId)?.let {
+                  return@runTransaction it
+                }
+                // Undone already, by a call whose answer was lost: the rules refuse to write it
+                // again.
+                if (snapshot.toRequestOrThrow().status == MembershipRequestStatus.PENDING) {
+                  return@runTransaction null
+                }
                 val shifts = transaction.shiftsToRejoin(eventId, snapshot, userId)
                 transaction.update(
                     request,
@@ -938,8 +945,16 @@ class MembershipRequestRepositoryFirestore(
      */
     private val REJOIN_MARGIN = Duration.ofMinutes(5)
 
-    /** Every status, for a decision that does not depend on the one it finds. */
-    private val ANY_STATUS = MembershipRequestStatus.entries.toSet()
+    /**
+     * The statuses a request may have for [target] to be written on it: [seen], the one the
+     * organizer decided on, or [target] itself, reached already by a call whose answer was lost.
+     * Any status without [seen].
+     */
+    private fun allowedFor(
+        seen: MembershipRequestStatus?,
+        target: MembershipRequestStatus,
+    ): Set<MembershipRequestStatus> =
+        if (seen == null) MembershipRequestStatus.entries.toSet() else setOf(seen, target)
 
     /**
      * Why the request in this snapshot, from [userId] for [eventId], is refused when it should be

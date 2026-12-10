@@ -685,7 +685,8 @@ The document id is the volunteer's uid, so a volunteer can send only one request
 
 Accepting or rejecting a request updates the request, this document and the `memberIds` of the
 requested team in the same transaction, which also tells the team's manager. The rules check that
-they agree (see below). A volunteer who withdraws deletes their request and leaves this document
+they agree (see below). The transaction refuses a decision on a request whose status changed since
+the organizer saw it (see Known gaps). A volunteer who withdraws deletes their request and leaves this document
 and their team in the same transaction, so they can apply again later. The organizer moves an
 accepted volunteer to another team in one transaction too: their request names the new team, they
 join its `memberIds`, and they leave the old team, the position they shared with it, and its
@@ -803,6 +804,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 
 ## Known gaps
 
+- **Two concurrent decisions on a request are refused by the app, not by the rules (#200).** The
+  app decides in a transaction that reads the request first, and refuses with a conflict when its
+  status is no longer the one the organizer saw. The rules cannot know which status that was: a
+  client writing outside the app, or an older version of it, can still overwrite a decision taken
+  meanwhile by another organizer, within the transitions the rules allow.
 - **Anyone signed in can write in anyone's inbox.** Which actions concern whom cannot be checked
   by the rules: requiring the sender and each recipient to share the event would take a read per
   recipient, and a batch is allowed 20, so an announcement to a large event would be refused with

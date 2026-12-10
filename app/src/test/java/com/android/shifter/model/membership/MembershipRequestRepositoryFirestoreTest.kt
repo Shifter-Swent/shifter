@@ -367,16 +367,69 @@ class MembershipRequestRepositoryFirestoreTest {
   }
 
   @Test
-  fun undoRejection_ofANonRejectedRequest_reportsConflictWithoutWriting() = runTest {
-    for (status in listOf(MembershipRequestStatus.PENDING, MembershipRequestStatus.ACCEPTED)) {
-      every { transaction.get(ref) } returns
-          snapshot(request.copy(id = request.userId, status = status))
+  fun undoRejection_ofAnAcceptedRequest_reportsConflictWithoutWriting() = runTest {
+    every { transaction.get(ref) } returns
+        snapshot(request.copy(id = request.userId, status = MembershipRequestStatus.ACCEPTED))
 
-      val failure = runCatching { clocked.undoRejection("event", request.userId) }.exceptionOrNull()
+    val failure = runCatching { clocked.undoRejection("event", request.userId) }.exceptionOrNull()
 
-      assertEquals(status, (failure as MembershipRequestRepositoryException.Conflict).current)
-    }
+    assertEquals(
+        MembershipRequestStatus.ACCEPTED,
+        (failure as MembershipRequestRepositoryException.Conflict).current,
+    )
     verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun undoRejection_ofAPendingRequest_succeedsWithoutWriting() = runTest {
+    // Undone already, by a call whose answer was lost.
+    every { transaction.get(ref) } returns snapshot(request.copy(id = request.userId))
+
+    clocked.undoRejection("event", request.userId)
+
+    verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun decisions_ofARequestDecidedOtherwiseMeanwhile_reportConflictWithoutReadingOrWriting() =
+      runTest {
+        every { transaction.get(ref) } returns
+            snapshot(request.copy(id = request.userId, status = MembershipRequestStatus.REJECTED))
+        val accepting = runCatching {
+          repository.accept("event", request.userId, MembershipRequestStatus.PENDING)
+        }
+            .exceptionOrNull()
+        every { transaction.get(ref) } returns
+            snapshot(request.copy(id = request.userId, status = MembershipRequestStatus.ACCEPTED))
+        val rejecting = runCatching {
+          repository.reject("event", request.userId, MembershipRequestStatus.PENDING)
+        }
+            .exceptionOrNull()
+
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            (accepting as MembershipRequestRepositoryException.Conflict).current,
+        )
+        assertEquals(
+            MembershipRequestStatus.ACCEPTED,
+            (rejecting as MembershipRequestRepositoryException.Conflict).current,
+        )
+        // Refused before reading the event, the team or the shifts it would decide on.
+        verify(exactly = 0) { transaction.get(team) }
+        verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+      }
+
+  @Test
+  fun decisions_ofARequestDecidedTheSameWayMeanwhile_succeed() = runTest {
+    every { transaction.get(team) } returns teamSnapshot(exists = true)
+    every { transaction.get(ref) } returns
+        snapshot(request.copy(id = request.userId, status = MembershipRequestStatus.ACCEPTED))
+    repository.accept("event", request.userId, MembershipRequestStatus.PENDING)
+    every { transaction.get(ref) } returns
+        snapshot(request.copy(id = request.userId, status = MembershipRequestStatus.REJECTED))
+    repository.reject("event", request.userId, MembershipRequestStatus.PENDING)
+
+    verify(exactly = 2) { transaction.update(ref, "status", any()) }
   }
 
   @Test

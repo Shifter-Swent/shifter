@@ -231,18 +231,68 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
-  fun undoRejection_ofAPendingOrAcceptedRequest_failsWithConflict() = emulatorTest {
+  fun undoRejection_ofAnAcceptedRequest_failsWithConflict() = emulatorTest {
     val eventId = event()
     apply(eventId, volunteer)
     signIn(organizer)
 
-    assertConflict(MembershipRequestStatus.PENDING) {
-      repository.undoRejection(eventId, volunteer.uid)
-    }
     repository.accept(eventId, volunteer.uid)
     assertConflict(MembershipRequestStatus.ACCEPTED) {
       repository.undoRejection(eventId, volunteer.uid)
     }
+
+    assertEquals(listOf(volunteer.uid), participantIds(eventId))
+  }
+
+  @Test
+  fun undoRejection_repeated_succeedsAndThenTheRequestCanBeAccepted() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid, MembershipRequestStatus.PENDING)
+
+    repository.undoRejection(eventId, volunteer.uid)
+    // A second undo, as after a lost answer, writes nothing the rules would refuse.
+    repository.undoRejection(eventId, volunteer.uid)
+    repository.accept(eventId, volunteer.uid, MembershipRequestStatus.PENDING)
+
+    assertEquals(
+        MembershipRequestStatus.ACCEPTED,
+        repository.getMembershipRequest(eventId, volunteer.uid)?.status,
+    )
+    assertEquals(listOf(volunteer.uid), participantIds(eventId))
+  }
+
+  @Test
+  fun accept_ofARequestRejectedMeanwhile_failsWithConflict() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.reject(eventId, volunteer.uid)
+
+    assertConflict(MembershipRequestStatus.REJECTED) {
+      repository.accept(eventId, volunteer.uid, MembershipRequestStatus.PENDING)
+    }
+
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        repository.getMembershipRequest(eventId, volunteer.uid)?.status,
+    )
+    assertEquals(emptyList<String>(), participantIds(eventId))
+  }
+
+  @Test
+  fun reject_ofARequestAcceptedMeanwhile_failsWithConflict() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+
+    assertConflict(MembershipRequestStatus.ACCEPTED) {
+      repository.reject(eventId, volunteer.uid, MembershipRequestStatus.PENDING)
+    }
+    // The same decision taken twice is no conflict.
+    repository.accept(eventId, volunteer.uid, MembershipRequestStatus.PENDING)
 
     assertEquals(listOf(volunteer.uid), participantIds(eventId))
   }

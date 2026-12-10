@@ -16,6 +16,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
@@ -270,9 +271,17 @@ class MyEventsScreensTest : TestCase() {
 
     override suspend fun apply(eventId: String, request: MembershipRequest) = request
 
-    override suspend fun accept(eventId: String, userId: String) = Unit
+    override suspend fun accept(
+        eventId: String,
+        userId: String,
+        seen: MembershipRequestStatus?,
+    ) = Unit
 
-    override suspend fun reject(eventId: String, userId: String) = Unit
+    override suspend fun reject(
+        eventId: String,
+        userId: String,
+        seen: MembershipRequestStatus?,
+    ) = Unit
 
     override suspend fun undoRejection(eventId: String, userId: String) = Unit
 

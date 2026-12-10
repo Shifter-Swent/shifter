@@ -268,30 +268,42 @@ class MembershipRequestVM(
           errorMsg = it.errorMsg.keptByADecision(),
       )
     }
+    // The status the organizer decides on: a request decided meanwhile is refused, not overwritten.
+    val seen = request.status
     viewModelScope.launch {
       try {
         if (status == MembershipRequestStatus.ACCEPTED) {
-          membershipRequestRepository.accept(eventId, userId)
+          membershipRequestRepository.accept(eventId, userId, seen)
         } else {
-          membershipRequestRepository.reject(eventId, userId)
+          membershipRequestRepository.reject(eventId, userId, seen)
         }
-        // Shown at once: a decision, written in a transaction, only reaches the listener once the
-        // server has committed it, and the listener may have stopped after a failure.
-        _uiState.update { state ->
-          state.copy(
-              requests =
-                  state.requests.map {
-                    if (it.request.id == request.id) {
-                      it.copy(request = it.request.copy(status = status))
-                    } else it
-                  }
-          )
-        }
+        showStatus(request.id, status)
+      } catch (e: MembershipRequestRepositoryException.Conflict) {
+        showStatus(request.id, e.current)
+        _uiState.update { it.copy(errorMsg = e.toMessage()) }
       } catch (e: MembershipRequestRepositoryException) {
         _uiState.update { it.copy(errorMsg = e.toMessage()) }
       } finally {
         _uiState.update { it.copy(processingRequestIds = it.processingRequestIds - request.id) }
       }
+    }
+  }
+
+  /**
+   * Shows [status] for the request [requestId] at once: a decision, written in a transaction, only
+   * reaches the listener once the server has committed it, and the listener may have stopped after
+   * a failure. So does the status a refused decision found, or each new tap would be refused again.
+   */
+  private fun showStatus(requestId: String, status: MembershipRequestStatus) {
+    _uiState.update { state ->
+      state.copy(
+          requests =
+              state.requests.map {
+                if (it.request.id == requestId) {
+                  it.copy(request = it.request.copy(status = status))
+                } else it
+              }
+      )
     }
   }
 
@@ -307,7 +319,7 @@ class MembershipRequestVM(
             "You do not have permission to access these requests."
         is MembershipRequestRepositoryException.Unavailable ->
             "The membership service is unavailable. Please try again."
-        // The listener shows the decision taken meanwhile.
+        // The decision taken meanwhile is shown in place of the one refused.
         is MembershipRequestRepositoryException.Conflict ->
             "This request was decided meanwhile. Its current status is shown."
         // A closed shift only refuses applying or changing one's shifts, never a decision.
