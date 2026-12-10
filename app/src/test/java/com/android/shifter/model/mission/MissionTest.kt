@@ -115,6 +115,7 @@ class MissionTest {
         }
 
     assertEquals("held", failure.conflictingMission.id)
+    assertEquals("ana", failure.busyUserId)
   }
 
   @Test

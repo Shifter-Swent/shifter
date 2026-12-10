@@ -286,10 +286,11 @@ class AutoScheduleViewModelTest {
 
     viewModel.saveAssignees()
 
-    // A new proposal would not unpick him: the dialog stays, naming the mission in the way.
+    // A new proposal would not unpick him: the dialog stays, naming him and the mission in the way.
     val assigning = checkNotNull(state.assigning)
     assertTrue(assigning.saveFailed)
     assertEquals("Gate", assigning.busyWith)
+    assertEquals("Ben", assigning.busyName)
     assertEquals(listOf("ana", "ben"), assigning.selection.selectedIds)
     assertEquals(listOf("ana"), missions.getMission(eventId, "mission-1")?.assigneeIds)
   }

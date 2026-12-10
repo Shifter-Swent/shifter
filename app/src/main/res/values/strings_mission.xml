@@ -82,6 +82,8 @@
     <string name="assign_dialog_needs_connection">Assigning volunteers needs a connection.</string>
     <!-- The mission %1$s someone picked already holds at the same time (#784). -->
     <string name="assign_dialog_busy">Someone you picked is already on \"%1$s\" at that time.</string>
+    <!-- The person %1$s picked already holds the mission %2$s at the same time (#784). -->
+    <string name="assign_dialog_busy_named">%1$s is already on \"%2$s\" at that time.</string>
     <!-- More people are picked than the mission needs, as its volunteers needed were lowered meanwhile. -->
     <plurals name="assign_dialog_over_limit">
         <item quantity="one">This mission now needs only %1$d person. Unpick some to save.</item>

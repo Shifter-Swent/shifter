@@ -139,6 +139,7 @@ class FirestoreMissionAddAssigneesTest {
     val failure = failureOf(mapOf(other.id to listOf(alice.uid)))
 
     assertEquals(held.id, (failure as? MissionOverlapException)?.conflictingMission?.id)
+    assertEquals(alice.uid, (failure as? MissionOverlapException)?.busyUserId)
     assertNothingWritten(other)
   }
 

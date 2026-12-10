@@ -10,6 +10,8 @@ package com.swent.shifter.model.mission
  *   [overlaps][Mission.overlaps] it (#784), so they are never booked twice.
  *
  * @property conflictingMission the existing mission in the way.
+ * @property busyUserId the person added who already holds [conflictingMission], so the screen can
+ *   name them; null when no one is added, on a creation or an update.
  */
-class MissionOverlapException(val conflictingMission: Mission) :
+class MissionOverlapException(val conflictingMission: Mission, val busyUserId: String? = null) :
     Exception("The mission overlaps the mission '${conflictingMission.id}'")
