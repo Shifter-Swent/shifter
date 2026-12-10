@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Tutorial (#748): one per mode, opened once the first time a mode is chosen on this phone, and from Settings -->
+    <!-- Tutorial (#748): one per mode, opened once the first time an account chooses a mode on this phone, and from Settings -->
     <string name="tutorial_skip">Skip</string>
     <string name="tutorial_next">Next</string>
     <string name="tutorial_get_started">Get started</string>

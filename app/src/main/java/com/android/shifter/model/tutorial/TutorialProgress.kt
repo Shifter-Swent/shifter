@@ -7,28 +7,34 @@ import androidx.core.content.edit
 import com.swent.shifter.model.user.UserMode
 
 /**
- * Which modes' tutorial this phone has already opened by itself, so that each opens once: the first
- * time a mode is chosen on this phone, at sign-up or in Settings. Signing in to a saved mode does
- * not open it. Settings replays it whenever asked, whatever is saved here.
+ * Which modes' tutorial this phone has already opened by itself for each account, so that each
+ * opens once: the first time the account chooses a mode, at sign-up or in Settings. Signing in to a
+ * saved mode does not open it. Settings replays it whenever asked, whatever is saved here.
  *
- * Kept on the phone rather than on the profile, so nothing is written to Firestore for it: a second
- * account choosing a mode this phone has already shown does not see it again.
+ * Kept on the phone, one file per account, rather than on the profile, so nothing is written to
+ * Firestore for it: an account choosing the mode again on another phone sees it there again.
  */
-class TutorialProgress(private val preferences: SharedPreferences) {
+class TutorialProgress(private val context: Context) {
 
-  /** Whether the tutorial of [mode] has already opened by itself on this phone. */
-  fun isSeen(mode: UserMode): Boolean = preferences.getBoolean(mode.name, false)
+  /** Whether the tutorial of [mode] has already opened by itself for [userId] on this phone. */
+  fun isSeen(userId: String, mode: UserMode): Boolean =
+      preferences(userId).getBoolean(mode.name, false)
 
-  /** Saves that the tutorial of [mode] has opened, so it does not open by itself again. */
-  fun markSeen(mode: UserMode) {
-    preferences.edit { putBoolean(mode.name, true) }
+  /** Saves that the tutorial of [mode] has opened for [userId], so it opens by itself only once. */
+  fun markSeen(userId: String, mode: UserMode) {
+    preferences(userId).edit { putBoolean(mode.name, true) }
   }
 
-  companion object {
-    private const val PREFERENCES = "tutorial_progress"
-
-    /** The progress of the app, kept in its own preferences file. */
-    fun of(context: Context): TutorialProgress =
-        TutorialProgress(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE))
-  }
+  private fun preferences(userId: String): SharedPreferences =
+      context.getSharedPreferences(fileOf(userId), Context.MODE_PRIVATE)
 }
+
+/**
+ * Deletes the tutorial progress of [userId], and of nobody else, when their account is gone, and
+ * answers whether the phone holds nothing of it any more.
+ */
+internal fun deleteTutorialProgress(context: Context, userId: String): Boolean =
+    context.deleteSharedPreferences(fileOf(userId))
+
+/** The preferences file of [userId]: each account has its own, so accounts never mix. */
+private fun fileOf(userId: String) = "tutorial_progress_$userId"

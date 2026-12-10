@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
           ShifterNavHost(
               isSignedIn = isSignedIn,
               repositories = repositories,
-              tutorialProgress = remember { TutorialProgress.of(applicationContext) },
+              tutorialProgress = remember { TutorialProgress(applicationContext) },
               navController = navController,
               notificationTarget = notificationTarget,
               onNotificationTargetOpened = { notificationTarget = null },

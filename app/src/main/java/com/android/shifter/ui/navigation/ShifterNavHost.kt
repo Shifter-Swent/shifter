@@ -146,9 +146,8 @@ import kotlinx.coroutines.flow.filter
  *   which then reads the mode saved on the profile.
  * @param repositories The repositories the screens' ViewModels are built from. It has no default,
  *   so a test cannot reach the production backend by forgetting to pass the emulator ones.
- * @param tutorialProgress Which modes' tutorial has already opened by itself on this phone. It has
- *   no default, so a test starts from a progress of its own rather than the one a kept emulator
- *   carries from an earlier run.
+ * @param tutorialProgress Which modes' tutorial has already opened by itself for an account on this
+ *   phone.
  * @param credentialManager The Google account picker of sign-in, and what sign-out clears. A test
  *   passes one that answers with a fake account, as the system picker cannot be driven.
  * @param locationProvider The user's position, for the volunteer's automatic check-in and the map
@@ -231,20 +230,23 @@ fun ShifterNavHost(
 }
 
 /**
- * Enters the app of a [mode] the user has just chosen. The first time on this phone, its tutorial
- * opens on top of My Events, which it leaves to. Otherwise, or when a notification is waiting to
- * open ([targetWaiting]), [enterAppOrTarget] decides.
+ * Enters the app of a [mode] the user has just chosen. The first time [userId] chooses it on this
+ * phone, its tutorial opens on top of My Events, which it leaves to. Otherwise, or when a
+ * notification is waiting to open ([targetWaiting]), or without a session, [enterAppOrTarget]
+ * decides.
  */
 private fun NavigationActions.enterChosenMode(
     mode: UserMode,
+    userId: String?,
     tutorialProgress: TutorialProgress,
     targetWaiting: Boolean,
     enterAppOrTarget: (UserMode) -> Unit,
 ) {
-  if (targetWaiting || tutorialProgress.isSeen(mode)) enterAppOrTarget(mode)
+  if (userId == null || targetWaiting || tutorialProgress.isSeen(userId, mode))
+      enterAppOrTarget(mode)
   else {
     // Saved as soon as it opens, so it opens once even if the app is closed on it.
-    tutorialProgress.markSeen(mode)
+    tutorialProgress.markSeen(userId, mode)
     enterApp(appOfMode(mode))
     navigateTo(tutorialOf(mode))
   }
@@ -298,7 +300,13 @@ private fun ShifterNavGraph(
     }
   }
   val enterChosenMode = { mode: UserMode ->
-    nav.enterChosenMode(mode, tutorialProgress, waitingTarget != null, enterAppOrTarget)
+    nav.enterChosenMode(
+        mode,
+        currentUserId(),
+        tutorialProgress,
+        waitingTarget != null,
+        enterAppOrTarget,
+    )
   }
   // A notification tapped while in the app opens at once. On sign-in, while the mode is read or
   // chosen, it waits for enterAppOrTarget.

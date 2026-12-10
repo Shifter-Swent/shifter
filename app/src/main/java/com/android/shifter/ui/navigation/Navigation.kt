@@ -217,8 +217,8 @@ data object Volunteer : App {
   }
 
   /**
-   * The tutorial of the mode, opened on top of [Events] the first time the mode is chosen on this
-   * phone, and from [ProfileSettings]: leaving it returns where it was opened.
+   * The tutorial of the mode, opened on top of [Events] the first time an account chooses the mode
+   * on this phone, and from [ProfileSettings]: leaving it returns where it was opened.
    */
   @Serializable
   data object Tutorial : Destination {
@@ -352,8 +352,8 @@ data object Organizer : App {
   }
 
   /**
-   * The tutorial of the mode, opened on top of [Events] the first time the mode is chosen on this
-   * phone, and from [ProfileSettings]: leaving it returns where it was opened.
+   * The tutorial of the mode, opened on top of [Events] the first time an account chooses the mode
+   * on this phone, and from [ProfileSettings]: leaving it returns where it was opened.
    */
   @Serializable
   data object Tutorial : Destination {

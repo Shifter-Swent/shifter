@@ -51,11 +51,11 @@ class AndroidAccountLocalDataTest {
   }
 
   @Test
-  fun clear_removesTheNotificationFilesAndMarkersOfThatAccountAlone() = runTest {
+  fun clear_removesTheFilesAndMarkersOfThatAccountAlone() = runTest {
     val channel = ChatChannelId.General("event-1")
     readMarkers.markRead(UID, channel, NOON)
     readMarkers.markRead(OTHER, channel, NOON)
-    NOTIFICATION_FILES.forEach { file ->
+    ACCOUNT_FILES.forEach { file ->
       prefs(file, UID).edit(commit = true) { putString("k", "v") }
       prefs(file, OTHER).edit(commit = true) { putString("k", "v") }
     }
@@ -64,7 +64,7 @@ class AndroidAccountLocalDataTest {
 
     assertNull(readMarkers.lastRead(UID, channel).first())
     assertEquals(NOON, readMarkers.lastRead(OTHER, channel).first())
-    NOTIFICATION_FILES.forEach { file ->
+    ACCOUNT_FILES.forEach { file ->
       // The file itself, not what it reads as: an unreadable one reads as empty.
       assertFalse(file, prefsFile(file, UID).exists())
       assertEquals(file, "v", prefs(file, OTHER).getString("k", null))
@@ -84,8 +84,8 @@ class AndroidAccountLocalDataTest {
       File(context.dataDir, "shared_prefs/${file}_$uid.xml")
 
   private companion object {
-    /** The files `DeviceNotificationStores` keeps per account, which the cleanup deletes. */
-    val NOTIFICATION_FILES = listOf("notification_shown_items", "notification_seen")
+    /** The files kept per account, which the cleanup deletes: notifications and tutorials. */
+    val ACCOUNT_FILES = listOf("notification_shown_items", "notification_seen", "tutorial_progress")
 
     const val UID = "uid-1"
     const val OTHER = "uid-2"

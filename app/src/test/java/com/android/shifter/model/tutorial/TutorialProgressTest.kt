@@ -14,30 +14,39 @@ import org.junit.runner.RunWith
 class TutorialProgressTest {
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val progress = TutorialProgress(context)
 
   @Test
   fun isSeen_atFirst_isFalse() {
-    val progress = TutorialProgress.of(context)
-
-    assertFalse(progress.isSeen(UserMode.VOLUNTEER))
-    assertFalse(progress.isSeen(UserMode.ORGANIZER))
+    assertFalse(progress.isSeen(UID, UserMode.VOLUNTEER))
+    assertFalse(progress.isSeen(UID, UserMode.ORGANIZER))
   }
 
   @Test
   fun markSeen_marksThatModeOnly() {
-    val progress = TutorialProgress.of(context)
+    progress.markSeen(UID, UserMode.ORGANIZER)
 
-    progress.markSeen(UserMode.ORGANIZER)
+    assertTrue(progress.isSeen(UID, UserMode.ORGANIZER))
+    assertFalse(progress.isSeen(UID, UserMode.VOLUNTEER))
+  }
 
-    assertTrue(progress.isSeen(UserMode.ORGANIZER))
-    assertFalse(progress.isSeen(UserMode.VOLUNTEER))
+  @Test
+  fun markSeen_marksForThatAccountOnly() {
+    progress.markSeen(UID, UserMode.VOLUNTEER)
+
+    assertFalse(progress.isSeen(OTHER, UserMode.VOLUNTEER))
   }
 
   @Test
   fun markSeen_isKeptForTheNextLaunch() {
-    TutorialProgress.of(context).markSeen(UserMode.VOLUNTEER)
+    progress.markSeen(UID, UserMode.VOLUNTEER)
 
     // A new instance reads the same file, as the app does at its next launch.
-    assertTrue(TutorialProgress.of(context).isSeen(UserMode.VOLUNTEER))
+    assertTrue(TutorialProgress(context).isSeen(UID, UserMode.VOLUNTEER))
+  }
+
+  private companion object {
+    const val UID = "uid-1"
+    const val OTHER = "uid-2"
   }
 }

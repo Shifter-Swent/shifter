@@ -38,7 +38,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.shift.slotOf
-import com.swent.shifter.model.tutorial.TestTutorialProgress
+import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
@@ -141,7 +141,7 @@ class EndToEndDriver(
         ShifterNavHost(
             isSignedIn = false,
             repositories = repositories,
-            tutorialProgress = tutorialProgress,
+            tutorialProgress = remember(context) { TutorialProgress(context) },
             credentialManager = accountPicker,
             locationProvider = provider,
             photoPicker = photoPicker,
@@ -190,9 +190,6 @@ class EndToEndDriver(
   /** The accounts signed in once already, which have a profile and are not asked their mode. */
   private val knownAccounts = mutableSetOf<GoogleAccount>()
 
-  /** This phone's tutorials: each mode's opens the first time an account chooses that mode. */
-  private val tutorialProgress = TestTutorialProgress.fresh()
-
   /**
    * Signs in, the picker answering with [account], and waits for the events of the mode it
    * [enters]. A new account must accept the terms and be asked its mode first, and [chooses] it; an
@@ -215,10 +212,9 @@ class EndToEndDriver(
           if (chooses == UserMode.ORGANIZER) ChooseModeTestTags.ORGANIZER
           else ChooseModeTestTags.VOLUNTEER
       )
-      val opensTutorial = !tutorialProgress.isSeen(chooses)
       click(ChooseModeTestTags.CONFIRM)
-      // The first choice of a mode on this phone opens its tutorial, left at once.
-      if (opensTutorial) click(TutorialTestTags.SKIP)
+      // A new account's first choice of a mode opens its tutorial, left at once.
+      click(TutorialTestTags.SKIP)
       waitForNode(events)
     } else {
       waitForNode(events)
