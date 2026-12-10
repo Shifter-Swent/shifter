@@ -15,6 +15,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -355,15 +358,25 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun changingThePhoto_opensThePickerAgainAndKeepsAPhoto() {
+  fun changingThePhoto_opensThePickerAgainAndShowsTheNewPhoto() {
     setScreen(RecordingRepository())
     node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+    val first = photoCentre()
+    assertTrue("The first photo is blue, not $first", first.blue > 0.8f && first.red < 0.2f)
 
     nextPhoto = "content://photo/red"
     node(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON).performClick()
+    composeTestRule.waitForIdle()
 
     assertEquals(2, pickerOpenings)
-    node(CreateEventScreenTestTags.COVER_PHOTO).assertIsDisplayed()
+    val second = photoCentre()
+    assertTrue("The new photo is red, not $second", second.red > 0.8f && second.blue < 0.2f)
+  }
+
+  /** The colour drawn at the centre of the cover photo. */
+  private fun photoCentre(): Color {
+    val pixels = node(CreateEventScreenTestTags.COVER_PHOTO).captureToImage().toPixelMap()
+    return pixels[pixels.width / 2, pixels.height / 2]
   }
 
   @Test
