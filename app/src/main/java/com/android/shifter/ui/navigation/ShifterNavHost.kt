@@ -1193,11 +1193,7 @@ private inline fun <
                         ChatChannelsViewModel.factory(
                             event.eventId,
                             asOrganizer,
-                            repositories.teamRepository,
-                            repositories.chatRepository,
-                            repositories.userRepository,
-                            repositories.readMarkerRepository,
-                            repositories.blockRepository,
+                            repositories,
                             currentUserId,
                         )
                 ),

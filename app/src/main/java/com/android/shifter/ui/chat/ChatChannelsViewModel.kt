@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.block.BlockRepository
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
@@ -286,27 +287,24 @@ class ChatChannelsViewModel(
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments.
+     * arguments. It takes the [RepositoryProvider] rather than each repository, like
+     * `TeamChatViewModel.factory`.
      */
     fun factory(
         eventId: String,
         asOrganizer: Boolean,
-        teamRepository: TeamRepository,
-        chatRepository: ChatRepository,
-        userRepository: UserRepository,
-        readMarkerRepository: ReadMarkerRepository,
-        blockRepository: BlockRepository,
+        repositories: RepositoryProvider,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         ChatChannelsViewModel(
             eventId,
             asOrganizer,
-            teamRepository,
-            chatRepository,
-            userRepository,
-            readMarkerRepository,
-            blockRepository,
+            repositories.teamRepository,
+            repositories.chatRepository,
+            repositories.userRepository,
+            repositories.readMarkerRepository,
+            repositories.blockRepository,
             currentUserId,
         )
       }
