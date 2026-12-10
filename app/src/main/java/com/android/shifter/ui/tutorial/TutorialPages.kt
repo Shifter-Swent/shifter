@@ -15,7 +15,7 @@ internal const val PICTURE_HEIGHT = 473f
 /**
  * One step of a page's illustration: a screen of the app, pictured once for the light theme and
  * once for the dark, and the point of it to look at. The finger is on that point when the user
- * [taps] it, and hidden when what it shows happens by itself.
+ * [taps] it, and hidden when there is nothing to tap, only something to look at.
  */
 internal data class TutorialStep(
     val x: Int,
@@ -56,77 +56,77 @@ internal fun tutorialPages(mode: UserMode): List<TutorialPage> =
 private val volunteerJoinSteps =
     listOf(
         tap(191, 436, drawable.tutorial_volunteer_1_1_light, drawable.tutorial_volunteer_1_1_dark),
-        tap(34, 230, drawable.tutorial_volunteer_1_2_light, drawable.tutorial_volunteer_1_2_dark),
-        tap(116, 273, drawable.tutorial_volunteer_1_3_light, drawable.tutorial_volunteer_1_3_dark),
-        tap(116, 273, drawable.tutorial_volunteer_1_4_light, drawable.tutorial_volunteer_1_4_dark),
+        tap(27, 222, drawable.tutorial_volunteer_1_2_light, drawable.tutorial_volunteer_1_2_dark),
+        tap(109, 266, drawable.tutorial_volunteer_1_3_light, drawable.tutorial_volunteer_1_3_dark),
+        tap(109, 254, drawable.tutorial_volunteer_1_4_light, drawable.tutorial_volunteer_1_4_dark),
     )
 
 private val volunteerAnswerSteps =
     listOf(
-        tap(122, 338, drawable.tutorial_volunteer_2_1_light, drawable.tutorial_volunteer_2_1_dark),
-        tap(119, 259, drawable.tutorial_volunteer_2_2_light, drawable.tutorial_volunteer_2_2_dark),
+        tap(109, 333, drawable.tutorial_volunteer_2_1_light, drawable.tutorial_volunteer_2_1_dark),
+        tap(117, 251, drawable.tutorial_volunteer_2_2_light, drawable.tutorial_volunteer_2_2_dark),
         // A locked phone, dark in both themes.
-        see(116, 161, drawable.tutorial_volunteer_2_3_dark, drawable.tutorial_volunteer_2_3_dark),
+        see(109, 161, drawable.tutorial_volunteer_2_3_dark, drawable.tutorial_volunteer_2_3_dark),
     )
 
 private val volunteerDaySteps =
     listOf(
-        tap(116, 136, drawable.tutorial_volunteer_3_1_light, drawable.tutorial_volunteer_3_1_dark),
-        tap(94, 226, drawable.tutorial_volunteer_3_2_light, drawable.tutorial_volunteer_3_2_dark),
-        see(116, 159, drawable.tutorial_volunteer_3_3_light, drawable.tutorial_volunteer_3_3_dark),
+        tap(109, 128, drawable.tutorial_volunteer_3_1_light, drawable.tutorial_volunteer_3_1_dark),
+        tap(77, 221, drawable.tutorial_volunteer_3_2_light, drawable.tutorial_volunteer_3_2_dark),
+        see(109, 173, drawable.tutorial_volunteer_3_3_light, drawable.tutorial_volunteer_3_3_dark),
     )
 
 private val volunteerChatSteps =
     listOf(
-        tap(183, 447, drawable.tutorial_volunteer_4_1_light, drawable.tutorial_volunteer_4_1_dark),
-        tap(116, 216, drawable.tutorial_volunteer_4_2_light, drawable.tutorial_volunteer_4_2_dark),
-        see(116, 86, drawable.tutorial_volunteer_4_3_light, drawable.tutorial_volunteer_4_3_dark),
+        tap(175, 442, drawable.tutorial_volunteer_4_1_light, drawable.tutorial_volunteer_4_1_dark),
+        tap(109, 208, drawable.tutorial_volunteer_4_2_light, drawable.tutorial_volunteer_4_2_dark),
+        see(109, 94, drawable.tutorial_volunteer_4_3_light, drawable.tutorial_volunteer_4_3_dark),
     )
 
 private val volunteerManagerSteps =
     listOf(
-        tap(116, 216, drawable.tutorial_volunteer_5_1_light, drawable.tutorial_volunteer_5_1_dark),
-        tap(116, 318, drawable.tutorial_volunteer_5_2_light, drawable.tutorial_volunteer_5_2_dark),
-        tap(180, 203, drawable.tutorial_volunteer_5_3_light, drawable.tutorial_volunteer_5_3_dark),
-        tap(110, 447, drawable.tutorial_volunteer_5_4_light, drawable.tutorial_volunteer_5_4_dark),
+        tap(109, 208, drawable.tutorial_volunteer_5_1_light, drawable.tutorial_volunteer_5_1_dark),
+        see(109, 236, drawable.tutorial_volunteer_5_2_light, drawable.tutorial_volunteer_5_2_dark),
+        tap(173, 196, drawable.tutorial_volunteer_5_3_light, drawable.tutorial_volunteer_5_3_dark),
+        tap(109, 442, drawable.tutorial_volunteer_5_4_light, drawable.tutorial_volunteer_5_4_dark),
     )
 
 private val organizerCreateSteps =
     listOf(
         tap(154, 436, drawable.tutorial_organizer_1_1_light, drawable.tutorial_organizer_1_1_dark),
         tap(109, 124, drawable.tutorial_organizer_1_2_light, drawable.tutorial_organizer_1_2_dark),
-        tap(116, 180, drawable.tutorial_organizer_1_3_light, drawable.tutorial_organizer_1_3_dark),
+        tap(109, 172, drawable.tutorial_organizer_1_3_light, drawable.tutorial_organizer_1_3_dark),
     )
 
 private val organizerMissionsSteps =
     listOf(
-        tap(139, 144, drawable.tutorial_organizer_2_1_light, drawable.tutorial_organizer_2_1_dark),
-        tap(116, 448, drawable.tutorial_organizer_2_2_light, drawable.tutorial_organizer_2_2_dark),
-        tap(116, 99, drawable.tutorial_organizer_2_3_light, drawable.tutorial_organizer_2_3_dark),
-        tap(104, 285, drawable.tutorial_organizer_2_4_light, drawable.tutorial_organizer_2_4_dark),
+        tap(131, 136, drawable.tutorial_organizer_2_1_light, drawable.tutorial_organizer_2_1_dark),
+        tap(109, 440, drawable.tutorial_organizer_2_2_light, drawable.tutorial_organizer_2_2_dark),
+        tap(109, 91, drawable.tutorial_organizer_2_3_light, drawable.tutorial_organizer_2_3_dark),
+        tap(65, 277, drawable.tutorial_organizer_2_4_light, drawable.tutorial_organizer_2_4_dark),
     )
 
 private val organizerScheduleSteps =
     listOf(
-        tap(167, 134, drawable.tutorial_organizer_3_1_light, drawable.tutorial_organizer_3_1_dark),
-        tap(125, 290, drawable.tutorial_organizer_3_2_light, drawable.tutorial_organizer_3_2_dark),
-        tap(116, 169, drawable.tutorial_organizer_3_3_light, drawable.tutorial_organizer_3_3_dark),
-        tap(168, 456, drawable.tutorial_organizer_3_4_light, drawable.tutorial_organizer_3_4_dark),
+        tap(161, 126, drawable.tutorial_organizer_3_1_light, drawable.tutorial_organizer_3_1_dark),
+        tap(118, 283, drawable.tutorial_organizer_3_2_light, drawable.tutorial_organizer_3_2_dark),
+        tap(109, 161, drawable.tutorial_organizer_3_3_light, drawable.tutorial_organizer_3_3_dark),
+        tap(109, 409, drawable.tutorial_organizer_3_4_light, drawable.tutorial_organizer_3_4_dark),
     )
 
 private val organizerDaySteps =
     listOf(
-        tap(76, 447, drawable.tutorial_organizer_4_1_light, drawable.tutorial_organizer_4_1_dark),
-        tap(90, 212, drawable.tutorial_organizer_4_2_light, drawable.tutorial_organizer_4_2_dark),
-        tap(116, 411, drawable.tutorial_organizer_4_3_light, drawable.tutorial_organizer_4_3_dark),
+        tap(69, 442, drawable.tutorial_organizer_4_1_light, drawable.tutorial_organizer_4_1_dark),
+        tap(83, 204, drawable.tutorial_organizer_4_2_light, drawable.tutorial_organizer_4_2_dark),
+        see(109, 322, drawable.tutorial_organizer_4_3_light, drawable.tutorial_organizer_4_3_dark),
     )
 
 private val organizerChatSteps =
     listOf(
-        tap(149, 443, drawable.tutorial_organizer_5_1_light, drawable.tutorial_organizer_5_1_dark),
-        tap(54, 238, drawable.tutorial_organizer_5_2_light, drawable.tutorial_organizer_5_2_dark),
+        tap(149, 442, drawable.tutorial_organizer_5_1_light, drawable.tutorial_organizer_5_1_dark),
+        tap(54, 244, drawable.tutorial_organizer_5_2_light, drawable.tutorial_organizer_5_2_dark),
         tap(18, 442, drawable.tutorial_organizer_5_3_light, drawable.tutorial_organizer_5_3_dark),
-        see(116, 94, drawable.tutorial_organizer_5_4_light, drawable.tutorial_organizer_5_4_dark),
+        see(109, 94, drawable.tutorial_organizer_5_4_light, drawable.tutorial_organizer_5_4_dark),
     )
 
 private val volunteerPages =
