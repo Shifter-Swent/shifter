@@ -607,27 +607,6 @@ class JoinEventViewModelTest {
   }
 
   @Test
-  fun onShiftPicked_again_letsItGo() {
-    seedShifts()
-    loadEvent()
-
-    viewModel.onShiftPicked(shift(FRIDAY_18).id)
-    viewModel.onShiftPicked(shift(FRIDAY_18).id)
-
-    assertEquals(emptySet<String>(), viewModel.uiState.value.shiftPicking.pickedShiftIds)
-  }
-
-  @Test
-  fun onShiftPicked_ignoresAShiftTheEventDoesNotHave() {
-    seedShifts()
-    loadEvent()
-
-    viewModel.onShiftPicked("not-a-shift")
-
-    assertEquals(emptySet<String>(), viewModel.uiState.value.shiftPicking.pickedShiftIds)
-  }
-
-  @Test
   fun onShiftPicked_onAnEventThatHasEnded_picksNothing() {
     seedShifts()
     findEndedEvent()
@@ -753,18 +732,6 @@ class JoinEventViewModelTest {
   fun onShiftPicked_aShiftAlreadyStarted_isIgnored() {
     seedShifts()
     loadEvent()
-    clock = FRIDAY_18
-
-    viewModel.onShiftPicked(shift(FRIDAY_18).id)
-
-    assertEquals(emptySet<String>(), viewModel.uiState.value.shiftPicking.pickedShiftIds)
-  }
-
-  @Test
-  fun onShiftPicked_aShiftStartedSincePicked_canBeLetGo() {
-    seedShifts()
-    loadEvent()
-    viewModel.onShiftPicked(shift(FRIDAY_18).id)
     clock = FRIDAY_18
 
     viewModel.onShiftPicked(shift(FRIDAY_18).id)

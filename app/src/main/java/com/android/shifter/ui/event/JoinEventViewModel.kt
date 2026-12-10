@@ -48,6 +48,11 @@ enum class JoinEventError {
  * The shifts of the event a volunteer applies to, and the ones they picked: they apply to the
  * shifts they can work, so the organizer only counts on them then.
  *
+ * The rules of the picking live here, for applying and for changing the shifts of a pending request
+ * alike: only the shifts that have not started are offered, besides the [keptShiftIds]; a shift
+ * that has started can be let go but not picked, unless it is kept; and a new pick that has started
+ * before the request is sent is dropped instead of sent, as the security rules would refuse it.
+ *
  * @property shifts the slots of the open shifts of the event, sorted by start: what a candidate
  *   sees of them (#474), never who chose them. Empty when the event has none: the volunteer then
  *   applies for the whole event, as before shifts existed. While the volunteer picks, only the
@@ -60,12 +65,16 @@ enum class JoinEventError {
  * @property eventHasShifts whether the event has shifts, even if all of them have started: a
  *   volunteer then has none left to pick and cannot apply, rather than applying for the whole
  *   event.
+ * @property keptShiftIds the shifts that stay offered and picked even once started: those a pending
+ *   request already holds, which the volunteer may keep or let go, as the security rules allow.
+ *   Empty when they apply for the first time.
  */
 data class ShiftPicking(
     val shifts: List<ShiftSlot> = emptyList(),
     val pickedShiftIds: Set<String> = emptySet(),
     val pickableFrom: Instant? = null,
     val eventHasShifts: Boolean = shifts.isNotEmpty(),
+    val keptShiftIds: Set<String> = emptySet(),
 ) {
   /** The [shifts] picked, sorted by start. */
   val picked: List<ShiftSlot>
@@ -78,6 +87,51 @@ data class ShiftPicking(
   /** Whether the event has shifts but all of them have started, so none is left to pick. */
   val noneLeft: Boolean
     get() = eventHasShifts && shifts.isEmpty()
+
+  /**
+   * This picking with [shiftId] picked, or let go when it was picked; null when it cannot change:
+   * the shift is not offered, or it has started by [at] and is neither picked nor kept.
+   */
+  fun toggled(shiftId: String, at: Instant): ShiftPicking? {
+    val shift = shifts.find { it.shiftId == shiftId } ?: return null
+    if (shiftId in pickedShiftIds) return copy(pickedShiftIds = pickedShiftIds - shiftId)
+    if (shiftId !in keptShiftIds && shift.hasStarted(at)) return null
+    return copy(pickedShiftIds = pickedShiftIds + shiftId)
+  }
+
+  /** Whether a shift picked, not one of the [keptShiftIds], has started by [at]. */
+  fun hasNewPickStarted(at: Instant): Boolean = picked.any {
+    it.shiftId !in keptShiftIds && it.hasStarted(at)
+  }
+
+  /**
+   * This picking without the shifts that have started by [at], except the kept ones, as if it had
+   * just been opened at [at]. Whether the event has shifts stays as it was.
+   */
+  fun withoutStarted(at: Instant): ShiftPicking =
+      of(shifts, at, pickedShiftIds, keptShiftIds).copy(eventHasShifts = eventHasShifts)
+
+  companion object {
+    /**
+     * The picking opened at [at] among the [shifts] of an event: those that have not started, and
+     * the [kept] ones even once started, with the [picked] ones among them ticked.
+     */
+    fun of(
+        shifts: List<ShiftSlot>,
+        at: Instant,
+        picked: Set<String> = emptySet(),
+        kept: Set<String> = emptySet(),
+    ): ShiftPicking {
+      val offered = shifts.filter { !it.hasStarted(at) || it.shiftId in kept }
+      return ShiftPicking(
+          shifts = offered,
+          pickedShiftIds = picked.intersect(offered.map(ShiftSlot::shiftId).toSet()),
+          pickableFrom = at,
+          eventHasShifts = shifts.isNotEmpty(),
+          keptShiftIds = kept,
+      )
+    }
+  }
 }
 
 /**
@@ -209,15 +263,9 @@ class JoinEventViewModel(
    * The shifts the volunteer picks among, those that have not started yet, or, once they applied,
    * the ones of the event with those of their [request] picked.
    */
-  private fun shiftPickingOf(shifts: List<ShiftSlot>, request: MembershipRequest?): ShiftPicking {
-    if (request != null) return ShiftPicking(shifts, request.shiftIds.toSet())
-    val openedAt = now()
-    return ShiftPicking(
-        shifts = shifts.filter { !it.hasStarted(openedAt) },
-        pickableFrom = openedAt,
-        eventHasShifts = shifts.isNotEmpty(),
-    )
-  }
+  private fun shiftPickingOf(shifts: List<ShiftSlot>, request: MembershipRequest?): ShiftPicking =
+      if (request != null) ShiftPicking(shifts, request.shiftIds.toSet())
+      else ShiftPicking.of(shifts, now())
 
   /**
    * Leaves the event details and goes back to typing a code, keeping the code typed so far. Ignored
@@ -279,13 +327,8 @@ class JoinEventViewModel(
   fun onShiftPicked(shiftId: String) {
     val state = _uiState.value
     if (state.isLoading || state.requestStatus != null || state.hasEnded) return
-    val picking = state.shiftPicking
-    val shift = picking.shifts.find { it.shiftId == shiftId } ?: return
-    if (shiftId !in picking.pickedShiftIds && shift.hasStarted(now())) return
-    val picked =
-        if (shiftId in picking.pickedShiftIds) picking.pickedShiftIds - shiftId
-        else picking.pickedShiftIds + shiftId
-    _uiState.update { it.copy(shiftPicking = picking.copy(pickedShiftIds = picked)) }
+    val picking = state.shiftPicking.toggled(shiftId, now()) ?: return
+    _uiState.update { it.copy(shiftPicking = picking) }
   }
 
   /**
@@ -304,7 +347,10 @@ class JoinEventViewModel(
     // The event may end while the screen is open: it no longer recruits, which the rules enforce
     // too.
     if (!now().isBefore(event.endAt)) return _uiState.update { it.copy(hasEnded = true) }
-    if (state.shiftPicking.picked.any { it.hasStarted(now()) }) return dropStartedShifts()
+    val at = now()
+    if (state.shiftPicking.hasNewPickStarted(at)) {
+      return _uiState.update { it.copy(shiftPicking = it.shiftPicking.withoutStarted(at)) }
+    }
     val userId = currentUserId() ?: return showError(JoinEventError.NOT_SIGNED_IN)
     launchLoading {
       val picked = state.shiftPicking.picked
@@ -320,24 +366,6 @@ class JoinEventViewModel(
           )
       val sent = membershipRequestRepository.apply(event.id, request)
       _uiState.update { it.copy(requestStatus = sent.status, requestSentTo = event.title) }
-    }
-  }
-
-  /** Takes the shifts that have started out of the picking, as if the event had just been found. */
-  private fun dropStartedShifts() {
-    val at = now()
-    _uiState.update {
-      val picking = it.shiftPicking
-      val left = picking.shifts.filter { shift -> !shift.hasStarted(at) }
-      it.copy(
-          shiftPicking =
-              picking.copy(
-                  shifts = left,
-                  pickedShiftIds =
-                      picking.pickedShiftIds.intersect(left.map(ShiftSlot::shiftId).toSet()),
-                  pickableFrom = at,
-              )
-      )
     }
   }
 
