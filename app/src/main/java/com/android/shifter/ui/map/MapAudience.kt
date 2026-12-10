@@ -48,18 +48,20 @@ object MapAudiences {
 
   /**
    * A volunteer's or a manager's, on the event's staff: the missions of the teams they belong to or
-   * manage, and the volunteers of the teams they manage, read in those teams' channels. A user who
-   * manages a team also follows the event's organizer, read in the event's
-   * [LiveLocationTarget.STAFF_CHANNEL], which the rules give its managers alone. Nobody else is
-   * followed, so a user who manages no team follows nobody, and a user in no team sees only the
-   * General missions and their own.
+   * manage, the volunteers of the teams they manage, read in those teams' channels, and the
+   * managers of the event's other teams. A user who manages a team also follows the event's
+   * organizer, read in the event's [LiveLocationTarget.STAFF_CHANNEL], which the rules give its
+   * managers alone. Nobody else is followed, so a user who manages no team follows nobody, and a
+   * user in no team sees only the General missions and their own.
    */
   fun staff(teamRepository: TeamRepository, eventRepository: EventRepository): MapAudienceSource {
     val organizers = Organizers(eventRepository)
     return MapAudienceSource { eventId, userId ->
       val managed = teamRepository.getTeamsManagedBy(eventId, userId)
       val joined = teamRepository.getTeamsOfMember(eventId, userId)
-      ofManager(managed, joined) + organizers.audienceOf(eventId, userId, managed)
+      ofManager(managed, joined) +
+          organizers.audienceOf(eventId, userId, managed) +
+          teamRepository.otherManagers(eventId, managed)
     }
   }
 
@@ -76,9 +78,9 @@ object MapAudiences {
 
   /**
    * The audience of the volunteers' app: the [staff]'s for the teams the user manages, so they
-   * follow their volunteers and the event's organizer, and the [volunteer]'s for the other teams
-   * they are in, so a manager who also volunteers in another team still sees their teammates and
-   * their manager there. The teams are read once for both.
+   * follow their volunteers, the other teams' managers and the event's organizer, and the
+   * [volunteer]'s for the other teams they are in, so a manager who also volunteers in another team
+   * still sees their teammates and their manager there. The teams are read once for both.
    */
   fun volunteerApp(
       teamRepository: TeamRepository,
@@ -89,10 +91,39 @@ object MapAudiences {
       val managed = teamRepository.getTeamsManagedBy(eventId, userId)
       val joined = teamRepository.getTeamsOfMember(eventId, userId)
       val managedIds = managed.map { it.id }.toSet()
+      // On a channel in both, `+` keeps the left one: a team the user is in keeps the channel of
+      // [ofMember], which already holds its manager.
       ofManager(managed, joined) +
           ofMember(joined.filter { it.id !in managedIds }, userId) +
-          organizers.audienceOf(eventId, userId, managed)
+          organizers.audienceOf(eventId, userId, managed) +
+          teamRepository.otherManagers(eventId, managed)
     }
+  }
+
+  /**
+   * The managers of the teams of the event other than [managed], for a user who manages them: each
+   * read on their own in their team's channel, since the rules let a manager get another team's
+   * manager's position, never list that team's channel. A user who manages no team gets nobody, and
+   * the teams are then not read, as the rules would refuse each of those positions.
+   */
+  private suspend fun TeamRepository.otherManagers(
+      eventId: String,
+      managed: List<Team>,
+  ): MapAudience {
+    if (managed.isEmpty()) return MapAudience()
+    val managedIds = managed.map { it.id }.toSet()
+    val channels =
+        getTeamsByEvent(eventId)
+            .filter { it.id !in managedIds }
+            // The other teams are managed by someone else, or by nobody yet.
+            .mapNotNull { team -> team.managerId?.let { team.id to setOf(it) } }
+            .toMap()
+    return MapAudience(
+        people = channels.values.flatten().associateWith { PersonRole.MANAGER },
+        channels = channels,
+        missionTeamIds = emptySet(),
+        readOneByOne = channels.keys,
+    )
   }
 
   /** The audience of a manager of [managed] who is also in [joined]. */
