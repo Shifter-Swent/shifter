@@ -1,10 +1,16 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
+import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import java.util.concurrent.ConcurrentHashMap
 
-/** The role a person has on the map, which tells the signed-in user who they are. */
+/**
+ * The role a person has on the map, which tells the signed-in user who they are. The roles go from
+ * the lowest to the highest, so a person seen with several of them keeps the highest.
+ */
 enum class PersonRole {
   VOLUNTEER,
   MANAGER,
@@ -42,17 +48,20 @@ object MapAudiences {
 
   /**
    * A volunteer's or a manager's, on the event's staff: the missions of the teams they belong to or
-   * manage, and the volunteers of the teams they manage, read in those teams' channels. Nobody else
-   * is followed, so a user who manages no team follows nobody, and a user in no team sees only the
+   * manage, and the volunteers of the teams they manage, read in those teams' channels. A user who
+   * manages a team also follows the event's organizer, read in the event's
+   * [LiveLocationTarget.STAFF_CHANNEL], which the rules give its managers alone. Nobody else is
+   * followed, so a user who manages no team follows nobody, and a user in no team sees only the
    * General missions and their own.
    */
-  fun staff(teamRepository: TeamRepository): MapAudienceSource =
-      MapAudienceSource { eventId, userId ->
-        ofManager(
-            managed = teamRepository.getTeamsManagedBy(eventId, userId),
-            joined = teamRepository.getTeamsOfMember(eventId, userId),
-        )
-      }
+  fun staff(teamRepository: TeamRepository, eventRepository: EventRepository): MapAudienceSource {
+    val organizers = Organizers(eventRepository)
+    return MapAudienceSource { eventId, userId ->
+      val managed = teamRepository.getTeamsManagedBy(eventId, userId)
+      val joined = teamRepository.getTeamsOfMember(eventId, userId)
+      ofManager(managed, joined) + organizers.audienceOf(eventId, userId, managed)
+    }
+  }
 
   /**
    * A volunteer's: the missions of the teams they are in, and the teammates and the manager of each
@@ -67,17 +76,24 @@ object MapAudiences {
 
   /**
    * The audience of the volunteers' app: the [staff]'s for the teams the user manages, so they
-   * follow their volunteers, and the [volunteer]'s for the other teams they are in, so a manager
-   * who also volunteers in another team still sees their teammates and their manager there. The
-   * teams are read once for both.
+   * follow their volunteers and the event's organizer, and the [volunteer]'s for the other teams
+   * they are in, so a manager who also volunteers in another team still sees their teammates and
+   * their manager there. The teams are read once for both.
    */
-  fun volunteerApp(teamRepository: TeamRepository): MapAudienceSource =
-      MapAudienceSource { eventId, userId ->
-        val managed = teamRepository.getTeamsManagedBy(eventId, userId)
-        val joined = teamRepository.getTeamsOfMember(eventId, userId)
-        val managedIds = managed.map { it.id }.toSet()
-        ofManager(managed, joined) + ofMember(joined.filter { it.id !in managedIds }, userId)
-      }
+  fun volunteerApp(
+      teamRepository: TeamRepository,
+      eventRepository: EventRepository,
+  ): MapAudienceSource {
+    val organizers = Organizers(eventRepository)
+    return MapAudienceSource { eventId, userId ->
+      val managed = teamRepository.getTeamsManagedBy(eventId, userId)
+      val joined = teamRepository.getTeamsOfMember(eventId, userId)
+      val managedIds = managed.map { it.id }.toSet()
+      ofManager(managed, joined) +
+          ofMember(joined.filter { it.id !in managedIds }, userId) +
+          organizers.audienceOf(eventId, userId, managed)
+    }
+  }
 
   /** The audience of a manager of [managed] who is also in [joined]. */
   private fun ofManager(managed: List<Team>, joined: List<Team>) =
@@ -86,6 +102,33 @@ object MapAudiences {
           channels = managed.associate { it.id to it.memberIds.toSet() },
           missionTeamIds = (managed + joined).map { it.id }.toSet(),
       )
+
+  /**
+   * The organizer of each event, read in its [LiveLocationTarget.STAFF_CHANNEL]. An event's
+   * organizer never changes, so it is read from [eventRepository] once per event, rather than each
+   * minute with the teams; an event not found is read again the next time.
+   */
+  private class Organizers(private val eventRepository: EventRepository) {
+    private val known = ConcurrentHashMap<String, String>()
+
+    /**
+     * The organizer of [eventId] for [userId] who manages [managed]: nobody when they manage no
+     * team, since the rules would refuse them that channel every minute, nor when they are the
+     * organizer or the event is unknown.
+     */
+    suspend fun audienceOf(eventId: String, userId: String, managed: List<Team>): MapAudience {
+      if (managed.isEmpty()) return MapAudience()
+      val organizerId = organizerOf(eventId)?.takeIf { it != userId } ?: return MapAudience()
+      return MapAudience(
+          people = mapOf(organizerId to PersonRole.ORGANIZER),
+          channels = mapOf(LiveLocationTarget.STAFF_CHANNEL to setOf(organizerId)),
+      )
+    }
+
+    private suspend fun organizerOf(eventId: String): String? =
+        known[eventId]
+            ?: eventRepository.getEvent(eventId)?.organizerId?.also { known[eventId] = it }
+  }
 
   /** The audience of [userId] as a member of [teams], each person read on their own. */
   private fun ofMember(teams: List<Team>, userId: String): MapAudience {
@@ -110,15 +153,14 @@ object MapAudiences {
 
   /**
    * Both audiences at once, such as the one of the teams a user manages and the one of the teams
-   * they are only in. A person seen in both as a manager and as a volunteer keeps the manager's
-   * role.
+   * they are only in. A person seen in both with two roles keeps the highest, such as a manager who
+   * volunteers in another team, or the organizer who is a member of a team the user manages.
    */
   private operator fun MapAudience.plus(other: MapAudience) =
       MapAudience(
           people =
               (people.keys + other.people.keys).associateWith { id ->
-                val roles = listOfNotNull(people[id], other.people[id])
-                if (PersonRole.MANAGER in roles) PersonRole.MANAGER else roles.first()
+                listOfNotNull(people[id], other.people[id]).max()
               },
           channels = other.channels + channels,
           missionTeamIds = missionTeamIds.orEmpty() + other.missionTeamIds.orEmpty(),
