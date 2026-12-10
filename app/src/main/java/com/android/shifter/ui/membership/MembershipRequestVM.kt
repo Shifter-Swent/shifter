@@ -319,31 +319,42 @@ class MembershipRequestVM(
       return
     }
     _uiState.update { it.copy(processingRequestIds = it.processingRequestIds + request.id) }
+    // The status the organizer decides on: a request decided meanwhile is refused, not overwritten.
+    val seen = request.status
     viewModelScope.launch {
       try {
         if (status == MembershipRequestStatus.ACCEPTED) {
-          membershipRequestRepository.accept(eventId, userId)
+          membershipRequestRepository.accept(eventId, userId, seen)
         } else {
-          membershipRequestRepository.reject(eventId, userId)
+          membershipRequestRepository.reject(eventId, userId, seen)
         }
-        // Shown at once: a decision, written in a transaction, only reaches the listener once the
-        // server has committed it, and the listener may have stopped after a failure.
-        _uiState.update { state ->
-          state.copy(
-              requests =
-                  state.requests.map {
-                    if (it.request.id == request.id) {
-                      it.copy(request = it.request.copy(status = status))
-                    } else it
-                  }
-          )
-        }
+        showStatus(request.id, status)
       } catch (e: MembershipRequestRepositoryException) {
+        // A conflict shows the decision taken meanwhile in place of the one refused.
+        if (e is MembershipRequestRepositoryException.Conflict) showStatus(request.id, e.current)
         val failed = FailedDecision(userId, status, e.toMessage())
         _uiState.update { it.copy(decisionFailure = ActionFailure(failed, e.canBeRetried())) }
       } finally {
         _uiState.update { it.copy(processingRequestIds = it.processingRequestIds - request.id) }
       }
+    }
+  }
+
+  /**
+   * Shows [status] for the request [requestId] at once: a decision, written in a transaction, only
+   * reaches the listener once the server has committed it, and the listener may have stopped after
+   * a failure. So does the status a refused decision found, or each new tap would be refused again.
+   */
+  private fun showStatus(requestId: String, status: MembershipRequestStatus) {
+    _uiState.update { state ->
+      state.copy(
+          requests =
+              state.requests.map {
+                if (it.request.id == requestId) {
+                  it.copy(request = it.request.copy(status = status))
+                } else it
+              }
+      )
     }
   }
 
@@ -363,7 +374,7 @@ class MembershipRequestVM(
             R.string.membership_requests_error_permission
         is MembershipRequestRepositoryException.Unavailable ->
             R.string.membership_requests_error_unavailable
-        // The listener shows the decision taken meanwhile.
+        // The decision taken meanwhile is shown in place of the one refused.
         is MembershipRequestRepositoryException.Conflict ->
             R.string.membership_requests_error_conflict
         // A closed shift only refuses applying or changing one's shifts, never a decision.
