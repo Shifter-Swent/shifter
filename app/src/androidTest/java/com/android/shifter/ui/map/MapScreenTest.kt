@@ -38,6 +38,7 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -69,6 +70,7 @@ class MapScreenTest {
       people: List<MapPerson> = emptyList(),
       myPosition: GeoPosition? = null,
       locationStatus: LocationStatus? = null,
+      peopleUnreadable: Boolean = false,
   ) {
     shownState = uiState
     compose.setContent {
@@ -83,6 +85,7 @@ class MapScreenTest {
             onRetry = { retries++ },
             myPosition = myPosition,
             people = people,
+            peopleUnreadable = peopleUnreadable,
             locationStatus = locationStatus,
             onRefreshLocation = { refreshes++ },
         )
@@ -160,6 +163,27 @@ class MapScreenTest {
     setContent(LOADED, locationStatus = null)
 
     compose.onNodeWithTag(MapScreenTestTags.LOCATION_GATE).assertDoesNotExist()
+  }
+
+  @Test
+  fun peopleUnreadable_saysThePositionsCannotBeRead() {
+    setContent(LOADED, locationStatus = LocationStatus.DENIED, peopleUnreadable = true)
+
+    val text =
+        InstrumentationRegistry.getInstrumentation()
+            .targetContext
+            .getString(R.string.map_people_unreadable)
+    compose.onNodeWithTag(MapScreenTestTags.PEOPLE_UNREADABLE).assertIsDisplayed()
+    compose.onNodeWithText(text).assertIsDisplayed()
+    // Under the gate, which stays.
+    compose.onNodeWithTag(MapScreenTestTags.LOCATION_GATE).assertIsDisplayed()
+  }
+
+  @Test
+  fun peopleReadable_showsNoNotice() {
+    setContent(LOADED)
+
+    compose.onNodeWithTag(MapScreenTestTags.PEOPLE_UNREADABLE).assertDoesNotExist()
   }
 
   @Test

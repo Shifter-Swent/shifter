@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.team.TeamSchema
@@ -98,45 +99,6 @@ class FirestoreLiveLocationRepository(
   }
 
   /**
-   * Listens to the team's collection, so the manager's map follows every volunteer without polling.
-   * A listener error or a malformed position ends the flow with a
-   * [LiveLocationRepositoryException].
-   *
-   * **Losing the right to read ends an open observation.** The rules bound reading by the event's
-   * period and by still leading the team or organizing the event, so an hour after `endAt`, or once
-   * the organizer replaces the reader as the team's manager, Firestore answers this listener with
-   * `PERMISSION_DENIED` and the flow fails with [LiveLocationRepositoryException.PermissionDenied].
-   * When that arrives is not promised: Firestore bills a rule evaluation both when a query's result
-   * changes and when a document its rules read changes, the team included, so it may follow the
-   * change of the team rather than the next position written. Either way this is the normal end of
-   * every event, which a screen should present as sharing having ended rather than as an error.
-   *
-   * **That next write may never come, so the denial may never arrive.** Past `endAt` plus the
-   * margin `duringEvent()` refuses the volunteers' writes as well, and a replaced manager sees
-   * nothing change while it is idle. With no snapshot to deliver, this flow emits nothing further:
-   * the listener stays open without a [LiveLocationRepositoryException.PermissionDenied], while the
-   * screen goes on displaying the positions it received last. No new position reaches it, only the
-   * ones already shown.
-   *
-   * A manager's screen therefore cannot wait for an error that may not come. It has to stop
-   * observing on its own once `endAt` plus the hour has passed, and on a change of the team's
-   * manager judge again whether the signed-in user may read: cancel the observation it has, and
-   * start a new one only if they still may.
-   *
-   * Offline, the listener serves Firestore's local cache first, so the positions emitted may be
-   * older than they look and carry no mark saying so. A consumer judging freshness has
-   * [LiveLocation.measuredAt] and nothing else here; exposing whether a snapshot came from the
-   * cache is left out on purpose.
-   */
-  override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-      liveLocationsOf(eventId, teamId).listen(
-          ::toRepositoryException,
-          LiveLocationRepositoryException::Unknown,
-      ) { snapshot ->
-        snapshot.documents.map { it.toLiveLocation() }
-      }
-
-  /**
    * Listens to the one document of [userId], the only read the rules give a team's members. The
    * listener asks for the metadata changes and skips every snapshot served from the cache: without
    * them, the cache would show again a position the backend has since refused, and without the
@@ -167,6 +129,49 @@ class FirestoreLiveLocationRepository(
    * here" needs a value of its own to be emitted rather than skipped like a cached snapshot.
    */
   private data class Shared(val location: LiveLocation?)
+
+  /**
+   * Listens to the team's collection, so the manager's map follows every volunteer without polling.
+   * A listener error or a malformed position ends the flow with a
+   * [LiveLocationRepositoryException].
+   *
+   * **Losing the right to read ends an open observation.** The rules bound reading by the event's
+   * period and by still leading the team or organizing the event, so an hour after `endAt`, or once
+   * the organizer replaces the reader as the team's manager, Firestore answers this listener with
+   * `PERMISSION_DENIED` and the flow fails with [LiveLocationRepositoryException.PermissionDenied].
+   * When that arrives is not promised: Firestore bills a rule evaluation both when a query's result
+   * changes and when a document its rules read changes, the team included, so it may follow the
+   * change of the team rather than the next position written. Either way this is the normal end of
+   * every event, which a screen should present as sharing having ended rather than as an error.
+   *
+   * **That next write may never come, so the denial may never arrive.** Past `endAt` plus the
+   * margin `duringEvent()` refuses the volunteers' writes as well, and a replaced manager sees
+   * nothing change while it is idle. With no snapshot to deliver, this flow emits nothing further:
+   * the listener stays open without a [LiveLocationRepositoryException.PermissionDenied], while the
+   * screen goes on displaying the positions it received last. No new position reaches it, only the
+   * ones already shown.
+   *
+   * A manager's screen therefore cannot wait for an error that may not come. It has to stop
+   * observing on its own once `endAt` plus the hour has passed, and on a change of the team's
+   * manager judge again whether the signed-in user may read: cancel the observation it has, and
+   * start a new one only if they still may.
+   *
+   * Offline, the listener serves Firestore's local cache first, so the positions emitted may be
+   * older than they look: it neither fails nor emits again until the connection is back. It asks
+   * for the metadata changes, so a list read from the cache is marked so, and followed by the same
+   * list from the backend once it answers.
+   */
+  override fun followTeamLocations(
+      eventId: String,
+      teamId: String,
+  ): Flow<Synced<List<LiveLocation>>> =
+      liveLocationsOf(eventId, teamId).listen(
+          ::toRepositoryException,
+          LiveLocationRepositoryException::Unknown,
+          includeMetadataChanges = true,
+      ) { snapshot ->
+        Synced(snapshot.documents.map { it.toLiveLocation() }, snapshot.metadata.isFromCache)
+      }
 
   /**
    * The signed-in volunteer, whose position this is. Nobody signed in means the rules would refuse

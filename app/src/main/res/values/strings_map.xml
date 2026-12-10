@@ -76,4 +76,6 @@
     <string name="map_picker_title">Pick the location</string>
     <string name="map_picker_confirm">Use this place</string>
     <string name="map_picker_close">Close the map</string>
+    <!-- Over the map while the positions of the people it follows cannot be read, e.g. offline. -->
+    <string name="map_people_unreadable">The positions may be out of date: they cannot be read right now.</string>
 </resources>

@@ -15,6 +15,7 @@ import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
 import java.util.UUID
@@ -87,15 +88,36 @@ class FirestoreLiveLocationRepositoryTest {
 
   /** The other half of the round trip: what the repository reads back out of its own document. */
   @Test
-  fun observeTeamLocations_mapsThePositionTheTimeAndTheVolunteer() = emulatorTest {
+  fun followTeamLocations_mapsThePositionTheTimeAndTheVolunteer() = emulatorTest {
     signIn(volunteer)
     share(volunteer, GENEVA)
 
     signIn(manager)
-    val mapped = repository.observeTeamLocations(eventId, TEAM_ID).first().single()
+    val mapped = repository.followTeamLocations(eventId, TEAM_ID).first().value.single()
 
     assertEquals(LiveLocation(volunteer.uid, GENEVA, MEASURED_AT), mapped)
   }
+
+  /** What tells the map, offline, that the positions it shows may be out of date (#490). */
+  @Test
+  fun followTeamLocations_offline_saysTheyComeFromTheCache() =
+      emulatorTest(OFFLINE_TIMEOUT_MILLIS) {
+        signIn(volunteer)
+        share(volunteer, GENEVA)
+        signIn(manager)
+        val online = repository.followTeamLocations(eventId, TEAM_ID).first { !it.fromCache }
+        assertEquals(listOf(volunteer.uid), online.value.map { it.userId })
+
+        db.disableNetwork().await()
+        try {
+          val offline = repository.followTeamLocations(eventId, TEAM_ID).first()
+
+          assertTrue(offline.fromCache)
+          assertEquals(listOf(volunteer.uid), offline.value.map { it.userId })
+        } finally {
+          db.enableNetwork().await()
+        }
+      }
 
   @Test
   fun shareLocation_twice_replacesThePositionWithoutDuplicating() = emulatorTest {
@@ -105,7 +127,7 @@ class FirestoreLiveLocationRepositoryTest {
     share(volunteer, LAUSANNE, LATER)
 
     signIn(manager)
-    val shared = repository.observeTeamLocations(eventId, TEAM_ID).first()
+    val shared = repository.followTeamLocations(eventId, TEAM_ID).first().value
     assertEquals(listOf(LiveLocation(volunteer.uid, LAUSANNE, LATER)), shared)
   }
 
@@ -138,7 +160,7 @@ class FirestoreLiveLocationRepositoryTest {
     assertFalse(locationRef(volunteer).get(Source.SERVER).await().exists())
     assertEquals(
         emptyList<LiveLocation>(),
-        repository.observeTeamLocations(eventId, TEAM_ID).first(),
+        repository.followTeamLocations(eventId, TEAM_ID).first().value,
     )
   }
 
@@ -173,12 +195,13 @@ class FirestoreLiveLocationRepositoryTest {
       }
 
   @Test
-  fun observeTeamLocations_emitsEachChangeToTheTeam() = emulatorTest {
+  fun followTeamLocations_emitsEachChangeToTheTeam() = emulatorTest {
     signIn(manager)
     coroutineScope {
-      val emissions = repository.observeTeamLocations(eventId, TEAM_ID).produceIn(this)
+      // Without an operator in between, a failure closes the channel rather than this scope.
+      val emissions = repository.followTeamLocations(eventId, TEAM_ID).produceIn(this)
       try {
-        assertEquals(emptyList<LiveLocation>(), emissions.receive())
+        assertEquals(emptyList<LiveLocation>(), emissions.receive().value)
 
         // The positions are written through the emulator's admin API: only the volunteers may write
         // them, and signing one in would take the listener's permission to read the collection away
@@ -224,7 +247,7 @@ class FirestoreLiveLocationRepositoryTest {
     repository.shareLocation(eventId, staff, GENEVA, MEASURED_AT)
 
     signIn(manager)
-    val shared = repository.observeTeamLocations(eventId, staff).first()
+    val shared = repository.followTeamLocations(eventId, staff).first().value
     assertEquals(listOf(organizer.uid), shared.map { it.userId })
     assertEquals(GENEVA, shared.single().position)
   }
@@ -237,7 +260,7 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
-  fun observeTeamLocations_byAMemberOrAnOutsider_failsWithPermissionDenied() = emulatorTest {
+  fun followTeamLocations_byAMemberOrAnOutsider_failsWithPermissionDenied() = emulatorTest {
     // The rules keep the query of the collection to the team's manager and the event's
     // organizer, so a member is refused it as much as an outsider.
     val outsider = account()
@@ -245,7 +268,7 @@ class FirestoreLiveLocationRepositoryTest {
     for (user in listOf(volunteer, outsider)) {
       signIn(user)
       assertFailsWith<LiveLocationRepositoryException.PermissionDenied> {
-        repository.observeTeamLocations(eventId, TEAM_ID).first()
+        repository.followTeamLocations(eventId, TEAM_ID).first().value
       }
     }
   }
@@ -260,14 +283,15 @@ class FirestoreLiveLocationRepositoryTest {
    * does not depend on that.
    */
   @Test
-  fun observeTeamLocations_whenTheManagerIsReplaced_failsWithPermissionDenied() = emulatorTest {
+  fun followTeamLocations_whenTheManagerIsReplaced_failsWithPermissionDenied() = emulatorTest {
     signIn(manager)
     coroutineScope {
-      val emissions = repository.observeTeamLocations(eventId, TEAM_ID).produceIn(this)
+      // Without an operator in between, a failure closes the channel rather than this scope.
+      val emissions = repository.followTeamLocations(eventId, TEAM_ID).produceIn(this)
       try {
         // Active before anything is taken away, so the refusal below cannot be the listener never
         // having been allowed in the first place.
-        assertEquals(emptyList<LiveLocation>(), emissions.receive())
+        assertEquals(emptyList<LiveLocation>(), emissions.receive().value)
 
         // Through the admin API so the manager stays signed in: signing the new manager in would
         // take the permission away by itself and prove nothing about the rules.
@@ -350,7 +374,7 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   @Test
-  fun observeTeamLocations_withAMalformedPosition_failsWithUnknown() = emulatorTest {
+  fun followTeamLocations_withAMalformedPosition_failsWithUnknown() = emulatorTest {
     val path = locationPath(volunteer)
     paths += path
     // No client may write any of these: the rules only accept a well-formed position.
@@ -370,7 +394,7 @@ class FirestoreLiveLocationRepositoryTest {
       signIn(manager)
 
       assertFailsWith<LiveLocationRepositoryException.Unknown> {
-        repository.observeTeamLocations(eventId, TEAM_ID).first()
+        repository.followTeamLocations(eventId, TEAM_ID).first().value
       }
     }
   }
@@ -524,16 +548,19 @@ class FirestoreLiveLocationRepositoryTest {
   }
 
   /** Receives until the flow behind this channel fails, and throws what it failed with. */
-  private suspend fun ReceiveChannel<List<LiveLocation>>.receiveUntilFailure(): Nothing {
+  private suspend fun ReceiveChannel<Synced<List<LiveLocation>>>.receiveUntilFailure(): Nothing {
     while (true) receive()
   }
 
-  /** Skips the emissions before the first one [predicate] accepts. */
-  private suspend fun ReceiveChannel<List<LiveLocation>>.receiveUntil(
+  /**
+   * Skips the emissions before the first list [predicate] accepts, whether from the cache or the
+   * backend, and returns it.
+   */
+  private suspend fun ReceiveChannel<Synced<List<LiveLocation>>>.receiveUntil(
       predicate: (List<LiveLocation>) -> Boolean
   ): List<LiveLocation> {
     while (true) {
-      val emission = receive()
+      val emission = receive().value
       if (predicate(emission)) return emission
     }
   }

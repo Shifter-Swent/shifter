@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
+import com.swent.shifter.model.Synced
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,9 @@ class FakeLiveLocationRepository(
     var currentUserId: String = "user-1",
     var failure: LiveLocationRepositoryException? = null,
 ) : LiveLocationRepository {
+
+  /** Whether the lists followed come from the cache, as offline; a change is emitted at once. */
+  val fromCache = MutableStateFlow(false)
 
   private val state = MutableStateFlow<Map<TeamKey, List<LiveLocation>>>(emptyMap())
 
@@ -76,13 +81,19 @@ class FakeLiveLocationRepository(
     }
   }
 
-  override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-      flow {
-        failure?.let { throw it }
-        // A change in another team leaves this team's list as is: not emitted, like a Firestore
-        // listener that only sees its own query.
-        emitAll(state.map { it[TeamKey(eventId, teamId)].orEmpty() }.distinctUntilChanged())
-      }
+  /** Each list marked with [fromCache], emitted again when only that changes, like Firestore. */
+  override fun followTeamLocations(
+      eventId: String,
+      teamId: String,
+  ): Flow<Synced<List<LiveLocation>>> = flow {
+    failure?.let { throw it }
+    // A change in another team leaves this team's list as is: not emitted, like a Firestore
+    // listener that only sees its own query.
+    emitAll(
+        combine(state.map { it[TeamKey(eventId, teamId)].orEmpty() }, fromCache, ::Synced)
+            .distinctUntilChanged()
+    )
+  }
 
   override fun observeLocation(
       eventId: String,

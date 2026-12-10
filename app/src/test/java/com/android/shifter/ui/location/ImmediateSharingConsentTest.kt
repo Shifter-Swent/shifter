@@ -140,7 +140,7 @@ class ImmediateSharingConsentTest {
         assertEquals(0, provider.activeCollectors)
         assertEquals(OFF, states.last())
         // No position is left shared either, and none can be read while the GPS is off.
-        assertEquals(emptyList<Any>(), liveLocations.observeTeamLocations(EVENT, TEAM).first())
+        assertEquals(emptyList<Any>(), liveLocations.followTeamLocations(EVENT, TEAM).first().value)
 
         // The write then completes as before, off and with the position removed.
         releaseLookup.complete(Unit)

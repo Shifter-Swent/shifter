@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
+import com.swent.shifter.model.Synced
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
@@ -19,8 +20,8 @@ import kotlinx.coroutines.flow.Flow
  *   signed-in user, so a caller cannot share or remove someone else's.
  * - A measure older than the one already shared is refused, so the position the manager sees never
  *   moves back in time when two devices or offline writes arrive out of order.
- * - [removeLocation] takes the signed-in user's position out again, and [observeTeamLocations]
- *   emits a team's positions as they change.
+ * - [removeLocation] takes the signed-in user's position out again, and [followTeamLocations] emits
+ *   a team's positions as they change.
  *
  * Who may do any of it is enforced by `firestore.rules`, not by this interface, and writing is not
  * the mirror of reading:
@@ -88,27 +89,6 @@ interface LiveLocationRepository {
   suspend fun removeLocation(eventId: String, teamId: String)
 
   /**
-   * Emits the shared positions of the team [teamId] of [eventId], then again each time one of them
-   * changes, so the manager's map follows the volunteers as they move. Emits an empty list when
-   * nobody shares their position.
-   *
-   * **Only the team's manager and the event's organizer may collect it**, since it queries the
-   * whole collection and no query can leave one position out. The team's members read one position
-   * at a time instead, with [observeLocation].
-   *
-   * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector is
-   * neither the manager of the team nor the event's organizer, or when the event is not running.
-   *
-   * That refusal also ends an observation already running, since the right to read can be lost
-   * while it is open: the event's period ends, or the organizer replaces the collector as the
-   * team's manager. It is the expected end of every event rather than a fault, so a consumer should
-   * distinguish it from an unexpected failure and present it as sharing having ended. When it
-   * arrives is the implementation's business: a backend may only notice on the next change to the
-   * team's positions.
-   */
-  fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>>
-
-  /**
    * Emits the position [userId] shares in the team [teamId] of [eventId], then again each time it
    * changes, so a volunteer's map follows one teammate, or the team's manager, without querying the
    * collection, which the rules keep to the manager and the organizer. Emits null while the person
@@ -127,4 +107,27 @@ interface LiveLocationRepository {
    * observation emits nothing until the connection is back.
    */
   fun observeLocation(eventId: String, teamId: String, userId: String): Flow<LiveLocation?>
+
+  /**
+   * Emits the shared positions of the team [teamId] of [eventId], then again each time one of them
+   * changes, so the manager's map follows the volunteers as they move. Emits an empty list when
+   * nobody shares their position. Each list says whether it comes from the phone's cache because
+   * the backend has not answered yet, as offline: the positions may then be out of date, and no new
+   * one comes until the backend answers again, when the same list is emitted from it.
+   *
+   * **Only the team's manager and the event's organizer may collect it**, since it queries the
+   * whole collection and no query can leave one position out. The team's members read one position
+   * at a time instead, with [observeLocation].
+   *
+   * The flow fails with a [LiveLocationRepositoryException.PermissionDenied] when the collector is
+   * neither the manager of the team nor the event's organizer, or when the event is not running.
+   *
+   * That refusal also ends an observation already running, since the right to read can be lost
+   * while it is open: the event's period ends, or the organizer replaces the collector as the
+   * team's manager. It is the expected end of every event rather than a fault, so a consumer should
+   * distinguish it from an unexpected failure and present it as sharing having ended. When it
+   * arrives is the implementation's business: a backend may only notice on the next change to the
+   * team's positions.
+   */
+  fun followTeamLocations(eventId: String, teamId: String): Flow<Synced<List<LiveLocation>>>
 }

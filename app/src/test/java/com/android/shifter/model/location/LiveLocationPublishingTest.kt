@@ -116,7 +116,7 @@ class LiveLocationPublishingTest {
         assertEquals(1, provider.activeCollectors)
         assertEquals(
             listOf(GENEVA),
-            liveLocations.observeTeamLocations(EVENT, TEAM).first().map { it.position },
+            liveLocations.followTeamLocations(EVENT, TEAM).first().value.map { it.position },
         )
 
         // The observation then fails, so sharingConsent reports the fail-closed false.
@@ -128,7 +128,7 @@ class LiveLocationPublishingTest {
         assertEquals(0, provider.activeCollectors)
         assertEquals(
             emptyList<LiveLocation>(),
-            liveLocations.observeTeamLocations(EVENT, TEAM).first(),
+            liveLocations.followTeamLocations(EVENT, TEAM).first().value,
         )
 
         job.cancel()
