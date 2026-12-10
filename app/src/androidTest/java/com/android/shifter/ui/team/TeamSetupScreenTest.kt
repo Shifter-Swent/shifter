@@ -223,12 +223,13 @@ class TeamSetupScreenTest {
       }
     }
     createTeam("Logistics")
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    val created = teams.teams.single().id
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertIsDisplayed()
 
     restoration.emulateSavedInstanceStateRestore()
 
     // The team is still there, and the form that created it does not open itself again.
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
   }
@@ -335,9 +336,10 @@ class TeamSetupScreenTest {
           .fetchSemanticsNodes()
           .isEmpty()
     }
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertExists()
+    val created = teams.teams.single().id
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertExists()
     composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync("team-1"))
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync(created))
         .performScrollTo()
         .assertIsDisplayed()
     composeTestRule
@@ -943,9 +945,10 @@ class TeamSetupScreenTest {
 
     createTeam("Logistics")
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    val created = teams.teams.single()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created.id)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
-    assertEquals(listOf("Logistics"), teams.teams.map { it.name })
+    assertEquals("Logistics", created.name)
     // Told it worked, and shown the team read-only rather than still in a form.
     composeTestRule
         .onNodeWithText(context.getString(R.string.team_setup_created, "Logistics"))
@@ -967,9 +970,11 @@ class TeamSetupScreenTest {
 
     createTeam("Bar")
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertExists()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-2")).assertExists()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
+    // Two teams, each under its own id.
+    for (team in teams.teams) {
+      composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(team.id)).assertExists()
+    }
   }
 
   @Test
@@ -983,8 +988,10 @@ class TeamSetupScreenTest {
     inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
 
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
     assertEquals(listOf("Logistics"), teams.teams.map { it.name })
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.savedTeam(teams.teams.single().id))
+        .assertIsDisplayed()
   }
 
   @Test
