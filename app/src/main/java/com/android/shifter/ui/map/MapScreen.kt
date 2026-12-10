@@ -225,9 +225,10 @@ fun MapContent(
       val style = mapStyle()
       // Read through a derived state, so the map is composed again only when the zoom crosses
       // the threshold, not at each frame of a pinch.
-      val namesShown by remember {
-        derivedStateOf { showsAllNames(cameraPositionState.position.zoom) }
-      }
+      val namesShown by
+          remember(cameraPositionState) {
+            derivedStateOf { showsAllNames(cameraPositionState.position.zoom) }
+          }
       ShifterMap(
           markers = emptyList(),
           onMarkerClick = {},
