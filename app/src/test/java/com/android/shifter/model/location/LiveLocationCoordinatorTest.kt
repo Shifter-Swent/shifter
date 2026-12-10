@@ -630,12 +630,12 @@ class LiveLocationCoordinatorTest {
 
         assertEquals(
             listOf(LiveLocation(VOLUNTEER, GENEVA, clock)),
-            repository.observeTeamLocations(BAR.eventId, BAR.teamId).first(),
+            repository.followTeamLocations(BAR.eventId, BAR.teamId).first().value,
         )
         // Nothing under the pair the other way round, which a transposed adapter would write to.
         assertEquals(
             emptyList<LiveLocation>(),
-            repository.observeTeamLocations(BAR.teamId, BAR.eventId).first(),
+            repository.followTeamLocations(BAR.teamId, BAR.eventId).first().value,
         )
       }
 

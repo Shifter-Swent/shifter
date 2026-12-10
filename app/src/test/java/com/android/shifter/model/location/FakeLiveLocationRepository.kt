@@ -81,9 +81,6 @@ class FakeLiveLocationRepository(
     }
   }
 
-  override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> =
-      followTeamLocations(eventId, teamId).map { it.value }.distinctUntilChanged()
-
   /** Each list marked with [fromCache], emitted again when only that changes, like Firestore. */
   override fun followTeamLocations(
       eventId: String,

@@ -644,7 +644,7 @@ class LiveLocationPublisherTest {
   }
 
   private suspend fun shared(): List<LiveLocation> =
-      repository.observeTeamLocations(EVENT, TEAM).first()
+      repository.followTeamLocations(EVENT, TEAM).first().value
 
   private companion object {
     const val EVENT = "event-1"

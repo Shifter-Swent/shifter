@@ -11,8 +11,10 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocation
 import com.swent.shifter.model.location.LiveLocationRepositoryException
@@ -133,14 +135,23 @@ class RepositoryProviderFactoryTest {
     val liveLocations = mockk<CollectionReference>()
     every { teams.document(TEAM_ID) } returns team
     every { team.collection(LiveLocationSchema.COLLECTION) } returns liveLocations
-    every { liveLocations.addSnapshotListener(any<EventListener<QuerySnapshot>>()) } answers
+    val metadata = mockk<SnapshotMetadata>()
+    every { metadata.isFromCache } returns false
+    every { empty.metadata } returns metadata
+    every {
+      liveLocations.addSnapshotListener(
+          MetadataChanges.INCLUDE,
+          any<EventListener<QuerySnapshot>>(),
+      )
+    } answers
         {
-          firstArg<EventListener<QuerySnapshot>>().onEvent(empty, null)
+          secondArg<EventListener<QuerySnapshot>>().onEvent(empty, null)
           mockk<ListenerRegistration>(relaxed = true)
         }
     every { auth.currentUser } returns null
 
-    val shared = provider.liveLocationRepository.observeTeamLocations(EVENT_ID, TEAM_ID).first()
+    val shared =
+        provider.liveLocationRepository.followTeamLocations(EVENT_ID, TEAM_ID).first().value
     val removal = runCatching { provider.liveLocationRepository.removeLocation(EVENT_ID, TEAM_ID) }
 
     assertEquals(emptyList<LiveLocation>(), shared)
