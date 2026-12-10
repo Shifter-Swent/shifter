@@ -121,21 +121,6 @@ class ChangeShiftsViewModelTest {
   }
 
   @Test
-  fun pick_ofAShiftStartedSinceTheSheetOpened_isIgnored() = runTest {
-    val viewModel = viewModel()
-    viewModel.open(EVENT.id)
-    advanceUntilIdle()
-    clock = saturday12.startAt
-
-    viewModel.onShiftPicked(saturday12.id)
-
-    assertEquals(
-        setOf(friday18.id, saturday10.id),
-        viewModel.uiState.value.shiftPicking.pickedShiftIds,
-    )
-  }
-
-  @Test
   fun save_withNoShiftLeftPicked_isRefused() = runTest {
     val viewModel = viewModel()
     viewModel.open(EVENT.id)

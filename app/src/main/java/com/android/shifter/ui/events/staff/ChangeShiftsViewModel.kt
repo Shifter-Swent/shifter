@@ -98,9 +98,6 @@ class ChangeShiftsViewModel(
   private val _uiState = MutableStateFlow(ChangeShiftsUiState())
   val uiState: StateFlow<ChangeShiftsUiState> = _uiState.asStateFlow()
 
-  /** The shifts the request holds, which stay pickable even once they have started. */
-  private var requestShiftIds: Set<String> = emptySet()
-
   private var loadJob: Job? = null
 
   /**
@@ -111,7 +108,6 @@ class ChangeShiftsViewModel(
   fun open(eventId: String) {
     if (_uiState.value.isSaving) return
     loadJob?.cancel()
-    requestShiftIds = emptySet()
     _uiState.value = ChangeShiftsUiState(eventId = eventId, isLoading = true)
     loadJob = viewModelScope.launch {
       _uiState.value =
@@ -140,35 +136,20 @@ class ChangeShiftsViewModel(
           else ChangeShiftsError.LOAD_FAILED
       return ChangeShiftsUiState(eventId = eventId, error = error)
     }
-    requestShiftIds = request.shiftIds.toSet()
+    val requestShiftIds = request.shiftIds.toSet()
     return ChangeShiftsUiState(
         eventId = eventId,
         event = event,
-        shiftPicking = pickingOf(shifts, requestShiftIds),
+        shiftPicking = ShiftPicking.of(shifts, now(), requestShiftIds, kept = requestShiftIds),
     )
   }
 
-  /**
-   * The shifts the volunteer can pick among: those that have not started, and those of their
-   * request, with the [picked] ones among them ticked.
-   */
   /** Loads the sheet again after it could not be loaded. Ignored while nothing failed to load. */
   fun retry() {
     val state = _uiState.value
     val eventId = state.eventId ?: return
     if (state.event != null || state.error != ChangeShiftsError.LOAD_FAILED) return
     open(eventId)
-  }
-
-  private fun pickingOf(shifts: List<ShiftSlot>, picked: Set<String>): ShiftPicking {
-    val at = now()
-    val offered = shifts.filter { !it.hasStarted(at) || it.shiftId in requestShiftIds }
-    return ShiftPicking(
-        shifts = offered,
-        pickedShiftIds = picked.intersect(offered.map(ShiftSlot::shiftId).toSet()),
-        pickableFrom = at,
-        eventHasShifts = shifts.isNotEmpty(),
-    )
   }
 
   /**
@@ -179,13 +160,8 @@ class ChangeShiftsViewModel(
   fun onShiftPicked(shiftId: String) {
     val state = _uiState.value
     if (state.event == null || state.isSaving || state.error?.isFinal == true) return
-    val picking = state.shiftPicking
-    val shift = picking.shifts.find { it.shiftId == shiftId } ?: return
-    val isPicked = shiftId in picking.pickedShiftIds
-    if (!isPicked && shiftId !in requestShiftIds && shift.hasStarted(now())) return
-    val picked =
-        if (isPicked) picking.pickedShiftIds - shiftId else picking.pickedShiftIds + shiftId
-    _uiState.update { it.copy(shiftPicking = picking.copy(pickedShiftIds = picked), error = null) }
+    val picking = state.shiftPicking.toggled(shiftId, now()) ?: return
+    _uiState.update { it.copy(shiftPicking = picking, error = null) }
   }
 
   /**
@@ -204,8 +180,8 @@ class ChangeShiftsViewModel(
     if (!state.canSave) return
     if (event.hasEnded()) return _uiState.update { it.copy(error = ChangeShiftsError.EVENT_ENDED) }
     val at = now()
-    if (state.shiftPicking.picked.any { it.shiftId !in requestShiftIds && it.hasStarted(at) }) {
-      return dropStartedShifts()
+    if (state.shiftPicking.hasNewPickStarted(at)) {
+      return _uiState.update { it.copy(shiftPicking = it.shiftPicking.withoutStarted(at)) }
     }
     val userId = currentUserId()
     if (userId == null) return _uiState.update { it.copy(error = ChangeShiftsError.LOAD_FAILED) }
@@ -259,14 +235,6 @@ class ChangeShiftsViewModel(
   /** Whether this event has ended, so its requests can no longer change. */
   private fun Event.hasEnded(): Boolean = !now().isBefore(endAt)
 
-  /** Takes the shifts picked since the sheet opened that have started out of the grid. */
-  private fun dropStartedShifts() {
-    _uiState.update {
-      val picking = it.shiftPicking
-      it.copy(shiftPicking = pickingOf(picking.shifts, picking.pickedShiftIds))
-    }
-  }
-
   /**
    * Reads the shifts again after the organizer closed [closedShiftId], so the grid shows the ones
    * still open, the closed one unticked. If they cannot be read, only the closed one is taken out.
@@ -281,7 +249,13 @@ class ChangeShiftsViewModel(
     val open = shifts.filterNot { it.shiftId == closedShiftId }
     _uiState.update {
       it.copy(
-          shiftPicking = pickingOf(open, picking.pickedShiftIds - closedShiftId),
+          shiftPicking =
+              ShiftPicking.of(
+                  open,
+                  now(),
+                  picking.pickedShiftIds - closedShiftId,
+                  picking.keptShiftIds,
+              ),
           isSaving = false,
           error = ChangeShiftsError.SHIFT_CLOSED,
       )
@@ -292,7 +266,6 @@ class ChangeShiftsViewModel(
   fun close() {
     if (_uiState.value.isSaving) return
     loadJob?.cancel()
-    requestShiftIds = emptySet()
     _uiState.value = ChangeShiftsUiState()
   }
 
