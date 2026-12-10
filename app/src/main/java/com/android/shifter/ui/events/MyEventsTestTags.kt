@@ -28,6 +28,8 @@ object MyEventsTestTags {
 
   fun coverType(id: String) = "eventCoverType_$id"
 
+  fun coverPhoto(id: String) = "eventCoverPhoto_$id"
+
   fun eventAction(id: String) = "eventAction_$id"
 
   fun changeShifts(id: String) = "changeShifts_$id"

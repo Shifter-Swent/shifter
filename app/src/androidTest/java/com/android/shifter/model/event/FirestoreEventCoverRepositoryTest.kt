@@ -152,6 +152,24 @@ class FirestoreEventCoverRepositoryTest {
   }
 
   @Test
+  fun getCover_offlineAfterARead_isReadFromTheCache() = emulatorTest {
+    signIn(organizer)
+    repository.upload(newEventId, JPEG)
+    signIn(stranger)
+    assertArrayEquals(JPEG, repository.getCover(newEventId))
+
+    db.disableNetwork().await()
+    val offline =
+        try {
+          repository.getCover(newEventId)
+        } finally {
+          db.enableNetwork().await()
+        }
+
+    assertArrayEquals(JPEG, offline)
+  }
+
+  @Test
   fun delete_removesTheCoverAndSucceedsAgain() = emulatorTest {
     signIn(organizer)
     repository.upload(newEventId, JPEG)

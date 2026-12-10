@@ -40,8 +40,18 @@ fun interface EventWithdrawer {
  * are followed for as long as the loader's [MyEventsLoader.cards] gives new ones.
  *
  * Cards whose badge is [EventBadge.ENDED] go to the Past tab, every other card to Upcoming.
+ *
+ * The cover photo of each card that [EventCardUi.hasCover] is read once through [covers] and kept
+ * in [MyEventsUiState.covers]: each read downloads the whole JPEG, and the cards come again at
+ * every change. Only a read that threw, as when the backend fails, is tried again at the next
+ * [refresh]; a read that gave no photo, as when the cover was removed or does not decode, is not
+ * tried again until its card leaves the list or the ViewModel is made again. The cover of a card
+ * that is gone is dropped, to free its photo.
  */
-open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
+open class MyEventsViewModel(
+    private val loader: MyEventsLoader,
+    private val covers: EventCoverReader,
+) : ViewModel() {
 
   protected val mutableUiState = MutableStateFlow(MyEventsUiState())
   val uiState: StateFlow<MyEventsUiState> = mutableUiState.asStateFlow()
@@ -54,6 +64,15 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
    * come without it, so a later application to it shows again.
    */
   private val removedSinceLoad = mutableSetOf<String>()
+
+  /**
+   * The reads of the covers that were read, are being read, or failed since the last [refresh], by
+   * event id: a read still running is cancelled when its card goes.
+   */
+  private val coversRead = mutableMapOf<String, Job>()
+
+  /** The events whose cover could not be read, to read again at the next [refresh]. */
+  private val coversFailed = mutableSetOf<String>()
 
   init {
     refresh()
@@ -76,6 +95,8 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
   fun refresh() {
     loadJob?.cancel()
     removedSinceLoad.clear()
+    coversRead -= coversFailed
+    coversFailed.clear()
     mutableUiState.update { it.copy(isLoading = true, loadFailed = false) }
     loadJob = viewModelScope.launch {
       var shown = false
@@ -110,18 +131,55 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
     removedSinceLoad.retainAll(cards.map { it.id }.toSet())
     val (past, upcoming) =
         cards.filterNot { it.id in removedSinceLoad }.partition { it.badge == EventBadge.ENDED }
+    val shownIds = (upcoming + past).map { it.id }.toSet()
+    (coversRead.keys - shownIds).forEach(::forgetCover)
     mutableUiState.update {
-      it.copy(upcoming = upcoming, past = past, isLoading = false, loadFailed = false)
+      it.copy(
+          upcoming = upcoming,
+          past = past,
+          isLoading = false,
+          loadFailed = false,
+          covers = it.covers.filterKeys { id -> id in shownIds },
+      )
+    }
+    for (card in upcoming + past) {
+      if (card.hasCover && card.id !in coversRead) coversRead[card.id] = readCover(card.id)
     }
   }
 
-  /** Takes the card of [eventId] off both tabs, and out of the cards followed. */
+  /**
+   * Reads the cover of [eventId] into [MyEventsUiState.covers]. A failure leaves its card on the
+   * default cover of its type, and is only logged: the cover is not essential.
+   */
+  private fun readCover(eventId: String): Job = viewModelScope.launch {
+    try {
+      val cover = covers.read(eventId) ?: return@launch
+      mutableUiState.update { it.copy(covers = it.covers + (eventId to cover)) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "Could not read the cover of $eventId", e)
+      coversFailed += eventId
+    }
+  }
+
+  /**
+   * Stops reading the cover of [eventId] and forgets it, so it is read again if its card returns.
+   */
+  private fun forgetCover(eventId: String) {
+    coversRead.remove(eventId)?.cancel()
+    coversFailed -= eventId
+  }
+
+  /** Takes the card of [eventId] off both tabs and out of the cards followed, with its cover. */
   protected fun remove(eventId: String) {
     removedSinceLoad += eventId
+    forgetCover(eventId)
     mutableUiState.update { state ->
       state.copy(
           upcoming = state.upcoming.filterNot { it.id == eventId },
           past = state.past.filterNot { it.id == eventId },
+          covers = state.covers - eventId,
       )
     }
   }
@@ -141,15 +199,19 @@ open class MyEventsViewModel(private val loader: MyEventsLoader) : ViewModel() {
           else -> false
         }
 
-    fun factory(loader: MyEventsLoader): ViewModelProvider.Factory = viewModelFactory {
-      initializer { MyEventsViewModel(loader) }
-    }
+    fun factory(loader: MyEventsLoader, covers: EventCoverReader): ViewModelProvider.Factory =
+        viewModelFactory {
+          initializer { MyEventsViewModel(loader, covers) }
+        }
   }
 }
 
 /** [MyEventsViewModel] of the staff view, which can also withdraw from an event. */
-class StaffEventsViewModel(loader: MyEventsLoader, private val withdrawer: EventWithdrawer) :
-    MyEventsViewModel(loader) {
+class StaffEventsViewModel(
+    loader: MyEventsLoader,
+    private val withdrawer: EventWithdrawer,
+    covers: EventCoverReader,
+) : MyEventsViewModel(loader, covers) {
 
   /** Events whose withdrawal is still waiting for the backend. */
   private val pendingWithdrawals = mutableSetOf<String>()
@@ -182,9 +244,12 @@ class StaffEventsViewModel(loader: MyEventsLoader, private val withdrawer: Event
   companion object {
     private const val TAG = "StaffEventsViewModel"
 
-    fun factory(loader: MyEventsLoader, withdrawer: EventWithdrawer): ViewModelProvider.Factory =
-        viewModelFactory {
-          initializer { StaffEventsViewModel(loader, withdrawer) }
-        }
+    fun factory(
+        loader: MyEventsLoader,
+        withdrawer: EventWithdrawer,
+        covers: EventCoverReader,
+    ): ViewModelProvider.Factory = viewModelFactory {
+      initializer { StaffEventsViewModel(loader, withdrawer, covers) }
+    }
   }
 }

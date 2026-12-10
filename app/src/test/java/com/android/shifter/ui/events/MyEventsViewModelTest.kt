@@ -1,10 +1,13 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -44,6 +47,25 @@ class MyEventsViewModelTest {
   private val ongoing = card("ongoing", EventBadge.ONGOING)
   private val ended = card("ended", EventBadge.ENDED)
 
+  private val withCover = card("withCover", EventBadge.CONFIRMED).copy(hasCover = true)
+  private val photo = mockk<ImageBitmap>()
+  private val photos = mapOf(withCover.id to photo)
+
+  /** The events whose cover was read, in order. */
+  private val coversRead = mutableListOf<String>()
+
+  /** When set, every cover read throws it, as the backend failing would. */
+  private var coverFailure: Exception? = null
+
+  /** Reads the covers of [photos], unless [coverFailure] is set. */
+  private val covers = EventCoverReader { eventId ->
+    coversRead += eventId
+    coverFailure?.let { throw it }
+    photos[eventId]
+  }
+
+  private fun viewModel(loader: MyEventsLoader) = MyEventsViewModel(loader, covers)
+
   /** A loader following [cards], as one following the backend does. */
   private fun following(cards: Flow<List<EventCardUi>>) =
       object : MyEventsLoader {
@@ -55,7 +77,7 @@ class MyEventsViewModelTest {
   @Test
   fun init_showsLoadingUntilTheLoaderAnswers() = runTest {
     val answer = CompletableDeferred<List<EventCardUi>>()
-    val viewModel = MyEventsViewModel { answer.await() }
+    val viewModel = viewModel { answer.await() }
     advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.isLoading)
@@ -69,7 +91,7 @@ class MyEventsViewModelTest {
 
   @Test
   fun load_putsEndedEventsInPastAndTheOthersInUpcoming() = runTest {
-    val viewModel = MyEventsViewModel { listOf(confirmed, ended, pending, preparation, ongoing) }
+    val viewModel = viewModel { listOf(confirmed, ended, pending, preparation, ongoing) }
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -80,7 +102,7 @@ class MyEventsViewModelTest {
 
   @Test
   fun selectTab_changesTheVisibleEvents() = runTest {
-    val viewModel = MyEventsViewModel { listOf(confirmed, ended) }
+    val viewModel = viewModel { listOf(confirmed, ended) }
     advanceUntilIdle()
 
     assertEquals(EventTab.UPCOMING, viewModel.uiState.value.selectedTab)
@@ -94,7 +116,7 @@ class MyEventsViewModelTest {
 
   @Test
   fun loaderFailure_isReportedWithoutItsMessage() = runTest {
-    val viewModel = MyEventsViewModel { throw IllegalStateException("PERMISSION_DENIED: …") }
+    val viewModel = viewModel { throw IllegalStateException("PERMISSION_DENIED: …") }
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -107,7 +129,7 @@ class MyEventsViewModelTest {
   fun refresh_cancelsTheLoadStillRunning() = runTest {
     val stale = CompletableDeferred<List<EventCardUi>>()
     var calls = 0
-    val viewModel = MyEventsViewModel {
+    val viewModel = viewModel {
       calls++
       if (calls == 1) stale.await() else listOf(ongoing)
     }
@@ -126,7 +148,7 @@ class MyEventsViewModelTest {
   @Test
   fun refresh_clearsTheErrorAndKeepsTheSelectedTab() = runTest {
     var fail = true
-    val viewModel = MyEventsViewModel {
+    val viewModel = viewModel {
       if (fail) throw IllegalStateException("offline") else listOf(ended)
     }
     advanceUntilIdle()
@@ -145,17 +167,21 @@ class MyEventsViewModelTest {
   @Test
   fun factory_createsAViewModelUsingTheLoader() = runTest {
     val viewModel =
-        MyEventsViewModel.factory { listOf(ongoing) }
+        MyEventsViewModel.factory(
+                loader = { listOf(ongoing, withCover) },
+                covers = { photos.getValue(it) },
+            )
             .create(MyEventsViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
 
-    assertEquals(listOf(ongoing), viewModel.uiState.value.upcoming)
+    assertEquals(listOf(ongoing, withCover), viewModel.uiState.value.upcoming)
+    assertEquals(mapOf(withCover.id to photo), viewModel.uiState.value.covers)
   }
 
   @Test
   fun refresh_requestDecidedWhileShown_showsEachDecision() = runTest {
     val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
-    val viewModel = MyEventsViewModel(following(cards))
+    val viewModel = viewModel(following(cards))
     val accepted = card(pending.id, EventBadge.CONFIRMED)
     val rejected = card(pending.id, EventBadge.REJECTED)
 
@@ -191,7 +217,7 @@ class MyEventsViewModelTest {
         emit(listOf(accepted))
         awaitCancellation()
       }
-      val viewModel = MyEventsViewModel(following(cards))
+      val viewModel = viewModel(following(cards))
       runCurrent()
 
       assertTrue(viewModel.uiState.value.loadFailed)
@@ -220,7 +246,7 @@ class MyEventsViewModelTest {
         emit(listOf(pending))
         throw failure
       }
-      val viewModel = MyEventsViewModel(following(cards))
+      val viewModel = viewModel(following(cards))
       runCurrent()
 
       advanceTimeBy(MyEventsViewModel.RETRY_DELAY_MILLIS + 1)
@@ -230,5 +256,111 @@ class MyEventsViewModelTest {
       assertFalse(viewModel.uiState.value.isLoading)
       assertEquals(listOf(pending), viewModel.uiState.value.upcoming)
     }
+  }
+
+  @Test
+  fun covers_ofTheEventsWithOne_areReadAndShown() = runTest {
+    val viewModel = viewModel { listOf(confirmed, withCover) }
+    advanceUntilIdle()
+
+    assertEquals(listOf(withCover.id), coversRead)
+    assertEquals(mapOf(withCover.id to photo), viewModel.uiState.value.covers)
+  }
+
+  @Test
+  fun covers_ofAnEventWithout_areNeverRead() = runTest {
+    val viewModel = viewModel { listOf(confirmed, ended) }
+    advanceUntilIdle()
+
+    assertTrue(coversRead.isEmpty())
+    assertTrue(viewModel.uiState.value.covers.isEmpty())
+  }
+
+  @Test
+  fun covers_cardsFollowed_areReadOnlyOnce() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = viewModel(following(cards))
+
+    cards.emit(listOf(withCover))
+    advanceUntilIdle()
+    cards.emit(listOf(withCover.copy(badge = EventBadge.ONGOING)))
+    advanceUntilIdle()
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(listOf(withCover.id), coversRead)
+    assertEquals(mapOf(withCover.id to photo), viewModel.uiState.value.covers)
+  }
+
+  @Test
+  fun covers_withoutAPhotoOrUndecodable_keepTheDefaultCover() = runTest {
+    // The reader answers null for this event, as for a cover missing or that does not decode.
+    val unreadable = card("unreadable", EventBadge.CONFIRMED).copy(hasCover = true)
+    val viewModel = viewModel { listOf(unreadable) }
+    advanceUntilIdle()
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    assertEquals(listOf(unreadable.id), coversRead)
+    assertTrue(viewModel.uiState.value.covers.isEmpty())
+    assertFalse(viewModel.uiState.value.loadFailed)
+  }
+
+  @Test
+  fun covers_readFailure_showsTheCardsWithoutErrorAndRetriesAtTheNextRefresh() = runTest {
+    // Offline, a cover never seen is not in the cache.
+    coverFailure = EventCoverRepositoryException.Unavailable()
+    val viewModel = viewModel { listOf(withCover) }
+    advanceUntilIdle()
+
+    var state = viewModel.uiState.value
+    assertEquals(listOf(withCover), state.upcoming)
+    assertTrue(state.covers.isEmpty())
+    assertFalse(state.loadFailed)
+
+    coverFailure = null
+    viewModel.refresh()
+    advanceUntilIdle()
+
+    state = viewModel.uiState.value
+    assertEquals(listOf(withCover.id, withCover.id), coversRead)
+    assertEquals(mapOf(withCover.id to photo), state.covers)
+  }
+
+  @Test
+  fun covers_ofACardGone_areDroppedAndReadAgainWhenItComesBack() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = viewModel(following(cards))
+    cards.emit(listOf(withCover))
+    advanceUntilIdle()
+
+    cards.emit(listOf(confirmed))
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.covers.isEmpty())
+
+    cards.emit(listOf(withCover))
+    advanceUntilIdle()
+    assertEquals(listOf(withCover.id, withCover.id), coversRead)
+    assertEquals(mapOf(withCover.id to photo), viewModel.uiState.value.covers)
+  }
+
+  @Test
+  fun covers_ofACardGoneWhileRead_areNotKept() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val read = CompletableDeferred<Unit>()
+    val viewModel =
+        MyEventsViewModel(following(cards)) { eventId ->
+          read.await()
+          photos[eventId]
+        }
+    cards.emit(listOf(withCover))
+    advanceUntilIdle()
+
+    cards.emit(listOf(confirmed))
+    advanceUntilIdle()
+    read.complete(Unit)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.covers.isEmpty())
   }
 }

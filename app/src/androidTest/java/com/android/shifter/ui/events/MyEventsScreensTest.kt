@@ -69,7 +69,11 @@ class MyEventsScreensTest : TestCase() {
   fun staffScreen_showsItsEventsSwitchesTabsAndReportsActions() = run {
     val withdrawn = mutableListOf<String>()
     val viewModel =
-        StaffEventsViewModel(SampleMyEvents.staffLoader, EventWithdrawer { withdrawn += it })
+        StaffEventsViewModel(
+            SampleMyEvents.staffLoader,
+            EventWithdrawer { withdrawn += it },
+            { null },
+        )
     val changeShifts = changeShiftsViewModel(InMemoryRequests(request = null))
     composeTestRule.setContent {
       ShifterTheme {
@@ -128,7 +132,7 @@ class MyEventsScreensTest : TestCase() {
   fun organizerScreen_showsItsEventsSwitchesTabsAndReportsActions() = run {
     var createClicks = 0
     val opened = mutableListOf<String>()
-    val viewModel = MyEventsViewModel(SampleMyEvents.organizerLoader)
+    val viewModel = MyEventsViewModel(SampleMyEvents.organizerLoader) { null }
     composeTestRule.setContent {
       ShifterTheme {
         OrgaEventsScreen(
@@ -183,7 +187,7 @@ class MyEventsScreensTest : TestCase() {
                     createdAt = NOW,
                 )
         )
-    val staff = StaffEventsViewModel({ listOf(confirmed, pending) }, {})
+    val staff = StaffEventsViewModel({ listOf(confirmed, pending) }, {}, { null })
     val changeShifts = changeShiftsViewModel(requests)
     composeTestRule.setContent {
       ShifterTheme {

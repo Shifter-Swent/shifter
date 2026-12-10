@@ -151,4 +151,15 @@ class EventCardMapperTest {
   }
 
   private fun Event.organizerBadge() = toOrganizerCard(now, zone).badge
+
+  @Test
+  fun cards_tellWhetherTheEventHasACoverPhoto() {
+    val withCover = testEvent().copy(hasCover = true)
+
+    assertTrue(withCover.toOrganizerCard(now, zone).hasCover)
+    assertTrue(withCover.toStaffCard(PENDING, manages = false, now, zone).hasCover)
+    assertTrue(withCover.toStaffCard(ACCEPTED, manages = true, now, zone).hasCover)
+    assertFalse(testEvent().toOrganizerCard(now, zone).hasCover)
+    assertFalse(testEvent().toStaffCard(REJECTED, manages = false, now, zone).hasCover)
+  }
 }

@@ -14,6 +14,7 @@ import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
+import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
@@ -28,6 +29,8 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,11 +38,11 @@ import org.junit.runner.RunWith
 /**
  * The M1 end-to-end recruitment flow, through the whole app as two people use it on one phone.
  *
- * An organizer signs in, creates an event and its team, and reads its join code. A volunteer then
- * signs in on the same phone, finds the event by that code and applies to the team. The organizer
- * comes back, adds a mission for the team from the event's Overview, accepts the request and sees
- * the volunteer among the team's participants, and the volunteer finally sees the event confirmed
- * in My Events.
+ * An organizer signs in, creates an event with a cover photo and its team, and reads its join code.
+ * A volunteer then signs in on the same phone, finds the event by that code and applies to the
+ * team. The organizer comes back, adds a mission for the team from the event's Overview, accepts
+ * the request and sees the volunteer among the team's participants, and the volunteer finally sees
+ * the event confirmed in My Events.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Firestore is read along the way to check that what the
@@ -69,6 +72,9 @@ class RecruitmentEndToEndTest {
     // ── 1. The organizer creates the event and its team, and gets the join code ──
     val organizerId = app.signInAs(organizer, chooses = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.CREATE_EVENT_BUTTON)
+    app.click(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON)
+    // The photo is compressed before the form shows it, and before it can be submitted.
+    app.waitForNode(CreateEventScreenTestTags.COVER_PHOTO)
     app.fillAndSubmitEventForm(
         "Paléo Festival",
         start = LocalDateTime.of(2099, 7, 21, EVENT_START_HOUR, 0),
@@ -80,7 +86,11 @@ class RecruitmentEndToEndTest {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
+    // Uploaded before its event was created, and deleted before it.
+    app.createdPaths.add(0, "events/${event.id}/cover/image")
     assertEquals("Paléo Festival", event.title)
+    assertTrue(event.hasCover)
+    assertNotNull(runBlocking { repositories.eventCoverRepository.getCover(event.id) })
 
     app.createTeam("Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
@@ -95,6 +105,8 @@ class RecruitmentEndToEndTest {
     assertEquals(event.joinCode, joinCode)
     app.click(EventCreatedScreenTestTags.DONE_BUTTON)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
+    // The card shows the organizer's photo rather than the default cover of its type.
+    app.waitForNode(MyEventsTestTags.coverPhoto(event.id))
     app.signOut()
 
     // ── 2. A volunteer finds the event by its code and applies to the team ──
@@ -187,9 +199,10 @@ class RecruitmentEndToEndTest {
     app.backTo(MyEventsTestTags.ORGANIZER_SCREEN)
     app.signOut()
 
-    // ── 5. The volunteer sees the event confirmed ──
+    // ── 5. The volunteer sees the event confirmed, under its cover photo ──
     app.signInAs(volunteer)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
+    app.waitForNode(MyEventsTestTags.coverPhoto(event.id))
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       app.textOrNull(MyEventsTestTags.statusPill(event.id)) ==
           app.badge(R.string.my_events_badge_confirmed)

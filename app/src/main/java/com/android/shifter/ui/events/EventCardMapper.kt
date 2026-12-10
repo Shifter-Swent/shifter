@@ -90,5 +90,6 @@ private fun Event.toCard(badge: EventBadge, footer: EventCardFooter, zone: ZoneI
       badge = badge,
       footer = footer,
       type = type,
+      hasCover = hasCover,
   )
 }

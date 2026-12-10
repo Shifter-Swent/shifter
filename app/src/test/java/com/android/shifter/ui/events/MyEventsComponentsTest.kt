@@ -1,12 +1,15 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -40,6 +43,10 @@ import org.junit.runner.RunWith
 class MyEventsComponentsTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+
+  /** A small photo, made by Android: Compose's `ImageBitmap(...)` gives none under Robolectric. */
+  private fun photo(): ImageBitmap =
+      Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888).asImageBitmap()
 
   private fun card(id: String, badge: EventBadge, type: EventType = EventType.OTHER) =
       EventCardUi(
@@ -98,6 +105,58 @@ class MyEventsComponentsTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.coverType("e1")).assertTextEquals("Market")
     val title = composeTestRule.onNodeWithText("Event e1").fetchSemanticsNode().boundsInRoot
     assertTrue(cover.bottom <= title.top)
+  }
+
+  @Test
+  fun eventCard_withAPhoto_showsItAboveTheTitleWithTheTypeStillNamed() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        EventCard(
+            card("e1", EventBadge.CONFIRMED, EventType.MARKET).copy(hasCover = true),
+            null,
+            cover = photo(),
+        )
+      }
+    }
+
+    val photo =
+        composeTestRule
+            .onNodeWithTag(MyEventsTestTags.coverPhoto("e1"))
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverType("e1")).assertTextEquals("Market")
+    val title = composeTestRule.onNodeWithText("Event e1").fetchSemanticsNode().boundsInRoot
+    assertTrue(photo.bottom <= title.top)
+  }
+
+  @Test
+  fun eventCard_withoutItsPhoto_showsTheDefaultCover() {
+    // A card with a cover whose photo is loading, failed or offline and never seen.
+    composeTestRule.setContent {
+      ShifterTheme {
+        EventCard(card("e1", EventBadge.CONFIRMED, EventType.MARKET).copy(hasCover = true), null)
+      }
+    }
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCover("e1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverPhoto("e1")).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverType("e1")).assertTextEquals("Market")
+  }
+
+  @Test
+  fun layout_showsThePhotoOfEachCardThatHasOneRead() {
+    val withPhoto = card("withPhoto", EventBadge.CONFIRMED).copy(hasCover = true)
+    val notRead = card("notRead", EventBadge.CONFIRMED).copy(hasCover = true)
+    setLayout(
+        MyEventsUiState(
+            upcoming = listOf(withPhoto, notRead),
+            covers = mapOf(withPhoto.id to photo()),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverPhoto(withPhoto.id)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.coverPhoto(notRead.id)).assertDoesNotExist()
   }
 
   @Test

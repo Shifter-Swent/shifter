@@ -127,6 +127,7 @@ fun MyEventsLayout(
                       action = cardAction(card),
                       onOpen = cardOpen(card),
                       onChangeShifts = cardChangeShifts(card),
+                      cover = state.covers[card.id],
                   )
                 }
               }

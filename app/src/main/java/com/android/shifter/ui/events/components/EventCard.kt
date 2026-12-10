@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -65,11 +66,13 @@ enum class EventCardActionType {
 data class EventCardAction(val type: EventCardActionType, val onClick: () -> Unit)
 
 /**
- * One event of a My Events list, as in the Figma (Mockup, Event cover): the default [EventCover] of
- * its type on top, dimmed once the application was rejected or the event is over, then the title,
- * the date and time, and a footer with the status and the role on the left and the buttons on the
- * right. The [action] button is hidden when it is null.
+ * One event of a My Events list, as in the Figma (Mockup, Event cover): its [EventCover] on top,
+ * its [cover] photo or the default cover of its type, dimmed once the application was rejected or
+ * the event is over, then the title, the date and time, and a footer with the status and the role
+ * on the left and the buttons on the right. The [action] button is hidden when it is null.
  *
+ * @param cover the event's cover photo, or null for the default cover of its type: without a photo,
+ *   while it loads, or when it cannot be read.
  * @param onOpen what tapping the card does, or null for a card that cannot be opened. The buttons
  *   keep their own click, so withdrawing from an event does not open it. The tap is a gesture and a
  *   semantics action rather than a [clickable], which would merge the labels of the card into one
@@ -85,6 +88,7 @@ fun EventCard(
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
     onChangeShifts: (() -> Unit)? = null,
+    cover: ImageBitmap? = null,
 ) {
   // Read at the tap rather than captured, so the gesture is never restarted to follow it.
   val latestOnOpen by rememberUpdatedState(onOpen)
@@ -102,16 +106,21 @@ fun EventCard(
               )
               .testTag(MyEventsTestTags.eventCard(card.id)),
   ) {
-    CardCover(card)
+    CardCover(card, cover)
     CardBody(card, action, onChangeShifts)
   }
 }
 
-/** The 130 dp [EventCover] of the card, dimmed when its badge [EventBadge.dimsCover]. */
+/**
+ * The 130 dp [EventCover] of the card, its [photo] if it has one, dimmed when its badge
+ * [EventBadge.dimsCover].
+ */
 @Composable
-private fun CardCover(card: EventCardUi) {
+private fun CardCover(card: EventCardUi, photo: ImageBitmap?) {
   EventCover(
       type = card.type,
+      photo = photo,
+      photoModifier = Modifier.testTag(MyEventsTestTags.coverPhoto(card.id)),
       pillModifier = Modifier.testTag(MyEventsTestTags.coverType(card.id)),
       modifier =
           Modifier.fillMaxWidth().height(130.dp).testTag(MyEventsTestTags.eventCover(card.id)),
