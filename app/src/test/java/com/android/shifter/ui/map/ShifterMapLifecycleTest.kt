@@ -5,17 +5,18 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.maps.MapView
+import com.swent.shifter.ui.navigation.NavigationActions
+import com.swent.shifter.ui.navigation.VolunteerEventScreen
+import com.swent.shifter.ui.navigation.VolunteerTabs
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,35 +39,41 @@ import org.robolectric.shadows.ShadowViewGroup
 class ShifterMapLifecycleTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private lateinit var navController: NavHostController
+  private lateinit var tabs: NavigationActions
 
   @Test
   fun quickReturnToTheMapTab_keepsTheMapRunning() {
     showTabs()
-    switchTab(MAP_TAB)
+    tabs.switchTab(VolunteerTabs.Map)
     compose.waitForIdle()
     assertEquals(Lifecycle.State.RESUMED, shownMapState())
 
     // The user leaves the Map tab, then comes back while it is still fading out.
     compose.mainClock.autoAdvance = false
-    compose.runOnIdle { switchTab(OTHER_TAB) }
+    compose.runOnIdle { tabs.switchTab(VolunteerTabs.Chat) }
     compose.mainClock.advanceTimeBy(MID_FADE_MILLIS)
-    compose.runOnIdle { switchTab(MAP_TAB) }
+    compose.runOnIdle { tabs.switchTab(VolunteerTabs.Map) }
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()
 
     assertEquals(Lifecycle.State.RESUMED, shownMapState())
   }
 
-  /** An event's tabs as the app's navigation makes them: each one a graph of its own. */
+  /**
+   * The tabs of an event, each a graph of its own as in the app, switched by the bottom bar's own
+   * [NavigationActions].
+   */
   private fun showTabs() {
     compose.setContent {
-      navController = rememberNavController()
+      val navController = rememberNavController()
+      tabs = NavigationActions(navController)
       ShifterTheme {
-        NavHost(navController, startDestination = HOME_TAB) {
-          navigation(startDestination = HOME, route = HOME_TAB) { composable(HOME) { Text(HOME) } }
-          navigation(startDestination = MAP, route = MAP_TAB) {
-            composable(MAP) {
+        NavHost(navController, startDestination = VolunteerTabs.Overview) {
+          navigation<VolunteerTabs.Overview>(startDestination = VolunteerEventScreen.Overview) {
+            composable<VolunteerEventScreen.Overview> {}
+          }
+          navigation<VolunteerTabs.Map>(startDestination = VolunteerEventScreen.Map) {
+            composable<VolunteerEventScreen.Map> {
               ShifterMap(
                   markers = emptyList(),
                   onMarkerClick = {},
@@ -74,21 +81,13 @@ class ShifterMapLifecycleTest {
               )
             }
           }
-          navigation(startDestination = OTHER, route = OTHER_TAB) {
-            composable(OTHER) { Text(OTHER) }
+          navigation<VolunteerTabs.Chat>(startDestination = VolunteerEventScreen.Chat) {
+            composable<VolunteerEventScreen.Chat> {}
           }
         }
       }
     }
   }
-
-  /** Goes to [tab] as a tap on the bottom bar does, each tab keeping its own state. */
-  private fun switchTab(tab: String) =
-      navController.navigate(tab) {
-        popUpTo(HOME) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-      }
 
   /** Where the map on screen stands in its lifecycle; there is exactly one. */
   private fun shownMapState(): Lifecycle.State {
@@ -105,13 +104,6 @@ class ShifterMapLifecycleTest {
       }
 
   private companion object {
-    const val HOME_TAB = "homeTab"
-    const val HOME = "home"
-    const val MAP_TAB = "mapTab"
-    const val MAP = "map"
-    const val OTHER_TAB = "otherTab"
-    const val OTHER = "other"
-
     /** Well within the fade between two tabs, which lasts 700 ms. */
     const val MID_FADE_MILLIS = 200L
   }
