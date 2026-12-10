@@ -11,8 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,6 +49,8 @@ class MissionSheetTest {
 
   private val selections = mutableListOf<MissionPin>()
 
+  private val directions = mutableListOf<MissionPin>()
+
   /** The missions and the selection shown, which a test may change afterwards. */
   private var shownMissions by mutableStateOf(emptyList<MissionPin>())
   private var shownSelected by mutableStateOf<MissionPin?>(null)
@@ -72,6 +77,7 @@ class MissionSheetTest {
             zone = ZoneOffset.UTC,
             expanded = expanded,
             onExpandedChange = { expanded = it },
+            onDirections = { directions += it },
         )
       }
     }
@@ -151,6 +157,75 @@ class MissionSheetTest {
         .performSemanticsAction(SemanticsActions.Dismiss)
 
     compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  @Test
+  fun directions_askForTheRouteToThisMission() {
+    val pin = pin(MissionPhase.UPCOMING, startHour = 14, endHour = 15)
+    show(pin)
+
+    compose
+        .onNodeWithTag(MissionSheetTestTags.DIRECTIONS)
+        .assertContentDescriptionEquals("Directions to Water")
+        // A 40 dp disc, whose 48 dp touch target Material adds around it on touch.
+        .assertTouchWidthIsEqualTo(48.dp)
+        .assertTouchHeightIsEqualTo(48.dp)
+        .performClick()
+
+    compose.runOnIdle { assertEquals(listOf(pin), directions) }
+    assertEquals(0, dismissals)
+  }
+
+  @Test
+  fun directions_sitAtTheEndOfTheTitleRow() {
+    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
+
+    val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
+    val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).getUnclippedBoundsInRoot()
+    assertTrue("the button follows the title", button.left >= title.right)
+    assertTrue("on the same row", button.top < title.bottom && title.top < button.bottom)
+  }
+
+  @Test
+  fun directions_ofSeveralMissions_askForTheRouteToTheShownOne() {
+    showAll(THREE, selected = THREE[1])
+
+    // Only the card shown tags its button, not a neighbour peeking at the edge.
+    compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).performClick()
+
+    compose.runOnIdle { assertEquals(listOf(THREE[1]), directions) }
+  }
+
+  @Test
+  fun directions_ofTheExpandedCard_areAFullWidthButtonUnderTheDetails() {
+    expanded = true
+    val pin = pin(MissionPhase.LIVE, startHour = 11, endHour = 14)
+    show(pin)
+
+    // A single node with the tag: the disc of the title row gives way to this button.
+    val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS)
+    button.assertContentDescriptionEquals("Directions to Water").assertHeightIsEqualTo(48.dp)
+    val bounds = button.getUnclippedBoundsInRoot()
+    val details = compose.onNodeWithTag(MissionSheetTestTags.DETAILS).getUnclippedBoundsInRoot()
+    val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
+    assertTrue("under the details", bounds.top >= details.bottom)
+    assertTrue("as wide as the title row", bounds.right - bounds.left >= title.right - title.left)
+
+    button.performClick()
+
+    compose.runOnIdle { assertEquals(listOf(pin), directions) }
+  }
+
+  @Test
+  fun directions_whenTheCardFolds_goBackToTheTitleRow() {
+    expanded = true
+    show(pin(MissionPhase.LIVE, startHour = 11, endHour = 14))
+
+    expanded = false
+
+    val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
+    val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).getUnclippedBoundsInRoot()
+    assertTrue("on the title row", button.top < title.bottom && title.top < button.bottom)
   }
 
   @Test

@@ -9,16 +9,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +86,7 @@ object MissionSheetTestTags {
   const val TITLE = "MapMissionTitle"
   const val PAGER = "MapMissionPager"
   const val PAGE_DOTS = "MapMissionPageDots"
+  const val DIRECTIONS = "MapMissionDirections"
   /** What the expanded card adds under the time bar (#880). */
   const val DETAILS = "MapMissionDetails"
   const val PLACE = "MapMissionPlace"
@@ -115,7 +123,8 @@ private const val END_DOT_SCALE = 0.66f
  * sideways goes to the next or previous mission, in the order of [missions], and the page it
  * settles on is selected with [onSelect], so the pin and the camera follow (#878); a [selected]
  * changed elsewhere, by a tap on a pin, brings its page. Pulling the sheet down closes it
- * ([onDismiss]).
+ * ([onDismiss]). Each card's Directions button asks for the walking route to its mission
+ * ([onDirections], #879).
  *
  * The cards fold (#880): compact, they leave the map around the mission visible; [expanded], they
  * add the mission's place, staffing, team and description under the same header. A tap or a swipe
@@ -137,6 +146,7 @@ fun MissionSheet(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onDirections: (MissionPin) -> Unit = {},
 ) {
   // The selected mission may leave the list while its card slides away: it is then shown alone.
   val pages =
@@ -175,7 +185,7 @@ fun MissionSheet(
           modifier = Modifier.padding(bottom = 8.dp),
       )
     }
-    MissionPager(pagerState, pages, now, expanded, zone)
+    MissionPager(pagerState, pages, now, expanded, zone, onDirections)
   }
 }
 
@@ -190,6 +200,7 @@ private fun MissionPager(
     now: Instant,
     expanded: Boolean,
     zone: ZoneId,
+    onDirections: (MissionPin) -> Unit,
 ) {
   val scope = rememberCoroutineScope()
   val next = stringResource(R.string.map_card_next_mission)
@@ -233,6 +244,7 @@ private fun MissionPager(
         CardState(pages[page], now, expanded),
         zone,
         isShown = page == pagerState.currentPage,
+        onDirections = onDirections,
     )
   }
 }
@@ -344,7 +356,12 @@ private val MissionPhase.tone: NowTone
  * bar; expanded, its details under them.
  */
 @Composable
-private fun MissionCard(card: CardState, zone: ZoneId, isShown: Boolean) {
+private fun MissionCard(
+    card: CardState,
+    zone: ZoneId,
+    isShown: Boolean,
+    onDirections: (MissionPin) -> Unit,
+) {
   val pin = card.pin
   val status =
       stringResource(
@@ -362,19 +379,30 @@ private fun MissionCard(card: CardState, zone: ZoneId, isShown: Boolean) {
       state = card,
       compact = true,
   ) { state ->
-    Text(
-        text = state.pin.marker.title,
-        color = MaterialTheme.colorScheme.onSurface,
-        fontSize = 17.sp,
-        lineHeight = 21.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.TITLE),
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+          text = state.pin.marker.title,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontSize = 17.sp,
+          lineHeight = 21.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).tagIfShown(isShown, MissionSheetTestTags.TITLE),
+      )
+      // Expanded, the full-width button under the details takes its place: one at a time.
+      if (!state.expanded) {
+        DirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      }
+    }
     MissionTimeBar(state.pin, state.now, zone)
     // Grows under the same header, so nothing above it moves.
-    AnimatedVisibility(visible = state.expanded) { MissionDetails(state.pin, isShown) }
+    AnimatedVisibility(visible = state.expanded) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MissionDetails(state.pin, isShown)
+        WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      }
+    }
   }
 }
 
@@ -438,6 +466,59 @@ private fun MissionDetails(pin: MissionPin, isShown: Boolean) {
           modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.DESCRIPTION),
       )
     }
+  }
+}
+
+/**
+ * Figma "Directions in the compact card": a primary disc at the end of the title row, which asks
+ * for the walking route to the mission titled [title]. Only the card shown, [isShown], tags it.
+ */
+@Composable
+private fun DirectionsButton(title: String, isShown: Boolean, onClick: () -> Unit) {
+  // Material's filled icon button: a 40 dp primary disc in a 48 dp touch target, its ripple
+  // following the disc.
+  FilledIconButton(
+      onClick = onClick,
+      modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
+  ) {
+    Icon(
+        imageVector = Icons.Outlined.NearMe,
+        contentDescription = stringResource(R.string.map_card_directions_description, title),
+        modifier = Modifier.size(20.dp),
+    )
+  }
+}
+
+/**
+ * Figma "Directions" of the expanded card: a full-width primary button under the details, which
+ * asks for the walking route to the mission titled [title], with the disc's tag and description.
+ * Only the card shown, [isShown], tags it. Not the app's `PrimaryButton`, which is taller and
+ * rounder for a screen's main action than this button inside a card.
+ */
+@Composable
+private fun WideDirectionsButton(title: String, isShown: Boolean, onClick: () -> Unit) {
+  val description = stringResource(R.string.map_card_directions_description, title)
+  Button(
+      onClick = onClick,
+      shape = RoundedCornerShape(14.dp),
+      contentPadding = PaddingValues(horizontal = 16.dp),
+      modifier =
+          Modifier.fillMaxWidth()
+              .height(48.dp)
+              .semantics { contentDescription = description }
+              .tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
+  ) {
+    Icon(
+        imageVector = Icons.Outlined.NearMe,
+        contentDescription = null,
+        modifier = Modifier.size(18.dp),
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(
+        text = stringResource(R.string.map_card_directions),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
   }
 }
 
