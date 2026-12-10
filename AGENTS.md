@@ -7,8 +7,42 @@ Writing them down also helps the human team agree on how we build.
 
 **Shifter** is Kotlin/Android application for volunteer recruitment and workforce management, built with an **MVVM** architecture using Jetpack Compose and Firebase.
 
-- `model/` holds the data and repositories (Firebase Auth, Firestore, local cache/Room for offline mode, Location/GPS service, Camera/QR scanner, ...).
+- `model/` holds the data and repositories (Firebase Auth, Firestore with its offline cache, local stores in DataStore and SharedPreferences, Location/GPS service, Camera/QR scanner, ...). There is no Room in the project: what has to outlive the process either rides Firestore's own persisted queue and cache, or goes in DataStore (`DataStoreReadMarkerRepository`) or SharedPreferences (`TutorialProgress`, the notification stores, `AndroidAccountLocalData`).
 - `ui/` holds the screens and their **ViewModels**.
+
+## Build and test
+
+Run from the repository root, with JDK 21 (the code targets Java 17, but the Firebase emulators need 21, as on the CI).
+
+```bash
+./gradlew installDebug                 # build and install the debug app
+./gradlew check                        # unit tests (Robolectric) and lint
+./gradlew ktfmtCheck                   # formatting; ./gradlew ktfmtFormat fixes it
+./gradlew connectedDebugAndroidTest    # Compose, navigation, repository and end-to-end tests
+```
+
+**What to run locally, and what to leave to the CI.** Having these commands written down does not mean running the whole suite before every PR. The CI is faster at full verification — it builds, runs the unit tests, shards the instrumented tests over four Android emulators, then does coverage and Sonar — and it is the gate. Locally, prefer the quick, targeted loop:
+
+```bash
+./gradlew ktfmtCheck                                   # always: it takes seconds
+./gradlew :app:testDebugUnitTest --tests 'com.swent.shifter.ui.mission.AddMissionViewModelTest'
+```
+
+Reach for the fuller commands when you actually want them, not out of duty: a whole `./gradlew check` before a cross-cutting change, or a single instrumented class while you are writing it, when a CI round-trip would be the slower loop:
+
+```bash
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.swent.shifter.e2e.RecruitmentEndToEndTest
+```
+
+This changes nothing about what a PR must contain: the tests are still written with the code, and the full CI must be green before the merge. It only says where they run.
+
+`connectedDebugAndroidTest` needs **both** an Android emulator running **and** the Firebase emulators, started in another terminal, **without** `--project` so they take `shifter-6f86b` from `.firebaserc`, as the CI does:
+
+```bash
+npx firebase-tools@15 emulators:start --only auth,firestore
+```
+
+Restart them after changing `firestore.rules`. Tests never reach the real backend. The setup, the Maps key and the signing requirements are in [`README.md`](README.md).
 
 ## Architecture rules
 
@@ -58,10 +92,10 @@ Writing them down also helps the human team agree on how we build.
   - End-to-end tests (`androidTest/e2e/`): at least one per epic. A PR that completes a main flow extends or adds one.
   - A test checks what a class does through its public API, without widening it. Only when a test really needs direct access is it given `internal` rather than public, and never `internal` instead of `private` just for a test (#645).
   - No `Thread.sleep`: use `MainDispatcherRule`, test dispatchers and `waitUntil`.
-- `./gradlew check` is green (unit tests + lint) and `./gradlew ktfmtCheck` passes (formatting) before you submit.
+- Before you submit: `./gradlew ktfmtCheck` passes (formatting), and the unit tests covering what you changed are green locally. The full `./gradlew check` (all unit tests + lint) is the CI's job — run it yourself only when you want it (see "Build and test").
 - The SonarCloud quality gate passes before the merge (#744). On new code: no new issue of any severity (e.g. a function over the complexity limit, `kotlin:S3776`, or an unused parameter), 95% of the lines covered at least, 3% of the lines duplicated at most, and every security hotspot reviewed. A real false positive is marked *Accepted* in Sonar, with the reason in the PR.
-- Features covered by instrumented tests (under `androidTest/`, e.g. the Firestore repository) must also pass `./gradlew connectedDebugAndroidTest`, with an Android emulator and the Firebase emulator running.
-- The CI is green.
+- The instrumented tests (`androidTest/`, e.g. the Firestore repository ones) pass. The CI runs them all against the Firebase emulators, so you do not have to run the suite locally; run the class you are writing when you want a faster loop than the CI.
+- The CI is green on the version that is merged: it is the gate, and it covers the full unit, instrumented and end-to-end suites, the coverage and the Sonar analysis.
 - A PR that adds or changes a screen, or its test tags, updates its frames in the [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design) (Wireframe/Mockup and its Testing boards) before it is merged. If review changes alter the UI or its test tags again, the Figma is updated again before the merge.
 
 ## How to work
@@ -69,8 +103,8 @@ Writing them down also helps the human team agree on how we build.
 - Make one **bounded, reviewable** change per PR. If it sprawls across unrelated files, split it.
 - Before planning an issue, read the [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page of the wiki: its tables list the repositories each feature's ViewModel uses, including what the current sprint plans. Follow it; if your plan adds or drops a dependency it shows, say so in the issue or the PR instead of diverging silently.
 - Once a PR is merged that delivers a planned item, adds a feature nobody planned, or wires a screen in `ShifterNavHost.kt`, update the tables of the Architecture page, and redraw the diagram or ask a teammate to. Then link the wiki commit in a comment on the PR.
-- Write the tests with the code. Read the failing tests carefully and iterate until `./gradlew check` passes; never weaken a test to make it pass.
-- Before opening the PR, review your own diff with `.github/skills/SKILL.md`.
+- Write the tests with the code. Read the failing tests carefully and iterate until the tests covering your change pass; never weaken a test to make it pass.
+- Before opening the PR, review your own diff with `.github/skills/SKILL.md`. It is a skill you load on request: nothing discovers it on its own, so invoke it by name. The whole workflow it sits in is on the wiki's [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development) page.
 - In the "Design choices" of the PR, explain how the change fits the architecture, so the human author can explain every line.
 - Stage only the files you changed; never `git add .` or `git add -A` (it can pull in local config like `local.properties`).
 - Commit, branch and open PRs as described in "Commits, branches and PRs" below.
@@ -92,6 +126,7 @@ Agreed by the team in #334.
   - Screenshots or a short video for every UI change.
   - Just before `Closes #N`, an `## Acknowledgement` section says which AI (name and model) did what in the PR, e.g. "Claude (Opus 5) wrote the fix and its tests and drafted this description, all under review. It is credited with a `Co-Authored-By:` trailer on the commits." Write "None." when no AI was used. The M3 grading requires every use of AI to be stated in the PR.
   - End with `Closes #N`, or `Part of #N` when the issue is only partly done.
+- **Reviews**: every PR has an assigned reviewer. Before assigning someone, look both at the reviews they already have waiting and at the ones they have already done this sprint, so the load is spread. Aim to answer within 24 hours, without trading the quality of the review for the speed of it. Agreed in the Sprint 8 retrospective.
 - **Merging**: "Create a merge commit" only, once the branch is rebased on `main` and the CI is green; the branch is deleted after the merge.
 - **Issues**: titled in the imperative, and filled from the templates of `.github/ISSUE_TEMPLATE/` (task, bug, user story), with their project fields.
 
@@ -112,7 +147,10 @@ Agreed by the team in #334.
 - A new color is added to `ShifterColors` with a value for each theme, under the name of its variable in the Figma's "Shifter colors" collection.
 - Only what never follows the theme stays a constant: the QR code (`shifter_qrDark` / `shifter_qrLight`), what is drawn over the camera (the viewfinder, its scrim and its hint, in `ui/scan/ScanViewfinder.kt`), which keeps the dark colors, and the people's dots on the map (`ui/map/PersonDot.kt`), drawn in the dark theme's colors as in the Figma.
 
-## Packages names
+## Package names
 
-- Only add files in android.shifter, do no create a new package swent.shifter, do not modify existing files about packages names.
-- At the top of the file for the package name, use swent.shifter, not android.shifter
+The source directory and the package declaration deliberately differ. Both are already correct everywhere; keep them that way.
+
+- Files live under `app/src/main/java/com/android/shifter/…` (and the matching `test/` and `androidTest/` trees). Put a new file in that tree, never in a new source root.
+- The `package` declaration at the top of each file, and every `import`, use `com.swent.shifter.…` — the module's `namespace` and `applicationId` in `app/build.gradle.kts`. So a file in `.../com/android/shifter/ui/mission/` declares `package com.swent.shifter.ui.mission`.
+- Do not rename a package or move files between the two, and do not "fix" this mismatch: it is intentional.

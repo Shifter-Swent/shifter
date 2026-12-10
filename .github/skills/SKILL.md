@@ -37,7 +37,7 @@ isolated changes matter as much as correctness.
 - Screen composables are split into a stateful wrapper (gets the ViewModel) and a stateless content composable (takes state + callbacks), so the content can be previewed and tested.
 - State is hoisted; no business state stored with `remember` inside deeply nested composables.
 - Interactive and asserted elements have a `testTag`, defined as constants (not string literals scattered in tests).
-- User-facing strings come from `strings.xml`, not hardcoded.
+- User-facing strings come from resources, not hardcoded: `strings_<feature>.xml` for a feature's own strings, `strings.xml` only for those several features share (see "Strings" in `AGENTS.md`).
 - Lists use `LazyColumn`/`LazyRow` with stable `key`s.
 - No heavy work or side effects directly in composition; use `LaunchedEffect` or the ViewModel.
 
