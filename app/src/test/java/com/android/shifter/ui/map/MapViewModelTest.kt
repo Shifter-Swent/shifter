@@ -1663,6 +1663,23 @@ class MapViewModelTest {
   }
 
   @Test
+  fun people_ofAManager_whenTheOrganizerIsInTheirTeam_showThemAsTheOrganizer() = runTest {
+    val withOrganizer =
+        FakeTeamRepository(listOf(team("kitchen", manager = "boss", "alice", EVENT.organizerId)))
+    share(EVENT.organizerId, "kitchen", TENT.position, minutesAgo = 2)
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+
+    val shown = open(teammateMap(asUser = "boss", teamRepository = withOrganizer)).people.value
+
+    // Read in both channels, they are shown once, at their latest position.
+    assertEquals(
+        listOf(EVENT.organizerId to PersonRole.ORGANIZER),
+        shown.map { it.userId to it.role },
+    )
+    assertEquals(STAND.position, shown.single().position)
+  }
+
+  @Test
   fun volunteerApp_readEachMinute_readsTheOrganizerOnce() = runTest {
     val counting = CountsEvents(events)
     val source = MapAudiences.volunteerApp(squad, counting)

@@ -7,7 +7,10 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import java.util.concurrent.ConcurrentHashMap
 
-/** The role a person has on the map, which tells the signed-in user who they are. */
+/**
+ * The role a person has on the map, which tells the signed-in user who they are. The roles go from
+ * the lowest to the highest, so a person seen with several of them keeps the highest.
+ */
 enum class PersonRole {
   VOLUNTEER,
   MANAGER,
@@ -150,15 +153,14 @@ object MapAudiences {
 
   /**
    * Both audiences at once, such as the one of the teams a user manages and the one of the teams
-   * they are only in. A person seen in both as a manager and as a volunteer keeps the manager's
-   * role.
+   * they are only in. A person seen in both with two roles keeps the highest, such as a manager who
+   * volunteers in another team, or the organizer who is a member of a team the user manages.
    */
   private operator fun MapAudience.plus(other: MapAudience) =
       MapAudience(
           people =
               (people.keys + other.people.keys).associateWith { id ->
-                val roles = listOfNotNull(people[id], other.people[id])
-                if (PersonRole.MANAGER in roles) PersonRole.MANAGER else roles.first()
+                listOfNotNull(people[id], other.people[id]).max()
               },
           channels = other.channels + channels,
           missionTeamIds = missionTeamIds.orEmpty() + other.missionTeamIds.orEmpty(),
