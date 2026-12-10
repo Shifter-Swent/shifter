@@ -108,8 +108,10 @@ data class MyEventsUiState(
         }
 
   /**
-   * The upcoming events the user can enter, which the title of an event's tabs switches between.
+   * The events the title of an event's tabs switches between, inside the event [currentId]: the
+   * upcoming ones the user can enter, after the current one when it is past, so the menu always
+   * shows where the user is.
    */
-  val switchable: List<EventCardUi>
-    get() = upcoming.filter { it.opens }
+  fun switchable(currentId: String): List<EventCardUi> =
+      past.filter { it.id == currentId } + upcoming.filter { it.opens }
 }

@@ -103,13 +103,23 @@ class MyEventsViewModelTest {
   @Test
   fun load_offersToSwitchOnlyToTheUpcomingEventsTheUserCanEnter() = runTest {
     val rejected = card("rejected", EventBadge.REJECTED)
-    val viewModel = MyEventsViewModel {
-      listOf(confirmed, ended, pending, rejected, preparation, ongoing)
-    }
+    val viewModel = viewModel { listOf(confirmed, ended, pending, rejected, preparation, ongoing) }
     advanceUntilIdle()
 
     // Neither a pending nor a rejected application lets the user in, and an ended event is past.
-    assertEquals(listOf(confirmed, preparation, ongoing), viewModel.uiState.value.switchable)
+    assertEquals(
+        listOf(confirmed, preparation, ongoing),
+        viewModel.uiState.value.switchable(confirmed.id),
+    )
+  }
+
+  @Test
+  fun load_offersToSwitchFromAPastEventFirst() = runTest {
+    val viewModel = viewModel { listOf(confirmed, ended) }
+    advanceUntilIdle()
+
+    // Inside an ended event, the menu still shows it, ticked, before the upcoming ones.
+    assertEquals(listOf(ended, confirmed), viewModel.uiState.value.switchable(ended.id))
   }
 
   @Test

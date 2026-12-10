@@ -1359,7 +1359,7 @@ private class EventSwitching(
         )
     val state by events.uiState.collectAsState()
     return EventSwitcher(
-        events = state.switchable,
+        events = state.switchable(event.eventId),
         currentId = event.eventId,
         onSelect = { card -> nav.enterEvent(event.another(card)) },
         isLoading = state.isLoading,
