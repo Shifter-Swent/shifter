@@ -89,7 +89,7 @@ data class ReportedMessage(
 
 /** What the organizer is told after acting on a report, once, in a Snackbar. */
 sealed interface ReportNotice {
-  /** The reports of a message could not be dismissed. */
+  /** The reports of a message could not be dismissed or closed, its message deleted or not. */
   data object DismissFailed : ReportNotice
 
   /** The message was deleted and its reports closed. */
@@ -105,8 +105,8 @@ sealed interface ReportNotice {
   data class RemoveFailed(val name: String?) : ReportNotice
 
   /**
-   * [name], or an unnamed member, is no longer in the event, having withdrawn or been removed
-   * already: there is nobody to remove, but their message can still be deleted.
+   * [name], or an unnamed member, is not in the event, having withdrawn, been removed already or
+   * never been accepted: there is nobody to remove, but their message can still be deleted.
    */
   data class SenderGone(val name: String?) : ReportNotice
 }
@@ -233,24 +233,15 @@ class ReportsViewModel(
   fun deleteMessage(message: ReportSubject.Message) {
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
     if (reported.isHandling) return
-    handle(message) {
-      try {
-        deleteAndClose(reported)
-        tell(ReportNotice.MessageDeleted)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        tell(ReportNotice.DeleteFailed)
-      }
-    }
+    handle(message) { tell(deleteAndClose(reported) ?: ReportNotice.MessageDeleted) }
   }
 
   /**
    * Removes the sender of [message] from the event, as rejecting their request does, then deletes
    * the message and closes its reports. When the removal fails, nothing changes; when only the
-   * deletion does, the card stays, so the message can still be deleted. A sender no longer in the
-   * event, with no request or one rejected already, is not removed again: the organizer is told,
-   * and the card stays for its other actions.
+   * deletion does, the card stays, so the message can still be deleted. Only a participant is
+   * removed: a sender with no request, or one not accepted, is not in the event, so the organizer
+   * is told, and the card stays for its other actions.
    */
   fun removeSender(message: ReportSubject.Message) {
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
@@ -258,7 +249,7 @@ class ReportsViewModel(
     handle(message) {
       try {
         val request = membershipRequestRepository.getMembershipRequest(eventId, message.senderId)
-        if (request == null || request.status == MembershipRequestStatus.REJECTED) {
+        if (request == null || request.status != MembershipRequestStatus.ACCEPTED) {
           tell(ReportNotice.SenderGone(reported.senderName))
           return@handle
         }
@@ -269,16 +260,9 @@ class ReportsViewModel(
         tell(ReportNotice.RemoveFailed(reported.senderName))
         return@handle
       }
-      try {
-        deleteAndClose(reported)
-        tell(ReportNotice.SenderRemoved(reported.senderName))
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        // They are removed all the same: told so, then that the message is still there.
-        tell(ReportNotice.SenderRemoved(reported.senderName))
-        tell(ReportNotice.DeleteFailed)
-      }
+      // They are removed all the same: told so, then of the step left undone, if any.
+      tell(ReportNotice.SenderRemoved(reported.senderName))
+      deleteAndClose(reported)?.let(::tell)
     }
   }
 
@@ -287,10 +271,27 @@ class ReportsViewModel(
     _uiState.update { it.copy(notices = it.notices.drop(1)) }
   }
 
-  /** Deletes the message of [reported] in its channel, then closes all its reports. */
-  private suspend fun deleteAndClose(reported: ReportedMessage) {
-    chatRepository.remove(reported.message.channel, reported.messageId)
-    reportRepository.handle(eventId, reported.reports.map { it.id })
+  /**
+   * Deletes the message of [reported] in its channel, then closes all its reports. Returns the
+   * notice of the step that failed, or null once both are done: a message deleted whose reports
+   * could not be closed only needs them dismissed, as deleting it again changes nothing.
+   */
+  private suspend fun deleteAndClose(reported: ReportedMessage): ReportNotice? {
+    try {
+      chatRepository.remove(reported.message.channel, reported.messageId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return ReportNotice.DeleteFailed
+    }
+    try {
+      reportRepository.handle(eventId, reported.reports.map { it.id })
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return ReportNotice.DismissFailed
+    }
+    return null
   }
 
   /** Runs [action] on [message], its card disabled meanwhile. */

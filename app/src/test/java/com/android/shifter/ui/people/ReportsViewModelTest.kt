@@ -331,6 +331,23 @@ class ReportsViewModelTest {
   }
 
   @Test
+  fun deleteMessage_whenOnlyClosingTheReportFails_saysTheReportIsStillOpen() = runTest {
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.deleteMessage(IN_BAR)
+
+    assertTrue(chat.messages(IN_BAR.channel).first().single().removed)
+    assertFalse(viewModel.uiState.value.messages.single().isHandling)
+    assertEquals(
+        listOf(ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
   fun deleteMessage_ofAMessageNotListed_doesNothing() = runTest {
     chat.add(IN_BAR.channel, chatMessage(IN_BAR))
     reports.add(report("r1", IN_BAR, SAM))
@@ -408,6 +425,49 @@ class ReportsViewModelTest {
     assertEquals(listOf("r1"), reportsOf().map { it.id })
     assertEquals(
         listOf(ReportNotice.SenderRemoved("Maya Bernard"), ReportNotice.DeleteFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_whenOnlyClosingTheReportFails_saysTheReportIsStillOpen() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+    reports.failure = ReportRepositoryException.Unknown()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.REJECTED,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertTrue(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(
+        listOf(ReportNotice.SenderRemoved("Maya Bernard"), ReportNotice.DismissFailed),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+  }
+
+  @Test
+  fun removeSender_ofAPendingApplicant_isNotRemoved_andTheReportStays() = runTest {
+    // Only a participant is removed: a pending applicant is not in the event yet.
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.PENDING))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    val viewModel = viewModel()
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        MembershipRequestStatus.PENDING,
+        requests.getMembershipRequest(EVENT, MAYA)?.status,
+    )
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertEquals(
+        listOf(ReportNotice.SenderGone("Maya Bernard")),
         viewModel.uiState.value.notices.map { it.notice },
     )
   }
