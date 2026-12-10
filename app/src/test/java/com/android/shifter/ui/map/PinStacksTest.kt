@@ -13,7 +13,7 @@ class PinStacksTest {
   /**
    * A mission [metersNorth] meters north of the entrance, about: a degree of latitude is 111 km.
    */
-  private fun pin(id: String, metersNorth: Double = 0.0) =
+  private fun pin(id: String, metersNorth: Double = 0.0, isAssigned: Boolean = false) =
       MissionPin(
           marker = MapMarker(id, GeoPosition(46.5191 + metersNorth / 111_195.0, 6.5668), id),
           phase = MissionPhase.UPCOMING,
@@ -21,7 +21,7 @@ class PinStacksTest {
           endTime = "12:00",
           startAt = Instant.EPOCH,
           endAt = Instant.EPOCH,
-          isAssigned = false,
+          isAssigned = isAssigned,
       )
 
   private fun List<PinStack>.tops() = map { it.top.marker.id }
@@ -107,5 +107,30 @@ class PinStacksTest {
 
     assertEquals(listOf("a", "c"), stacks.tops())
     assertEquals(listOf("b"), stacks.first().others.map { it.marker.id })
+  }
+
+  @Test
+  fun pinStacks_withNoSelected_putsTheUsersOwnMissionOnTop() {
+    val pins = listOf(pin("a"), pin("mine", isAssigned = true), pin("c"))
+
+    val stack = pinStacks(pins, selectedId = null).single()
+
+    assertEquals("mine", stack.top.marker.id)
+    assertEquals(listOf("a", "c"), stack.others.map { it.marker.id })
+  }
+
+  @Test
+  fun pinStacks_putsTheSelectedOnTopOfTheUsersOwn() {
+    val pins = listOf(pin("mine", isAssigned = true), pin("b"))
+
+    assertEquals(listOf("b"), pinStacks(pins, selectedId = "b").tops())
+  }
+
+  @Test
+  fun pinStacks_standsAtTheFirstMission_whicheverIsOnTop() {
+    val first = pin("a")
+    val pins = listOf(first, pin("b", 8.0))
+
+    assertEquals(first.marker.position, pinStacks(pins, selectedId = "b").single().position)
   }
 }

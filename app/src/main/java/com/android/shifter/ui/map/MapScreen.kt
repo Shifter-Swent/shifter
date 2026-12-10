@@ -274,7 +274,7 @@ fun MapContent(
                 isSelected,
                 hidden,
                 style,
-                state = rememberUpdatedMarkerState(pin.marker.position.toLatLng()),
+                state = rememberUpdatedMarkerState(stack.position.toLatLng()),
                 // Not a title, which Maps would pop up in its own window over the pin.
                 contentDescription = missionPinDescription(pin, hidden),
                 zIndex = pin.zIndex(isSelected),
