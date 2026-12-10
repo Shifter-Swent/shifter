@@ -1663,6 +1663,29 @@ class MapViewModelTest {
   }
 
   @Test
+  fun volunteerApp_readEachMinute_readsTheOrganizerOnce() = runTest {
+    val counting = CountsEvents(events)
+    val source = MapAudiences.volunteerApp(squad, counting)
+
+    repeat(3) {
+      assertEquals(PersonRole.ORGANIZER, source.of(EVENT.id, "boss").people[EVENT.organizerId])
+    }
+
+    assertEquals(1, counting.reads)
+  }
+
+  @Test
+  fun staff_ofAnEventNotFound_readsItAgainTheNextTime() = runTest {
+    events.events.clear()
+    val counting = CountsEvents(events)
+    val source = MapAudiences.staff(teams, counting)
+
+    repeat(2) { assertEquals(setOf("bar", "stage"), source.of(EVENT.id, USER).channels.keys) }
+
+    assertEquals(2, counting.reads)
+  }
+
+  @Test
   fun volunteer_ofATeamTheyManageThemselves_leavesThemselvesOut() = runTest {
     val alone = FakeTeamRepository(listOf(team("solo", manager = "me", "me", "alice")))
 
@@ -1768,6 +1791,17 @@ class MapViewModelTest {
             active--
           }
         }
+  }
+
+  /** Delegates to [repository], counting the events read. */
+  private class CountsEvents(private val repository: EventRepository) :
+      EventRepository by repository {
+    var reads = 0
+
+    override suspend fun getEvent(eventId: String): Event? {
+      reads++
+      return repository.getEvent(eventId)
+    }
   }
 
   /** Delegates to [repository], recording the users whose profile is read, in order. */
