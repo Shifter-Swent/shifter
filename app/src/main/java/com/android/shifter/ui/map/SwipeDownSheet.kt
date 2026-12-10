@@ -91,10 +91,11 @@ private fun release(
  * sheets do. Shared by the cards of the map.
  *
  * With [onExpandedChange], the card also folds (#880): folded, a tap on it or on its handle, or a
- * swipe up past the same distance, expands it; expanded, a swipe down folds it, and only a second
- * one closes it. The handle then says whether the card is [expanded], and gives a screen reader the
- * action to expand or collapse it, besides dismiss; a click on it does the same. Without it, the
- * card never expands, and a click on the handle closes it.
+ * swipe up past the same distance, expands it; expanded, a tap on the handle or a swipe down folds
+ * it, and only a second swipe closes it. The handle then says what a tap on it does and whether the
+ * card is [expanded], and gives a screen reader the action to expand or collapse it, besides
+ * dismiss; a click on it does the same. Without it, the card never expands, and a click on the
+ * handle closes it.
  *
  * @param handleTag the test tag of the handle, the card's own.
  * @param expanded whether the card shows its details, kept by the caller; read only with
@@ -131,7 +132,7 @@ internal fun SwipeDownSheet(
               .fillMaxWidth()
               .offset { IntOffset(0, pull.value.roundToInt()) }
               .graphicsLayer { alpha = 1f - (pull.value / (dismissPx * 3)).coerceIn(0f, MAX_FADE) }
-              .expandOnTap(enabled = onExpandedChange != null && !expanded) {
+              .onTap(enabled = onExpandedChange != null && !expanded) {
                 currentOnExpandedChange?.invoke(true)
               }
               .draggable(
@@ -161,16 +162,27 @@ internal fun SwipeDownSheet(
   ) {
     val handleLabels =
         HandleLabels(
-            description = stringResource(R.string.map_card_handle_close),
+            description =
+                stringResource(
+                    when {
+                      onExpandedChange == null -> R.string.map_card_handle_close
+                      expanded -> R.string.map_card_hide_details
+                      else -> R.string.map_card_show_details
+                    }
+                ),
             state =
                 stringResource(
                     if (expanded) R.string.map_card_expanded else R.string.map_card_folded
                 ),
         )
-    // A touch target around the drawn handle, which a screen reader closes the card from.
+    // A touch target around the drawn handle, which a screen reader closes the card from. Expanded,
+    // a tap on it folds the card; folded, the card's own tap expands it.
     Box(
         modifier =
             Modifier.size(HANDLE_TARGET)
+                .onTap(enabled = onExpandedChange != null && expanded) {
+                  currentOnExpandedChange?.invoke(false)
+                }
                 .handleSemantics(
                     labels = handleLabels,
                     onDismiss = { currentOnDismiss() },
@@ -191,20 +203,23 @@ internal fun SwipeDownSheet(
 }
 
 /**
- * When [enabled], calls [expand] on a tap anywhere on the card, its handle included. Not clickable:
- * that would merge the card's texts into one node for a screen reader, which expands it from the
- * handle instead.
+ * When [enabled], calls [action] on a tap: on the card, its handle included, to expand it; on the
+ * handle, to fold it. Not clickable: on the card, that would merge its texts into one node for a
+ * screen reader, which expands and folds it from the handle's semantics instead.
  */
-private fun Modifier.expandOnTap(enabled: Boolean, expand: () -> Unit): Modifier =
-    if (enabled) pointerInput(Unit) { detectTapGestures(onTap = { expand() }) } else this
+private fun Modifier.onTap(enabled: Boolean, action: () -> Unit): Modifier =
+    if (enabled) pointerInput(Unit) { detectTapGestures(onTap = { action() }) } else this
 
-/** What a screen reader says of the handle: how to close the card, and whether it is expanded. */
+/**
+ * What a screen reader says of the handle: what a tap on it does (close the card, or show or hide
+ * its details), and whether the card is expanded.
+ */
 private class HandleLabels(val description: String, val state: String)
 
 /**
- * What a screen reader finds on the handle: how to close the card, and, when it can fold
- * ([onExpandedChange]), whether it is [expanded] and the action that changes it, which a click also
- * does. Without it, a click closes the card.
+ * What a screen reader finds on the handle: what a click on it does, the action to close the card,
+ * and, when it can fold ([onExpandedChange]), whether it is [expanded] and the action that changes
+ * it, which a click also does. Without it, a click closes the card.
  */
 private fun Modifier.handleSemantics(
     labels: HandleLabels,
@@ -225,7 +240,7 @@ private fun Modifier.handleSemantics(
         }
       } else {
         stateDescription = labels.state
-        onClick {
+        onClick(label = labels.description) {
           onExpandedChange(!expanded)
           true
         }

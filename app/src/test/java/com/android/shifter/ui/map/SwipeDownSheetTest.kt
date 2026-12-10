@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -187,6 +189,27 @@ class SwipeDownSheetTest {
   }
 
   @Test
+  fun tap_onTheHandleOfAnExpandedSheet_foldsIt() {
+    showFoldable(startExpanded = true)
+
+    compose.onNodeWithTag(HANDLE).performTouchInput { click() }
+
+    compose.runOnIdle {
+      assertEquals(listOf(false), changes)
+      assertEquals(0, dismissals)
+    }
+  }
+
+  @Test
+  fun tap_onTheHandleOfAFoldedSheet_expandsItOnce() {
+    showFoldable()
+
+    compose.onNodeWithTag(HANDLE).performTouchInput { click() }
+
+    compose.runOnIdle { assertEquals(listOf(true), changes) }
+  }
+
+  @Test
   fun tap_onAnExpandedSheet_changesNothing() {
     showFoldable(startExpanded = true)
 
@@ -222,6 +245,8 @@ class SwipeDownSheetTest {
 
     compose
         .onNodeWithTag(HANDLE)
+        .assertContentDescriptionEquals("Show details")
+        .assert(clickLabelIs("Show details"))
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Folded"))
         .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.Collapse))
         .performSemanticsAction(SemanticsActions.Expand)
@@ -229,6 +254,8 @@ class SwipeDownSheetTest {
     compose.runOnIdle { assertEquals(listOf(true), changes) }
     compose
         .onNodeWithTag(HANDLE)
+        .assertContentDescriptionEquals("Hide details")
+        .assert(clickLabelIs("Hide details"))
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
   }
 
@@ -258,6 +285,12 @@ class SwipeDownSheetTest {
       assertEquals(0, dismissals)
     }
   }
+
+  /** Matches a node whose click action is labelled [label], as TalkBack announces it. */
+  private fun clickLabelIs(label: String) =
+      SemanticsMatcher("click label is $label") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+      }
 
   private companion object {
     const val SHEET = "Sheet"

@@ -28,9 +28,11 @@
     <string name="map_card_ended_at">Ended at %1$s</string>
     <string name="map_card_completed">Completed</string>
     <string name="map_card_handle_close">Swipe down to close</string>
-    <!-- Folding the card (#880): what TalkBack says of its handle. -->
+    <!-- Folding the card (#880): what TalkBack says of its handle, and what a tap on it does. -->
     <string name="map_card_folded">Folded</string>
     <string name="map_card_expanded">Expanded</string>
+    <string name="map_card_show_details">Show details</string>
+    <string name="map_card_hide_details">Hide details</string>
     <!-- The details of an expanded card: "3 of 4 volunteers", then its team: "3 of 4 volunteers · Water team". -->
     <plurals name="map_card_staffing">
         <item quantity="one">%1$d of %2$d volunteer</item>
