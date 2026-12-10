@@ -61,10 +61,16 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
    */
   var offline: Boolean = false
 
+  /**
+   * Stores [team] under its id when it is not blank, as the real repository does, so a retried
+   * creation overwrites the same team instead of adding a second one, or else under `team-N`.
+   */
   override suspend fun createTeam(team: Team): Saved<Team> {
     failure?.let { throw it }
-    val created = team.copy(id = "team-${++createdCount}")
-    teams += created.copy(pending = offline)
+    val created = team.copy(id = team.id.ifBlank { "team-${++createdCount}" })
+    val index = teams.indexOfFirst { it.id == created.id }
+    if (index >= 0) teams[index] = created.copy(pending = offline)
+    else teams += created.copy(pending = offline)
     teamsChanged()
     return Saved(created, pending = offline)
   }
