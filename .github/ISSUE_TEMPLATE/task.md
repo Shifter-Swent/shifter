@@ -25,7 +25,7 @@ type: Task
      They become the Definition of Done of the PR. -->
 
 - [ ]
-- [ ] `./gradlew check` and `./gradlew ktfmtCheck` pass.
+- [ ] `./gradlew ktfmtCheck` passes, and the tests covering the change are green (the full suite runs on the CI).
 
 ## Related
 
