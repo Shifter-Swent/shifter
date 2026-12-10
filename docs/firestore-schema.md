@@ -1009,9 +1009,11 @@ emulator in `firebase.json` are left from #920 until they are removed.
 
   A block takes the position away from the person blocked, the opposite way round from the chat,
   where it is the blocker who stops seeing them, so filtering the blocker's own map is still
-  client-side work; both are #882's, which has to draw a refused teammate as one whose position is
-  unknown rather than as an error. And a block hides nothing from the team's manager or the event's
-  organizer, nor a manager's own position from anyone (#888, #889).
+  client-side work (#902). The map of a volunteer (#882) draws a refused teammate as one whose
+  position is unknown rather than as an error: `LiveLocationRepository.observeLocation` reads one
+  position at a time, never serves one from the local cache, and the map does not ask again about
+  a person refused until its audience changes. And a block hides nothing from the team's manager
+  or the event's organizer, nor a manager's own position from anyone (#888, #889).
 - **A cover can be left without its event.** It is uploaded before its event is created, so an
   organizer who uploads a cover and then gives up creating the event, or whose creation fails, leaves
   a cover that no event marks with `hasCover`. Its `organizerId` lets its uploader delete it, but

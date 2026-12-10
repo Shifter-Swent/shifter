@@ -12,6 +12,7 @@ import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -134,6 +135,38 @@ class FirestoreLiveLocationRepository(
       ) { snapshot ->
         snapshot.documents.map { it.toLiveLocation() }
       }
+
+  /**
+   * Listens to the one document of [userId], the only read the rules give a team's members. The
+   * listener asks for the metadata changes and skips every snapshot served from the cache: without
+   * them, the cache would show again a position the backend has since refused, and without the
+   * metadata changes, a document the backend confirms unchanged would never be delivered.
+   *
+   * A missing document is an emission of null, a person who shares nothing. A refusal ends the flow
+   * with [LiveLocationRepositoryException.PermissionDenied], see the interface.
+   */
+  override fun observeLocation(
+      eventId: String,
+      teamId: String,
+      userId: String,
+  ): Flow<LiveLocation?> =
+      liveLocationsOf(eventId, teamId)
+          .document(userId)
+          .listen(
+              ::toRepositoryException,
+              LiveLocationRepositoryException::Unknown,
+              includeMetadataChanges = true,
+          ) { snapshot ->
+            if (snapshot.metadata.isFromCache) null
+            else Shared(if (snapshot.exists()) snapshot.toLiveLocation() else null)
+          }
+          .map { it.location }
+
+  /**
+   * A confirmed read of one position. [listen] skips a null from its reader, so "nobody shares
+   * here" needs a value of its own to be emitted rather than skipped like a cached snapshot.
+   */
+  private data class Shared(val location: LiveLocation?)
 
   /**
    * The signed-in volunteer, whose position this is. Nobody signed in means the rules would refuse

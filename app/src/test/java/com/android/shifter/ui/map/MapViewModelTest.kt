@@ -1253,15 +1253,18 @@ class MapViewModelTest {
   }
 
   @Test
-  fun people_whenTheMapIsOpenedBeforeTheEvent_showUpOnceReadingOpens() = runTest {
-    share("alice", "bar", TENT.position)
-    // Too early: the rules refuse to read the positions until the event starts.
-    liveLocations.failure = LiveLocationRepositoryException.PermissionDenied()
-    val viewModel = open(volunteerMap())
-    assertTrue(viewModel.people.value.isEmpty())
+  fun people_whenTheMapIsOpenedBeforeTheEvent_areReadOnceReadingOpens() = runTest {
+    val opensAt = EVENT.startAt - MapViewModel.READABLE_BEFORE_START
+    clock.set(opensAt - Duration.ofMinutes(1))
+    share("alice", "kitchen", TENT.position)
+    val counting = CountsReads(liveLocations)
+    val viewModel = open(teammateMap(counting))
 
-    liveLocations.failure = null
-    advanceTimeBy(MapViewModel.REFUSED_TEAM_RETRY_MILLIS)
+    // Too early: the rules would refuse, so nobody is read.
+    assertTrue(viewModel.people.value.isEmpty())
+    assertTrue(counting.asked.isEmpty())
+
+    clock.set(opensAt)
     runCurrent()
 
     assertEquals("alice", viewModel.people.value.single().userId)
@@ -1447,6 +1450,233 @@ class MapViewModelTest {
 
     assertEquals(0, alice.minutesAgo)
     assertFalse(alice.isStale)
+  }
+
+  private val squad =
+      FakeTeamRepository(
+          listOf(
+              team("kitchen", manager = "boss", "me", "alice", "bob"),
+              team("gate", manager = "chief", "dave"),
+          )
+      )
+
+  /** The map of [asUser] in the volunteers' app, with the audience that app picks. */
+  private fun teammateMap(
+      repository: LiveLocationRepository = liveLocations,
+      asUser: String = "me",
+      teamRepository: FakeTeamRepository = squad,
+  ): MapViewModel {
+    userId = asUser
+    return MapViewModel(
+        EVENT.id,
+        events,
+        missions,
+        { userId },
+        clock,
+        UTC,
+        FakeLocationProvider(),
+        liveLocations = repository,
+        audience = MapAudiences.volunteerApp(teamRepository),
+        userRepository = users,
+    )
+  }
+
+  /** Delegates to [repository], recording the one-person and the whole-team observations. */
+  private class CountsReads(private val repository: LiveLocationRepository) :
+      LiveLocationRepository by repository {
+    val asked = mutableListOf<String>()
+    var teamObservations = 0
+
+    override fun observeTeamLocations(eventId: String, teamId: String): Flow<List<LiveLocation>> {
+      teamObservations++
+      return repository.observeTeamLocations(eventId, teamId)
+    }
+
+    override fun observeLocation(
+        eventId: String,
+        teamId: String,
+        userId: String,
+    ): Flow<LiveLocation?> {
+      asked += userId
+      return repository.observeLocation(eventId, teamId, userId)
+    }
+  }
+
+  @Test
+  fun people_ofAVolunteer_showTheirTeammatesAndTheirManager() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("boss", "kitchen", STAND.position)
+
+    val shown = open(teammateMap()).people.value
+
+    assertEquals(
+        listOf("alice" to PersonRole.VOLUNTEER, "boss" to PersonRole.MANAGER),
+        shown.map { it.userId to it.role },
+    )
+    assertEquals(TENT.position, shown.first().position)
+    assertEquals("Alice", shown.first().name)
+  }
+
+  @Test
+  fun people_ofAVolunteer_leaveOutOtherTeamsAndThemselves() = runTest {
+    share("me", "kitchen", TENT.position)
+    share("dave", "gate", STAND.position)
+    share("chief", "gate", STAND.position)
+    share("bob", "kitchen", TENT.position)
+    val counting = CountsReads(liveLocations)
+
+    val shown = open(teammateMap(counting)).people.value
+
+    assertEquals(listOf("bob"), shown.map { it.userId })
+    assertEquals(setOf("alice", "bob", "boss"), counting.asked.toSet())
+    assertEquals(0, counting.teamObservations)
+  }
+
+  @Test
+  fun people_ofAVolunteer_whoShareNothing_areNotShown() = runTest {
+    assertTrue(open(teammateMap()).people.value.isEmpty())
+  }
+
+  @Test
+  fun people_ofAVolunteer_followATeammateWhoMovesAndOneWhoStops() = runTest {
+    share("alice", "kitchen", TENT.position)
+    val viewModel = open(teammateMap())
+
+    share("alice", "kitchen", STAND.position)
+    assertEquals(STAND.position, viewModel.people.value.single().position)
+
+    liveLocations.currentUserId = "alice"
+    liveLocations.removeLocation(EVENT.id, "kitchen")
+    assertTrue(viewModel.people.value.isEmpty())
+  }
+
+  @Test
+  fun people_ofAVolunteer_whoBlockedThem_goAndTheOthersStay() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("bob", "kitchen", STAND.position)
+    val viewModel = open(teammateMap())
+    assertEquals(listOf("alice", "bob"), viewModel.people.value.map { it.userId })
+
+    liveLocations.refuseReading("alice")
+
+    assertEquals(listOf("bob"), viewModel.people.value.map { it.userId })
+  }
+
+  @Test
+  fun people_ofAVolunteer_refusedAtTheStart_areNotAskedAboutAgain() = runTest {
+    share("alice", "kitchen", TENT.position)
+    liveLocations.refuseReading("alice")
+    val counting = CountsReads(liveLocations)
+    val viewModel = open(teammateMap(counting))
+
+    advanceTimeBy(10 * MapViewModel.REFUSED_TEAM_RETRY_MILLIS)
+    clock.advance(Duration.ofMinutes(5))
+    runCurrent()
+
+    assertTrue(viewModel.people.value.isEmpty())
+    assertEquals(1, counting.asked.count { it == "alice" })
+  }
+
+  @Test
+  fun people_ofAVolunteer_afterAFailure_comeBackOnTheNextTry() = runTest {
+    share("alice", "kitchen", TENT.position)
+    liveLocations.failure = LiveLocationRepositoryException.Unavailable()
+    val viewModel = open(teammateMap())
+    assertTrue(viewModel.people.value.isEmpty())
+
+    liveLocations.failure = null
+    advanceTimeBy(MapViewModel.RETRY_DELAY_MILLIS + 1)
+    runCurrent()
+
+    assertEquals(listOf("alice"), viewModel.people.value.map { it.userId })
+  }
+
+  @Test
+  fun people_ofAUserWhoManagesATeam_stillReadTheChannelsOfTheirTeams() = runTest {
+    share("alice", "kitchen", TENT.position)
+    val counting = CountsReads(liveLocations)
+
+    val shown = open(teammateMap(counting, asUser = "boss")).people.value
+
+    assertEquals(listOf("alice"), shown.map { it.userId })
+    assertEquals(1, counting.teamObservations)
+    assertTrue(counting.asked.isEmpty())
+  }
+
+  @Test
+  fun people_ofAManagerWhoVolunteersInAnotherTeam_showBothTeams() = runTest {
+    val mixed =
+        FakeTeamRepository(
+            listOf(
+                team("kitchen", manager = "me", "alice", "chief"),
+                team("gate", manager = "chief", "me", "dave"),
+            )
+        )
+    share("alice", "kitchen", TENT.position)
+    share("dave", "gate", STAND.position)
+    share("chief", "gate", STAND.position)
+    val counting = CountsReads(liveLocations)
+
+    val shown = open(teammateMap(counting, teamRepository = mixed)).people.value
+
+    // The chief, a volunteer of the kitchen, keeps the role of the gate's manager.
+    assertEquals(
+        listOf(
+            "alice" to PersonRole.VOLUNTEER,
+            "chief" to PersonRole.MANAGER,
+            "dave" to PersonRole.VOLUNTEER,
+        ),
+        shown.map { it.userId to it.role },
+    )
+    // The kitchen is read whole, as its manager may, and the gate one person at a time.
+    assertEquals(1, counting.teamObservations)
+    assertEquals(setOf("chief", "dave"), counting.asked.toSet())
+  }
+
+  @Test
+  fun people_ofAUserInNoTeam_readNothing() = runTest {
+    val counting = CountsReads(liveLocations)
+
+    assertTrue(open(teammateMap(counting, asUser = "stranger")).people.value.isEmpty())
+    assertTrue(counting.asked.isEmpty())
+    assertEquals(0, counting.teamObservations)
+  }
+
+  @Test
+  fun missions_ofAVolunteer_showOnlyTheirTeamsAndTheGeneralOnes() = runTest {
+    missions.createMission(mission("Kitchen", 9, 10, STAND).copy(teamId = "kitchen"))
+    missions.createMission(mission("Gate", 10, 11, TENT).copy(teamId = "gate"))
+    missions.createMission(mission("General", 11, 12, TENT))
+
+    assertEquals(listOf("Kitchen", "General"), teammateMap().markerTitles())
+  }
+
+  @Test
+  fun volunteer_ofATeamTheyManageThemselves_leavesThemselvesOut() = runTest {
+    val alone = FakeTeamRepository(listOf(team("solo", manager = "me", "me", "alice")))
+
+    val audience = MapAudiences.volunteer(alone).of(EVENT.id, "me")
+
+    assertEquals(mapOf("alice" to PersonRole.VOLUNTEER), audience.people)
+    assertEquals(mapOf("solo" to setOf("alice")), audience.channels)
+  }
+
+  @Test
+  fun volunteer_inTwoTeams_keepsTheRoleOfAManager() = runTest {
+    val both =
+        FakeTeamRepository(
+            listOf(
+                team("a", manager = "boss", "me", "alice"),
+                team("b", manager = "carol", "me", "boss"),
+            )
+        )
+
+    val audience = MapAudiences.volunteer(both).of(EVENT.id, "me")
+
+    assertEquals(PersonRole.MANAGER, audience.people["boss"])
+    assertEquals(PersonRole.MANAGER, audience.people["carol"])
+    assertEquals(PersonRole.VOLUNTEER, audience.people["alice"])
+    assertEquals(setOf("a", "b"), audience.readOneByOne)
   }
 
   /**
