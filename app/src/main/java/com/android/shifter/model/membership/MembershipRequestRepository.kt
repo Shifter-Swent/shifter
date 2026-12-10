@@ -59,8 +59,8 @@ interface MembershipRequestRepository {
    * manager in the same write. Other participants are preserved; if the participants document is
    * absent, an empty list is created. A team deleted since the request was sent is left alone, so
    * the request can still be rejected. Fails with [MembershipRequestRepositoryException.Unknown] if
-   * the request does not exist. Security rules may instead deny the operation with
-   * [MembershipRequestRepositoryException.PermissionDenied].
+   * the request does not exist or does not match the schema. Security rules may instead deny the
+   * operation with [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in
    * the same transaction (#305), whenever the team is still there to leave, and takes them out of

@@ -623,17 +623,22 @@ class MembershipRequestRepositoryFirestoreTest {
   }
 
   @Test
-  fun accept_ofARequestMalformedBeyondItsTeam_reportsUnknownWithoutWriting() = runTest {
+  fun decisions_ofARequestMalformedBeyondItsTeam_reportUnknownWithoutWriting() = runTest {
     // The whole request is mapped, as it was before the decision read it in its transaction: one
-    // no screen could show is refused rather than accepted.
+    // no screen could show is refused rather than decided.
     val malformed = snapshot(request.copy(id = request.userId))
     every { malformed.get("availability") } returns null
     every { transaction.get(ref) } returns malformed
+    for (operation in
+        listOf<suspend () -> Unit>(
+            { repository.accept("event", request.userId) },
+            { repository.reject("event", request.userId) },
+        )) {
+      val failure = runCatching { operation() }.exceptionOrNull()
 
-    val failure = runCatching { repository.accept("event", request.userId) }.exceptionOrNull()
-
-    assertTrue(failure is MembershipRequestRepositoryException.Unknown)
-    assertTrue(failure?.cause is IllegalStateException)
+      assertTrue(failure is MembershipRequestRepositoryException.Unknown)
+      assertTrue(failure?.cause is IllegalStateException)
+    }
     verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
   }
 
