@@ -3,16 +3,15 @@ package com.swent.shifter.ui.map
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -25,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -251,12 +254,16 @@ private fun Modifier.bleed(amount: Dp): Modifier = layout { measurable, constrai
 @Composable
 private fun PageDots(count: Int, position: () -> Float, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
-  val at = position()
-  val current = at.roundToInt().coerceIn(0, count - 1)
+  val currentPosition by rememberUpdatedState(position)
+  // Composed again only when the page changes; the dots follow the finger in the draw phase.
+  val current by
+      remember(count) { derivedStateOf { currentPosition().roundToInt().coerceIn(0, count - 1) } }
   val first = (current - MAX_DOTS / 2).coerceIn(0, maxOf(0, count - MAX_DOTS))
   val last = minOf(count, first + MAX_DOTS) - 1
   val description = stringResource(R.string.map_card_page, current + 1, count)
-  Row(
+  val dim = colors.onSurfaceVariant.copy(alpha = 0.5f)
+  val bright = colors.onSurface
+  Box(
       modifier =
           modifier
               .background(colors.surfaceContainer.copy(alpha = 0.85f), CircleShape)
@@ -264,31 +271,42 @@ private fun PageDots(count: Int, position: () -> Float, modifier: Modifier = Mod
               .clearAndSetSemantics {
                 contentDescription = description
                 testTag = MissionSheetTestTags.PAGE_DOTS
-              },
-      horizontalArrangement = Arrangement.spacedBy(DOT),
-      verticalAlignment = Alignment.CenterVertically,
+              }
   ) {
-    for (index in first..last) {
-      val emphasis = (1f - abs(at - index)).coerceIn(0f, 1f)
-      val atAnEnd = (index == first && first > 0) || (index == last && last < count - 1)
-      val scale = if (atAnEnd) END_DOT_SCALE else 1f
-      Box(
-          modifier =
-              Modifier.size(
-                      width = lerp(DOT, CURRENT_DOT_WIDTH, emphasis) * scale,
-                      height = DOT * scale,
-                  )
-                  .background(
-                      lerp(
-                          colors.onSurfaceVariant.copy(alpha = 0.5f),
-                          colors.onSurface,
-                          emphasis,
-                      ),
-                      CircleShape,
-                  )
-      )
+    Canvas(Modifier.size(width = dotsWidth(count, first, last), height = DOT)) {
+      val at = currentPosition()
+      var x = 0f
+      for (index in first..last) {
+        val emphasis = (1f - abs(at - index)).coerceIn(0f, 1f)
+        val scale = dotScale(index, first, last, count)
+        val width = lerp(DOT, CURRENT_DOT_WIDTH, emphasis).toPx() * scale
+        val height = DOT.toPx() * scale
+        drawRoundRect(
+            color = lerp(dim, bright, emphasis),
+            topLeft = Offset(x, (size.height - height) / 2),
+            size = Size(width, height),
+            cornerRadius = CornerRadius(height / 2),
+        )
+        x += width + DOT.toPx()
+      }
     }
   }
+}
+
+/** How much smaller the dot at [index] is: the ones at the ends shrink when more are cut off. */
+private fun dotScale(index: Int, first: Int, last: Int, count: Int): Float {
+  val atAnEnd = (index == first && first > 0) || (index == last && last < count - 1)
+  return if (atAnEnd) END_DOT_SCALE else 1f
+}
+
+/**
+ * The width the dots from [first] to [last] take with one of them stretched, so the capsule keeps
+ * its size during a swipe, when the stretch moves from one dot to the next.
+ */
+private fun dotsWidth(count: Int, first: Int, last: Int): Dp {
+  var width = CURRENT_DOT_WIDTH - DOT + DOT * (last - first)
+  for (index in first..last) width += DOT * dotScale(index, first, last, count)
+  return width
 }
 
 /**
