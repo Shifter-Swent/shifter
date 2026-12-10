@@ -111,12 +111,18 @@ class FirestoreShiftRepositoryTest {
   }
 
   @Test
-  fun openSlot_ofAnOpenSlotBySomeoneElse_returnsItUnchanged() = emulatorTest {
-    val opened = repository.openSlot(eventId, TEN)
+  fun openSlot_ofAnOpenSlotBySomeoneElse_isRefused() = emulatorTest {
+    repository.openSlot(eventId, TEN)
     signInAsSomeoneElse()
 
-    // Only a read: any signed-in user may get a slot already open.
-    assertEquals(opened, repository.openSlot(eventId, TEN))
+    // Who chose a shift is the event's organization (#474): someone outside it cannot read it.
+    val failure = runCatching { repository.openSlot(eventId, TEN) }.exceptionOrNull()
+
+    assertTrue(
+        "expected PermissionDenied, but was: $failure",
+        failure is ShiftRepositoryException.PermissionDenied,
+    )
+    assertTrue(FirestoreEmulatorAdmin.documentExists(shiftPath(TEN)))
   }
 
   @Test
@@ -129,7 +135,9 @@ class FirestoreShiftRepositoryTest {
         "expected PermissionDenied, but was: $failure",
         failure is ShiftRepositoryException.PermissionDenied,
     )
-    assertEquals(emptyList<Shift>(), repository.getShifts(eventId))
+    // Checked as an admin: someone outside the event may not read its shifts.
+    assertFalse(FirestoreEmulatorAdmin.documentExists(shiftPath(TEN)))
+    assertFalse(FirestoreEmulatorAdmin.documentExists(publicSlotPath(TEN)))
   }
 
   @Test

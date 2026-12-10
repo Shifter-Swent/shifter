@@ -1207,6 +1207,76 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
   }
 
+  /**
+   * A pending volunteer may not read a shift they are no longer in (#474), yet their request may
+   * still list it: one the organizer took them out of, and one closed since. Leaving checks those
+   * through their public slots, so neither blocks the withdrawal.
+   */
+  @Test
+  fun withdraw_whilePending_withAShiftTheyWereTakenOutOfAndAClosedOne_takesThemOut() =
+      emulatorTest {
+        val eventId = event()
+        openShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+        applyWithShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+        takeOut(eventId, SHIFT_10)
+        takeOut(eventId, SHIFT_12)
+        closeShift(eventId, SHIFT_12)
+        signIn(volunteer)
+
+        repository.withdraw(eventId, volunteer.uid)
+
+        assertFalse(FirestoreEmulatorAdmin.documentExists(requestRef(eventId, volunteer).path))
+        assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
+        assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_14))
+      }
+
+  @Test
+  fun updateShifts_whilePending_awayFromAShiftTheyWereTakenOutOf_movesThem() = emulatorTest {
+    val eventId = event()
+    openShifts(eventId, SHIFT_10, SHIFT_12)
+    applyWithShifts(eventId, SHIFT_10)
+    takeOut(eventId, SHIFT_10)
+    signIn(volunteer)
+
+    repository.updateShifts(eventId, volunteer.uid, listOf(SHIFT_12), slotOf(SHIFT_12))
+
+    assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
+    assertEquals(listOf(volunteer.uid), volunteerIds(eventId, SHIFT_12))
+  }
+
+  /** A shift opened before the public slots has none, but the volunteer still in it reads it. */
+  @Test
+  fun withdraw_fromAShiftWithoutAPublicSlot_takesThemOut() = emulatorTest {
+    val eventId = event()
+    openShifts(eventId, SHIFT_10)
+    applyWithShifts(eventId, SHIFT_10)
+    step("drop the slot") {
+      FirestoreEmulatorAdmin.deleteDocument(shift(eventId, SHIFT_10).publicSlot().path)
+    }
+
+    repository.withdraw(eventId, volunteer.uid)
+
+    assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_10))
+  }
+
+  @Test
+  fun leaveEveryEvent_ofAPendingRequest_withAShiftTheyWereTakenOutOfAndAClosedOne_deletesIt() =
+      emulatorTest {
+        val eventId = event()
+        openShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+        applyWithShifts(eventId, SHIFT_10, SHIFT_12, SHIFT_14)
+        takeOut(eventId, SHIFT_10)
+        takeOut(eventId, SHIFT_12)
+        closeShift(eventId, SHIFT_12)
+        tombstone(volunteer)
+        signIn(volunteer)
+
+        repository.leaveEveryEvent(volunteer.uid)
+
+        assertFalse(FirestoreEmulatorAdmin.documentExists(requestRef(eventId, volunteer).path))
+        assertEquals(emptyList<String>(), volunteerIds(eventId, SHIFT_14))
+      }
+
   @Test
   fun withdraw_takesTheVolunteerOutOfTheirShifts() = emulatorTest {
     val eventId = event()
@@ -1483,6 +1553,19 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     }
   }
 
+  /**
+   * Takes the volunteer out of the shift [shiftId] as the organizer does, leaving their request
+   * listing it; the organizer stays signed in.
+   */
+  private suspend fun takeOut(eventId: String, shiftId: String) {
+    signIn(organizer)
+    step("take out") {
+      shift(eventId, shiftId)
+          .update(ShiftSchema.VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid))
+          .await()
+    }
+  }
+
   /** Closes the shift [shiftId] of [eventId] as an admin, with its public slot (#474). */
   private suspend fun closeShift(eventId: String, shiftId: String) {
     step("close shift") {
@@ -1502,8 +1585,12 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private fun shift(eventId: String, shiftId: String) =
       db.collection("events").document(eventId).collection("shifts").document(shiftId)
 
+  /**
+   * Who chose the shift, read as an admin: a pending volunteer may not read a shift they left
+   * (#474), and the test checks it whoever is signed in.
+   */
   private suspend fun volunteerIds(eventId: String, shiftId: String) =
-      shift(eventId, shiftId).get(Source.SERVER).await().get(ShiftSchema.VOLUNTEER_IDS)
+      FirestoreEmulatorAdmin.stringList(shift(eventId, shiftId).path, ShiftSchema.VOLUNTEER_IDS)
 
   private fun slotOf(shiftId: String): List<AvailabilitySlot> {
     val startAt = Instant.ofEpochMilli(shiftId.toLong())

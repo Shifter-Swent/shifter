@@ -630,21 +630,27 @@ class MembershipRequestRepositoryFirestore(
   }
 
   /**
-   * The shifts the volunteer leaves, read in this transaction: those [listing] found, and those the
-   * request in [snapshot] chose, in case one was joined since. A shift that is gone is skipped: the
-   * organizer can close one once they took its volunteers out, which no write can then update.
+   * The shifts the volunteer leaves, checked in this transaction: those [listing] found, and those
+   * the request in [snapshot] chose, in case one was joined since. A shift that is gone is skipped:
+   * the organizer can close one once they took its volunteers out, which no write can then update.
+   *
+   * Only the organizer, the participants and a shift's own volunteers read it (#474), so a pending
+   * or rejected volunteer is refused a shift they are no longer in. The shifts [listing] found
+   * still list them and are read; one only the request names is checked through its public slot,
+   * which anyone signed in reads. A shift opened before the slots has none, but if the volunteer is
+   * in it, [listing] found it.
    */
   private fun Transaction.shiftsToLeave(
       eventId: String,
       snapshot: DocumentSnapshot,
       listing: List<DocumentReference>,
-  ): List<DocumentReference> =
-      existing((listing + snapshot.shiftIds().map { shift(eventId, it) }).distinctBy { it.path })
-
-  private fun Transaction.existing(shifts: List<DocumentReference>): List<DocumentReference> =
-      shifts.filter {
-        get(it).exists()
-      }
+  ): List<DocumentReference> {
+    val listed = listing.map { it.path }.toSet()
+    val named =
+        snapshot.shiftIds().map { shift(eventId, it) }.filter { it.path !in listed }.distinct()
+    return listing.filter { get(it).exists() } +
+        named.filter { get(publicSlot(eventId, it.id)).exists() }
+  }
 
   private fun Transaction.join(shift: DocumentReference, userId: String) {
     update(shift, ShiftSchema.VOLUNTEER_IDS, FieldValue.arrayUnion(userId))

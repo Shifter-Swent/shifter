@@ -35,6 +35,23 @@ object FirestoreEmulatorAdmin {
   }
 
   /**
+   * The strings of the array [field] of the document at [path], whatever `firestore.rules` say, so
+   * a test can check a document its signed-in user may no longer read; null when the document or
+   * the field is absent.
+   */
+  suspend fun stringList(path: String, field: String): List<String>? {
+    var document: JSONObject? = null
+    request("GET", "/$path", onBody = { document = JSONObject(it) }) { status ->
+      check(status == 200 || status == 404) { "Emulator read failed for $path: $status" }
+    }
+    val array =
+        document?.optJSONObject("fields")?.optJSONObject(field)?.optJSONObject("arrayValue")
+            ?: return null
+    val values = array.optJSONArray("values") ?: return emptyList()
+    return List(values.length()) { values.getJSONObject(it).getString("stringValue") }
+  }
+
+  /**
    * Creates the document at [path] with [fields], whatever `firestore.rules` say, so a test can
    * store a document no client may write, such as a malformed one. Each value is null, a [String],
    * a [Boolean], an [Int] or a [Long], a [Double], an [Instant] or a [Timestamp], a nested [Map] or
@@ -173,11 +190,15 @@ object FirestoreEmulatorAdmin {
         else -> throw IllegalArgumentException("Unsupported field value: $value")
       }
 
-  /** Sends [method] to the documents' URL followed by [suffix]: "/" and a path, or ":commit". */
+  /**
+   * Sends [method] to the documents' URL followed by [suffix]: "/" and a path, or ":commit". A
+   * successful answer's body goes to [onBody].
+   */
   private suspend fun request(
       method: String,
       suffix: String,
       body: String? = null,
+      onBody: (String) -> Unit = {},
       checkStatus: (Int) -> Unit,
   ) =
       withContext(Dispatchers.IO) {
@@ -198,6 +219,9 @@ object FirestoreEmulatorAdmin {
             connection.outputStream.use { it.write(body.toByteArray()) }
           }
           checkStatus(connection.responseCode)
+          if (connection.responseCode in 200..299) {
+            onBody(connection.inputStream.bufferedReader().use { it.readText() })
+          }
         } finally {
           connection.disconnect()
         }

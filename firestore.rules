@@ -614,10 +614,11 @@ service cloud.firestore {
       }
 
       // Rules do not cascade into subcollections, so teams, shifts and missions each need their
-      // own block. The organizer builds them; the organizer and the participants read them, except
-      // shifts, which candidates read too, and teams, which their manager and members read too.
-      // Apart from the teams, reads do not depend on the documents' content, so whole-subcollection
-      // queries are allowed.
+      // own block. The organizer builds them; the organizer and the participants read them, as
+      // do a team's manager and members for that team, and a shift's volunteers for that shift.
+      // Candidates read the public cards and slots instead. Apart from teams and shifts, reads do
+      // not depend on the documents' content, so whole-subcollection queries are allowed; on teams
+      // and shifts, a query names what lets the user read each document, e.g. array-contains.
       match /teams/{teamId} {
         // A volunteer who withdraws leaves their team on their own, deleting their request in the
         // same commit: a member removes only themself from memberIds, and the manager, who is not
@@ -1212,8 +1213,11 @@ service cloud.firestore {
           return /databases/$(database)/documents/events/$(eventId)/publicShifts/$(shiftId);
         }
 
-        // Candidates read the shifts too, since a volunteer chooses them before applying.
-        allow read: if signedIn();
+        // Who chose a shift is the event's organization (#474): its organizer and participants
+        // read it, and a volunteer the shifts they are in, so they can query their own with
+        // array-contains and leave them. A candidate picks from the public slots instead.
+        allow read: if canReadEventContent(eventId)
+          || (signedIn() && request.auth.uid in resource.data.get('volunteerIds', []));
         // The slot itself is never edited, only opened and closed.
         // While the event is being deleted (#799), no slot opens and no volunteer joins or leaves
         // one: only the organizer takes volunteers out and closes the slots, with the event.
