@@ -343,7 +343,9 @@ fun MapContent(
           }
           // Under the gate, which asks for something; the chips only sort what the map shows.
           if (roleFilters.isNotEmpty()) {
-            RoleFilters(roleFilters, onToggleRole, Modifier.fillMaxWidth())
+            // As wide as its chips, up to the screen's width, and at its start: the rest of the
+            // strip, which its scroll would otherwise take, is left to the map's pans and taps.
+            RoleFilters(roleFilters, onToggleRole, Modifier.align(Alignment.Start))
           }
         }
       }
