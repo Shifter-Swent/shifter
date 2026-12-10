@@ -19,6 +19,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -128,7 +129,7 @@ class JoinEventFlowTest {
         // A request found again by its code is followed: nothing changes it here.
         override fun observeMembershipRequestsByUId(
             userId: String
-        ): Flow<Map<String, MembershipRequest>> = emptyFlow()
+        ): Flow<Synced<Map<String, MembershipRequest>>> = emptyFlow()
       }
 
   @Test

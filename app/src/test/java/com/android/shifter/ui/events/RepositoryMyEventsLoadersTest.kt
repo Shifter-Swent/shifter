@@ -1,6 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.Synced
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.membership.AvailabilitySlot
@@ -17,8 +20,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,6 +66,70 @@ class RepositoryMyEventsLoadersTest {
     assertTrue(cards.all { it.footer == EventCardFooter.ORGANIZER })
   }
 
+  /** [events] as the organizer's phone holds them: none in its cache, all on the server. */
+  private fun emptyCache(server: suspend () -> List<Event> = { events.events }) =
+      object : EventRepository by events {
+        override suspend fun getEventsByOrganizer(organizerId: String) = emptyList<Event>()
+
+        override suspend fun getEventsByOrganizerFromServer(organizerId: String) = server()
+      }
+
+  @Test
+  fun organizerCards_withEvents_areNotMarkedAsTheCaches() = runTest {
+    events.events += upcoming
+
+    val cards = organizerLoader().cards().toList()
+
+    assertEquals(listOf(Synced(organizerLoader().load())), cards)
+  }
+
+  @Test
+  fun organizerCards_emptyCache_showItThenWhatTheServerHolds() = runTest {
+    events.events += upcoming
+    val loader = OrganizerEventsLoader(emptyCache(), { "organizer" }, { now }, { zone })
+
+    val cards = loader.cards().toList()
+
+    assertEquals(Synced(emptyList<EventCardUi>(), fromCache = true), cards.first())
+    assertEquals(listOf("upcoming"), cards.last().value.map { it.id })
+    assertFalse(cards.last().fromCache)
+  }
+
+  @Test
+  fun organizerCards_emptyCache_serverConfirmsNone_areNoLongerTheCaches() = runTest {
+    val loader = OrganizerEventsLoader(emptyCache(), { "organizer" }, { now }, { zone })
+
+    val cards = loader.cards().toList()
+
+    assertEquals(
+        listOf(Synced(emptyList<EventCardUi>(), fromCache = true), Synced(emptyList())),
+        cards,
+    )
+  }
+
+  @Test
+  fun organizerCards_emptyCache_offline_stayMarkedAsTheCaches() = runTest {
+    val offline =
+        emptyCache(server = { throw EventRepositoryException.Unavailable(Exception("offline")) })
+    val loader = OrganizerEventsLoader(offline, { "organizer" }, { now }, { zone })
+
+    val cards = loader.cards().toList()
+
+    assertEquals(listOf(Synced(emptyList<EventCardUi>(), fromCache = true)), cards)
+  }
+
+  @Test
+  fun staffCards_requestsFromTheCache_areMarkedAsTheCaches() = runTest {
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
+    requests.requestsFromCache = true
+
+    val cards = staffLoader().cards().first()
+
+    assertTrue(cards.fromCache)
+    assertEquals(listOf("upcoming"), cards.value.map { it.id })
+  }
+
   @Test
   fun staff_showsAcceptedPendingAndRejectedEvents() = runTest {
     events.events += listOf(upcoming, past, testEvent(id = "pending"), testEvent(id = "rejected"))
@@ -91,7 +160,7 @@ class RepositoryMyEventsLoadersTest {
     // Decides the request once the pending card is shown, then rejects it once accepted.
     staffLoader()
         .cards()
-        .map { cards -> cards.single().badge }
+        .map { cards -> cards.value.single().badge }
         .onEach { badge ->
           badges += badge
           when (badge) {

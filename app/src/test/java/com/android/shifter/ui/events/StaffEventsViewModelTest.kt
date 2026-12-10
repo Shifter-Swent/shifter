@@ -3,12 +3,14 @@ package com.swent.shifter.ui.events
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Synced
 import com.swent.shifter.utils.MainDispatcherRule
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -172,7 +174,7 @@ class StaffEventsViewModelTest {
             object : MyEventsLoader {
               override suspend fun load() = cards.first()
 
-              override fun cards() = cards
+              override fun cards() = cards.map { Synced(it) }
             },
             withdrawer,
             noCovers,

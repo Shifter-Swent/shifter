@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import kotlinx.coroutines.CancellationException
@@ -25,8 +26,12 @@ import kotlinx.coroutines.launch
 fun interface MyEventsLoader {
   suspend fun load(): List<EventCardUi>
 
-  /** The cards, then again each time they change. By default, those of a single [load]. */
-  fun cards(): Flow<List<EventCardUi>> = flow { emit(load()) }
+  /**
+   * The cards, then again each time they change, marked [Synced.fromCache] while they come from the
+   * phone's cache and may miss events never read on it. The mark is only reliable for an empty
+   * answer: a loader may leave cards read offline unmarked. By default, those of a single [load].
+   */
+  fun cards(): Flow<Synced<List<EventCardUi>>> = flow { emit(Synced(load())) }
 }
 
 /** Withdraws the user from an event they take part in. Throws when the backend refuses or fails. */
@@ -114,7 +119,7 @@ open class MyEventsViewModel(
             }
             .collect { cards ->
               shown = true
-              show(cards)
+              show(cards.value, cards.fromCache)
             }
       } catch (e: CancellationException) {
         throw e
@@ -127,7 +132,7 @@ open class MyEventsViewModel(
   }
 
   /** Shows [cards] in their tabs, leaving out the events removed that they still hold. */
-  private fun show(cards: List<EventCardUi>) {
+  private fun show(cards: List<EventCardUi>, fromCache: Boolean) {
     removedSinceLoad.retainAll(cards.map { it.id }.toSet())
     val (past, upcoming) =
         cards.filterNot { it.id in removedSinceLoad }.partition { it.badge == EventBadge.ENDED }
@@ -137,6 +142,7 @@ open class MyEventsViewModel(
       it.copy(
           upcoming = upcoming,
           past = past,
+          fromCache = fromCache,
           isLoading = false,
           loadFailed = false,
           covers = it.covers.filterKeys { id -> id in shownIds },

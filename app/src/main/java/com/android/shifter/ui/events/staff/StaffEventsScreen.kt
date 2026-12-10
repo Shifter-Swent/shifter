@@ -29,6 +29,7 @@ import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.SampleMyEvents
 import com.swent.shifter.ui.events.StaffEventsViewModel
+import com.swent.shifter.ui.events.components.EmptyEventsHint
 import com.swent.shifter.ui.events.components.EventCardAction
 import com.swent.shifter.ui.events.components.EventCardActionType
 import com.swent.shifter.ui.events.components.MyEventsLayout
@@ -104,6 +105,7 @@ fun StaffEventsContent(
       avatarInitial = avatarInitial,
       onTabSelected = onTabSelected,
       onAvatarClick = onAvatarClick,
+      emptyHint = EmptyEventsHint.VOLUNTEER,
       onRefresh = onRefresh,
       // An event that is over can no longer be left, nor one the organizer rejected the user from:
       // the rules refuse it, so the rejection cannot be undone by applying again.

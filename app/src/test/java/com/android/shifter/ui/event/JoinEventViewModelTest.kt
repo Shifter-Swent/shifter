@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -165,18 +166,19 @@ class JoinEventViewModelTest {
 
   @Test
   fun findEvent_requestDecidedMeanwhile_showsTheNewStatus() {
-    val followed = MutableSharedFlow<Map<String, MembershipRequest>>(extraBufferCapacity = 1)
+    val followed =
+        MutableSharedFlow<Synced<Map<String, MembershipRequest>>>(extraBufferCapacity = 1)
     every { requests.observeMembershipRequestsByUId(UID) } returns followed
     coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
         request(MembershipRequestStatus.PENDING)
     loadEvent()
 
-    followed.tryEmit(mapOf(EVENT.id to request(MembershipRequestStatus.ACCEPTED)))
+    followed.tryEmit(Synced(mapOf(EVENT.id to request(MembershipRequestStatus.ACCEPTED))))
 
     assertEquals(MembershipRequestStatus.ACCEPTED, viewModel.uiState.value.requestStatus)
 
     // A request gone meanwhile keeps its last status, as does a failure.
-    followed.tryEmit(emptyMap())
+    followed.tryEmit(Synced(emptyMap()))
 
     assertEquals(MembershipRequestStatus.ACCEPTED, viewModel.uiState.value.requestStatus)
   }
@@ -196,7 +198,8 @@ class JoinEventViewModelTest {
 
   @Test
   fun changeCode_stopsFollowingTheStatus() {
-    val followed = MutableSharedFlow<Map<String, MembershipRequest>>(extraBufferCapacity = 1)
+    val followed =
+        MutableSharedFlow<Synced<Map<String, MembershipRequest>>>(extraBufferCapacity = 1)
     every { requests.observeMembershipRequestsByUId(UID) } returns followed
     coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
         request(MembershipRequestStatus.PENDING)

@@ -252,7 +252,7 @@ class JoinEventViewModel(
     statusFollowing = viewModelScope.launch {
       membershipRequestRepository
           .observeMembershipRequestsByUId(userId)
-          .mapNotNull { it[eventId]?.status }
+          .mapNotNull { it.value[eventId]?.status }
           .distinctUntilChanged()
           .catch { e -> Log.w(TAG, "Stopped following the request for $eventId", e) }
           .collect { status -> _uiState.update { it.copy(requestStatus = status) } }

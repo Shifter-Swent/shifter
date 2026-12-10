@@ -89,6 +89,9 @@ data class EventCardUi(
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
+ * @property fromCache the cards come from the phone's cache, e.g. offline, and may miss events
+ *   never read on this phone. Only reliable while there are no cards: the organizer's cards read
+ *   offline are not marked.
  */
 data class MyEventsUiState(
     val selectedTab: EventTab = EventTab.UPCOMING,
@@ -98,6 +101,7 @@ data class MyEventsUiState(
     val loadFailed: Boolean = false,
     val withdrawFailed: Boolean = false,
     val covers: Map<String, ImageBitmap> = emptyMap(),
+    val fromCache: Boolean = false,
 ) {
   /** The cards of the selected tab. */
   val visibleEvents: List<EventCardUi>
@@ -114,4 +118,11 @@ data class MyEventsUiState(
    */
   fun switchable(currentId: String): List<EventCardUi> =
       past.filter { it.id == currentId } + upcoming.filter { it.opens }
+
+  /**
+   * True while the user has no event in either tab, e.g. at their first visit, as the backend
+   * confirmed it: an empty cache, offline on a new phone say, may only miss the user's events.
+   */
+  val hasNoEvents: Boolean
+    get() = upcoming.isEmpty() && past.isEmpty() && !fromCache
 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
 import com.swent.shifter.model.Saved
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -292,7 +293,7 @@ class MyEventsScreensTest : TestCase() {
         emptyMap<String, MembershipRequest>()
 
     override fun observeMembershipRequestsByUId(userId: String) =
-        flowOf(emptyMap<String, MembershipRequest>())
+        flowOf(Synced(emptyMap<String, MembershipRequest>()))
   }
 
   private companion object {

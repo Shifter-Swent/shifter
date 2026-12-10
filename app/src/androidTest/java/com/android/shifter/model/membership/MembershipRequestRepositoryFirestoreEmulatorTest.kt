@@ -19,6 +19,7 @@ import com.swent.shifter.firebase.publicSlot
 import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInMethod.MANAGER
 import com.swent.shifter.model.checkin.FirestoreCheckInRepository
 import com.swent.shifter.model.event.Event
@@ -412,7 +413,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
         repository
             .observeMembershipRequestsByUId(volunteer.uid)
             .onEach { requests ->
-              if (!decided && requests[eventId]?.status == MembershipRequestStatus.PENDING) {
+              if (!decided && requests.value[eventId]?.status == MembershipRequestStatus.PENDING) {
                 decided = true
                 FirestoreEmulatorAdmin.deleteDocument(path)
                 FirestoreEmulatorAdmin.createDocument(
@@ -421,10 +422,47 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
                 )
               }
             }
-            .first { it[eventId]?.status == MembershipRequestStatus.ACCEPTED }
+            .first { it.value[eventId]?.status == MembershipRequestStatus.ACCEPTED }
 
-    assertEquals(pending.copy(status = MembershipRequestStatus.ACCEPTED), requests[eventId])
+    assertEquals(
+        pending.copy(status = MembershipRequestStatus.ACCEPTED),
+        requests.value[eventId],
+    )
   }
+
+  @Test
+  fun observeMembershipRequestsByUId_offline_saysTheRequestsComeFromTheCacheUntilTheServerConfirms() =
+      emulatorTest {
+        val eventId = event()
+        val pending = apply(eventId, volunteer)
+        // Written as an admin, so never read on this phone: missing from its cache.
+        val other = event()
+        val otherPath = requestRef(other, volunteer).path
+        paths += otherPath
+        FirestoreEmulatorAdmin.createDocument(otherPath, pending.toFirestoreMap())
+        // event() signed the organizer in: only the volunteer may follow their requests.
+        signIn(volunteer)
+        db.disableNetwork().await()
+        try {
+          val cached = mutableListOf<Synced<Map<String, MembershipRequest>>>()
+          val confirmed =
+              repository
+                  .observeMembershipRequestsByUId(volunteer.uid)
+                  .onEach {
+                    if (it.fromCache) {
+                      cached += it
+                      db.enableNetwork().await()
+                    }
+                  }
+                  .first { !it.fromCache }
+
+          assertTrue("offline, the requests must come from the cache", cached.isNotEmpty())
+          assertTrue(cached.none { other in it.value })
+          assertEquals(mapOf(eventId to pending, other to pending), confirmed.value)
+        } finally {
+          db.enableNetwork().await()
+        }
+      }
 
   @Test
   fun observeMembershipRequestsByUId_skipsUnreadableRequests() = emulatorTest {
@@ -445,7 +483,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     // event() signed the organizer in: only the volunteer may follow their requests.
     signIn(volunteer)
 
-    val requests = repository.observeMembershipRequestsByUId(volunteer.uid).first { other in it }
+    val requests =
+        repository.observeMembershipRequestsByUId(volunteer.uid).first { other in it.value }.value
 
     assertEquals(mapOf(eventId to pending, other to pending), requests)
   }

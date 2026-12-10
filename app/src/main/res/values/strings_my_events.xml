@@ -8,6 +8,12 @@
     <string name="my_events_tab_past">Past</string>
     <string name="my_events_empty_upcoming">No upcoming events</string>
     <string name="my_events_empty_past">No past events</string>
+    <!-- First steps (#748): what an empty My Events tells the user to do next. -->
+    <string name="my_events_hint_volunteer_title">No events yet</string>
+    <string name="my_events_hint_volunteer">Ask the organizer for the join code or QR code of their event, then tap the + button below to join it.</string>
+    <string name="my_events_hint_organizer_title">Create your first event</string>
+    <!-- %1$s is the text of the button to tap, my_events_create_event. -->
+    <string name="my_events_hint_organizer">Tap %1$s: you’ll set its teams and missions, then share its join code with your volunteers.</string>
     <string name="my_events_badge_confirmed">Confirmed</string>
     <string name="my_events_badge_pending">Pending</string>
     <string name="my_events_badge_rejected">Rejected</string>

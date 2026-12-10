@@ -56,6 +56,19 @@ class OrgaEventsContentTest {
   }
 
   @Test
+  fun noEventAtAll_tellsHowToCreateOne() {
+    setContent(MyEventsUiState())
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EMPTY_STATE)
+        .assertTextEquals(
+            "Create your first event",
+            "Tap Create my event: you’ll set its teams and missions, then share its join code " +
+                "with your volunteers.",
+        )
+  }
+
+  @Test
   fun opening_showsTheOrganizerViewSubtitleAndItsEvents() {
     val upcoming = SampleMyEvents.organizer.filter { it.badge != EventBadge.ENDED }
     setContent(MyEventsUiState(upcoming = upcoming))

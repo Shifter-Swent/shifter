@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.model.membership
 
+import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -212,10 +213,12 @@ interface MembershipRequestRepository {
   /**
    * Emits the requests from [userId], keyed by event, then again each time one is sent, decided,
    * withdrawn or changed, so the volunteer sees the organizer's decision without reloading (#739).
-   * Unlike [getMembershipRequestsByUId], a request that cannot be read, or that belongs to no
-   * event, is left out rather than failing, so the listener never ends on one. A backend failure
-   * ends the flow with a [MembershipRequestRepositoryException], and only [userId] themself may
-   * follow their requests.
+   * Offline, they come from the cache, marked [Synced.fromCache], which may miss requests never
+   * read on this phone, and come again once the backend confirms them, changed or not. Unlike
+   * [getMembershipRequestsByUId], a request that cannot be read, or that belongs to no event, is
+   * left out rather than failing, so the listener never ends on one. A backend failure ends the
+   * flow with a [MembershipRequestRepositoryException], and only [userId] themself may follow their
+   * requests.
    */
-  fun observeMembershipRequestsByUId(userId: String): Flow<Map<String, MembershipRequest>>
+  fun observeMembershipRequestsByUId(userId: String): Flow<Synced<Map<String, MembershipRequest>>>
 }
