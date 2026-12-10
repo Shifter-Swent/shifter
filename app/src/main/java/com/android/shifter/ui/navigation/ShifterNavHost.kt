@@ -230,6 +230,26 @@ fun ShifterNavHost(
   }
 }
 
+/**
+ * Enters the app of a [mode] the user has just chosen. The first time on this phone, its tutorial
+ * opens on top of My Events, which it leaves to. Otherwise, or when a notification is waiting to
+ * open ([targetWaiting]), [enterAppOrTarget] decides.
+ */
+private fun NavigationActions.enterChosenMode(
+    mode: UserMode,
+    tutorialProgress: TutorialProgress,
+    targetWaiting: Boolean,
+    enterAppOrTarget: (UserMode) -> Unit,
+) {
+  if (targetWaiting || tutorialProgress.isSeen(mode)) enterAppOrTarget(mode)
+  else {
+    // Saved as soon as it opens, so it opens once even if the app is closed on it.
+    tutorialProgress.markSeen(mode)
+    enterApp(appOfMode(mode))
+    navigateTo(tutorialOf(mode))
+  }
+}
+
 /** The destinations of [ShifterNavHost], whose parameters it takes. */
 @Composable
 private fun ShifterNavGraph(
@@ -277,16 +297,8 @@ private fun ShifterNavGraph(
       onTargetOpened()
     }
   }
-  // Enters the app of a mode the user has just chosen. The first time on this phone, its tutorial
-  // opens on top of My Events, which it leaves to; a notification waiting opens instead.
   val enterChosenMode = { mode: UserMode ->
-    if (waitingTarget != null || tutorialProgress.isSeen(mode)) enterAppOrTarget(mode)
-    else {
-      // Saved as soon as it opens, so it opens once even if the app is closed on it.
-      tutorialProgress.markSeen(mode)
-      nav.enterApp(appOfMode(mode))
-      nav.navigateTo(tutorialOf(mode))
-    }
+    nav.enterChosenMode(mode, tutorialProgress, waitingTarget != null, enterAppOrTarget)
   }
   // A notification tapped while in the app opens at once. On sign-in, while the mode is read or
   // chosen, it waits for enterAppOrTarget.
