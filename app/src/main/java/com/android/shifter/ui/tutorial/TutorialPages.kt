@@ -64,7 +64,7 @@ private val volunteerJoinSteps =
 private val volunteerAnswerSteps =
     listOf(
         tap(122, 338, drawable.tutorial_volunteer_2_1_light, drawable.tutorial_volunteer_2_1_dark),
-        tap(119, 224, drawable.tutorial_volunteer_2_2_light, drawable.tutorial_volunteer_2_2_dark),
+        tap(119, 259, drawable.tutorial_volunteer_2_2_light, drawable.tutorial_volunteer_2_2_dark),
         // A locked phone, dark in both themes.
         see(116, 161, drawable.tutorial_volunteer_2_3_dark, drawable.tutorial_volunteer_2_3_dark),
     )
