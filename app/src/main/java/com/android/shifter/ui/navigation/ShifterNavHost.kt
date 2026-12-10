@@ -1013,6 +1013,8 @@ private fun ShifterNavGraph(
             currentUserId,
             // Shows the organizer where they are, to them alone: the map shares nothing.
             locationProvider,
+            // The organizer sees every mission, and the volunteers and managers of every team.
+            audience = MapAudiences.organizer(repositories.teamRepository),
         )
         chatTab<
             OrganizerTabs.Chat,

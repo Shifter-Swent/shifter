@@ -105,6 +105,26 @@ object MapAudiences {
   }
 
   /**
+   * The organizer's: every mission of the event, and the staff of every team of the event, its
+   * volunteers and its manager, read in that team's channel, which the rules let the organizer read
+   * whole. A person who manages one team and is a volunteer in another keeps the role of a manager,
+   * and the organizer never follows themself.
+   */
+  fun organizer(teamRepository: TeamRepository): MapAudienceSource =
+      MapAudienceSource { eventId, userId ->
+        val people = mutableMapOf<String, PersonRole>()
+        val channels = mutableMapOf<String, Set<String>>()
+        for (team in teamRepository.getTeamsByEvent(eventId)) {
+          val manager = team.managerId?.takeIf { it != userId }
+          val volunteers = team.memberIds.filter { it != userId }
+          volunteers.forEach { people.putIfAbsent(it, PersonRole.VOLUNTEER) }
+          manager?.let { people[it] = PersonRole.MANAGER }
+          channels[team.id] = volunteers.toSet() + listOfNotNull(manager)
+        }
+        MapAudience(people, channels, missionTeamIds = null)
+      }
+
+  /**
    * The managers of the teams of the event other than [managed], for a user who manages them: each
    * read on their own in their team's channel, since the rules let a manager get another team's
    * manager's position, never list that team's channel. A user who manages no team gets nobody, and
