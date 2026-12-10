@@ -135,6 +135,7 @@ fun MapScreen(
   val myPosition by viewModel.myPosition.collectAsStateWithLifecycle()
   // Stops following the people's positions while the app is in the background.
   val people by viewModel.shownPeople.collectAsStateWithLifecycle()
+  val selectedPerson by viewModel.selectedPerson.collectAsStateWithLifecycle()
   val roleFilters by viewModel.roleFilters.collectAsStateWithLifecycle()
   val peopleUnreadable by viewModel.peopleUnreadable.collectAsStateWithLifecycle()
   val locationStatus by viewModel.locationStatus.collectAsStateWithLifecycle()
@@ -147,6 +148,7 @@ fun MapScreen(
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
       people = people,
+      selectedPerson = selectedPerson,
       peopleUnreadable = peopleUnreadable,
       roleFilters = roleFilters,
       onToggleRole = viewModel::toggleRole,
@@ -164,9 +166,12 @@ fun MapScreen(
  * @param onFocusShown called once the camera was sent to [MapUiState.focus]; the move itself may
  *   wait for the map to be ready.
  * @param people the people of the user's map audience who share their position, each a dot with
- *   their initials above the missions' pins. A tap on one centres the map on them and shows their
- *   name and age under it, through [onPersonClick]; zoomed in to the street, every name shows.
+ *   their initials above the missions' pins. A tap on one centres the map on them and opens their
+ *   card, through [onPersonClick]; zoomed in to the street, every other name shows under its dot.
  * @param onPersonClick called with the id of the person whose dot was tapped.
+ * @param selectedPerson the person whose card rises from the bottom, in place of a mission's or of
+ *   the error and "no missions" cards, and closes through [onCloseCard] like it; their dot stays
+ *   circled, without the label their card repeats.
  * @param peopleUnreadable whether the positions of [people] cannot be read right now: an
  *   [OfflineNotice] over the top of the map says so, under the [LocationPermissionGate] if any, as
  *   they may be out of date, or gone from the map with nobody to say why.
@@ -197,6 +202,7 @@ fun MapContent(
     myPosition: GeoPosition? = null,
     people: List<MapPerson> = emptyList(),
     onPersonClick: (String) -> Unit = {},
+    selectedPerson: SelectedPerson? = null,
     peopleUnreadable: Boolean = false,
     roleFilters: List<RoleFilter> = emptyList(),
     onToggleRole: (PersonRole) -> Unit = {},
@@ -309,7 +315,8 @@ fun MapContent(
           ) {
             PersonDot(person, isSelected)
           }
-          if (isSelected || namesShown) {
+          // The selected person's name is on their card.
+          if (namesShown && !isSelected) {
             // Its own marker, anchored by its top on the same place: the dot keeps its centre
             // on the position whatever the length of the name.
             MarkerComposable(
@@ -417,7 +424,8 @@ fun MapContent(
       }
       val overlay = Modifier.fillMaxWidth()
       when {
-        uiState.isLoading -> Unit
+        // A single card at a time: the person's replaces these while it is up.
+        uiState.isLoading || selectedPerson != null -> Unit
         uiState.error != null -> ErrorCard(uiState.error, onRetry, overlay)
         uiState.markers.isEmpty() ->
             MapCard(overlay.testTag(MapScreenTestTags.NO_MISSIONS)) {
@@ -425,6 +433,7 @@ fun MapContent(
             }
       }
       SelectedMissionSheet(uiState, onCloseCard, onMarkerClick)
+      SelectedPersonSheet(selectedPerson, onCloseCard)
     }
   }
 }
@@ -499,6 +508,27 @@ private fun SelectedMissionSheet(
         )
       }
     }
+  }
+}
+
+/**
+ * The card of the [selected] person, rising from the bottom and sliding away when it is closed
+ * through [onClose]. Their position does not depend on the event's load, so it shows even while the
+ * map loads or fails to, in place of the error card until it is closed.
+ */
+@Composable
+private fun SelectedPersonSheet(selected: SelectedPerson?, onClose: () -> Unit) {
+  // New each time the sheet opens, so it starts at its place, not pulled down by the last gesture.
+  val opened = remember(selected != null) { Any() }
+  AnimatedVisibility(
+      visible = selected != null,
+      enter = slideInVertically { it } + fadeIn(),
+      exit = slideOutVertically { it } + fadeOut(),
+  ) {
+    // Kept while the card slides away, so it leaves with the person it showed.
+    val shown = remember { mutableStateOf(selected) }
+    if (selected != null) shown.value = selected
+    shown.value?.let { key(opened) { PersonSheet(it, onDismiss = onClose) } }
   }
 }
 
