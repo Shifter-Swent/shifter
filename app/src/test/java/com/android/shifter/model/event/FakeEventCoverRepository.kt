@@ -25,4 +25,9 @@ class FakeEventCoverRepository(var failure: Exception? = null) : EventCoverRepos
     failure?.let { throw it }
     covers.remove(eventId)
   }
+
+  /** Keeps every cover: the fake does not record who uploaded each one. */
+  override suspend fun deleteOrphans(organizerId: String) {
+    failure?.let { throw it }
+  }
 }

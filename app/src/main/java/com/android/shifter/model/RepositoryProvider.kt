@@ -96,5 +96,6 @@ class RepositoryProvider(
           missionRepository,
           notificationInbox,
           blockRepository,
+          eventCoverRepository,
       )
 }

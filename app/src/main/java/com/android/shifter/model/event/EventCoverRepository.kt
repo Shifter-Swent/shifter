@@ -39,6 +39,18 @@ interface EventCoverRepository {
    */
   suspend fun delete(eventId: String)
 
+  /**
+   * Deletes the covers [organizerId] uploaded for events that do not exist, for the deletion of
+   * their account (#923): a cover is uploaded before its event is created, so a creation that fails
+   * or is given up leaves one that nothing else ever deletes. A cover whose event exists is kept.
+   *
+   * [organizerId] must be the signed-in user: anyone else gets
+   * [EventCoverRepositoryException.PermissionDenied]. A cover already gone is skipped, so calling
+   * it again after it stopped halfway finishes the job. Offline, it fails or waits for the
+   * connection like the other sweeps of an account deletion.
+   */
+  suspend fun deleteOrphans(organizerId: String)
+
   companion object {
     /**
      * The largest cover stored, as `firestore.rules` check: a cover is a JPEG of at most 1600 px,

@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.google.firebase.firestore.Source
 import com.swent.shifter.model.firestore.confirmedWithin
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -98,6 +99,52 @@ class FirestoreEventCoverRepository(
     translatingErrors { coverOf(eventId).delete().await() }
   }
 
+  /**
+   * Finds the covers by a collection-group query on `cover`, filtered by `organizerId`, which the
+   * rules allow only for the signed-in user's own. Like `deleteAllOnServer`, the writes this device
+   * has queued are settled first and everything is read from the server, so a queued upload is
+   * either swept or refused, and the cache cannot report an event that is gone.
+   *
+   * The query downloads each cover's JPEG, since the Android SDK cannot read only some fields, so
+   * it reads [SWEEP_PAGE_SIZE] covers at a time: a user who uploaded many under event ids never
+   * created cannot make the sweep hold them all in memory, which would leave their account
+   * impossible to delete. Each page deletes its orphans before the next is read, so a sweep cut
+   * short by a slow connection still makes progress, and the next one goes on from there. Each page
+   * starts after the last cover of the one before, deleted or not; a short page is the last.
+   */
+  override suspend fun deleteOrphans(organizerId: String) {
+    require(organizerId.isNotBlank()) { "The covers to sweep need the id of their organizer" }
+    translatingErrors {
+      firestore.waitForPendingWrites().await()
+      val covers =
+          firestore
+              .collectionGroup(EventCoverSchema.COLLECTION)
+              .whereEqualTo(EventCoverSchema.ORGANIZER_ID, organizerId)
+              .limit(SWEEP_PAGE_SIZE)
+      var page = covers.get(Source.SERVER).await().documents
+      while (page.isNotEmpty()) {
+        val orphans = page.filter { isWithoutItsEvent(it.reference) }
+        if (orphans.isNotEmpty()) {
+          val batch = firestore.batch()
+          orphans.forEach { batch.delete(it.reference) }
+          batch.commit().await()
+        }
+        if (page.size < SWEEP_PAGE_SIZE) break
+        page = covers.startAfter(page.last()).get(Source.SERVER).await().documents
+      }
+    }
+  }
+
+  /**
+   * Whether [cover] is the cover of an event that does not exist on the server. A `cover` document
+   * found anywhere but under an event is not one of [EventCoverRepository]'s, so it is left alone.
+   */
+  private suspend fun isWithoutItsEvent(cover: DocumentReference): Boolean {
+    val event = cover.parent.parent ?: return false
+    if (event.parent.id != EventSchema.COLLECTION) return false
+    return !event.get(Source.SERVER).await().exists()
+  }
+
   private fun coverOf(eventId: String): DocumentReference =
       firestore
           .collection(EventSchema.COLLECTION)
@@ -108,6 +155,12 @@ class FirestoreEventCoverRepository(
   companion object {
     /** Long enough to upload a cover on a slow connection. */
     val UPLOAD_TIMEOUT: Duration = 30.seconds
+
+    /**
+     * How many covers the orphan sweep reads at once: at most 700 KB each, so at most 7 MB a page,
+     * read within the minute the account deletion gets, even on a slow connection.
+     */
+    private const val SWEEP_PAGE_SIZE = 10L
 
     /** Translates a Firestore error into the [EventCoverRepositoryException] callers handle. */
     internal fun toRepositoryException(
