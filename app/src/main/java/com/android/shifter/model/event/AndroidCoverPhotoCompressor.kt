@@ -23,6 +23,9 @@ import kotlinx.coroutines.withContext
  * photo full of detail can still weigh more than [maxBytes] once shrunk, so its quality is then
  * lowered, and if even the lowest quality is too heavy, its size, until it fits.
  *
+ * A JPEG has no transparency: the transparent parts of a PNG, such as around a logo, turn black. No
+ * background would suit every image, and the form shows the cover as it will be stored.
+ *
  * @param maxBytes the heaviest JPEG returned, [EventCoverRepository.MAX_COVER_BYTES] by default.
  */
 class AndroidCoverPhotoCompressor(

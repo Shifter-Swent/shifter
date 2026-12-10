@@ -239,8 +239,9 @@ class CreateEventViewModel(
    * it has one. Ignored while saving and once the event has been created, so a second tap cannot
    * create it twice, and while a photo is being prepared, so the event does not go without it.
    *
-   * Only the creation of the event is bounded by [SAVE_TIMEOUT_MILLIS]: the upload gives up on its
-   * own when the backend cannot be reached, but not while it is progressing, however slowly.
+   * The creation of the event is bounded by [SAVE_TIMEOUT_MILLIS], the upload of its cover by the
+   * repository: it gives up after about half a minute without the server's confirmation, even while
+   * a slow connection is still sending it, and the form then says the organizer is offline.
    */
   fun createEvent() {
     val form = _uiState.value
@@ -317,8 +318,9 @@ class CreateEventViewModel(
 
   /**
    * Uploads [cover] under the event's id, unless it already was. An upload waits for the server for
-   * about half a minute, then gives up as [CoverUpload.OFFLINE]: the event could not be created
-   * offline either, so the caller shows the offline error, and submitting again retries both.
+   * about half a minute, then gives up as [CoverUpload.OFFLINE], even if it was still progressing:
+   * the event could not be created offline either, so the caller shows the offline error, and
+   * submitting again retries both.
    */
   private suspend fun upload(cover: ChosenCover): CoverUpload {
     if (uploaded === cover) return CoverUpload.STORED
