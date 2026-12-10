@@ -109,7 +109,7 @@ import com.swent.shifter.ui.overview.DeleteEventMenu
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
 import com.swent.shifter.ui.overview.OrganizerOverviewViewModel
 import com.swent.shifter.ui.overview.VolunteerOverview
-import com.swent.shifter.ui.overview.isUnfinished
+import com.swent.shifter.ui.overview.hidesTheOverview
 import com.swent.shifter.ui.people.ParticipantsViewModel
 import com.swent.shifter.ui.people.PeopleScreen
 import com.swent.shifter.ui.people.PeopleTab
@@ -1316,7 +1316,8 @@ private fun organizerOverviewViewModel(
 /**
  * The actions of the top bar of the Overview of [eventId]: the menu to delete the event. It shares
  * the screen's ViewModel, which it asks to delete. It stays under the dialogs, which take every
- * touch, and goes, with its bubble, once only finishing an unfinished deletion is left.
+ * touch, and goes, with its bubble, with the Overview: once only finishing an unfinished deletion
+ * is left, or once the event is deleted.
  */
 @Composable
 private fun overviewTopBarActions(
@@ -1326,8 +1327,8 @@ private fun overviewTopBarActions(
   val viewModel = organizerOverviewViewModel(eventId, repositories)
   val state = viewModel.uiState.collectAsState()
   // Only a change of this answer recomposes the tab, not each change of the Overview.
-  val unfinished by remember(state) { derivedStateOf { state.value.deletion.isUnfinished } }
-  return if (unfinished) null
+  val hidden by remember(state) { derivedStateOf { state.value.deletion.hidesTheOverview } }
+  return if (hidden) null
   else {
     { DeleteEventMenu(onDelete = viewModel::askToDelete) }
   }

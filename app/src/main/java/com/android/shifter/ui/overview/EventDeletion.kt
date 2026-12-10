@@ -76,6 +76,13 @@ val EventDeletion.isUnfinished: Boolean
           this == EventDeletion.STILL_UNFINISHED
 
 /**
+ * Whether the Overview, its dialogs and the top bar's menu are gone: the deletion did not finish,
+ * or it is done and the app leaves the event, whose screen stays drawn during the exit animation.
+ */
+val EventDeletion.hidesTheOverview: Boolean
+  get() = isUnfinished || this == EventDeletion.DELETED
+
+/**
  * The "⋮" menu of the top bar, with "Delete the event". Stateless but for its own open state:
  * [onDelete] only reports the choice, and the confirmation is up to the screen. The bar draws its
  * bubble, so the icon takes the bubble's content color, like the back button's.

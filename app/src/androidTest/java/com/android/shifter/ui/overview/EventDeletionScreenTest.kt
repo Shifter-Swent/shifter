@@ -226,6 +226,17 @@ class EventDeletionScreenTest {
   }
 
   @Test
+  fun deleted_drawsNothingOfTheOverviewWhileLeaving() {
+    val assigning = AssignState("m1", "Set up the collection", limit = 2, AssigneeSelection())
+    show({ loaded.copy(deletion = EventDeletion.DELETED, assigning = assigning) })
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()
+    compose.onNodeWithTag(AssignDialogTestTags.DIALOG).assertDoesNotExist()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.DIALOG).assertDoesNotExist()
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.DELETION_UNFINISHED).assertDoesNotExist()
+  }
+
+  @Test
   fun notYetDeleted_doesNotLeaveTheEvent() {
     var left = 0
     show(EventDeletion.DELETING, OrganizerOverviewActions(onDeleted = { left++ }))

@@ -228,7 +228,8 @@ data class OrganizerOverviewActions(
  *
  * The deletion's dialogs come over the Overview. Once a deletion did not finish, a page replaces it
  * and any dialog, as the event may be partly gone (see [EventDeletion]).
- * [OrganizerOverviewActions.onDeleted] is called when the event is deleted.
+ * [OrganizerOverviewActions.onDeleted] is called when the event is deleted, and nothing of the
+ * Overview is drawn while the app leaves it.
  *
  * @param now when the screen is read, which decides which day is today.
  * @param zone the time zone the days are counted in, the device's one in the app.
@@ -278,7 +279,7 @@ fun OrganizerOverviewContent(
   Box(modifier = Modifier.fillMaxSize()) {
     if (state.deletion.isUnfinished) {
       DeletionUnfinishedPage(state.deletion, actions.onFinishDeletion)
-    } else {
+    } else if (!state.deletion.hidesTheOverview) {
       OverviewColumn(state, actions, now, zone)
     }
     SnackbarHost(
@@ -289,7 +290,7 @@ fun OrganizerOverviewContent(
     )
   }
   // Its save would be refused once the event is being deleted, e.g. from another device.
-  if (!state.deletion.isUnfinished) {
+  if (!state.deletion.hidesTheOverview) {
     state.assigning?.let {
       AssignDialog(
           assigning = it,
