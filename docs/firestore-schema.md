@@ -801,12 +801,6 @@ An event being deleted is the other exception: while it is `deleting`, every wri
 allows under it, and to its `eventParticipants`, is refused, except those its deletion needs, which
 only its organizer makes, and a volunteer's delete of their own position (see "Deleting an event").
 
-## Cloud Storage
-
-Not used: the event covers live in Firestore, in `events/{eventId}/cover/image` (#1011), since a
-Storage bucket needs the Blaze plan, which the project does not use. `storage.rules` and the Storage
-emulator in `firebase.json` are left from #920 until they are removed.
-
 ## Known gaps
 
 - **Anyone signed in can write in anyone's inbox.** Which actions concern whom cannot be checked

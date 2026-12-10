@@ -153,12 +153,12 @@ emulator with Google APIs or a phone (Android 9, API 28, or newer; the CI tests 
 ./gradlew ktfmtFormat                          # fix the formatting
 
 # Instrumented tests: Compose screens, navigation, repositories and the end-to-end tests
-npx firebase-tools@15 emulators:start --only auth,firestore,storage   # in another terminal, as the CI
+npx firebase-tools@15 emulators:start --only auth,firestore   # in another terminal, as the CI
 ./gradlew connectedDebugAndroidTest            # with an Android emulator running
 ```
 
 - Start the Firebase emulators **without** `--project`: they take `shifter-6f86b` from
-  `.firebaserc`, as the CI does. Restart them after changing `firestore.rules` or `storage.rules`.
+  `.firebaserc`, as the CI does. Restart them after changing `firestore.rules`.
 - Tests never reach the real backend: instrumented tests build their repositories on the emulators.
 - The end-to-end tests are in `app/src/androidTest/.../e2e/`.
 
