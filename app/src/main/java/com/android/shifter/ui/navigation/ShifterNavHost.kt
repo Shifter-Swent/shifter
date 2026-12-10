@@ -66,8 +66,10 @@ import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.components.BackTarget
+import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.event.CreateEventScreen
 import com.swent.shifter.ui.event.CreateEventViewModel
 import com.swent.shifter.ui.event.EventCreatedScreen
@@ -149,6 +151,8 @@ import kotlinx.coroutines.flow.filter
  * @param eventSharer What sends an event's join code to another app from its Sharing tab. A test
  *   passes a fake, as the system share sheet cannot be driven.
  * @param qrScanner The camera that reads the event's QR code to join it. A test passes a fake one.
+ * @param photoPicker The picker of an event's cover photo at its creation. A test passes one that
+ *   gives a photo of its own, as the system Photo Picker cannot be driven.
  * @param notificationTarget The screen of the notification tapped, opened once the user is in the
  *   app: at once when they already are, else once signed in and their mode read or chosen.
  * @param onNotificationTargetOpened Called once [notificationTarget] is open, so it is not opened
@@ -174,6 +178,7 @@ fun ShifterNavHost(
         LocalContext.current.let { context ->
           remember(context) { CameraQrScanner(context.applicationContext) }
         },
+    photoPicker: PhotoPickerFactory = { rememberSystemPhotoPicker(it) },
     notificationTarget: NotificationTarget? = null,
     onNotificationTargetOpened: () -> Unit = {},
 ) {
@@ -211,6 +216,7 @@ fun ShifterNavHost(
         locationProvider,
         eventSharer,
         qrScanner,
+        photoPicker,
         notificationTarget,
         onNotificationTargetOpened,
     )
@@ -229,6 +235,7 @@ private fun ShifterNavGraph(
     locationProvider: LocationProvider,
     eventSharer: EventSharer,
     qrScanner: QrScanner,
+    photoPicker: PhotoPickerFactory,
     notificationTarget: NotificationTarget?,
     onNotificationTargetOpened: () -> Unit,
 ) {
@@ -697,6 +704,7 @@ private fun ShifterNavGraph(
               nav.navigateTo(Organizer.TeamSetup(event.id))
             },
             onBack = nav::goBack,
+            photoPicker = photoPicker,
         )
       }
       composable<Organizer.TeamSetup> { entry ->
