@@ -88,6 +88,28 @@ private fun NowCardContainerTonesPreview() {
   }
 }
 
+/** The compact card of the map (#880): the headline and the pill on one row, the body tighter. */
+@Preview(showBackground = true, backgroundColor = 0xFF151D27)
+@Composable
+private fun NowCardContainerCompactPreview() {
+  ShifterTheme {
+    Column(
+        modifier =
+            Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp).width(358.dp)
+    ) {
+      NowCardContainer(
+          tone = NowTone.LIVE,
+          status = "Live now",
+          headline = "1h 19 left",
+          state = "Hand out water to runners",
+          compact = true,
+      ) {
+        SampleMission(it)
+      }
+    }
+  }
+}
+
 @Composable
 private fun SampleMission(title: String) {
   Column {

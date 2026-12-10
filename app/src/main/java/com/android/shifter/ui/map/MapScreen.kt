@@ -468,7 +468,9 @@ private fun FollowSelection(
  * The cards of the missions, opened on [MapUiState.selectedMission], rising from the bottom and
  * sliding away when they are closed; hidden while the map loads or shows an error. A swipe to
  * another mission selects it with [onSelect], as a tap on its pin would. Their hours are in
- * [MapUiState.zone], like the pins'.
+ * [MapUiState.zone], like the pins'. They open compact, and whether they are expanded is kept here,
+ * one state for every page, so a swipe to another mission keeps the card as it was: a visual state,
+ * not the ViewModel's.
  */
 @Composable
 private fun SelectedMissionSheet(
@@ -492,6 +494,9 @@ private fun SelectedMissionSheet(
     if (selectedMission != null) shown.value = selectedMission to selection
     shown.value?.let { (pin, opened) ->
       key(opened) {
+        // Folded each time the sheet opens, as the state is made again with its key; not saved, as
+        // the key is a new object after a rotation anyway.
+        var expanded by remember { mutableStateOf(false) }
         MissionSheet(
             missions = uiState.missions,
             selected = pin,
@@ -499,6 +504,8 @@ private fun SelectedMissionSheet(
             onDismiss = onClose,
             onSelect = { onSelect(it.marker) },
             zone = uiState.zone,
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
         )
       }
     }

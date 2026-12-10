@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -25,13 +26,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
@@ -50,19 +55,61 @@ private const val DISMISS_VELOCITY = 1_200f
 /** How much of the sheet's opacity a pull fades at most, so it never vanishes under the finger. */
 private const val MAX_FADE = 0.6f
 
+/** What letting the sheet go does, from where and how fast it was going. */
+private enum class Release {
+  DISMISS,
+  FOLD,
+  EXPAND,
+  SPRING_BACK,
+}
+
+/**
+ * What letting the sheet go does after a drag of [dragged] pixels (down positive) ending at
+ * [velocity]: past [distance] or flung down, an [expanded] sheet folds and a folded one closes;
+ * past it or flung up, a folded sheet that can [expand] expands. Otherwise it springs back.
+ */
+private fun release(
+    dragged: Float,
+    velocity: Float,
+    distance: Float,
+    expanded: Boolean,
+    expand: Boolean,
+): Release {
+  val down = dragged > distance || velocity > DISMISS_VELOCITY
+  val up = dragged < -distance || velocity < -DISMISS_VELOCITY
+  return when {
+    down -> if (expand && expanded) Release.FOLD else Release.DISMISS
+    up && expand && !expanded -> Release.EXPAND
+    else -> Release.SPRING_BACK
+  }
+}
+
 /**
  * A card rising over the map, under a handle: pulled down past [DISMISS_DISTANCE], or flung down,
  * it closes ([onDismiss]); let go before, it springs back. It fades a little as it is pulled. A
  * screen reader closes it from the handle, which carries the dismiss action, as Material's bottom
  * sheets do. Shared by the cards of the map.
  *
+ * With [onExpandedChange], the card also folds (#880): folded, a tap on it or on its handle, or a
+ * swipe up past the same distance, expands it; expanded, a tap on the handle or a swipe down folds
+ * it, and only a second swipe closes it. The handle then says what a tap on it does and whether the
+ * card is [expanded], and gives a screen reader the action to expand or collapse it, besides
+ * dismiss; a click on it does the same. Without it, the card never expands, and a click on the
+ * handle closes it.
+ *
  * @param handleTag the test tag of the handle, the card's own.
+ * @param expanded whether the card shows its details, kept by the caller; read only with
+ *   [onExpandedChange].
+ * @param onExpandedChange asked to expand (true) or fold (false) the card; null for a card that
+ *   never expands.
  */
 @Composable
 internal fun SwipeDownSheet(
     onDismiss: () -> Unit,
     handleTag: String,
     modifier: Modifier = Modifier,
+    expanded: Boolean = false,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   val dismissPx = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
@@ -73,6 +120,8 @@ internal fun SwipeDownSheet(
   var dragged by remember { mutableFloatStateOf(0f) }
   // Read at the time of the gesture, not of the composition that made the drag state.
   val currentOnDismiss by rememberUpdatedState(onDismiss)
+  val currentExpanded by rememberUpdatedState(expanded)
+  val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
   val drag = rememberDraggableState { delta ->
     dragged += delta
     scope.launch { pull.snapTo(dragged.coerceAtLeast(0f)) }
@@ -83,6 +132,9 @@ internal fun SwipeDownSheet(
               .fillMaxWidth()
               .offset { IntOffset(0, pull.value.roundToInt()) }
               .graphicsLayer { alpha = 1f - (pull.value / (dismissPx * 3)).coerceIn(0f, MAX_FADE) }
+              .onTap(enabled = onExpandedChange != null && !expanded) {
+                currentOnExpandedChange?.invoke(true)
+              }
               .draggable(
                   state = drag,
                   orientation = Orientation.Vertical,
@@ -93,10 +145,14 @@ internal fun SwipeDownSheet(
                     dragged = pull.value
                   },
                   onDragStopped = { velocity ->
-                    if (dragged > dismissPx || velocity > DISMISS_VELOCITY) {
+                    val change = currentOnExpandedChange
+                    val outcome =
+                        release(dragged, velocity, dismissPx, currentExpanded, change != null)
+                    if (outcome == Release.DISMISS) {
                       // Left where it is: it slides away from there.
                       currentOnDismiss()
                     } else {
+                      if (outcome != Release.SPRING_BACK) change?.invoke(outcome == Release.EXPAND)
                       // In the sheet's own scope, which outlives the gesture's.
                       scope.launch { pull.animateTo(0f, spring()) }
                     }
@@ -104,22 +160,35 @@ internal fun SwipeDownSheet(
               ),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    val handleDescription = stringResource(R.string.map_card_handle_close)
-    // A touch target around the drawn handle, which a screen reader closes the card from.
+    val handleLabels =
+        HandleLabels(
+            description =
+                stringResource(
+                    when {
+                      onExpandedChange == null -> R.string.map_card_handle_close
+                      expanded -> R.string.map_card_hide_details
+                      else -> R.string.map_card_show_details
+                    }
+                ),
+            state =
+                stringResource(
+                    if (expanded) R.string.map_card_expanded else R.string.map_card_folded
+                ),
+        )
+    // A touch target around the drawn handle, which a screen reader closes the card from. Expanded,
+    // a tap on it folds the card; folded, the card's own tap expands it.
     Box(
         modifier =
             Modifier.size(HANDLE_TARGET)
-                .semantics(mergeDescendants = true) {
-                  contentDescription = handleDescription
-                  onClick {
-                    currentOnDismiss()
-                    true
-                  }
-                  dismiss {
-                    currentOnDismiss()
-                    true
-                  }
+                .onTap(enabled = onExpandedChange != null && expanded) {
+                  currentOnExpandedChange?.invoke(false)
                 }
+                .handleSemantics(
+                    labels = handleLabels,
+                    onDismiss = { currentOnDismiss() },
+                    expanded = expanded,
+                    onExpandedChange = onExpandedChange,
+                )
                 .testTag(handleTag),
         contentAlignment = Alignment.Center,
     ) {
@@ -132,3 +201,59 @@ internal fun SwipeDownSheet(
     content()
   }
 }
+
+/**
+ * When [enabled], calls [action] on a tap: on the card, its handle included, to expand it; on the
+ * handle, to fold it. Not clickable: on the card, that would merge its texts into one node for a
+ * screen reader, which expands and folds it from the handle's semantics instead.
+ */
+private fun Modifier.onTap(enabled: Boolean, action: () -> Unit): Modifier =
+    if (enabled) pointerInput(Unit) { detectTapGestures(onTap = { action() }) } else this
+
+/**
+ * What a screen reader says of the handle: what a tap on it does (close the card, or show or hide
+ * its details), and whether the card is expanded.
+ */
+private class HandleLabels(val description: String, val state: String)
+
+/**
+ * What a screen reader finds on the handle: what a click on it does, the action to close the card,
+ * and, when it can fold ([onExpandedChange]), whether it is [expanded] and the action that changes
+ * it, which a click also does. Without it, a click closes the card.
+ */
+private fun Modifier.handleSemantics(
+    labels: HandleLabels,
+    onDismiss: () -> Unit,
+    expanded: Boolean,
+    onExpandedChange: ((Boolean) -> Unit)?,
+): Modifier =
+    semantics(mergeDescendants = true) {
+      contentDescription = labels.description
+      dismiss {
+        onDismiss()
+        true
+      }
+      if (onExpandedChange == null) {
+        onClick {
+          onDismiss()
+          true
+        }
+      } else {
+        stateDescription = labels.state
+        onClick(label = labels.description) {
+          onExpandedChange(!expanded)
+          true
+        }
+        if (expanded) {
+          collapse {
+            onExpandedChange(false)
+            true
+          }
+        } else {
+          expand {
+            onExpandedChange(true)
+            true
+          }
+        }
+      }
+    }

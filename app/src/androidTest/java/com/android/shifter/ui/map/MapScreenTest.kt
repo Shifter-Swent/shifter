@@ -704,6 +704,31 @@ class MapScreenTest {
   }
 
   @Test
+  fun selectingAMission_opensItsCardCompactAndATapExpandsIt() {
+    setContent(LOADED)
+
+    setSelected(WATER)
+
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertDoesNotExist()
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).performClick()
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+  }
+
+  @Test
+  fun reopeningTheCard_opensItCompactAgain() {
+    setContent(LOADED.copy(selected = WATER))
+    compose.onNodeWithTag(MissionSheetTestTags.TITLE).performClick()
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
+
+    compose.runOnIdle { shownState = shownState.copy(selected = null) }
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+    setSelected(WATER)
+
+    compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertIsDisplayed()
+    compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertDoesNotExist()
+  }
+
+  @Test
   fun swipingTheCardDown_closesIt() {
     setContent(LOADED.copy(selected = WATER))
 

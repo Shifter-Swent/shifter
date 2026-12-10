@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
@@ -43,6 +46,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.ui.components.Pill
@@ -119,7 +124,20 @@ private val NowTone.pill: PillColors
   }
 
 /** What the card shows for one tone, kept by the outgoing content while it slides away. */
-private data class NowFrame<T>(val tone: NowTone, val headline: String, val state: T)
+private data class NowFrame<T>(
+    val tone: NowTone,
+    val status: String,
+    val headline: String,
+    val state: T,
+)
+
+/** The padding and the spacing of the card's body, which its [compact] form tightens. */
+private class BodyLayout(val padding: PaddingValues, val spacing: Dp)
+
+private val REGULAR_BODY =
+    BodyLayout(PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 20.dp), 14.dp)
+
+private val COMPACT_BODY = BodyLayout(PaddingValues(horizontal = 20.dp, vertical = 16.dp), 10.dp)
 
 /**
  * The shell of the now card, shared by the volunteer's and the manager's: a field tinted by [tone]
@@ -141,6 +159,9 @@ private data class NowFrame<T>(val tone: NowTone, val headline: String, val stat
  * [NowCardTestTags.STATUS] rather than tagging the card a second time.
  *
  * @param state what [content] and [strip] draw, such as the card's state.
+ * @param compact whether the headline is smaller, with the pill on its row rather than above it,
+ *   and the body tighter: the map's card (#880), which must leave the map around it visible. The
+ *   pill then slides with the headline when the tone changes.
  * @param strip a part under the content, edge to edge, such as what comes next; nothing by default.
  * @param content the body under the headline, spaced like it.
  */
@@ -151,6 +172,7 @@ fun <T> NowCardContainer(
     headline: String,
     state: T,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     strip: @Composable ColumnScope.(T) -> Unit = {},
     content: @Composable ColumnScope.(T) -> Unit = {},
 ) {
@@ -158,7 +180,8 @@ fun <T> NowCardContainer(
   val accent = tone.accent
   val band by animateColorAsState(accent, label = "nowCardBand")
   val flash = rememberToneFlash(tone)
-  val target = remember(tone, headline, state) { NowFrame(tone, headline, state) }
+  val target = remember(tone, status, headline, state) { NowFrame(tone, status, headline, state) }
+  val body = if (compact) COMPACT_BODY else REGULAR_BODY
 
   Column(
       modifier =
@@ -173,11 +196,13 @@ fun <T> NowCardContainer(
               .testTag(NowCardTestTags.CARD)
   ) {
     Box(Modifier.fillMaxWidth().height(6.dp).drawBehind { drawRect(band) })
-    TonePill(
-        tone = tone,
-        status = status,
-        modifier = Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp),
-    )
+    if (!compact) {
+      TonePill(
+          tone = tone,
+          status = status,
+          modifier = Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp),
+      )
+    }
     AnimatedContent(
         targetState = target,
         contentKey = { it.tone },
@@ -186,25 +211,44 @@ fun <T> NowCardContainer(
     ) { frame ->
       Column(Modifier.fillMaxWidth()) {
         Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(body.padding),
+            verticalArrangement = Arrangement.spacedBy(body.spacing),
         ) {
-          Text(
-              text = frame.headline,
-              color = MaterialTheme.colorScheme.onSurface,
-              fontSize = 30.sp,
-              lineHeight = 32.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.testTag(NowCardTestTags.HEADLINE).semantics { heading() },
-          )
+          if (compact) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Headline(frame.headline, compact = true, modifier = Modifier.weight(1f))
+              TonePill(tone = frame.tone, status = frame.status)
+            }
+          } else {
+            Headline(frame.headline, compact = false)
+          }
           content(frame.state)
         }
         strip(frame.state)
       }
     }
   }
+}
+
+/**
+ * The card's [text] in large type, read as a heading: smaller and on one line when [compact],
+ * beside the pill.
+ */
+@Composable
+private fun Headline(text: String, compact: Boolean, modifier: Modifier = Modifier) {
+  Text(
+      text = text,
+      color = MaterialTheme.colorScheme.onSurface,
+      fontSize = if (compact) 22.sp else 30.sp,
+      lineHeight = if (compact) 26.sp else 32.sp,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = if (compact) 1 else Int.MAX_VALUE,
+      overflow = TextOverflow.Ellipsis,
+      modifier = modifier.testTag(NowCardTestTags.HEADLINE).semantics { heading() },
+  )
 }
 
 /**

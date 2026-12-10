@@ -4,21 +4,31 @@ package com.swent.shifter.ui.map
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -33,6 +43,33 @@ class SwipeDownSheetTest {
   @get:Rule val compose = createComposeRule()
 
   private var dismissals = 0
+
+  /** Whether the foldable sheet is expanded, as the screen keeps it. */
+  private var expanded by mutableStateOf(false)
+
+  /** Each change the foldable sheet asked for, in order. */
+  private val changes = mutableListOf<Boolean>()
+
+  /** Shows a sheet that folds, starting [expanded] or not, kept by the test as a screen would. */
+  private fun showFoldable(startExpanded: Boolean = false) {
+    expanded = startExpanded
+    compose.setContent {
+      ShifterTheme {
+        SwipeDownSheet(
+            onDismiss = { dismissals++ },
+            handleTag = HANDLE,
+            modifier = Modifier.testTag(SHEET),
+            expanded = expanded,
+            onExpandedChange = {
+              changes += it
+              expanded = it
+            },
+        ) {
+          Box(Modifier.height(if (expanded) 320.dp else 160.dp)) { Text("Card") }
+        }
+      }
+    }
+  }
 
   private fun show() {
     compose.setContent {
@@ -106,6 +143,154 @@ class SwipeDownSheetTest {
 
     compose.runOnIdle { assertEquals(1, dismissals) }
   }
+
+  @Test
+  fun swipeUp_onAFoldedSheet_expandsIt() {
+    showFoldable()
+
+    compose.onNodeWithTag(SHEET).performTouchInput { swipeUp() }
+
+    compose.runOnIdle {
+      assertEquals(listOf(true), changes)
+      assertEquals(0, dismissals)
+    }
+  }
+
+  @Test
+  fun swipeDown_onAnExpandedSheet_foldsItThenASecondOneClosesIt() {
+    showFoldable(startExpanded = true)
+    val sheet = compose.onNodeWithTag(SHEET)
+    val rest = sheet.getUnclippedBoundsInRoot().top
+
+    sheet.performTouchInput { swipeDown() }
+
+    compose.runOnIdle {
+      assertEquals(listOf(false), changes)
+      assertEquals(0, dismissals)
+    }
+    // Folded, it springs back to its place rather than staying where the finger left it.
+    assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
+
+    sheet.performTouchInput { swipeDown() }
+
+    compose.runOnIdle {
+      assertEquals(listOf(false), changes)
+      assertEquals(1, dismissals)
+    }
+  }
+
+  @Test
+  fun tap_onAFoldedSheet_expandsIt() {
+    showFoldable()
+
+    compose.onNodeWithText("Card").performClick()
+
+    compose.runOnIdle { assertEquals(listOf(true), changes) }
+  }
+
+  @Test
+  fun tap_onTheHandleOfAnExpandedSheet_foldsIt() {
+    showFoldable(startExpanded = true)
+
+    compose.onNodeWithTag(HANDLE).performTouchInput { click() }
+
+    compose.runOnIdle {
+      assertEquals(listOf(false), changes)
+      assertEquals(0, dismissals)
+    }
+  }
+
+  @Test
+  fun tap_onTheHandleOfAFoldedSheet_expandsItOnce() {
+    showFoldable()
+
+    compose.onNodeWithTag(HANDLE).performTouchInput { click() }
+
+    compose.runOnIdle { assertEquals(listOf(true), changes) }
+  }
+
+  @Test
+  fun tap_onAnExpandedSheet_changesNothing() {
+    showFoldable(startExpanded = true)
+
+    compose.onNodeWithText("Card").performClick()
+
+    compose.runOnIdle {
+      assertTrue(changes.isEmpty())
+      assertEquals(0, dismissals)
+    }
+  }
+
+  @Test
+  fun swipeUp_onASheetThatDoesNotFold_changesNothing() {
+    show()
+    val sheet = compose.onNodeWithTag(SHEET)
+    val rest = sheet.getUnclippedBoundsInRoot().top
+
+    sheet.performTouchInput { swipeUp() }
+    compose.onNodeWithText("Card").performClick()
+
+    compose.runOnIdle { assertEquals(0, dismissals) }
+    assertEquals(rest.value, sheet.getUnclippedBoundsInRoot().top.value, 0.5f)
+    compose
+        .onNodeWithTag(HANDLE)
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.Expand))
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.Collapse))
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+  }
+
+  @Test
+  fun handle_ofAFoldedSheet_saysSoAndExpandsItForAScreenReader() {
+    showFoldable()
+
+    compose
+        .onNodeWithTag(HANDLE)
+        .assertContentDescriptionEquals("Show details")
+        .assert(clickLabelIs("Show details"))
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Folded"))
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.Collapse))
+        .performSemanticsAction(SemanticsActions.Expand)
+
+    compose.runOnIdle { assertEquals(listOf(true), changes) }
+    compose
+        .onNodeWithTag(HANDLE)
+        .assertContentDescriptionEquals("Hide details")
+        .assert(clickLabelIs("Hide details"))
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+  }
+
+  @Test
+  fun handle_ofAnExpandedSheet_collapsesItOrClosesItForAScreenReader() {
+    showFoldable(startExpanded = true)
+
+    compose
+        .onNodeWithTag(HANDLE)
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.Expand))
+        .performSemanticsAction(SemanticsActions.Collapse)
+    compose.runOnIdle { assertEquals(listOf(false), changes) }
+
+    compose.onNodeWithTag(HANDLE).performSemanticsAction(SemanticsActions.Dismiss)
+    compose.runOnIdle { assertEquals(1, dismissals) }
+  }
+
+  @Test
+  fun clickOnTheHandle_ofAFoldableSheet_togglesIt() {
+    showFoldable()
+
+    compose.onNodeWithTag(HANDLE).performSemanticsAction(SemanticsActions.OnClick)
+    compose.onNodeWithTag(HANDLE).performSemanticsAction(SemanticsActions.OnClick)
+
+    compose.runOnIdle {
+      assertEquals(listOf(true, false), changes)
+      assertEquals(0, dismissals)
+    }
+  }
+
+  /** Matches a node whose click action is labelled [label], as TalkBack announces it. */
+  private fun clickLabelIs(label: String) =
+      SemanticsMatcher("click label is $label") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+      }
 
   private companion object {
     const val SHEET = "Sheet"
