@@ -28,6 +28,9 @@
     <string name="map_card_ended_at">Ended at %1$s</string>
     <string name="map_card_completed">Completed</string>
     <string name="map_card_handle_close">Swipe down to close</string>
+    <!-- Folding the card (#880): what TalkBack says of its handle. -->
+    <string name="map_card_folded">Folded</string>
+    <string name="map_card_expanded">Expanded</string>
     <!-- Swiping between the missions' cards (#878): what TalkBack reads of the page dots, and its actions. -->
     <string name="map_card_page">Mission %1$d of %2$d</string>
     <string name="map_card_next_mission">Next mission</string>
