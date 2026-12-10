@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -519,7 +520,11 @@ private fun CoverPhoto(
     if (state.isPreparingCover) PreparingIndicator()
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+        // A disabled Surface looks the same: faded, as Material's disabled content, while saving.
+        modifier =
+            Modifier.align(Alignment.BottomEnd)
+                .padding(12.dp)
+                .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA),
     ) {
       // Dark pills, so they read on any photo, light or dark.
       Surface(
@@ -576,6 +581,11 @@ private fun ErrorText(@StringRes text: Int, testTag: String) {
 /** The cover chosen, decoded to be drawn, or null in the unlikely case its JPEG does not decode. */
 private fun decodeCover(cover: ChosenCover): ImageBitmap? =
     BitmapFactory.decodeByteArray(cover.jpeg, 0, cover.jpeg.size)?.asImageBitmap()
+
+/**
+ * How much of the photo's buttons shows while they are disabled, as Material's disabled content.
+ */
+private const val DISABLED_ACTION_ALPHA = 0.38f
 
 /** The proportion of the cover in the Figma, 358 × 201. */
 private const val COVER_RATIO = 16f / 9f
