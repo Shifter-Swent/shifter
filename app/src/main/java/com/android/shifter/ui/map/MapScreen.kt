@@ -295,6 +295,8 @@ fun MapContent(
                   person,
                   isSelected,
                   state = rememberUpdatedMarkerState(position),
+                  // The dot's, so TalkBack never lands on an unnamed marker beside it.
+                  contentDescription = personDescription(person),
                   anchor = Offset(0.5f, 0f),
                   zIndex = personZIndex(isSelected) - LABEL_BELOW_DOT,
                   onClick = select,
