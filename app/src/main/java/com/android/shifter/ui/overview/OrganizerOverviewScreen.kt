@@ -137,6 +137,7 @@ object OrganizerOverviewScreenTestTags {
  *
  * @param clock moves today on, so the screen opens on the right day and passes 04:00 by itself.
  * @param onAddMission called to open the mission creation form.
+ * @param onDeleted called once the event is deleted, so the app leaves it.
  * @param onManageTeams called to open the teams of the event.
  * @param onGenerateSchedule called to open the proposed schedule of the event.
  * @param onEditMission called with the id of a mission to open its edit form.
@@ -144,7 +145,6 @@ object OrganizerOverviewScreenTestTags {
  *   snackbar, or null when it was not just saved.
  * @param onScheduleSavedShown called once the snackbar has said it, so it is not said again.
  * @param eventTitle the name of the event, which the confirmation of its deletion asks about.
- * @param onDeleted called once the event is deleted, so the app leaves it.
  */
 @Composable
 fun OrganizerOverviewScreen(
@@ -152,13 +152,13 @@ fun OrganizerOverviewScreen(
     clock: MinuteClock,
     eventTitle: String,
     onAddMission: () -> Unit,
+    onDeleted: () -> Unit,
     onManageTeams: () -> Unit = {},
     onManageShifts: () -> Unit = {},
     onGenerateSchedule: () -> Unit = {},
     onEditMission: (String) -> Unit = {},
     scheduleSaved: Int? = null,
     onScheduleSavedShown: () -> Unit = {},
-    onDeleted: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   OrganizerOverviewContent(
