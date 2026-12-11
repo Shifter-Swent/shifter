@@ -595,6 +595,57 @@ class NotificationEngineTest {
     assertFalse(seen.wasShown("mission-1"))
   }
 
+  /**
+   * Like OpenSpots with one event unreadable: marks and builds `mission-1` from the others, then
+   * throws [failure] with it.
+   */
+  private fun partlyFailingCheck(failure: Exception) =
+      object : TimedCheck {
+        override val kind = NotificationKind.OPEN_SPOTS
+
+        override suspend fun run(
+            userId: String,
+            now: Instant,
+            seen: SeenStore,
+        ): List<AppNotification> {
+          seen.markShown("mission-1")
+          throw PartialCheckException(listOf(openSpots("mission-1")), failure)
+        }
+      }
+
+  @Test
+  fun runChecks_whenACheckFailsPartly_showsWhatItBuilt_andThrowsTheCause() = runTest {
+    val failure = IllegalStateException("malformed mission")
+    val seen = InMemorySeenStore()
+    seenStores[NotificationKind.OPEN_SPOTS] = seen
+
+    val thrown = runCatching {
+      engine(checks = listOf(partlyFailingCheck(failure))).runChecks(user, now)
+    }
+        .exceptionOrNull()
+
+    assertSame(failure, thrown)
+    assertEquals(listOf("OPEN_SPOTS:mission-1"), notifier.shown.map { it.identity })
+    assertTrue(seen.wasShown("mission-1"))
+  }
+
+  @Test
+  fun runChecks_whenShowingAPartialResultFails_keepsNoMark() = runTest {
+    val showFailure = IllegalStateException("notifier down")
+    val seen = InMemorySeenStore()
+    seenStores[NotificationKind.OPEN_SPOTS] = seen
+    notifier.failure = showFailure
+
+    val thrown = runCatching {
+      engine(checks = listOf(partlyFailingCheck(IOException("missions offline"))))
+          .runChecks(user, now)
+    }
+        .exceptionOrNull()
+
+    assertSame(showFailure, thrown)
+    assertFalse(seen.wasShown("mission-1"))
+  }
+
   @Test
   fun run_whenTheInboxAndACheckFail_throwsTheInboxFailure() = runTest {
     val failure = IOException("inbox offline")
