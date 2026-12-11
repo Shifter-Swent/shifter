@@ -56,6 +56,9 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 - Shifts: open 2-hour slots on a week grid.
 - Missions: create and edit them, with their place, time, team and number of spots. A manager does
   the same for their own team's missions, and marks them completed.
+- Offline, creating or editing a mission or a team, closing a slot and marking a mission completed
+  are kept on the phone and sent once back online; until then their cards say "Not synced yet".
+  Assigning people and saving a generated schedule say they need a connection.
 
 **Joining an event**
 - Join with the code, typed or scanned with the camera, and pick a team and the shifts one can
@@ -105,7 +108,6 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 Still open, and tracked on the
 [Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page:
 
-- Offline writes that never hang, with their synchronization state shown (#181).
 - Where the unread messages start in a chat, and coming back down to them (#715, #716).
 - The members of a deleted event told that it was deleted (#802).
 - The administrative cleanup behind an account deletion (#817), and clearing Firestore's own cache
