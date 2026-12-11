@@ -75,6 +75,14 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 - Every action shows its loading, success or error, and an empty state says what to do next.
 - Strings come from resources (see "Strings"), a meaningful icon has a `contentDescription` while a decorative one has `contentDescription = null`, and touch targets are at least 48 dp.
 
+## Loading and errors
+
+- A short wait whose progress is unknown, such as a screen, a sheet, a card or a button loading, shows `ShifterLoadingIndicator` (`ui/components`), never a `CircularProgressIndicator` of its own: 48 dp for a screen, a sheet or a card, `ShifterLoadingIndicatorDefaults.SmallSize` (24 dp) inside a button or for a part of a screen that shows other content around it. `FormPrimaryButton` already shows it while `isLoading`.
+- Two rings stay as they are: a determinate one that shows a known progress, such as the setup progress of the Overview, and the pull to refresh of `RefreshableList`.
+- An operation that can take longer, such as an action running on a list, shows a `LinearProgressIndicator`, determinate when its progress is known.
+- Every indicator has a content description: `ShifterLoadingIndicator` says "Loading" unless given a clearer one, and none only when the text next to it or its button already says what runs.
+- One indicator per operation: a screen never shows two for the same wait, and a reload keeps what is already shown rather than replacing it with a spinner.
+
 ## Code quality
 
 - Keep functions short, under the cognitive complexity limit Sonar applies to them (`kotlin:S3776`). Fix Sonar issues instead of suppressing them; a real false positive follows the policy of #744 (see "Definition of done").
