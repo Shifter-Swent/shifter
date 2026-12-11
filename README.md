@@ -9,18 +9,8 @@
 
 <a href="https://github.com/Shifter-Swent/shifter/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Shifter-Swent/shifter/ci.yml?branch=main&style=flat-square&label=CI" /></a>
 <a href="https://sonarcloud.io/summary/new_code?id=Shifter-Swent_shifter"><img alt="Quality gate" src="https://img.shields.io/sonar/quality_gate/Shifter-Swent_shifter?server=https%3A%2F%2Fsonarcloud.io&style=flat-square&label=quality%20gate" /></a>
-<a href="https://sonarcloud.io/summary/new_code?id=Shifter-Swent_shifter"><img alt="Coverage" src="https://img.shields.io/sonar/coverage/Shifter-Swent_shifter?server=https%3A%2F%2Fsonarcloud.io&style=flat-square&label=coverage" /></a>
+<a href="https://sonarcloud.io/summary/overall?id=Shifter-Swent_shifter"><img alt="Coverage" src="https://img.shields.io/sonar/coverage/Shifter-Swent_shifter?server=https%3A%2F%2Fsonarcloud.io&style=flat-square&label=coverage" /></a>
 <a href="https://github.com/Shifter-Swent/shifter/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Shifter-Swent/shifter?include_prereleases&style=flat-square&label=release" /></a>
-
-<sub>
-<a href="https://github.com/Shifter-Swent/shifter/releases">Download</a>
-&nbsp;&middot;&nbsp;
-<a href="https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design">Design</a>
-&nbsp;&middot;&nbsp;
-<a href="https://github.com/Shifter-Swent/shifter/wiki">Wiki</a>
-&nbsp;&middot;&nbsp;
-<a href="https://github.com/orgs/Shifter-Swent/projects/2">Scrum Board</a>
-</sub>
 
 </div>
 
