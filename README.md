@@ -28,7 +28,7 @@ Settings. An organizer appoints a **manager** for each team, a volunteer who the
   or the *Build APK* workflow of the Actions tab for the current `main`.
 - **Design**: [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design)
   (Mockup, Wireframe and Testing boards), in the version delivered for
-  [M3](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design?version-id=2431491895760326660&node-id=110-2&p=f).
+  [M3](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design?version-id=2431512348952933120&node-id=6133-46207&p=f).
 - **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki).
 - **Backlog**: the [Scrum Board](https://github.com/orgs/Shifter-Swent/projects/2) (team members).
 
