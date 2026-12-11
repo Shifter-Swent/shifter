@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.model.mission
 
+import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,8 @@ interface MissionRepository {
    * Persists [mission] under its event and returns it as stored, under [Mission.id] when it is set,
    * so a retry of the same mission writes it again rather than adding a second one, or else under
    * an id the backend assigns. Offline, it is kept on the phone and returned [Saved.pending], to be
-   * sent once the connection is back.
+   * sent once the connection is back. A mission the backend refuses then is reported, with its
+   * title, to [RefusedWrites] (#1058).
    *
    * A mission already stored under that id is overwritten whole, its assignees and creation time
    * included: this is never the way to edit a mission, which [updateMission] does.
@@ -212,8 +214,8 @@ interface MissionRepository {
    * exist. It waits a bounded time for the backend (#181): offline, the completion is
    * [Saved.pending], kept on the phone and sent once the connection is back, and
    * [observeMissionsByEvent] shows the mission completed and [Mission.pending] meanwhile. A
-   * completion the backend refuses then is rolled back from the phone's cache, and the listener
-   * shows the mission open again.
+   * completion the backend refuses then is rolled back from the phone's cache, the listener shows
+   * the mission open again, and the refusal is reported to [RefusedWrites] (#1058).
    */
   suspend fun markCompleted(eventId: String, missionId: String): Saved<Unit>
 }

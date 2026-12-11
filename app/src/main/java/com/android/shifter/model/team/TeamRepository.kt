@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
@@ -26,8 +27,8 @@ interface TeamRepository {
    *
    * The wait for the backend is bounded (#181): offline, the team is kept on the phone and sent
    * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
-   * wait, e.g. on reconnect once the event has closed, is not reported: the team just leaves the
-   * lists that observe it (#860).
+   * wait, e.g. on reconnect once the event has closed, takes the team out of the lists that observe
+   * it, and is reported, with the team's name, to [RefusedWrites] (#1058).
    *
    * Throws [IllegalArgumentException] when the team has no event, or when its manager is also
    * listed among its members.
@@ -96,7 +97,8 @@ interface TeamRepository {
    *
    * The wait for the backend is bounded (#181): offline, the change is kept on the phone and sent
    * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
-   * wait is not reported: the fields go back in the lists that observe the team (#860).
+   * wait puts the fields back in the lists that observe the team, and is reported, with the team's
+   * name, to [RefusedWrites] (#1058).
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */

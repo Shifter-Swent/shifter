@@ -8,10 +8,13 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
-import com.swent.shifter.model.firestore.confirmedWithin
+import com.swent.shifter.model.firestore.confirmedOrReported
 import com.swent.shifter.model.firestore.listen
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
@@ -25,11 +28,14 @@ import kotlinx.coroutines.tasks.await
  *
  * All Firebase types stay inside this class and the shift mappers: callers only ever see domain
  * models. [firestore] is injected so tests can point it at the emulator. Firestore errors are
- * rethrown as [ShiftRepositoryException].
+ * rethrown as [ShiftRepositoryException]. [writeTimeout] bounds [closeSlot], and [refusedWrites]
+ * hears of it when the backend refuses it after that wait (#1058): the app's own instance, shared
+ * with the screen that tells the user.
  */
 class FirestoreShiftRepository(
     private val firestore: FirebaseFirestore,
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : ShiftRepository {
 
   private fun eventDocument(eventId: String) =
@@ -133,7 +139,11 @@ class FirestoreShiftRepository(
                 .delete(shiftsOf(eventId).document(shiftId))
                 .delete(publicSlotOf(eventId, shiftId))
                 .commit()
-                .confirmedWithin(writeTimeout)
+                .confirmedOrReported(
+                    RefusedWrite(WriteKind.SLOT_CLOSED),
+                    refusedWrites,
+                    writeTimeout,
+                )
         Saved(Unit, pending = !confirmed)
       }
 

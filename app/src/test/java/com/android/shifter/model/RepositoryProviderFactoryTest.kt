@@ -3,6 +3,7 @@
 package com.swent.shifter.model
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
@@ -10,11 +11,15 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocation
 import com.swent.shifter.model.location.LiveLocationRepositoryException
@@ -23,7 +28,9 @@ import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.InboxSchema
+import com.swent.shifter.model.shift.PublicShiftSchema
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
@@ -185,9 +192,48 @@ class RepositoryProviderFactoryTest {
     verify { firestore.collection(USERS_COLLECTION) }
   }
 
+  /**
+   * The three repositories whose writes may be kept on the phone report a later refusal to the
+   * provider's own list, the one the screen that tells the user reads (#1058).
+   */
+  @Test
+  fun create_reportsTheRefusedWritesToTheProvidersList() = runTest {
+    val write = TaskCompletionSource<Void>()
+    val mission = mockk<DocumentReference>()
+    every { missions.document(MISSION_ID) } returns mission
+    every { mission.update(MissionSchema.COMPLETED, true) } returns write.task
+    every { teams.document(TEAM_ID) } returns mockk()
+    every { shifts.document(SHIFT_ID) } returns mockk()
+    listOf(PublicTeamSchema.COLLECTION, PublicShiftSchema.COLLECTION).forEach {
+      every { event.collection(it).document(any()) } returns mockk()
+    }
+    val batch = mockk<WriteBatch>()
+    every { firestore.batch() } returns batch
+    every { batch.update(any(), any<Map<String, Any>>()) } returns batch
+    every { batch.set(any(), any(), any<SetOptions>()) } returns batch
+    every { batch.delete(any()) } returns batch
+    every { batch.commit() } returns write.task
+
+    provider.missionRepository.markCompleted(EVENT_ID, MISSION_ID)
+    provider.teamRepository.updateTeam(EVENT_ID, TEAM_ID, name = "Bar")
+    provider.shiftRepository.closeSlot(EVENT_ID, SHIFT_ID)
+    write.setException(FirebaseFirestoreException("refused", PERMISSION_DENIED))
+
+    assertEquals(
+        listOf(
+            RefusedWrite(WriteKind.MISSION_COMPLETED),
+            RefusedWrite(WriteKind.TEAM_UPDATED, "Bar"),
+            RefusedWrite(WriteKind.SLOT_CLOSED),
+        ),
+        provider.refusedWrites.refused.value,
+    )
+  }
+
   private companion object {
     const val EVENT_ID = "event-1"
     const val USER_ID = "user-1"
     const val TEAM_ID = "team-1"
+    const val MISSION_ID = "mission-1"
+    const val SHIFT_ID = "shift-1"
   }
 }

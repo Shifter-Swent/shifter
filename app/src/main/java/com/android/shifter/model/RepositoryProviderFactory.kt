@@ -80,6 +80,9 @@ object RepositoryProviderFactory {
    * Both are parameters rather than read from `Firebase`, so a test can point the whole container
    * at the emulators. [readMarkerRepository] and [accountLocalData] are kept on the phone rather
    * than in Firebase, so they are given as they are: the app builds them over its own files.
+   *
+   * The repositories whose writes may be kept on the phone report their late refusals to the
+   * provider's [RepositoryProvider.refusedWrites], one instance for all (#1058).
    */
   fun create(
       firestore: FirebaseFirestore,
@@ -87,25 +90,28 @@ object RepositoryProviderFactory {
       readMarkerRepository: ReadMarkerRepository,
       accountLocalData: AccountLocalData,
   ): RepositoryProvider {
+    val refusedWrites = RefusedWrites()
     // The event's deletion deletes its teams through this one.
-    val teamRepository = FirestoreTeamRepository(firestore, auth)
+    val teamRepository = FirestoreTeamRepository(firestore, auth, refusedWrites = refusedWrites)
     return RepositoryProvider(
         authRepository = AuthRepositoryFirebase(auth),
         eventRepository = FirestoreEventRepository(firestore, teamRepository),
         userRepository = UserRepositoryFirestore(firestore),
         membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),
-        missionRepository = FirestoreMissionRepository(firestore, auth),
+        missionRepository =
+            FirestoreMissionRepository(firestore, auth, refusedWrites = refusedWrites),
         teamRepository = teamRepository,
         checkInRepository = FirestoreCheckInRepository(firestore, auth),
         chatRepository = FirestoreChatRepository(firestore, auth),
         liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
         notificationInbox = FirestoreNotificationInbox(firestore),
-        shiftRepository = FirestoreShiftRepository(firestore),
+        shiftRepository = FirestoreShiftRepository(firestore, refusedWrites = refusedWrites),
         blockRepository = FirestoreBlockRepository(firestore, auth),
         reportRepository = FirestoreReportRepository(firestore, auth),
         readMarkerRepository = readMarkerRepository,
         accountLocalData = accountLocalData,
         eventCoverRepository = FirestoreEventCoverRepository(firestore, auth),
+        refusedWrites = refusedWrites,
     )
   }
 }
