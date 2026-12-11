@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.ui.components.BackBubble
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PrimaryButton
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.membershipStatusColors
 import com.swent.shifter.ui.theme.shifterColors
 
@@ -225,7 +225,7 @@ private fun JoinCodeStep(
         )
       }
       if (uiState.isLoading) {
-        CircularProgressIndicator(color = colors.primary)
+        ShifterLoadingIndicator()
       } else {
         PrimaryButton(
             stringResource(R.string.join_event_find),

@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDay
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.avatarInitials
 import com.swent.shifter.ui.theme.shifterColors
@@ -128,7 +128,7 @@ fun BlockedPeopleScreen(
         state.loadFailed -> LoadFailed(onRetry)
         state.isLoading ->
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(Modifier.testTag(BlockedPeopleTestTags.LOADING))
+              ShifterLoadingIndicator(modifier = Modifier.testTag(BlockedPeopleTestTags.LOADING))
             }
         state.people.isEmpty() ->
             Text(

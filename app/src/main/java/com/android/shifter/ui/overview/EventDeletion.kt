@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.theme.shifterColors
 
 /** The test tags of the dialogs of an event's deletion. */
@@ -213,7 +214,11 @@ private fun ConfirmationText(deleting: Boolean) {
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        // The text next to it says what runs, and is what screen readers announce.
+        ShifterLoadingIndicator(
+            contentDescription = null,
+            size = ShifterLoadingIndicatorDefaults.SmallSize,
+        )
         // Said by screen readers as it appears, as the focus stays on the disabled button.
         Text(
             stringResource(R.string.event_deletion_deleting),
@@ -344,10 +349,11 @@ private fun FinishDeletionButton(finishing: Boolean, onClick: () -> Unit) {
               .testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON),
   ) {
     if (finishing) {
-      CircularProgressIndicator(
-          modifier = Modifier.size(16.dp),
+      // The button's text already says the deletion is being finished.
+      ShifterLoadingIndicator(
+          contentDescription = null,
+          size = ShifterLoadingIndicatorDefaults.SmallSize,
           color = error,
-          strokeWidth = 2.dp,
       )
     }
     Text(

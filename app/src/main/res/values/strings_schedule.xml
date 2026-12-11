@@ -20,6 +20,8 @@
     </plurals>
     <!-- Under the summary: Accept saves the proposal, while the assign dialog saves at once. -->
     <string name="schedule_saving_help">Accept saves the proposal. People you assign by hand are saved at once.</string>
+    <!-- Read by screen readers on the bar shown while the proposal is read again -->
+    <string name="schedule_reloading">Updating the proposal</string>
     <string name="schedule_legend_proposed">Proposed</string>
     <string name="schedule_legend_assigned">Already assigned</string>
     <string name="schedule_team_general">General</string>

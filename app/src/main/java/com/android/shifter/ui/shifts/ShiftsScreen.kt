@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -43,8 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,6 +50,8 @@ import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.shifts.ShiftGrid
 import com.swent.shifter.ui.components.shifts.ShiftGridMode
@@ -156,7 +155,7 @@ fun ShiftsContent(
       when {
         state.isLoading ->
             Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
-              CircularProgressIndicator(modifier = Modifier.testTag(ShiftsScreenTestTags.LOADING))
+              ShifterLoadingIndicator(modifier = Modifier.testTag(ShiftsScreenTestTags.LOADING))
             }
         // Nothing was ever read, so there is no grid to show and no empty event to claim.
         state.shiftsFailed && state.shifts.isEmpty() ->
@@ -303,19 +302,16 @@ private fun Header(state: ShiftsUiState, editing: Boolean, onSetMode: (ShiftsMod
       )
     }
     if (state.savingShiftIds.isNotEmpty()) {
-      CircularProgressIndicator(
-          strokeWidth = 2.dp,
-          modifier = Modifier.size(16.dp).testTag(ShiftsScreenTestTags.SAVING),
+      ShifterLoadingIndicator(
+          modifier = Modifier.testTag(ShiftsScreenTestTags.SAVING),
+          size = ShifterLoadingIndicatorDefaults.SmallSize,
       )
     }
     if (state.isWaitingForPeriod) {
-      val loading = stringResource(R.string.shifts_period_loading)
-      CircularProgressIndicator(
-          strokeWidth = 2.dp,
-          modifier =
-              Modifier.size(16.dp).testTag(ShiftsScreenTestTags.PERIOD_LOADING).semantics {
-                contentDescription = loading
-              },
+      ShifterLoadingIndicator(
+          modifier = Modifier.testTag(ShiftsScreenTestTags.PERIOD_LOADING),
+          contentDescription = stringResource(R.string.shifts_period_loading),
+          size = ShifterLoadingIndicatorDefaults.SmallSize,
       )
     }
     // The empty state carries its own "Open slots" at the bottom instead.
