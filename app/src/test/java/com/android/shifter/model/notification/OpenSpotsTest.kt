@@ -4,6 +4,7 @@ package com.swent.shifter.model.notification
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.mission.FakeMissionRepository
@@ -16,16 +17,18 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Covers, through [OpenSpots.run], which missions are short (the 24 h window, started, full,
  * completed), and what is shown: each short mission once, again once it was full then short again,
- * and nothing marked when a read fails.
+ * the other events' missions when one event's cannot be read, and nothing marked when a text fails.
  */
 class OpenSpotsTest {
 
@@ -207,23 +210,63 @@ class OpenSpotsTest {
   }
 
   @Test
-  fun run_whenAMissionReadFails_marksNothing() = runTest {
-    val first = createEvent()
-    val second = createEvent()
-    val created = missionRepository.createMission(mission(eventId = first.id)).value
+  fun run_whenOneEventsMissionsFail_notifiesTheOtherEvents() = runTest {
+    val malformed = createEvent(title = "Test1")
+    val readable = createEvent(title = "Food drive")
+    val created = missionRepository.createMission(mission(eventId = readable.id)).value
+    missionRepository.createMission(mission(eventId = malformed.id))
+    val failure = IllegalStateException("missing or invalid 'completed' field")
     val failing =
         object : MissionRepository by missionRepository {
           override suspend fun getMissionsByEvent(eventId: String): List<Mission> =
-              if (eventId == second.id) throw IOException("offline")
+              if (eventId == malformed.id) throw failure
               else missionRepository.getMissionsByEvent(eventId)
         }
 
-    val result = runCatching {
+    val thrown = runCatching {
       OpenSpots(eventRepository, failing, texts).run("organizer", now, seen)
     }
+        .exceptionOrNull()
 
-    assertTrue(result.exceptionOrNull() is IOException)
-    assertFalse(seen.wasShown(created.id))
+    assertTrue(thrown is PartialCheckException)
+    val partial = thrown as PartialCheckException
+    assertSame(failure, partial.cause)
+    assertEquals(listOf(created.id), partial.notifications.map { it.key })
+    assertTrue(seen.wasShown(created.id))
+  }
+
+  @Test
+  fun run_whenCancelledWhileReadingMissions_stopsAtOnce() = runTest {
+    createEvent()
+    val cancelled =
+        object : MissionRepository by missionRepository {
+          override suspend fun getMissionsByEvent(eventId: String): List<Mission> =
+              throw CancellationException("stopped")
+        }
+
+    val thrown = runCatching {
+      OpenSpots(eventRepository, cancelled, texts).run("organizer", now, seen)
+    }
+        .exceptionOrNull()
+
+    assertTrue(thrown is CancellationException)
+  }
+
+  @Test
+  fun run_whenTheEventsCannotBeRead_throwsTheFailure() = runTest {
+    val failure = IOException("offline")
+    val failing =
+        object : EventRepository by eventRepository {
+          override suspend fun getEventsByOrganizer(organizerId: String): List<Event> =
+              throw failure
+        }
+
+    val thrown = runCatching {
+      OpenSpots(failing, missionRepository, texts).run("organizer", now, seen)
+    }
+        .exceptionOrNull()
+
+    assertSame(failure, thrown)
   }
 
   @Test

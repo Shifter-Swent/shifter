@@ -17,9 +17,23 @@ interface TimedCheck {
    * returns, so a check that runs every minute shows each notification once, and forgets a key
    * whose situation is over, so it can be shown again if it comes back. It may ask a
    * [NotificationScheduler] to run again when its next notification is due.
+   *
+   * A check that cannot read a part of what it covers, such as one event among several, may skip
+   * that part and throw a [PartialCheckException] with what it built from the rest, marked: one
+   * unreadable part then never stops the others.
    */
   suspend fun run(userId: String, now: Instant, seen: SeenStore): List<AppNotification>
 }
+
+/**
+ * Thrown by a [TimedCheck] that skipped a part it could not read: the [NotificationEngine] shows
+ * [notifications], built from the rest, keeps their marks, then throws [cause], so the failure is
+ * still reported.
+ */
+class PartialCheckException(
+    val notifications: List<AppNotification>,
+    override val cause: Exception,
+) : Exception(cause.message, cause)
 
 /**
  * The [AppNotification.key]s a [TimedCheck] already showed, kept on the phone for one user and one
