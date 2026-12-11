@@ -17,6 +17,7 @@ import com.swent.shifter.model.notification.NotificationInbox
 import com.swent.shifter.model.notification.NotificationPreferences
 import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.time.DeviceMinuteClock
 import com.swent.shifter.model.time.MinuteClock
@@ -62,6 +63,11 @@ class RepositoryProvider(
     val accountLocalData: AccountLocalData,
     /** The cover photos of the events, kept in Firestore (#1011) and chosen at creation (#921). */
     val eventCoverRepository: EventCoverRepository,
+    /**
+     * When each user's data was last synced, kept on the phone so an offline screen can say how old
+     * it is (#1055).
+     */
+    val syncTimeRepository: SyncTimeRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a

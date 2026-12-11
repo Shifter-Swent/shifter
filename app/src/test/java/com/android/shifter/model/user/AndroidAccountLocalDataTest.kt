@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import android.content.Context
@@ -6,6 +7,8 @@ import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.FakeReadMarkerRepository
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.sync.SyncScope
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.first
@@ -18,13 +21,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** What the phone keeps of one account goes, and nothing of any other account does. */
+/**
+ * What the phone keeps of one account goes, and nothing of any other account does: files, read
+ * markers and sync times.
+ */
 @RunWith(RobolectricTestRunner::class)
 class AndroidAccountLocalDataTest {
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val readMarkers = FakeReadMarkerRepository()
-  private val localData = AndroidAccountLocalData(context, readMarkers) { _, cleanup -> cleanup() }
+  private val syncTimes = FakeSyncTimeRepository()
+  private val localData = fresh()
 
   @Test
   fun deletion_isRememberedUntilItIsEnded() {
@@ -74,8 +81,23 @@ class AndroidAccountLocalDataTest {
     localData.clear(UID)
   }
 
+  @Test
+  fun clear_forgetsTheSyncTimesOfThatAccountAlone() = runTest {
+    val event = SyncScope.Event("event-1")
+    syncTimes.markSynced(UID, event, NOON)
+    syncTimes.markSynced(UID, SyncScope.MyEvents, NOON)
+    syncTimes.markSynced(OTHER, event, NOON)
+
+    localData.clear(UID)
+
+    assertNull(syncTimes.lastSynced(UID, event).first())
+    assertNull(syncTimes.lastSynced(UID, SyncScope.MyEvents).first())
+    assertEquals(NOON, syncTimes.lastSynced(OTHER, event).first())
+  }
+
   /** A store over the same files, as a later launch builds. */
-  private fun fresh() = AndroidAccountLocalData(context, readMarkers) { _, cleanup -> cleanup() }
+  private fun fresh() =
+      AndroidAccountLocalData(context, readMarkers, syncTimes) { _, cleanup -> cleanup() }
 
   private fun prefs(file: String, uid: String) =
       context.getSharedPreferences("${file}_$uid", Context.MODE_PRIVATE)

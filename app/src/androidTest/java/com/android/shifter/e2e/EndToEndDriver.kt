@@ -38,6 +38,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
@@ -94,6 +95,7 @@ class EndToEndDriver(
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
+          TestSyncTimes.freshRepository(),
       )
 
   val context: Context
