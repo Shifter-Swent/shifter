@@ -638,7 +638,12 @@ class OrganizerOverviewScreenTest {
           limit = 2,
           selection =
               AssigneeSelection(
-                  candidates = listOf(AssigneeOption("ana", "Ana"), AssigneeOption("ben", "Ben")),
+                  slot = null,
+                  candidates =
+                      listOf(
+                          AssigneeOption("ana", "Ana", shifts = null),
+                          AssigneeOption("ben", "Ben", shifts = null),
+                      ),
                   selectedIds = listOf("ana"),
               ),
       )

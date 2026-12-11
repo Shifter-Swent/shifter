@@ -40,6 +40,7 @@
     <string name="add_mission_error_outside_event">The mission must take place during the event</string>
     <string name="add_mission_error_address_missing">Enter the address</string>
     <string name="add_mission_error_position_missing">Choose the place on the map</string>
+    <string name="add_mission_error_assignee_outside_shifts">The shifts of someone you picked don\'t cover this mission. Unpick them or change the time slot.</string>
     <string name="add_mission_error_conflict">Overlaps \"%1$s\" of the same team (%2$s – %3$s). Change the time slot or the team.</string>
     <string name="add_mission_error_save_failed">Could not add the mission. Try again.</string>
     <string name="add_mission_saved_offline">Mission saved on this phone. It will be sent once you are back online.</string>
@@ -71,6 +72,8 @@
     <string name="assignee_picker_load_failed">Could not load the people to assign.</string>
     <string name="assignee_picker_retry">Retry</string>
     <string name="assignee_picker_unknown">Unnamed volunteer</string>
+    <!-- Why someone cannot be picked: the shifts they chose don't cover the whole mission -->
+    <string name="assignee_picker_outside_shifts">Their shifts don\'t cover this mission</string>
     <!-- What screen readers say for someone already on the mission, who can't be unpicked -->
     <string name="assignee_picker_already_assigned">Already assigned</string>
 

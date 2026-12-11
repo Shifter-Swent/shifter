@@ -193,7 +193,8 @@ class EventDeletionScreenTest {
 
   @Test
   fun unfinished_hidesTheAssignDialog() {
-    val assigning = AssignState("m1", "Set up the collection", limit = 2, AssigneeSelection())
+    val assigning =
+        AssignState("m1", "Set up the collection", limit = 2, AssigneeSelection(slot = null))
     show({ loaded.copy(deletion = EventDeletion.UNFINISHED, assigning = assigning) })
 
     compose.onNodeWithTag(OrganizerOverviewScreenTestTags.DELETION_UNFINISHED).assertIsDisplayed()
@@ -234,7 +235,8 @@ class EventDeletionScreenTest {
 
   @Test
   fun deleted_drawsNothingOfTheOverviewWhileLeaving() {
-    val assigning = AssignState("m1", "Set up the collection", limit = 2, AssigneeSelection())
+    val assigning =
+        AssignState("m1", "Set up the collection", limit = 2, AssigneeSelection(slot = null))
     show({ loaded.copy(deletion = EventDeletion.DELETED, assigning = assigning) })
 
     compose.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()

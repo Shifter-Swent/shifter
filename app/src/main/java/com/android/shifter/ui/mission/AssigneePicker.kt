@@ -37,7 +37,8 @@ object AssigneePickerTestTags {
 
 /**
  * Lets the organizer or a manager pick who is assigned to a mission, at most [limit] people. The
- * people locked in [selection] are shown picked, and cannot be unpicked.
+ * people locked in [selection] are shown picked, and cannot be unpicked. Someone whose shifts do
+ * not cover the mission says so, and cannot be picked.
  *
  * Stateless: it shows [selection] and reports each tap on a candidate through [onToggle], with the
  * candidate's id.
@@ -95,13 +96,16 @@ fun AssigneePicker(
           selection.candidates.forEach { candidate ->
             val selected = candidate.id in selection.selectedIds
             val locked = candidate.id in selection.lockedIds
+            val outsideShifts = selection.isOutsideShifts(candidate)
+            val pickable = !outsideShifts && selection.selectedIds.size < limit
             CandidateRow(
                 name = candidate.name ?: stringResource(R.string.assignee_picker_unknown),
                 selected = selected,
                 locked = locked,
-                // Once full, only the people already picked can be tapped, to unpick them; the
-                // locked ones never.
-                enabled = enabled && !locked && (selected || selection.selectedIds.size < limit),
+                outsideShifts = outsideShifts,
+                // Once full, or outside someone's shifts, only the people already picked can be
+                // tapped, to unpick them; the locked ones never.
+                enabled = enabled && !locked && (selected || pickable),
                 onToggle = { onToggle(candidate.id) },
                 testTag = AssigneePickerTestTags.option(candidate.id),
             )
@@ -115,6 +119,7 @@ private fun CandidateRow(
     name: String,
     selected: Boolean,
     locked: Boolean,
+    outsideShifts: Boolean,
     enabled: Boolean,
     onToggle: () -> Unit,
     testTag: String,
@@ -139,12 +144,21 @@ private fun CandidateRow(
   ) {
     // The row handles the tap, so the box itself only shows the state.
     Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
-    Text(
-        text = name,
-        style = MaterialTheme.typography.bodyMedium,
-        color =
-            if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-    )
+    Column {
+      Text(
+          text = name,
+          style = MaterialTheme.typography.bodyMedium,
+          color =
+              if (enabled) MaterialTheme.colorScheme.onSurface
+              else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+      )
+      if (outsideShifts) {
+        Text(
+            text = stringResource(R.string.assignee_picker_outside_shifts),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.shifterColors.mutedText,
+        )
+      }
+    }
   }
 }

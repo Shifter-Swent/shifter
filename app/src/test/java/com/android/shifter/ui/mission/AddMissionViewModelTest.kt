@@ -14,6 +14,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import java.time.Clock
@@ -83,12 +84,12 @@ class AddMissionViewModelTest {
       mapOf(
           "logistics" to
               listOf(
-                  AssigneeOption("ana", "Ana"),
-                  AssigneeOption("ben", "Ben"),
-                  AssigneeOption("cleo", "Cléo"),
+                  AssigneeOption("ana", "Ana", shifts = null),
+                  AssigneeOption("ben", "Ben", shifts = null),
+                  AssigneeOption("cleo", "Cléo", shifts = null),
               ),
-          "bar" to listOf(AssigneeOption("dan", "Dan")),
-          null to listOf(AssigneeOption("eva", "Eva")),
+          "bar" to listOf(AssigneeOption("dan", "Dan", shifts = null)),
+          null to listOf(AssigneeOption("eva", "Eva", shifts = null)),
       )
 
   /** Thrown by every load of the candidates when set. */
@@ -668,7 +669,7 @@ class AddMissionViewModelTest {
     openForm()
 
     // The organizer starts on "General".
-    assertEquals(listOf(AssigneeOption("eva", "Eva")), state.assignees.candidates)
+    assertEquals(listOf(AssigneeOption("eva", "Eva", shifts = null)), state.assignees.candidates)
     assertFalse(state.assignees.isLoading)
 
     userId = managerId
@@ -691,7 +692,7 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertEquals(emptyList<String>(), state.assignees.selectedIds)
-    assertEquals(listOf(AssigneeOption("dan", "Dan")), state.assignees.candidates)
+    assertEquals(listOf(AssigneeOption("dan", "Dan", shifts = null)), state.assignees.candidates)
   }
 
   @Test
@@ -703,10 +704,10 @@ class AddMissionViewModelTest {
     viewModel.onTeamChange("logistics")
     viewModel.onTeamChange("bar")
     advanceUntilIdle()
-    answer.complete(listOf(AssigneeOption("ana", "Ana")))
+    answer.complete(listOf(AssigneeOption("ana", "Ana", shifts = null)))
     advanceUntilIdle()
 
-    assertEquals(listOf(AssigneeOption("dan", "Dan")), state.assignees.candidates)
+    assertEquals(listOf(AssigneeOption("dan", "Dan", shifts = null)), state.assignees.candidates)
   }
 
   @Test
@@ -767,6 +768,100 @@ class AddMissionViewModelTest {
     assertEquals(listOf("cleo", "ana"), missions.created.single().assigneeIds)
   }
 
+  /** Opens the form with Ana free from 14:00 to 16:00 only, and fills it for 14:00 to 15:30. */
+  private fun TestScope.openFormWithAnaFreeFromTwoToFour() {
+    val shift = TimeSlot(at(14), at(16))
+    logisticsAnswer =
+        CompletableDeferred(
+            listOf(
+                AssigneeOption("ana", "Ana", shifts = listOf(shift)),
+                AssigneeOption("ben", "Ben", shifts = null),
+            )
+        )
+    openForm()
+    fillValidForm()
+    advanceUntilIdle()
+  }
+
+  private fun at(hour: Int) = eventDay.atTime(hour, 0).atZone(zone).toInstant()
+
+  @Test
+  fun toggleAssignee_outsideTheirShifts_isIgnored() = runTest {
+    openFormWithAnaFreeFromTwoToFour()
+    viewModel.onEndTimeChange(LocalTime.of(17, 0))
+
+    viewModel.onToggleAssignee("ana")
+    viewModel.onToggleAssignee("ben")
+
+    assertEquals(listOf("ben"), state.assignees.selectedIds)
+  }
+
+  @Test
+  fun save_withSomeoneOutsideTheirShifts_isRefusedUntilUnpicked() = runTest {
+    openFormWithAnaFreeFromTwoToFour()
+    viewModel.onToggleAssignee("ana")
+    assertEquals(listOf("ana"), state.assignees.selectedIds)
+    viewModel.onEndTimeChange(LocalTime.of(17, 0))
+    assertTrue("not before the first save", state.errors.isEmpty())
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(setOf(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS), state.errors)
+    assertTrue(missions.created.isEmpty())
+
+    viewModel.onToggleAssignee("ana")
+    assertTrue(state.errors.isEmpty())
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(emptyList<String>(), missions.created.single().assigneeIds)
+  }
+
+  @Test
+  fun save_withTheTimeMovedBackIntoTheirShifts_savesThem() = runTest {
+    openFormWithAnaFreeFromTwoToFour()
+    viewModel.onToggleAssignee("ana")
+    viewModel.onEndTimeChange(LocalTime.of(17, 0))
+    viewModel.save()
+
+    viewModel.onEndTimeChange(LocalTime.of(16, 0))
+    assertTrue(state.errors.isEmpty())
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+  }
+
+  @Test
+  fun changingTheTeam_clearsTheErrorOfWhoWasPicked() = runTest {
+    openFormWithAnaFreeFromTwoToFour()
+    viewModel.onToggleAssignee("ana")
+    viewModel.onEndTimeChange(LocalTime.of(17, 0))
+    viewModel.save()
+    assertEquals(setOf(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS), state.errors)
+
+    viewModel.onTeamChange("bar")
+    advanceUntilIdle()
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun candidatesLoadedAfterTheTime_areCheckedAgainstIt() = runTest {
+    val answer = CompletableDeferred<List<AssigneeOption>>()
+    logisticsAnswer = answer
+    openForm()
+    fillValidForm()
+    advanceUntilIdle()
+
+    answer.complete(listOf(AssigneeOption("ana", "Ana", shifts = listOf(TimeSlot(at(10), at(12))))))
+    advanceUntilIdle()
+    viewModel.onToggleAssignee("ana")
+
+    assertEquals(emptyList<String>(), state.assignees.selectedIds)
+  }
+
   @Test
   fun save_withNobodyPicked_savesAMissionWithoutAssignees() = runTest {
     openForm()
@@ -792,7 +887,7 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertFalse(state.assignees.loadFailed)
-    assertEquals(listOf(AssigneeOption("eva", "Eva")), state.assignees.candidates)
+    assertEquals(listOf(AssigneeOption("eva", "Eva", shifts = null)), state.assignees.candidates)
   }
 
   @Test
@@ -1359,7 +1454,7 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     // The candidates of logistics would be listed if they had been loaded.
-    assertEquals(AssigneeSelection(), state.assignees)
+    assertEquals(AssigneeSelection(slot = null), state.assignees)
   }
 
   @Test

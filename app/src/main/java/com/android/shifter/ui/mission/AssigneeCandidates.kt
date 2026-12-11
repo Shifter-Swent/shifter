@@ -3,6 +3,10 @@ package com.swent.shifter.ui.mission
 
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.schedule.TimeSlot
+import com.swent.shifter.model.schedule.cover
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
@@ -11,12 +15,20 @@ import com.swent.shifter.model.user.displayNames
  * Someone who may be assigned to a mission.
  *
  * @property name their display name, or null when it cannot be shown.
+ * @property shifts the slots of the shifts they are in, or null when they are in none, e.g. in an
+ *   event without shifts: they can then be picked at any time.
  */
-data class AssigneeOption(val id: String, val name: String?)
+data class AssigneeOption(val id: String, val name: String?, val shifts: List<TimeSlot>?) {
+
+  /** Whether they cannot work a mission during [slot], which their shifts do not cover. */
+  fun isOutsideShifts(slot: TimeSlot): Boolean = shifts?.cover(slot) == false
+}
 
 /**
  * The people who may be assigned to a mission, and who is picked among them.
  *
+ * @property slot when the mission takes place, which the shifts of whoever is picked must cover, or
+ *   null while it is unknown: anyone can then be picked.
  * @property candidates who may be assigned, empty while they load.
  * @property selectedIds the ids of the candidates picked, in the order they were picked.
  * @property isLoading whether [candidates] are being loaded.
@@ -29,6 +41,7 @@ data class AssigneeOption(val id: String, val name: String?)
  *   then never be picked, and a save of [selectedIds] would unassign them.
  */
 data class AssigneeSelection(
+    val slot: TimeSlot?,
     val candidates: List<AssigneeOption> = emptyList(),
     val selectedIds: List<String> = emptyList(),
     val isLoading: Boolean = false,
@@ -40,15 +53,25 @@ data class AssigneeSelection(
     require(selectedIds.containsAll(lockedIds)) { "Every locked person must be picked" }
   }
 
+  /** Whether [candidate] cannot work the mission, as the shifts they chose do not cover it. */
+  fun isOutsideShifts(candidate: AssigneeOption): Boolean =
+      slot != null && candidate.isOutsideShifts(slot)
+
+  /** Whether someone picked cannot work the mission, e.g. since its time changed. */
+  val hasPickOutsideShifts: Boolean
+    get() = candidates.any { it.id in selectedIds && isOutsideShifts(it) }
+
   /**
    * Unpicks the candidate [id] if picked, and picks them otherwise, unless [limit] people are
-   * already picked. An id that is not a candidate, or is locked, is ignored.
+   * already picked or the mission is outside their shifts. An id that is not a candidate, or is
+   * locked, is ignored.
    */
   fun toggle(id: String, limit: Int): AssigneeSelection =
       when {
         id in lockedIds -> this
         id in selectedIds -> copy(selectedIds = selectedIds - id)
-        candidates.none { it.id == id } || selectedIds.size >= limit -> this
+        selectedIds.size >= limit -> this
+        candidates.none { it.id == id && !isOutsideShifts(it) } -> this
         else -> copy(selectedIds = selectedIds + id)
       }
 }
@@ -68,11 +91,14 @@ fun interface AssigneeCandidates {
  * participants of the event for a "General" mission. Only the organizer creates General missions,
  * and only they may read every membership request of the event.
  *
- * A name that cannot be read leaves the person without a name rather than failing the whole list.
+ * Their shifts are read from the event's shifts rather than from their requests, which a manager
+ * may not read. A name that cannot be read leaves the person without a name rather than failing the
+ * whole list.
  */
 class RepositoryAssigneeCandidates(
     private val teamRepository: TeamRepository,
     private val membershipRequestRepository: MembershipRequestRepository,
+    private val shiftRepository: ShiftRepository,
     private val userRepository: UserRepository,
 ) : AssigneeCandidates {
 
@@ -86,9 +112,17 @@ class RepositoryAssigneeCandidates(
         } else {
           teamRepository.getTeam(eventId, teamId)?.memberIds.orEmpty()
         }
+    val shifts = shiftRepository.getShifts(eventId)
     val names = userRepository.displayNames(ids)
     return ids.distinct()
-        .map { AssigneeOption(it, names[it]) }
+        .map { AssigneeOption(it, names[it], shifts.chosenBy(it)) }
         .sortedWith(compareBy(nullsLast()) { it.name?.lowercase() })
   }
+
+  /** The slots [userId] chose among these shifts, or null when they chose none. */
+  private fun List<Shift>.chosenBy(userId: String): List<TimeSlot>? = filter {
+    userId in it.volunteerIds
+  }
+      .map { TimeSlot(it.startAt, it.endAt) }
+      .ifEmpty { null }
 }

@@ -194,11 +194,20 @@ class AddMissionScreenTest {
   @Test
   fun stepper_cannotGoBelowThePeopleAssigned_andThePickerReportsTaps() {
     val toggled = mutableListOf<String>()
-    val people = listOf(AssigneeOption("ana", "Ana"), AssigneeOption("ben", "Ben"))
+    val people =
+        listOf(
+            AssigneeOption("ana", "Ana", shifts = null),
+            AssigneeOption("ben", "Ben", shifts = null),
+        )
     setContent(
         loaded.copy(
             volunteersNeeded = 2,
-            assignees = AssigneeSelection(candidates = people, selectedIds = listOf("ana", "ben")),
+            assignees =
+                AssigneeSelection(
+                    slot = null,
+                    candidates = people,
+                    selectedIds = listOf("ana", "ben"),
+                ),
         ),
         AddMissionActions(onToggleAssignee = { toggled += it }),
     )
@@ -208,6 +217,18 @@ class AddMissionScreenTest {
     node(AssigneePickerTestTags.option("ben")).performScrollTo().performClick()
 
     assertEquals(listOf("ben"), toggled)
+  }
+
+  @Test
+  fun someonePickedOutsideTheirShifts_showsTheError() {
+    setContent(loaded.copy(errors = setOf(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS)))
+
+    node(AddMissionScreenTestTags.error(MissionFormField.ASSIGNEES))
+        .performScrollTo()
+        .assertTextEquals(
+            "The shifts of someone you picked don't cover this mission. " +
+                "Unpick them or change the time slot."
+        )
   }
 
   @Test
@@ -506,7 +527,8 @@ class AddMissionScreenTest {
             eventRepository = SingleEventRepository(event),
             teamRepository = EventTeams(teams.map { team(it, event.id) }),
             assigneeCandidates = { _, teamId ->
-              if (teamId == "logistics") listOf(AssigneeOption("ana", "Ana")) else emptyList()
+              if (teamId == "logistics") listOf(AssigneeOption("ana", "Ana", shifts = null))
+              else emptyList()
             },
             currentUserId = { event.organizerId },
             clock = Clock.fixed(now, zone),

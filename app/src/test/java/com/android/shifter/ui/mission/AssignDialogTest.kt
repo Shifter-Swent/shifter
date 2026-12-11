@@ -14,7 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -169,11 +171,49 @@ class AssignDialogTest {
         .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
   }
 
+  @Test
+  fun assignDialog_withSomeoneOutsideTheirShifts_saysWhyTheyCannotBePicked() {
+    val shifts = listOf(TimeSlot(at(8), at(10)))
+    showDialog(
+        assigning(
+            limit = 3,
+            slot = TimeSlot(at(14), at(15)),
+            candidates =
+                listOf(
+                    AssigneeOption("u1", "Ada", shifts = shifts),
+                    AssigneeOption("u2", "Bob", shifts = shifts),
+                    AssigneeOption("u3", "Cléo", shifts = null),
+                ),
+            selectedIds = listOf("u1"),
+        )
+    )
+
+    // Ada is already on the mission: she can still be unpicked.
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u1"))
+        .assertIsEnabled()
+        .assertTextEquals("Ada", "Their shifts don't cover this mission")
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u2"))
+        .assertIsNotEnabled()
+        .assertTextEquals("Bob", "Their shifts don't cover this mission")
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u3"))
+        .assertIsEnabled()
+        .assertTextEquals("Cléo")
+  }
+
+  private fun at(hour: Long): Instant = Instant.EPOCH.plusSeconds(hour * 3600)
+
   /** The people picked for a mission needing [limit] of them, among Ada and Bob by default. */
   private fun assigning(
       limit: Int = 2,
+      slot: TimeSlot? = null,
       candidates: List<AssigneeOption> =
-          listOf(AssigneeOption("u1", "Ada"), AssigneeOption("u2", "Bob")),
+          listOf(
+              AssigneeOption("u1", "Ada", shifts = null),
+              AssigneeOption("u2", "Bob", shifts = null),
+          ),
       selectedIds: List<String> = listOf("u1"),
       isLoading: Boolean = false,
       loadFailed: Boolean = false,
@@ -190,6 +230,7 @@ class AssignDialogTest {
           limit = limit,
           selection =
               AssigneeSelection(
+                  slot = slot,
                   candidates = candidates,
                   selectedIds = selectedIds,
                   isLoading = isLoading,
