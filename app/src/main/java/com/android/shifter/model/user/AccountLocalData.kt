@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 /**
@@ -22,9 +23,9 @@ interface AccountLocalData {
 
   /**
    * Removes the files this phone keeps for [uid] and none of another account's: its notifications,
-   * its chat read markers and the tutorials it has seen. Firestore's own cache is not one of them
-   * and outlives this. Running it again changes nothing, so an interrupted cleanup is simply run
-   * once more.
+   * its chat read markers, its sync times and the tutorials it has seen. Firestore's own cache is
+   * not one of them and outlives this. Running it again changes nothing, so an interrupted cleanup
+   * is simply run once more.
    */
   suspend fun clear(uid: String)
 

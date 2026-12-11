@@ -1,20 +1,22 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import android.annotation.SuppressLint
 import android.content.Context
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.notification.deleteNotificationFiles
+import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.tutorial.deleteTutorialProgress
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The [AccountLocalData] of the app: an account's notification files, its chat read markers, the
- * tutorials it has seen, and the deletions this phone owes, written with `commit` and only reported
- * kept once the phone confirms the write. Each account has its own key, so the phone merges the
- * keys an editor names and two deletions written at once cannot discard one another, which a stored
- * set would not. The notifications on screen are left to `NotificationsWhileOpen`, which clears
- * them with a session.
+ * The [AccountLocalData] of the app: an account's notification files, its chat read markers, its
+ * sync times, the tutorials it has seen, and the deletions this phone owes, written with `commit`
+ * and only reported kept once the phone confirms the write. Each account has its own key, so the
+ * phone merges the keys an editor names and two deletions written at once cannot discard one
+ * another, which a stored set would not. The notifications on screen are left to
+ * `NotificationsWhileOpen`, which clears them with a session.
  *
  * @param forgetNotifications runs the cleanup with no notification run in flight and refuses that
  *   account's later runs, so one that read before it cannot write the files back.
@@ -22,6 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class AndroidAccountLocalData(
     private val context: Context,
     private val readMarkers: ReadMarkerRepository,
+    private val syncTimes: SyncTimeRepository,
     private val forgetNotifications: suspend (String, suspend () -> Unit) -> Unit,
 ) : AccountLocalData {
 
@@ -48,6 +51,7 @@ class AndroidAccountLocalData(
           var files = false
           // Outside the engine's lock: no notification run touches it.
           val tutorials = deleteTutorialProgress(context, uid)
+          syncTimes.forget(uid)
           forgetNotifications(uid) {
             readMarkers.forget(uid)
             files = deleteNotificationFiles(context, uid)
