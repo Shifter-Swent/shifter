@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.shift
 
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -14,12 +15,17 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -162,6 +168,24 @@ class FirestoreShiftRepositoryErrorTest {
     assertTrue("expected Unknown, but was: $thrown", thrown is ShiftRepositoryException.Unknown)
     assertTrue(thrown!!.cause?.message.orEmpty().contains("closed"))
     verify(exactly = 1) { firestore.runTransaction(any<Transaction.Function<Any?>>()) }
+  }
+
+  /** A close saved pending and refused on reconnect, e.g. a volunteer chose the slot (#1058). */
+  @Test
+  fun closeSlot_whenRefusedAfterTheWait_reportsIt() = runTest {
+    val write = TaskCompletionSource<Void>()
+    val batch = mockk<WriteBatch>()
+    every { firestore.batch() } returns batch
+    every { batch.delete(any()) } returns batch
+    every { batch.commit() } returns write.task
+    val refusedWrites = RefusedWrites()
+    val repository =
+        FirestoreShiftRepository(firestore, writeTimeout = 1.seconds, refusedWrites = refusedWrites)
+
+    assertTrue(repository.closeSlot(EVENT_ID, SLOT.shiftId).pending)
+    write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(RefusedWrite(WriteKind.SLOT_CLOSED)), refusedWrites.refused.value)
   }
 
   @Test

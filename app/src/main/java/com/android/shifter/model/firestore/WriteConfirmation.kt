@@ -1,7 +1,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.firestore
 
+import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.tasks.await
@@ -32,3 +36,30 @@ suspend fun Task<*>.confirmedWithin(timeout: Duration = WRITE_CONFIRMATION_TIMEO
       await()
       true
     } ?: false
+
+/**
+ * [confirmedWithin], which also tells [refusedWrites] about [refusal] when the backend refuses this
+ * write after the wait: the write was then reported kept on the phone, and the user must learn it
+ * was not saved after all (#1058). A refusal within the wait still throws, for the caller to report
+ * as it does now, and is not reported again.
+ *
+ * The refusal is reported on the thread that completes the task, as [RefusedWrites.report] may be
+ * called from any. Only the kind and the error code are logged, never [RefusedWrite.label].
+ */
+suspend fun Task<*>.confirmedOrReported(
+    refusal: RefusedWrite,
+    refusedWrites: RefusedWrites,
+    timeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+): Boolean {
+  val confirmed = confirmedWithin(timeout)
+  if (!confirmed) {
+    addOnFailureListener(Runnable::run) { e ->
+      val code = (e as? FirebaseFirestoreException)?.code
+      Log.w(TAG, "The backend refused a ${refusal.kind} write kept on the phone ($code)")
+      refusedWrites.report(refusal)
+    }
+  }
+  return confirmed
+}
+
+private const val TAG = "WriteConfirmation"

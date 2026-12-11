@@ -6,7 +6,8 @@ package com.swent.shifter.model
  *
  * Offline, a write is kept on the phone and sent once the connection is back: it is then saved, not
  * failed, and the caller treats it as done while saying it is waiting to synchronize. A write the
- * backend refuses on reconnection is rolled back from the phone's cache by the backend's SDK.
+ * backend refuses on reconnection is rolled back from the phone's cache by the backend's SDK, and
+ * reported to [RefusedWrites] so the user learns it was not saved (#1058).
  *
  * @property value what was written, as stored. For a mission, [pending] is the write's own answer,
  *   given once to the caller that made it, while `Mission.pending` is what a listener sees of the
