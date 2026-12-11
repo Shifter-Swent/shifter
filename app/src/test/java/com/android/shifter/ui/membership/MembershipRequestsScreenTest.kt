@@ -4,6 +4,7 @@ package com.swent.shifter.ui.membership
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +34,7 @@ class MembershipRequestsScreenTest {
 
   private val picked = mutableListOf<String?>()
   private var retries = 0
+  private val undone = mutableListOf<String>()
 
   private fun setContent(state: MembershipRequestUIState, now: Instant = NOW) {
     compose.setContent {
@@ -45,6 +47,7 @@ class MembershipRequestsScreenTest {
             onSelectTeam = { picked += it },
             now = now,
             zone = ZoneOffset.UTC,
+            onUndoRejection = { undone += it },
         )
       }
     }
@@ -248,6 +251,48 @@ class MembershipRequestsScreenTest {
     for (uid in listOf("bob", "carol", "dan")) {
       compose.onNodeWithTag(MembershipRequestsTestTags.decided(uid)).assertIsDisplayed()
     }
+  }
+
+  @Test
+  fun undoButton_onARejectedRow_undoesItsRejection() {
+    setContent(
+        state(
+            item("alice", status = MembershipRequestStatus.REJECTED),
+            item("bob", status = MembershipRequestStatus.ACCEPTED),
+        )
+    )
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.undoButton("alice"))
+        .assert(hasText("Undo"))
+        .performClick()
+    tag(MembershipRequestsTestTags.undoButton("bob")).assertDoesNotExist()
+
+    assertEquals(listOf("alice"), undone)
+  }
+
+  @Test
+  fun undoButton_withAnUnknownTeam_isHidden() {
+    setContent(state(item("alice", team = null, status = MembershipRequestStatus.REJECTED)))
+    tag(MembershipRequestsTestTags.undoButton("alice")).assertDoesNotExist()
+  }
+
+  @Test
+  fun undoButton_onceTheEventHasEnded_isHidden() {
+    setContent(
+        state(item("alice", status = MembershipRequestStatus.REJECTED)).copy(hasEnded = true)
+    )
+    tag(MembershipRequestsTestTags.decided("alice")).assertExists()
+    tag(MembershipRequestsTestTags.undoButton("alice")).assertDoesNotExist()
+  }
+
+  @Test
+  fun undoButton_whileTheUndoRuns_isDisabled() {
+    setContent(
+        state(item("alice", status = MembershipRequestStatus.REJECTED))
+            .copy(processingRequestIds = setOf("alice"))
+    )
+    tag(MembershipRequestsTestTags.undoButton("alice")).assertIsNotEnabled()
   }
 
   private fun state(vararg items: MembershipRequestItemUIState) =

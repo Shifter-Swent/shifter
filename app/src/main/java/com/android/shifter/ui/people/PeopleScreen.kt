@@ -94,6 +94,7 @@ data class ReportsCallbacks(
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
  * @param switcher the organizer's other events, which the title of the top bar switches to.
+ * @param onUndoRejection called with the volunteer whose rejection is undone.
  */
 @Composable
 fun PeopleScreen(
@@ -117,6 +118,7 @@ fun PeopleScreen(
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
     switcher: EventSwitcher? = null,
+    onUndoRejection: (String) -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -206,6 +208,7 @@ fun PeopleScreen(
                   onSelectTeam,
                   now = rememberNow(clock),
                   modifier = Modifier.weight(1f),
+                  onUndoRejection = onUndoRejection,
               )
           PeopleTab.REPORTS ->
               ReportsTab(

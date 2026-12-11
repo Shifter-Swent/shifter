@@ -28,6 +28,7 @@ import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -85,9 +86,17 @@ class JoinEventFlowTest {
           return request.also { sentRequests += eventId to it }
         }
 
-        override suspend fun accept(eventId: String, userId: String): Unit = error("unused")
+        override suspend fun accept(
+            eventId: String,
+            userId: String,
+            seen: MembershipRequestStatus?,
+        ): Unit = error("unused")
 
-        override suspend fun reject(eventId: String, userId: String): Unit = error("unused")
+        override suspend fun reject(
+            eventId: String,
+            userId: String,
+            seen: MembershipRequestStatus?,
+        ): Unit = error("unused")
 
         override suspend fun undoRejection(eventId: String, userId: String): Unit = error("unused")
 

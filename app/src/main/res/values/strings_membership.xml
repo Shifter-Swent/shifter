@@ -11,6 +11,7 @@
     <!-- The Accept button, with the name of the team the volunteer is accepted into. -->
     <string name="membership_requests_accept_into">Accept into %1$s</string>
     <string name="membership_requests_reject">Reject</string>
+    <string name="membership_requests_undo">Undo</string>
     <string name="membership_requests_shifts_unfold">Show the shifts</string>
     <string name="membership_requests_shifts_fold">Hide the shifts</string>
     <string name="membership_requests_shifts_collapsed">Collapsed</string>

@@ -86,6 +86,13 @@ data class MembershipRequestUIState(
   val decided: List<MembershipRequestItemUIState>
     get() = shown.filter { it.request.status != MembershipRequestStatus.PENDING }
 
+  /**
+   * Whether the rejection of [item] can be undone: it is rejected, the event has not ended, and its
+   * team is still there, as the rules require.
+   */
+  fun canUndo(item: MembershipRequestItemUIState): Boolean =
+      !hasEnded && item.request.status == MembershipRequestStatus.REJECTED && item.teamName != null
+
   /** How many requests are left to review, of every team: the badge of the Requests tab. */
   val reviewCount: Int
     get() = requests.count { it.request.status == MembershipRequestStatus.PENDING }
@@ -254,6 +261,16 @@ class MembershipRequestVM(
 
   fun reject(userId: String) = decide(userId, MembershipRequestStatus.REJECTED)
 
+  /**
+   * Sets the rejected request of [userId] back to review (#200), when
+   * [MembershipRequestUIState.canUndo] allows it; ignored otherwise.
+   */
+  fun undoRejection(userId: String) {
+    val state = _uiState.value
+    val item = state.requests.firstOrNull { it.request.userId == userId } ?: return
+    if (state.canUndo(item)) decide(userId, MembershipRequestStatus.PENDING)
+  }
+
   fun clearError() {
     _uiState.update { it.copy(errorMsg = null) }
   }
@@ -268,30 +285,55 @@ class MembershipRequestVM(
           errorMsg = it.errorMsg.keptByADecision(),
       )
     }
+    // The status the organizer decides on: a request decided meanwhile is refused, not overwritten.
+    val seen = request.status
     viewModelScope.launch {
       try {
-        if (status == MembershipRequestStatus.ACCEPTED) {
-          membershipRequestRepository.accept(eventId, userId)
-        } else {
-          membershipRequestRepository.reject(eventId, userId)
-        }
-        // Shown at once: a decision, written in a transaction, only reaches the listener once the
-        // server has committed it, and the listener may have stopped after a failure.
-        _uiState.update { state ->
-          state.copy(
-              requests =
-                  state.requests.map {
-                    if (it.request.id == request.id) {
-                      it.copy(request = it.request.copy(status = status))
-                    } else it
-                  }
-          )
-        }
-      } catch (e: MembershipRequestRepositoryException) {
+        write(userId, seen, status)
+        showStatus(request.id, status)
+      } catch (e: MembershipRequestRepositoryException.Conflict) {
+        showStatus(request.id, e.current)
         _uiState.update { it.copy(errorMsg = e.toMessage()) }
+      } catch (e: MembershipRequestRepositoryException) {
+        _uiState.update { it.copy(errorMsg = e.messageFor(status)) }
       } finally {
         _uiState.update { it.copy(processingRequestIds = it.processingRequestIds - request.id) }
       }
+    }
+  }
+
+  /**
+   * Writes [status] on the request of [userId], decided on as [seen]: pending undoes a rejection.
+   */
+  private suspend fun write(
+      userId: String,
+      seen: MembershipRequestStatus,
+      status: MembershipRequestStatus,
+  ) =
+      when (status) {
+        MembershipRequestStatus.ACCEPTED ->
+            membershipRequestRepository.accept(eventId, userId, seen)
+        MembershipRequestStatus.REJECTED ->
+            membershipRequestRepository.reject(eventId, userId, seen)
+        MembershipRequestStatus.PENDING ->
+            membershipRequestRepository.undoRejection(eventId, userId)
+      }
+
+  /**
+   * Shows [status] for the request [requestId] at once: a decision, written in a transaction, only
+   * reaches the listener once the server has committed it, and the listener may have stopped after
+   * a failure. So does the status a refused decision found, or each new tap would be refused again.
+   */
+  private fun showStatus(requestId: String, status: MembershipRequestStatus) {
+    _uiState.update { state ->
+      state.copy(
+          requests =
+              state.requests.map {
+                if (it.request.id == requestId) {
+                  it.copy(request = it.request.copy(status = status))
+                } else it
+              }
+      )
     }
   }
 
@@ -301,13 +343,29 @@ class MembershipRequestVM(
    */
   private fun String?.keptByADecision(): String? = takeIf { it == OUTDATED_MESSAGE }
 
+  /**
+   * The message of a failure to write [status]: an undo the rules refuse can no longer succeed, as
+   * the team or the volunteer's account is gone, or the event has ended; a request that is gone was
+   * withdrawn. Otherwise, as for the list.
+   */
+  private fun MembershipRequestRepositoryException.messageFor(
+      status: MembershipRequestStatus
+  ): String =
+      when {
+        this is MembershipRequestRepositoryException.PermissionDenied &&
+            status == MembershipRequestStatus.PENDING -> UNDO_DENIED
+        this is MembershipRequestRepositoryException.Unknown && cause is NoSuchElementException ->
+            WITHDRAWN
+        else -> toMessage()
+      }
+
   private fun MembershipRequestRepositoryException.toMessage(): String =
       when (this) {
         is MembershipRequestRepositoryException.PermissionDenied ->
             "You do not have permission to access these requests."
         is MembershipRequestRepositoryException.Unavailable ->
             "The membership service is unavailable. Please try again."
-        // The listener shows the decision taken meanwhile.
+        // The decision taken meanwhile is shown in place of the one refused.
         is MembershipRequestRepositoryException.Conflict ->
             "This request was decided meanwhile. Its current status is shown."
         // A closed shift only refuses applying or changing one's shifts, never a decision.
@@ -323,6 +381,10 @@ class MembershipRequestVM(
     /** Shown with the last list once the requests can no longer be followed. */
     private const val OUTDATED_MESSAGE =
         "The requests could not be updated. They may be out of date."
+
+    private const val UNDO_DENIED = "This rejection can no longer be undone."
+
+    private const val WITHDRAWN = "This request was withdrawn meanwhile."
 
     private const val PROFILE_ERROR = "Some applicant names could not be loaded. Please try again."
 
