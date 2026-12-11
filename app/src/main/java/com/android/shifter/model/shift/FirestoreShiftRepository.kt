@@ -44,7 +44,12 @@ class FirestoreShiftRepository(
       shiftsOf(eventId).orderBy(ShiftSchema.START_AT)
 
   override suspend fun getShifts(eventId: String): List<Shift> = translatingErrors {
-    shiftsByStart(eventId).get().await().documents.map { it.toShiftOrThrow() }
+    val snapshot = shiftsByStart(eventId).get().await()
+    // Offline, shifts this phone never read come back as none.
+    if (snapshot.documents.isEmpty() && snapshot.metadata.isFromCache) {
+      throw ShiftRepositoryException.Unavailable()
+    }
+    snapshot.documents.map { it.toShiftOrThrow() }
   }
 
   /** Reads the public slots, `/events/{eventId}/publicShifts`, which any signed-in user may. */

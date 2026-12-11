@@ -20,6 +20,9 @@ interface ShiftRepository {
    * Returns the shifts of [eventId] sorted by start, or an empty list when none is open: a single
    * read, for a screen that does not need to follow the changes. Only the event's organizer and
    * participants may read them all; a candidate reads [getShiftSlots] instead (#474).
+   *
+   * Offline, they come from the phone's cache; when it holds none, nothing tells whether none is
+   * open, so this fails with [ShiftRepositoryException.Unavailable].
    */
   suspend fun getShifts(eventId: String): List<Shift>
 
