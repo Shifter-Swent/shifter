@@ -11,13 +11,16 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.chat.ChatMessageSchema
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
-import com.swent.shifter.model.firestore.confirmedWithin
+import com.swent.shifter.model.firestore.confirmedOrReported
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
@@ -49,12 +52,14 @@ import kotlinx.coroutines.tasks.await
  * change. [setManager] changes the members too, but to name a manager, not to move a volunteer.
  *
  * [writeTimeout] bounds [createTeam] and [updateTeam], and is injected so tests need not wait for
- * it.
+ * it. [refusedWrites] hears of those two when the backend refuses them after that wait (#1058): the
+ * app's own instance, shared with the screen that tells the user.
  */
 class FirestoreTeamRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : TeamRepository {
 
   /**
@@ -112,7 +117,11 @@ class FirestoreTeamRepository(
                   publicCardOf(persisted.name, persisted.description, persisted.icon),
               )
       persisted.managerId?.let { batch.indexManager(document, it) }
-      Saved(persisted, pending = !batch.commit().confirmedWithin(writeTimeout))
+      val refusal = RefusedWrite(WriteKind.TEAM_CREATED, persisted.name)
+      Saved(
+          persisted,
+          pending = !batch.commit().confirmedOrReported(refusal, refusedWrites, writeTimeout),
+      )
     }
   }
 
@@ -246,7 +255,9 @@ class FirestoreTeamRepository(
                   SetOptions.merge(),
               )
               .commit()
-      Saved(Unit, pending = !commit.confirmedWithin(writeTimeout))
+      // The name the user knows the team by: the new one, or the one it keeps.
+      val refusal = RefusedWrite(WriteKind.TEAM_UPDATED, name ?: updated?.name)
+      Saved(Unit, pending = !commit.confirmedOrReported(refusal, refusedWrites, writeTimeout))
     }
   }
 

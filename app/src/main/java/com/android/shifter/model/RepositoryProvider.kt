@@ -69,6 +69,12 @@ class RepositoryProvider(
      */
     val localSharingConsent: LocalSharingConsent = LocalSharingConsent(),
     /**
+     * The writes kept on the phone that the backend refused later, until the user is told (#1058).
+     * In memory, like [localSharingConsent]: [RepositoryProviderFactory] gives the same instance to
+     * the repositories that fill it, and a test passes its own to check what was reported.
+     */
+    val refusedWrites: RefusedWrites = RefusedWrites(),
+    /**
      * The one clock the screens follow, so they share a single minute timer (#518). It reads the
      * device and starts ticking only while collected, so it is held here with a default, like
      * [localSharingConsent]; a test passes a fake to move time by hand.

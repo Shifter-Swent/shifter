@@ -1034,4 +1034,9 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   1,500 such covers of 700 KB would fill it, after which every write of the app fails, not just
   covers.
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
-  can be empty or stale, rather than failing. Transactions need a connection.
+  can be empty or stale, rather than failing. Transactions need a connection. A write the app
+  reported kept on the phone (a mission created or completed, a team created or edited, a slot
+  closed) can still be refused by the rules once it is sent, e.g. when the event closed meanwhile:
+  the rules cannot accept it later, so the app tells the user that change was not saved (#1058).
+  Only while the app runs: a write still queued when the process dies goes out at the next launch,
+  and a refusal then is not reported.

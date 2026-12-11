@@ -13,12 +13,15 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
-import com.swent.shifter.model.firestore.confirmedWithin
+import com.swent.shifter.model.firestore.confirmedOrReported
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.notification.InboxDocs
@@ -46,13 +49,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * who sends the notifications of a write. [clock] tells [updateMission], [addAssignees] and
  * [updateAssignees] whether a mission is past its end, and is injected so tests can fix it.
  * [writeTimeout] bounds [createMission] and [markCompleted], and is injected so tests need not wait
- * for it.
+ * for it. [refusedWrites] hears of those two when the backend refuses them after that wait (#1058):
+ * the app's own instance, shared with the screen that tells the user.
  */
 class FirestoreMissionRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val clock: Clock = Clock.systemUTC(),
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : MissionRepository {
 
   private fun missionsOf(eventId: String) =
@@ -93,7 +98,14 @@ class FirestoreMissionRepository(
     val missions = missionsOf(mission.eventId)
     val document = if (mission.id.isBlank()) missions.document() else missions.document(mission.id)
     val persisted = mission.copy(id = document.id)
-    val confirmed = document.set(persisted.toFirestoreMap()).confirmedWithin(deadline.remaining())
+    val confirmed =
+        document
+            .set(persisted.toFirestoreMap())
+            .confirmedOrReported(
+                RefusedWrite(WriteKind.MISSION_CREATED, persisted.title),
+                refusedWrites,
+                deadline.remaining(),
+            )
     Saved(persisted, pending = !confirmed)
   }
 
@@ -527,7 +539,8 @@ class FirestoreMissionRepository(
   override suspend fun markCompleted(eventId: String, missionId: String): Saved<Unit> =
       translatingErrors {
         val update = missionsOf(eventId).document(missionId).update(MissionSchema.COMPLETED, true)
-        Saved(Unit, pending = !update.confirmedWithin(writeTimeout))
+        val refusal = RefusedWrite(WriteKind.MISSION_COMPLETED)
+        Saved(Unit, pending = !update.confirmedOrReported(refusal, refusedWrites, writeTimeout))
       }
 
   /**
