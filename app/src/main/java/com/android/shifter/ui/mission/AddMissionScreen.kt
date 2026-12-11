@@ -345,6 +345,8 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
       Schedule(state, editable, actions)
       Location(state, editable, actions)
 
+      // By the save, like the conflict: it comes from the picker and the schedule together.
+      FieldError(state.errorFor(MissionFormField.ASSIGNEES))
       state.conflict?.let { conflict ->
         Text(
             text = formatConflict(conflict, state.isEditing),
@@ -962,6 +964,8 @@ private val MissionFormError.message: Int
         MissionFormError.TITLE_TOO_LONG -> R.string.add_mission_error_title_too_long
         MissionFormError.DESCRIPTION_EMPTY -> R.string.add_mission_error_description_empty
         MissionFormError.DESCRIPTION_TOO_LONG -> R.string.add_mission_error_description_too_long
+        MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS ->
+            R.string.add_mission_error_assignee_outside_shifts
         MissionFormError.DAY_MISSING -> R.string.add_mission_error_day_missing
         MissionFormError.START_MISSING -> R.string.add_mission_error_start_missing
         MissionFormError.END_MISSING -> R.string.add_mission_error_end_missing

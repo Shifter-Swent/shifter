@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -52,6 +53,7 @@ import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
+import com.swent.shifter.ui.mission.AssignDialogTestTags
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.navigation.ShifterNavHost
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
@@ -422,13 +424,14 @@ class EndToEndDriver(
 
   /**
    * From the organizer's Overview, generates the schedule, checks that it proposes [proposedName]
-   * first for [missionId] and nobody for [unstaffedMissionId], left to fill by hand, accepts it,
-   * and waits for the Overview again.
+   * first for [missionId] and nobody for [unstaffedMissionId], left to fill by hand, which
+   * [unavailableId] cannot be picked for either, accepts it, and waits for the Overview again.
    */
   fun generateAndAcceptSchedule(
       missionId: String,
       proposedName: String,
-      unstaffedMissionId: String? = null,
+      unstaffedMissionId: String,
+      unavailableId: String,
   ) {
     waitForNode(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
     composeTestRule
@@ -439,10 +442,18 @@ class EndToEndDriver(
     waitForNode(proposed)
     // The chip merges the name into itself.
     composeTestRule.onNodeWithTag(proposed).assertTextContains(proposedName, substring = true)
-    unstaffedMissionId?.let {
-      waitForNode(AutoScheduleTestTags.toFill(it))
-      composeTestRule.onNodeWithTag(AutoScheduleTestTags.proposedChip(it, 0)).assertDoesNotExist()
-    }
+    waitForNode(AutoScheduleTestTags.toFill(unstaffedMissionId))
+    composeTestRule
+        .onNodeWithTag(AutoScheduleTestTags.proposedChip(unstaffedMissionId, 0))
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(AutoScheduleTestTags.assign(unstaffedMissionId))
+        .performScrollTo()
+        .performClick()
+    val unavailable = AssigneePickerTestTags.option(unavailableId)
+    waitForNode(unavailable)
+    composeTestRule.onNodeWithTag(unavailable).assertIsNotEnabled()
+    click(AssignDialogTestTags.CANCEL)
     click(AutoScheduleTestTags.ACCEPT)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule.onAllNodesWithTag(AutoScheduleTestTags.SCREEN).fetchSemanticsNodes().isEmpty()

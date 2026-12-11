@@ -19,6 +19,7 @@ import com.swent.shifter.model.schedule.ScheduleCandidate
 import com.swent.shifter.model.schedule.ScheduleProposal
 import com.swent.shifter.model.schedule.proposeSchedule
 import com.swent.shifter.model.schedule.scheduleCandidates
+import com.swent.shifter.model.schedule.timeSlotOrNull
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
@@ -195,6 +196,7 @@ class AutoScheduleViewModel(
                   limit = mission.assigneeIds.size + shown.missing,
                   selection =
                       AssigneeSelection(
+                          slot = timeSlotOrNull(mission.startAt, mission.endAt),
                           selectedIds = mission.assigneeIds,
                           lockedIds = mission.assigneeIds.toSet(),
                           isLoading = true,
@@ -290,7 +292,7 @@ class AutoScheduleViewModel(
           val former =
               it.selection.selectedIds
                   .filter { id -> loaded.none { candidate -> candidate.id == id } }
-                  .map { id -> AssigneeOption(id, names[id]) }
+                  .map { id -> AssigneeOption(id, names[id], shifts = null) }
           it.copy(selection = it.selection.copy(candidates = loaded + former, isLoading = false))
         }
       } catch (e: CancellationException) {

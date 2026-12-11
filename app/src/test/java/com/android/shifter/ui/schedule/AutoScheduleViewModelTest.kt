@@ -19,6 +19,7 @@ import com.swent.shifter.model.mission.MAX_MISSIONS_PER_ADDITION
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.FakeUserRepository
@@ -70,7 +71,10 @@ class AutoScheduleViewModelTest {
 
   /** Who the assign dialog offers, as read by the ViewModel, and how often it was read. */
   private var candidates: List<AssigneeOption> =
-      listOf(AssigneeOption("ben", "Ben"), AssigneeOption("eva", null))
+      listOf(
+          AssigneeOption("ben", "Ben", shifts = null),
+          AssigneeOption("eva", null, shifts = null),
+      )
   private var candidatesFailure: Exception? = null
   private var candidatesRead = 0
 
@@ -192,13 +196,31 @@ class AutoScheduleViewModelTest {
     // Ana is not a candidate of the fake, so she stays listed, with her name, to match the count.
     assertEquals(
         listOf(
-            AssigneeOption("ben", "Ben"),
-            AssigneeOption("eva", null),
-            AssigneeOption("ana", "Ana"),
+            AssigneeOption("ben", "Ben", shifts = null),
+            AssigneeOption("eva", null, shifts = null),
+            AssigneeOption("ana", "Ana", shifts = null),
         ),
         assigning.selection.candidates,
     )
     assertFalse(assigning.selection.isLoading)
+  }
+
+  @Test
+  fun openAssign_outsideTheirShifts_onlyWhoIsAlreadyAssignedStays() = runTest {
+    startedBar()
+    val late = start.plus(Duration.ofHours(10))
+    val shifts = listOf(TimeSlot(late, late.plus(Duration.ofHours(2))))
+    candidates =
+        listOf(
+            AssigneeOption("ana", "Ana", shifts = shifts),
+            AssigneeOption("ben", "Ben", shifts = shifts),
+        )
+
+    viewModel.openAssign("mission-1")
+    viewModel.toggleAssignee("ana")
+    viewModel.toggleAssignee("ben")
+
+    assertEquals(listOf("ana"), state.assigning?.selection?.selectedIds)
   }
 
   @Test
