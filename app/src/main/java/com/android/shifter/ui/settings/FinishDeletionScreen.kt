@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import kotlinx.coroutines.delay
 
 object FinishDeletionTestTags {
@@ -96,7 +96,7 @@ fun FinishDeletionScreen(
         modifier = Modifier.testTag(FinishDeletionTestTags.EXPLANATION),
     )
     if (state is AccountDeletionState.Running) {
-      CircularProgressIndicator()
+      ShifterLoadingIndicator()
       // Running covers the server read and the picker too, which closing the app does stop, so
       // the message promises only what holds throughout: the deletion itself is never lost.
       val slow by

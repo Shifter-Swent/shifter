@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -64,6 +63,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.components.OfflineNotice
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.location.LocationReason
 import kotlinx.coroutines.launch
@@ -383,7 +383,7 @@ fun MapContent(
       }
     }
     if (uiState.isLoading) {
-      CircularProgressIndicator(
+      ShifterLoadingIndicator(
           modifier = Modifier.align(Alignment.Center).testTag(MapScreenTestTags.LOADING)
       )
     }

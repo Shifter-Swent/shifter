@@ -24,4 +24,6 @@
     <string name="offline_saved_data">Offline: showing saved data, it may be incomplete.</string>
     <!-- On a mission or team saved on the phone that the backend has not confirmed yet -->
     <string name="pending_sync">Not synced yet</string>
+    <!-- Read by screen readers on the loading indicator shared by every screen -->
+    <string name="content_description_loading">Loading</string>
 </resources>

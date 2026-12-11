@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.OfflineNotice
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 
@@ -55,12 +54,10 @@ fun PlanningContent(
   Column(modifier = modifier.fillMaxWidth().padding(top = 16.dp)) {
     when {
       state.isLoading ->
-          CircularProgressIndicator(
+          ShifterLoadingIndicator(
               modifier =
                   Modifier.align(Alignment.CenterHorizontally)
-                      .size(24.dp)
-                      .testTag(PlanningScreenTestTags.LOADING),
-              strokeWidth = 2.dp,
+                      .testTag(PlanningScreenTestTags.LOADING)
           )
       state.error != null -> LoadError(state.error, onRetry)
       else -> {

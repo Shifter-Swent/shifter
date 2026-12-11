@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.time.rememberNow
 
 /**
@@ -110,7 +109,7 @@ private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modi
       )
       TextButton(onClick = onRetry) { Text(stringResource(R.string.attendance_retry)) }
     } else {
-      CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+      ShifterLoadingIndicator()
     }
   }
 }

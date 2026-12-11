@@ -68,6 +68,8 @@ import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
 import com.swent.shifter.ui.components.RoundedCardShape
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DayWithoutMissions
@@ -560,10 +562,9 @@ private fun Missions(
               Modifier.testTag(OrganizerOverviewScreenTestTags.EMPTY_DAY),
           )
       state.isLoading ->
-          CircularProgressIndicator(
-              modifier =
-                  Modifier.size(20.dp).testTag(OrganizerOverviewScreenTestTags.LOADING_INDICATOR),
-              strokeWidth = 2.dp,
+          ShifterLoadingIndicator(
+              modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.LOADING_INDICATOR),
+              size = ShifterLoadingIndicatorDefaults.SmallSize,
           )
       !state.loadFailed ->
           Text(

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.ZoneId
@@ -147,7 +147,7 @@ fun TeamChatContent(
       when {
         keepsMessages -> ChatMessageList(state.messages, zone, today, actions.onOpen)
         state.isLoading ->
-            CircularProgressIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
+            ShifterLoadingIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
         state.error != null -> LoadError(state.error, onRetry)
         else ->
             Text(

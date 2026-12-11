@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -38,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.shifts.ShiftPickGrid
 import com.swent.shifter.ui.event.PickedSummary
 import com.swent.shifter.ui.event.ShiftPicking
@@ -125,7 +126,6 @@ fun ChangeShiftsContent(
     onRetry: () -> Unit = {},
     zone: ZoneId,
 ) {
-  val colors = MaterialTheme.colorScheme
   Column(
       verticalArrangement = Arrangement.spacedBy(16.dp),
       modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp).navigationBarsPadding(),
@@ -140,10 +140,7 @@ fun ChangeShiftsContent(
       when {
         state.isLoading ->
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(
-                  color = colors.primary,
-                  modifier = Modifier.testTag(ChangeShiftsTestTags.LOADING),
-              )
+              ShifterLoadingIndicator(modifier = Modifier.testTag(ChangeShiftsTestTags.LOADING))
             }
         event != null -> Picking(event, state.shiftPicking, onShiftPicked, zone)
       }
@@ -259,10 +256,9 @@ private fun Actions(
           modifier = Modifier.weight(1f).height(48.dp).testTag(ChangeShiftsTestTags.SAVE),
       ) {
         if (state.isSaving) {
-          CircularProgressIndicator(
+          ShifterLoadingIndicator(
+              size = ShifterLoadingIndicatorDefaults.SmallSize,
               color = MaterialTheme.colorScheme.onPrimary,
-              strokeWidth = 2.dp,
-              modifier = Modifier.size(18.dp),
           )
         } else {
           Text(stringResource(R.string.change_shifts_save), fontWeight = FontWeight.SemiBold)

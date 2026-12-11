@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -42,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.theme.shifterColors
 
 /** Tags of the read-only card of a saved team. */
@@ -113,9 +114,9 @@ fun TeamCard(
     }
     Box(modifier = Modifier.size(ACTION_SIZE), contentAlignment = Alignment.Center) {
       if (deleting) {
-        CircularProgressIndicator(
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(24.dp).testTag(TeamCardTestTags.deletingIndicator(team.id)),
+        ShifterLoadingIndicator(
+            modifier = Modifier.testTag(TeamCardTestTags.deletingIndicator(team.id)),
+            size = ShifterLoadingIndicatorDefaults.SmallSize,
         )
       } else {
         TeamCardMenu(
