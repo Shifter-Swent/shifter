@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -78,6 +77,7 @@ import com.swent.shifter.model.shift.formatStretch
 import com.swent.shifter.ui.chat.chatTint
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.RefreshableList
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.avatarInitials
 import com.swent.shifter.ui.components.membershipStatusColors
@@ -161,7 +161,7 @@ fun MembershipRequestsScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (firstLoad) {
-        spacedItem { CircularProgressIndicator(color = colors.primary) }
+        spacedItem { ShifterLoadingIndicator() }
       }
       uiState.errorMsg?.let { message -> spacedItem { ErrorMessage(message, uiState, onRetry) } }
       if (!firstLoad && uiState.errorMsg == null && uiState.requests.isEmpty()) {

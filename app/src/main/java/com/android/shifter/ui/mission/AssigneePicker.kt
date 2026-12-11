@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +22,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.FieldLabel
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.theme.shifterColors
 
 object AssigneePickerTestTags {
@@ -65,9 +66,9 @@ fun AssigneePicker(
     }
     when {
       selection.isLoading ->
-          CircularProgressIndicator(
-              modifier = Modifier.size(20.dp).testTag(AssigneePickerTestTags.LOADING),
-              strokeWidth = 2.dp,
+          ShifterLoadingIndicator(
+              modifier = Modifier.testTag(AssigneePickerTestTags.LOADING),
+              size = ShifterLoadingIndicatorDefaults.SmallSize,
           )
       selection.loadFailed ->
           Row(verticalAlignment = Alignment.CenterVertically) {

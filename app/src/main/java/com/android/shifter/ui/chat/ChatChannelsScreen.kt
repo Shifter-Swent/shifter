@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -102,7 +102,7 @@ fun ChatChannelsContent(
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     when {
       state.isLoading ->
-          CircularProgressIndicator(modifier = Modifier.testTag(ChatChannelsTestTags.LOADING))
+          ShifterLoadingIndicator(modifier = Modifier.testTag(ChatChannelsTestTags.LOADING))
       state.error != null ->
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Message(

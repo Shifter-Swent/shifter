@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.PrimaryButton
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.event.JoinEventError
 import com.swent.shifter.ui.event.formatEventPeriod
 import com.swent.shifter.ui.event.messageRes
@@ -77,11 +78,7 @@ private fun CodeRead(code: String, found: Boolean) {
           modifier = Modifier.size(ICON_SIZE),
       )
     } else {
-      CircularProgressIndicator(
-          modifier = Modifier.size(ICON_SIZE),
-          color = MaterialTheme.colorScheme.primary,
-          strokeWidth = 2.5.dp,
-      )
+      ShifterLoadingIndicator(size = ShifterLoadingIndicatorDefaults.SmallSize)
     }
     Text(
         text = stringResource(R.string.scan_result_code),

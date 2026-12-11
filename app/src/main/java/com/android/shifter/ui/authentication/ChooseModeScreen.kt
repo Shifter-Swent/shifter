@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -33,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 
 object ChooseModeTestTags {
   const val SCREEN = "chooseModeScreen"
@@ -103,10 +102,7 @@ fun ChooseModeScreen(
     Spacer(modifier = Modifier.height(32.dp))
 
     if (uiState.saving) {
-      CircularProgressIndicator(
-          modifier = Modifier.size(48.dp).testTag(ChooseModeTestTags.SAVING),
-          color = colors.primary,
-      )
+      ShifterLoadingIndicator(modifier = Modifier.testTag(ChooseModeTestTags.SAVING))
     } else {
       Button(
           onClick = { viewModel.select(UserMode.VOLUNTEER) },

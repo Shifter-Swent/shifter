@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +76,8 @@ import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.toPickerDate
@@ -413,9 +414,9 @@ private fun EventContext(state: AddMissionUiState, onRetryLoad: () -> Unit) {
         )
       }
       state.isLoadingEvent ->
-          CircularProgressIndicator(
-              modifier = Modifier.size(20.dp).testTag(AddMissionScreenTestTags.LOADING_INDICATOR),
-              strokeWidth = 2.dp,
+          ShifterLoadingIndicator(
+              modifier = Modifier.testTag(AddMissionScreenTestTags.LOADING_INDICATOR),
+              size = ShifterLoadingIndicatorDefaults.SmallSize,
           )
       state.loadFailed ->
           Row(verticalAlignment = Alignment.CenterVertically) {

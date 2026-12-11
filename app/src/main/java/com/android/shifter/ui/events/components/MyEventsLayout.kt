@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.RefreshableList
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.EventTab
@@ -96,9 +96,8 @@ fun MyEventsLayout(
         when {
           // A reload keeps the cards already shown instead of replacing them with the spinner.
           state.isLoading && state.visibleEvents.isEmpty() ->
-              CircularProgressIndicator(
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.align(Alignment.Center).testTag(MyEventsTestTags.LOADING),
+              ShifterLoadingIndicator(
+                  modifier = Modifier.align(Alignment.Center).testTag(MyEventsTestTags.LOADING)
               )
           // A reload that fails keeps the cards already shown: the error goes above them.
           state.loadFailed && state.visibleEvents.isEmpty() ->

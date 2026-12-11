@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -33,6 +32,7 @@ import com.swent.shifter.R
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.rememberCopyJoinCode
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -92,8 +92,8 @@ fun EventCreatedContent(state: EventCreatedUiState, onRetry: () -> Unit, onDone:
       when {
         state.isLoading ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(
-                  Modifier.testTag(EventCreatedScreenTestTags.LOADING_INDICATOR)
+              ShifterLoadingIndicator(
+                  modifier = Modifier.testTag(EventCreatedScreenTestTags.LOADING_INDICATOR)
               )
             }
         state.error != null -> {

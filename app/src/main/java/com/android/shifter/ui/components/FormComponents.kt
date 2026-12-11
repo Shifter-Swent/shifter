@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -100,12 +99,10 @@ fun FormPrimaryButton(
       modifier = Modifier.fillMaxWidth().height(48.dp).testTag(testTag),
   ) {
     if (isLoading) {
-      CircularProgressIndicator(
-          modifier =
-              Modifier.size(24.dp)
-                  .then(loadingIndicatorTestTag?.let { Modifier.testTag(it) } ?: Modifier),
+      ShifterLoadingIndicator(
+          modifier = loadingIndicatorTestTag?.let { Modifier.testTag(it) } ?: Modifier,
+          size = ShifterLoadingIndicatorDefaults.SmallSize,
           color = MaterialTheme.colorScheme.onPrimary,
-          strokeWidth = 2.dp,
       )
     } else {
       Text(

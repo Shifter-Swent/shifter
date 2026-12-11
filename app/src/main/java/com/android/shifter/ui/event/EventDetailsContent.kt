@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.PrimaryButton
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.theme.shifterColors
@@ -261,7 +261,7 @@ private fun ApplyBar(
       error?.let { ErrorText(it) }
       Box(contentAlignment = Alignment.Center, modifier = Modifier.height(58.dp)) {
         when {
-          isLoading -> CircularProgressIndicator(color = colors.primary)
+          isLoading -> ShifterLoadingIndicator()
           requestStatus != null -> StatusBadge(requestStatus)
           closed ->
               Text(

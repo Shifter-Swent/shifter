@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +69,8 @@ import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.RefreshableList
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DayWithoutMissions
@@ -440,9 +441,9 @@ private fun NoMissions(
         DayWithoutMissions(shownDay, Modifier.testTag(ManagerOverviewTestTags.EMPTY_DAY))
     // A reload keeps the cards already shown instead of replacing them with the spinner.
     isLoading ->
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp).testTag(ManagerOverviewTestTags.LOADING),
-            strokeWidth = 2.dp,
+        ShifterLoadingIndicator(
+            modifier = Modifier.testTag(ManagerOverviewTestTags.LOADING),
+            size = ShifterLoadingIndicatorDefaults.SmallSize,
         )
     // Already "loaded, did not fail, nothing there". A team that was picked always has a
     // mission, since the chips come from the missions: what it leaves empty is a day.

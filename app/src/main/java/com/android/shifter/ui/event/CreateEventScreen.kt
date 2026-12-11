@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +87,7 @@ import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
 import com.swent.shifter.ui.components.PhotoPickerFactory
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.icon
 import com.swent.shifter.ui.components.isWindowShortForACalendar
@@ -480,11 +480,8 @@ private fun DefaultCover(state: CreateEventUiState, actions: CreateEventActions)
 /** Spins on the cover while the photo just chosen is read and compressed. */
 @Composable
 private fun BoxScope.PreparingIndicator() {
-  CircularProgressIndicator(
-      modifier =
-          Modifier.align(Alignment.Center)
-              .size(32.dp)
-              .testTag(CreateEventScreenTestTags.COVER_PREPARING)
+  ShifterLoadingIndicator(
+      modifier = Modifier.align(Alignment.Center).testTag(CreateEventScreenTestTags.COVER_PREPARING)
   )
 }
 
