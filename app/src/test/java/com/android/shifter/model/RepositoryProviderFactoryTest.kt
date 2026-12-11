@@ -93,6 +93,7 @@ class RepositoryProviderFactoryTest {
     every { absent.exists() } returns false
     every { absent.data } returns null
     every { empty.documents } returns emptyList()
+    every { empty.metadata.isFromCache } returns false
   }
 
   @Test
