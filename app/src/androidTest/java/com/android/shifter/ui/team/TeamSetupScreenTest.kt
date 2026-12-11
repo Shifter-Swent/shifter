@@ -223,12 +223,13 @@ class TeamSetupScreenTest {
       }
     }
     createTeam("Logistics")
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    val created = teams.teams.single().id
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertIsDisplayed()
 
     restoration.emulateSavedInstanceStateRestore()
 
     // The team is still there, and the form that created it does not open itself again.
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
   }
@@ -321,31 +322,32 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun teamListedBeforeItsFormReportsIt_keepsTheFormUntilThen() {
+  fun creatingATeamOffline_closesTheFormAndLeavesOneCardNotSyncedYet() {
     val teams = FakeTeams()
-    val answer = CompletableDeferred<Unit>()
-    teams.creationAnswer = answer
+    teams.offline = true
     open(teams)
 
     createTeam("Logistics")
 
-    // Listed as soon as it is written, while the form still waits for the backend.
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule
-          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
-          .fetchSemanticsNodes()
-          .isNotEmpty()
-    }
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertExists()
-
-    answer.complete(Unit)
-
+    // Kept on the phone, the team is done: its form goes, and its card says it waits to sync.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule
           .onAllNodesWithTag(TeamSetupScreenTestTags.ACTIVE_FORM)
           .fetchSemanticsNodes()
           .isEmpty()
     }
+    val created = teams.teams.single().id
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created)).assertExists()
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.pendingSync(created))
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_created_offline, "Logistics"))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.team_setup_created, "Logistics"))
+        .assertDoesNotExist()
     assertEquals(1, teams.teams.size)
   }
 
@@ -943,9 +945,10 @@ class TeamSetupScreenTest {
 
     createTeam("Logistics")
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
+    val created = teams.teams.single()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(created.id)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
-    assertEquals(listOf("Logistics"), teams.teams.map { it.name })
+    assertEquals("Logistics", created.name)
     // Told it worked, and shown the team read-only rather than still in a form.
     composeTestRule
         .onNodeWithText(context.getString(R.string.team_setup_created, "Logistics"))
@@ -967,9 +970,11 @@ class TeamSetupScreenTest {
 
     createTeam("Bar")
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertExists()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-2")).assertExists()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
+    // Two teams, each under its own id.
+    for (team in teams.teams) {
+      composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam(team.id)).assertExists()
+    }
   }
 
   @Test
@@ -983,8 +988,10 @@ class TeamSetupScreenTest {
     inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
 
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.savedTeam("team-1")).assertIsDisplayed()
     assertEquals(listOf("Logistics"), teams.teams.map { it.name })
+    composeTestRule
+        .onNodeWithTag(TeamSetupScreenTestTags.savedTeam(teams.teams.single().id))
+        .assertIsDisplayed()
   }
 
   @Test

@@ -2381,7 +2381,7 @@ class MapViewModelTest {
   fun people_ofTheOrganizer_leaveOutAnotherEventsStaff() = runTest {
     val otherEvent = "event-2"
     val otherTeam =
-        teams.createTeam(team("other", manager = "zoe", "yann").copy(eventId = otherEvent))
+        teams.createTeam(team("other", manager = "zoe", "yann").copy(eventId = otherEvent)).value
     liveLocations.currentUserId = "yann"
     liveLocations.shareLocation(otherEvent, otherTeam.id, TENT.position, clock.now())
     share("alice", "bar", TENT.position)
@@ -2394,7 +2394,7 @@ class MapViewModelTest {
     val viewModel = open(organizerMap())
     assertTrue(viewModel.people.value.isEmpty())
 
-    val added = teams.createTeam(team("first-aid", manager = "frank", "gina"))
+    val added = teams.createTeam(team("first-aid", manager = "frank", "gina")).value
     share("frank", added.id, TENT.position)
     share("gina", added.id, STAND.position)
     clock.advance(Duration.ofMinutes(1))

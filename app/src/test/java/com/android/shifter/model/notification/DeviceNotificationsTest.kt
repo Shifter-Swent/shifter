@@ -208,16 +208,18 @@ class DeviceNotificationsTest {
         ),
     )
     val team =
-        teams.createTeam(
-            Team(
-                eventId = event.id,
-                name = "Bar",
-                description = "",
-                icon = "bar",
-                managerId = MANAGER,
-                createdAt = NOW - Duration.ofDays(20),
+        teams
+            .createTeam(
+                Team(
+                    eventId = event.id,
+                    name = "Bar",
+                    description = "",
+                    icon = "bar",
+                    managerId = MANAGER,
+                    createdAt = NOW - Duration.ofDays(20),
+                )
             )
-        )
+            .value
     val startAt = NOW - Duration.ofMinutes(15)
     return missions.createMission(mission(event.id, team.id, startAt, listOf("bob"))).value.id
   }

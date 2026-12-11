@@ -2354,15 +2354,17 @@ class ShifterNavHostTest {
   /** Creates a team named [name] in [event]. */
   private fun createTeam(event: Event, name: String): Team {
     val team = runBlocking {
-      repositories.teamRepository.createTeam(
-          Team(
-              eventId = event.id,
-              name = name,
-              description = "",
-              icon = "wine",
-              createdAt = Instant.now(),
+      repositories.teamRepository
+          .createTeam(
+              Team(
+                  eventId = event.id,
+                  name = name,
+                  description = "",
+                  icon = "wine",
+                  createdAt = Instant.now(),
+              )
           )
-      )
+          .value
     }
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/teams/${team.id}")
@@ -2993,15 +2995,17 @@ class ShifterNavHostTest {
     createdPaths += "events/${event.id}"
     // Volunteers apply to a team of the event, so every event gets one.
     val team = runBlocking {
-      repositories.teamRepository.createTeam(
-          Team(
-              eventId = event.id,
-              name = "Litter pickers",
-              description = "Walk the beach and collect the litter.",
-              icon = "trash",
-              createdAt = now,
+      repositories.teamRepository
+          .createTeam(
+              Team(
+                  eventId = event.id,
+                  name = "Litter pickers",
+                  description = "Walk the beach and collect the litter.",
+                  icon = "trash",
+                  createdAt = now,
+              )
           )
-      )
+          .value
     }
     teamIds[event.id] = team.id
     // Deleted before its event, as Firestore does not cascade the deletion.

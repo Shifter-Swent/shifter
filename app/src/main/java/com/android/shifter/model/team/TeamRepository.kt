@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import kotlinx.coroutines.flow.Flow
 
@@ -19,12 +20,19 @@ import kotlinx.coroutines.flow.Flow
 interface TeamRepository {
 
   /**
-   * Persists [team] under its event and returns it with the id the backend assigns.
+   * Persists [team] under its event, with its public card, and returns it as stored: under
+   * [Team.id] when it is not blank, so a retry of the same creation writes the same team again, or
+   * else under an id the backend assigns. Not meant to edit a team: [updateTeam] does that.
+   *
+   * The wait for the backend is bounded (#181): offline, the team is kept on the phone and sent
+   * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
+   * wait, e.g. on reconnect once the event has closed, is not reported: the team just leaves the
+   * lists that observe it (#860).
    *
    * Throws [IllegalArgumentException] when the team has no event, or when its manager is also
    * listed among its members.
    */
-  suspend fun createTeam(team: Team): Team
+  suspend fun createTeam(team: Team): Saved<Team>
 
   /**
    * Returns the team identified by [teamId] in the event [eventId], or null when that event has no
@@ -76,19 +84,30 @@ interface TeamRepository {
   suspend fun setManager(eventId: String, teamId: String, managerId: String?)
 
   /**
-   * Replaces the [name], [description] and [icon] of the team, and only them: its members and its
-   * manager are left as they are, even when they change at the same time. Its public card, which
-   * shows them, changes with them.
+   * Replaces the [name], the [description] and the [icon] of the team that are not null, and only
+   * them: a field left null keeps its value, even when another organizer changes it at the same
+   * time, and so do its members and its manager. Its public card, which shows these three fields,
+   * changes with them. With all three null, nothing is written.
+   *
+   * [updated] is the team as it is once these fields are written. When given, the card gets its
+   * three fields in full where it may still be missing, e.g. before [ensurePublicCards] could run
+   * offline, so a team created before the cards gets a complete one; the team itself only ever gets
+   * the fields changed.
+   *
+   * The wait for the backend is bounded (#181): offline, the change is kept on the phone and sent
+   * once the connection is back, and the answer is [Saved.pending]. A refusal that comes after the
+   * wait is not reported: the fields go back in the lists that observe the team (#860).
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */
   suspend fun updateTeam(
       eventId: String,
       teamId: String,
-      name: String,
-      description: String,
-      icon: String,
-  )
+      name: String? = null,
+      description: String? = null,
+      icon: String? = null,
+      updated: Team? = null,
+  ): Saved<Unit>
 
   /**
    * Adds [userId] to the members of the team. Adding a member twice has no effect.

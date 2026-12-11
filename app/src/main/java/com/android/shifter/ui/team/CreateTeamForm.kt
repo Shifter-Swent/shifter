@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
 
@@ -50,15 +52,15 @@ object CreateTeamFormTestTags {
  * submitted — belongs to [viewModel], which the caller builds for the right event.
  *
  * @param onTeamCreated called once with the persisted team, even if this is recomposed or recreated
- *   afterwards. [viewModel] refuses to create a second one, so the caller gives each new team a
- *   fresh instance.
+ *   afterwards, [Saved.pending] when it is kept on this phone until the connection is back.
+ *   [viewModel] refuses to create a second one, so the caller gives each new team a fresh instance.
  * @param onCancel called when the organizer gives up on the team: the form is dismissed and nothing
  *   is saved.
  */
 @Composable
 fun CreateTeamForm(
     viewModel: CreateTeamViewModel,
-    onTeamCreated: (Team) -> Unit,
+    onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

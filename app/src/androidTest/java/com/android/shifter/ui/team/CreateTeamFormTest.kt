@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
@@ -63,11 +64,11 @@ class CreateTeamFormTest {
     var gate: CompletableDeferred<Unit>? = null
     var failure: Exception? = null
 
-    override suspend fun createTeam(team: Team): Team {
+    override suspend fun createTeam(team: Team): Saved<Team> {
       attempts++
       gate?.await()
       failure?.let { throw it }
-      return team.copy(id = "team-${created.size + 1}").also { created += it }
+      return Saved(team.copy(id = "team-${created.size + 1}").also { created += it })
     }
 
     override suspend fun getTeam(eventId: String, teamId: String): Team? = null
@@ -89,10 +90,11 @@ class CreateTeamFormTest {
     override suspend fun updateTeam(
         eventId: String,
         teamId: String,
-        name: String,
-        description: String,
-        icon: String,
-    ) = Unit
+        name: String?,
+        description: String?,
+        icon: String?,
+        updated: Team?,
+    ): Saved<Unit> = Saved(Unit)
 
     override suspend fun addMember(eventId: String, teamId: String, userId: String) = Unit
 
@@ -118,7 +120,9 @@ class CreateTeamFormTest {
   ) {
     val viewModel = viewModelOn(repository)
     composeTestRule.setContent {
-      ShifterTheme { CreateTeamForm(viewModel, onTeamCreated = onTeamCreated, onCancel = onCancel) }
+      ShifterTheme {
+        CreateTeamForm(viewModel, onTeamCreated = { onTeamCreated(it.value) }, onCancel = onCancel)
+      }
     }
   }
 

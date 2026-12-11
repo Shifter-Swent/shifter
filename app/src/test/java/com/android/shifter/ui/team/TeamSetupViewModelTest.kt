@@ -4,6 +4,7 @@ package com.swent.shifter.ui.team
 
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -334,7 +335,7 @@ class TeamSetupViewModelTest {
   fun onTeamCreated_listsTheTeamBeforeTheReloadAnswers() = runTest {
     open()
 
-    viewModel.onTeamCreated(team("team-1", "Logistics"))
+    viewModel.onTeamCreated(Saved(team("team-1", "Logistics")))
 
     // No advanceUntilIdle: the reload is deliberately still in flight.
     assertTrue(state.isLoading)
@@ -343,11 +344,21 @@ class TeamSetupViewModelTest {
   }
 
   @Test
+  fun onTeamCreated_keptOnThePhone_listsItAsPending() = runTest {
+    open()
+
+    viewModel.onTeamCreated(Saved(team("team-1", "Logistics"), pending = true))
+
+    // No advanceUntilIdle: the reload is deliberately still in flight.
+    assertEquals(listOf(true), state.teams.map { it.pending })
+  }
+
+  @Test
   fun onTeamCreated_withAFailingReload_keepsTheTeam() = runTest {
     open()
 
     teams.failure = IllegalStateException("offline")
-    viewModel.onTeamCreated(team("team-1", "Logistics"))
+    viewModel.onTeamCreated(Saved(team("team-1", "Logistics")))
     advanceUntilIdle()
 
     assertTrue(state.loadFailed)
@@ -361,7 +372,7 @@ class TeamSetupViewModelTest {
     val created = team("team-1", "Logistics")
     teams.teams += created
 
-    viewModel.onTeamCreated(created)
+    viewModel.onTeamCreated(Saved(created))
     advanceUntilIdle()
 
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
@@ -371,7 +382,7 @@ class TeamSetupViewModelTest {
   fun onTeamCreated_withATeamOfAnotherEvent_doesNotListIt() = runTest {
     open()
 
-    viewModel.onTeamCreated(team("team-1", "Elsewhere", eventId = "event-2"))
+    viewModel.onTeamCreated(Saved(team("team-1", "Elsewhere", eventId = "event-2")))
     advanceUntilIdle()
 
     assertTrue(state.teams.isEmpty())
@@ -594,7 +605,7 @@ class TeamSetupViewModelTest {
     createTeam.createTeam()
     advanceUntilIdle()
 
-    val created = checkNotNull(createTeam.uiState.value.createdTeam)
+    val created = checkNotNull(createTeam.uiState.value.createdTeam).value
     assertEquals(eventId, created.eventId)
     assertEquals("Logistics", created.name)
     assertEquals(listOf("Logistics"), teams.teams.map { it.name })

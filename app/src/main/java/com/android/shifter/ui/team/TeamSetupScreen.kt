@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
@@ -203,14 +204,18 @@ fun TeamSetupScreen(
                 NewTeamForm(
                     factory = newTeamFactory,
                     formKey = formKey,
-                    onTeamCreated = { team ->
-                      viewModel.onTeamCreated(team)
+                    onTeamCreated = { created ->
+                      viewModel.onTeamCreated(created)
                       formKey++
                       formShown = false
-                      // The form goes away, so the organizer is told what became of it.
+                      // The form goes away, so the organizer is told what became of it, and
+                      // whether it still waits for the connection.
+                      val message =
+                          if (created.pending) R.string.team_setup_created_offline
+                          else R.string.team_setup_created
                       scope.launch {
                         snackbarHostState.showSnackbar(
-                            resources.getString(R.string.team_setup_created, team.name)
+                            resources.getString(message, created.value.name)
                         )
                       }
                     },
@@ -386,7 +391,8 @@ private fun sectionTitle(mode: TeamSetupMode, teamCount: Int): String {
  *
  * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
- * its text: its next save then writes all three fields without taking a newer one back.
+ * its text: its next save then writes only the fields changed from the value it last saved or took
+ * in, so a newer one is not taken back.
  *
  * @param area where the card is laid out, a tap around which saves its fields and closes the
  *   keyboard, as Back does.
@@ -461,7 +467,7 @@ private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
 private fun NewTeamForm(
     factory: ViewModelProvider.Factory,
     formKey: Int,
-    onTeamCreated: (Team) -> Unit,
+    onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
 ) {
   val formViewModel: CreateTeamViewModel =

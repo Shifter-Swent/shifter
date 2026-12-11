@@ -12,9 +12,11 @@ import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.EventSchema
 import java.time.Instant
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.tasks.await
@@ -69,6 +71,56 @@ class FirestoreTeamRepositoryTest {
     assertTrue("the generated id must not be empty", created.id.isNotEmpty())
     val document = teamDocument(created.eventId, created.id).get(Source.SERVER).await()
     assertTrue("the team must be stored in its event's subcollection", document.exists())
+  }
+
+  @Test
+  fun createTeam_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    val eventId = newEvent()
+    // No manager, so there is no index entry to clean up.
+    val team = richTeam(eventId).copy(id = "offline-" + UUID.randomUUID(), managerId = null)
+    createdDocuments += teamDocument(eventId, team.id)
+    firestore.disableNetwork().await()
+    val saved =
+        try {
+          // Waits for the bounded confirmation, then answers instead of hanging (#181). A short
+          // bound, so the test does not wait the default one.
+          step("create offline") {
+            FirestoreTeamRepository(firestore, auth, writeTimeout = 1.seconds).createTeam(team)
+          }
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the team is kept on the phone", saved.pending)
+    assertEquals(team, saved.value)
+    step("sync") { firestore.waitForPendingWrites().await() }
+    assertEquals(team, reload(team))
+    assertEquals(cardOf(team.name, team.description, team.icon), card(team))
+  }
+
+  @Test
+  fun createTeam_online_isConfirmedUnderItsOwnId() = emulatorTest {
+    val eventId = newEvent()
+    val team = richTeam(eventId).copy(id = "own-" + UUID.randomUUID(), managerId = null)
+    createdDocuments += teamDocument(eventId, team.id)
+
+    val saved = step("create") { repository.createTeam(team) }
+
+    assertEquals(Saved(team, pending = false), saved)
+  }
+
+  @Test
+  fun createTeam_twiceWithTheSameId_storesOneTeam() = emulatorTest {
+    val eventId = newEvent()
+    val team = richTeam(eventId).copy(id = "retried-" + UUID.randomUUID(), managerId = null)
+    createdDocuments += teamDocument(eventId, team.id)
+
+    // A retry of a creation the backend already stored, e.g. after its answer was lost.
+    step("create") { repository.createTeam(team) }
+    step("create again") { repository.createTeam(team) }
+
+    assertEquals(listOf(team), teamsOf(eventId))
+    assertEquals(cardOf(team.name, team.description, team.icon), card(team))
   }
 
   @Test
@@ -453,6 +505,50 @@ class FirestoreTeamRepositoryTest {
   }
 
   @Test
+  fun updateTeam_ofOneField_leavesTheOthersAndKeepsTheCardEqualToTheTeam() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+    // Another organizer rewrites the description, which this edit did not touch.
+    repository.updateTeam(team.eventId, team.id, description = "Keep the stock")
+
+    val saved = repository.updateTeam(team.eventId, team.id, name = "Supply")
+
+    assertEquals(Saved(Unit, pending = false), saved)
+    assertEquals(team.copy(name = "Supply", description = "Keep the stock"), reload(team))
+    assertEquals(cardOf("Supply", "Keep the stock", "truck"), card(team))
+  }
+
+  @Test
+  fun updateTeam_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    val team = create(richTeam(newEvent()))
+    firestore.disableNetwork().await()
+    val saved =
+        try {
+          step("update offline") {
+            FirestoreTeamRepository(firestore, auth, writeTimeout = 1.seconds)
+                .updateTeam(team.eventId, team.id, icon = "wine")
+          }
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the change is kept on the phone", saved.pending)
+    step("sync") { firestore.waitForPendingWrites().await() }
+    assertEquals(team.copy(icon = "wine"), reload(team))
+    assertEquals(cardOf(team.name, team.description, "wine"), card(team))
+  }
+
+  @Test
+  fun updateTeam_withNoField_writesNothing() = emulatorTest {
+    val eventId = newEvent()
+    val teamId = "missing-" + UUID.randomUUID()
+    createdDocuments += teamDocument(eventId, teamId)
+
+    // A write would fail with NotFound on this missing team: none is sent.
+    assertEquals(Saved(Unit, pending = false), repository.updateTeam(eventId, teamId))
+    assertNull(repository.getTeam(eventId, teamId))
+  }
+
+  @Test
   fun writes_onAMissingTeam_failWithoutCreatingIt() = emulatorTest {
     val eventId = newEvent()
     val teamId = "missing-" + UUID.randomUUID()
@@ -472,6 +568,7 @@ class FirestoreTeamRepositoryTest {
    */
   private suspend fun create(team: Team): Team =
       step("create") { repository.createTeam(team) }
+          .value
           .also {
             createdDocuments += teamDocument(it.eventId, it.id)
             it.managerId?.let { managerId -> index(it.eventId, managerId) }

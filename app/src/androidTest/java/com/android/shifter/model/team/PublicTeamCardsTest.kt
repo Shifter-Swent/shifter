@@ -203,6 +203,45 @@ class PublicTeamCardsTest {
     assertFalse(FirestoreEmulatorAdmin.documentExists(card(TEAM_ID).path))
   }
 
+  @Test
+  fun updateTeam_ofATeamWithoutACard_writesItsCardInFull() = emulatorTest {
+    // Team setup opened offline, so ensurePublicCards could not run: the team still has no card.
+    signIn(organizer)
+
+    repository.updateTeam(eventId, TEAM_ID, name = "Kitchen", updated = bar.copy(name = "Kitchen"))
+
+    assertEquals(BAR + ("name" to "Kitchen"), card(TEAM_ID).get(Source.SERVER).await().data)
+    assertEquals("Kitchen", team(TEAM_ID).get(Source.SERVER).await().getString("name"))
+  }
+
+  @Test
+  fun updateTeam_onceTheCardsAreWritten_mergesOnlyTheFieldsChanged() = emulatorTest {
+    signIn(organizer)
+    repository.ensurePublicCards(eventId)
+    // Another organizer changes the description after this edit started from the team.
+    repository.updateTeam(eventId, TEAM_ID, description = "Pours the drinks")
+
+    repository.updateTeam(eventId, TEAM_ID, name = "Kitchen", updated = bar.copy(name = "Kitchen"))
+
+    // Their description stays, on the card as on the team, which the rules require equal.
+    assertEquals(
+        BAR + mapOf("name" to "Kitchen", "description" to "Pours the drinks"),
+        card(TEAM_ID).get(Source.SERVER).await().data,
+    )
+  }
+
+  /** The team [TEAM_ID] as [teamAsAdmin] stores it. */
+  private val bar
+    get() =
+        Team(
+            id = TEAM_ID,
+            eventId = eventId,
+            name = "Bar",
+            description = "Serves the drinks",
+            icon = "wine",
+            createdAt = Instant.EPOCH,
+        )
+
   /** Stores the team [teamId] through the admin API, named Bar, without a card. */
   private suspend fun teamAsAdmin(teamId: String) {
     val path = team(teamId).path

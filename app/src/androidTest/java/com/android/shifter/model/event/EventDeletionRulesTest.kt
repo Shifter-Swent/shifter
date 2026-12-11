@@ -614,16 +614,17 @@ class EventDeletionRulesTest {
     signIn(organizer)
     val team =
         step("create team") {
-          teams.createTeam(
-              Team(
-                  eventId = eventId,
-                  name = "Bar",
-                  description = "Serves the drinks",
-                  icon = "wine",
-                  createdAt = Instant.EPOCH,
+              teams.createTeam(
+                  Team(
+                      eventId = eventId,
+                      name = "Bar",
+                      description = "Serves the drinks",
+                      icon = "wine",
+                      createdAt = Instant.EPOCH,
+                  )
               )
-          )
-        }
+            }
+            .value
     val ref = eventRef().collection(TEAMS).document(team.id)
     paths += listOf(ref.path, ref.publicCard().path)
     return team.id

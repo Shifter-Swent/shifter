@@ -8,9 +8,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import java.time.Clock
+import java.time.Instant
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -48,7 +51,9 @@ enum class TeamFormError(val field: TeamFormField) {
  * @property description what the team does, as the organizer wrote it.
  * @property errors the current validation errors. Empty until the organizer first tries to submit,
  *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
- * @property createdTeam the persisted team once creation succeeded, null before.
+ * @property createdTeam the persisted team once creation succeeded, null before. It is
+ *   [Saved.pending] when the backend did not confirm it in time, e.g. offline: the team is then
+ *   kept on this phone and sent once the connection is back (#181).
  * @property createdTeamHandled whether the screen already reacted to [createdTeam], e.g. by going
  *   back, so it does not react again after a recomposition or configuration change.
  */
@@ -59,7 +64,7 @@ data class CreateTeamUiState(
     val errors: Set<TeamFormError> = emptySet(),
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
-    val createdTeam: Team? = null,
+    val createdTeam: Saved<Team>? = null,
     val createdTeamHandled: Boolean = false,
 ) {
   /** The error to show under [field], or null when it is valid. */
@@ -120,6 +125,19 @@ class CreateTeamViewModel(
   private val saveMutex = Mutex()
 
   /**
+   * The id of the team [createTeam] creates, made once and kept across retries: a creation that
+   * failed after the backend stored it, or that is kept on the phone offline, is written again
+   * under the same id rather than as a second team (#181).
+   */
+  private val newTeamId = UUID.randomUUID().toString()
+
+  /**
+   * When the team [createTeam] creates was made, stamped at the first attempt and kept across
+   * retries with [newTeamId], so a retry rewrites the same team rather than a newer one.
+   */
+  private var newTeamCreatedAt: Instant? = null
+
+  /**
    * The team edited as last known, which each save starts from: the last value this form saved, the
    * newer one [onTeamChanged] took in, or the one kept when a save was refused. Any may hold local
    * writes the server has not confirmed yet, e.g. offline, since Firestore lists them before it
@@ -146,6 +164,7 @@ class CreateTeamViewModel(
     // Validation guarantees a non-blank icon has been chosen.
     val team =
         Team(
+            id = newTeamId,
             eventId = eventId,
             name = form.name.trim(),
             description = form.description.trim(),
@@ -153,7 +172,7 @@ class CreateTeamViewModel(
             managerId = null,
             memberIds = emptyList(),
             volunteersNeeded = null,
-            createdAt = clock.instant(),
+            createdAt = newTeamCreatedAt ?: clock.instant().also { newTeamCreatedAt = it },
         )
     _uiState.update { it.copy(errors = emptySet(), isSaving = true, saveFailed = false) }
     viewModelScope.launch {
@@ -177,7 +196,7 @@ class CreateTeamViewModel(
     if (confirmed == null) return
     // Enter before navigation can clear this ViewModel. Once accepted, the write and any
     // preceding writes must finish even if its destination is removed. This never delays Back;
-    // offline, pending writes can remain suspended until Firestore acknowledges them.
+    // offline, each write waits a bounded time, then counts as done while kept on the phone.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       withContext(NonCancellable) {
         saveMutex.withLock {
@@ -250,15 +269,25 @@ class CreateTeamViewModel(
       if (refused != previous && shown.trim() == refused) previous else shown
 
   /**
-   * Writes [next] when it differs from [previous] and makes it the confirmed team. A failed write
-   * keeps [previous], which a field still showing the refused value goes back to, and is reported
-   * through [onSaveFailed]. A write fails only once refused, as one made offline waits instead:
-   * sending the same value again would be refused too, and the card already shows [previous].
+   * Writes the fields of [next] that differ from [previous], and only them, so a field another
+   * organizer changed meanwhile is not overwritten, and makes [next] the confirmed team. A write
+   * kept on the phone offline counts as done, so the next save starts at once rather than behind
+   * it: the team's card says it is not synced yet. A failed write keeps [previous], which a field
+   * still showing the refused value goes back to, and is reported through [onSaveFailed]: sending
+   * the same value again would be refused too, and the card already shows [previous].
    */
   private suspend fun write(previous: Team, next: Team) {
     if (next == previous) return
     try {
-      teamRepository.updateTeam(eventId, next.id, next.name, next.description, next.icon)
+      teamRepository.updateTeam(
+          eventId,
+          next.id,
+          name = next.name.takeIf { it != previous.name },
+          description = next.description.takeIf { it != previous.description },
+          icon = next.icon.takeIf { it != previous.icon },
+          // The card in full, so a team without one, created before the cards, gets it complete.
+          updated = next,
+      )
       confirmed = next
     } catch (e: CancellationException) {
       throw e

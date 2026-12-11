@@ -5,8 +5,10 @@ package com.swent.shifter.ui.team
 
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamFieldsUpdate
 import com.swent.shifter.model.team.TeamRepository
 import java.time.Clock
 import java.time.Instant
@@ -317,12 +319,12 @@ class CreateTeamViewModelTest {
   }
 
   @Test
-  fun createTeam_exposesTheTeamWithTheIdTheBackendAssigned() = runTest {
+  fun createTeam_exposesTheTeamAsStored() = runTest {
     fillValidForm()
     submit()
 
-    assertEquals("team-1", state.createdTeam?.id)
-    assertEquals(teams.teams.single(), state.createdTeam)
+    assertEquals(Saved(teams.teams.single(), pending = false), state.createdTeam)
+    assertTrue(teams.teams.single().id.isNotBlank())
     assertFalse(state.isSaving)
     assertFalse(state.saveFailed)
     // The team exists: the form is done, and waits to be taken away rather than edited.
@@ -350,7 +352,7 @@ class CreateTeamViewModelTest {
     submit()
 
     assertEquals(1, teams.teams.size)
-    assertEquals("team-1", state.createdTeam?.id)
+    assertEquals(teams.teams.single().id, state.createdTeam?.value?.id)
   }
 
   @Test
@@ -369,7 +371,90 @@ class CreateTeamViewModelTest {
     submit()
 
     assertFalse(state.saveFailed)
-    assertEquals("team-1", state.createdTeam?.id)
+    assertEquals(teams.teams.single().id, state.createdTeam?.value?.id)
+  }
+
+  @Test
+  fun createTeam_retriedAfterAFailure_keepsTheSameId() = runTest {
+    val ids = mutableListOf<String>()
+    var refuse = true
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun createTeam(team: Team): Saved<Team> {
+            ids += team.id
+            // The first attempt reached the backend, but its answer was lost.
+            val saved = teams.createTeam(team)
+            if (refuse) {
+              refuse = false
+              error("connection lost")
+            }
+            return saved
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, clock, onSaveFailed = {})
+    fillValidForm()
+    submit()
+    assertTrue(state.saveFailed)
+
+    submit()
+
+    assertEquals(2, ids.size)
+    assertTrue(ids[0].isNotBlank())
+    assertEquals(ids[0], ids[1])
+    // Written twice under the same id, the team is stored once.
+    assertEquals(listOf(ids[0]), teams.teams.map { it.id })
+    assertEquals(ids[0], state.createdTeam?.value?.id)
+  }
+
+  @Test
+  fun createTeam_retriedLater_keepsWhenItWasMade() = runTest {
+    val stamps = mutableListOf<Instant>()
+    var refuse = true
+    val repository =
+        object : TeamRepository by teams {
+          override suspend fun createTeam(team: Team): Saved<Team> {
+            stamps += team.createdAt
+            if (refuse) {
+              refuse = false
+              error("connection lost")
+            }
+            return teams.createTeam(team)
+          }
+        }
+    // Each reading of the clock a minute later than the one before.
+    var minutes = 0L
+    val ticking =
+        object : Clock() {
+          override fun instant(): Instant = now.plusSeconds(60 * minutes++)
+
+          override fun getZone(): ZoneId = zone
+
+          override fun withZone(zone: ZoneId): Clock = this
+        }
+    viewModel = CreateTeamViewModel(eventId, repository, ticking, onSaveFailed = {})
+    fillValidForm()
+    submit()
+
+    submit()
+
+    // The retry rewrites the same team, made when it was first tried.
+    assertEquals(listOf(stamps[0], stamps[0]), stamps)
+    assertEquals(stamps[0], teams.teams.single().createdAt)
+  }
+
+  @Test
+  fun createTeam_offline_reportsTheTeamAsPending() = runTest {
+    teams.offline = true
+    fillValidForm()
+
+    submit()
+
+    assertEquals(true, state.createdTeam?.pending)
+    assertEquals("Logistics", state.createdTeam?.value?.name)
+    assertFalse(state.isSaving)
+    assertFalse(state.saveFailed)
+    // Kept on the phone, the team is done: the form waits to be taken away.
+    assertFalse(state.isEditable)
   }
 
   @Test
@@ -403,7 +488,7 @@ class CreateTeamViewModelTest {
     viewModel.onTeamCreatedHandled()
 
     assertTrue(state.createdTeamHandled)
-    assertEquals("team-1", state.createdTeam?.id)
+    assertEquals(teams.teams.single().id, state.createdTeam?.value?.id)
   }
 
   @Test
@@ -491,13 +576,14 @@ class CreateTeamViewModelTest {
           override suspend fun updateTeam(
               eventId: String,
               teamId: String,
-              name: String,
-              description: String,
-              icon: String,
-          ) {
-            started += name
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
+            started += checkNotNull(name)
             release.await()
-            teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
@@ -544,15 +630,16 @@ class CreateTeamViewModelTest {
           override suspend fun updateTeam(
               eventId: String,
               teamId: String,
-              name: String,
-              description: String,
-              icon: String,
-          ) {
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
             val index = started.size
-            started += name
+            started += checkNotNull(name)
             if (index < gates.size) gates[index].await()
             if ((index == 0 && firstFails) || (index == 1 && secondFails)) error("denied")
-            teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
@@ -606,6 +693,76 @@ class CreateTeamViewModelTest {
         teams.teams,
     )
     assertEquals(emptyList<Unit>(), failures)
+  }
+
+  @Test
+  fun saveChanges_writesOnlyTheFieldsChanged() = runTest {
+    editLogistics()
+
+    viewModel.onDescriptionChange("Bring the water")
+    save()
+
+    // The name and the icon are left to whatever the backend holds, e.g. another organizer's.
+    assertEquals(
+        listOf(TeamFieldsUpdate("logistics", null, "Bring the water", null)),
+        teams.updates,
+    )
+  }
+
+  @Test
+  fun saveChanges_givesTheWholeTeamForItsCard() = runTest {
+    editLogistics()
+
+    viewModel.onDescriptionChange("Bring the water")
+    save()
+
+    // A team created before the cards may have none: the card is written in full when it may be.
+    assertEquals(listOf(logistics.copy(description = "Bring the water")), teams.cardsWritten)
+  }
+
+  @Test
+  fun saveChanges_offlineThenRefusedOnReconnect_sendsTheFieldAgainWhenSavedAgain() = runTest {
+    editLogistics()
+    teams.offline = true
+    viewModel.onNameChange("Supply")
+    save()
+    // Back online, the backend refuses the rename: the listener brings the old name back.
+    teams.offline = false
+    teams.teams[0] = logistics
+    viewModel.onTeamChanged(logistics)
+    assertEquals("Logistics", state.name)
+
+    viewModel.onNameChange("Supply")
+    save()
+
+    // The rename the backend never took is sent again, not taken as already saved.
+    assertEquals(TeamFieldsUpdate("logistics", "Supply", null, null), teams.updates.last())
+    assertEquals(listOf(logistics.copy(name = "Supply")), teams.teams)
+  }
+
+  @Test
+  fun saveChanges_offline_doesNotHoldBackTheNextSave() = runTest {
+    editLogistics()
+    teams.offline = true
+
+    viewModel.onNameChange("Supply")
+    save()
+    viewModel.onIconChange("wine")
+    save()
+
+    // The rename kept on the phone counts as done: the next save sends the icon alone.
+    assertEquals(
+        listOf(
+            TeamFieldsUpdate("logistics", "Supply", null, null),
+            TeamFieldsUpdate("logistics", null, null, "wine"),
+        ),
+        teams.updates,
+    )
+    assertEquals(emptyList<Unit>(), failures)
+    assertEquals(
+        listOf(logistics.copy(name = "Supply", icon = "wine", pending = true)),
+        teams.teams,
+    )
   }
 
   @Test
@@ -671,11 +828,12 @@ class CreateTeamViewModelTest {
           override suspend fun updateTeam(
               eventId: String,
               teamId: String,
-              name: String,
-              description: String,
-              icon: String,
-          ) {
-            sent += name
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
+            sent += checkNotNull(name)
             release.await()
             error("denied")
           }
@@ -705,10 +863,11 @@ class CreateTeamViewModelTest {
           override suspend fun updateTeam(
               eventId: String,
               teamId: String,
-              name: String,
-              description: String,
-              icon: String,
-          ) {
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
             release.await()
             error("denied")
           }
@@ -781,12 +940,13 @@ class CreateTeamViewModelTest {
           override suspend fun updateTeam(
               eventId: String,
               teamId: String,
-              name: String,
-              description: String,
-              icon: String,
-          ) {
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
             release.await()
-            teams.updateTeam(eventId, teamId, name, description, icon)
+            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
           }
         }
     viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
