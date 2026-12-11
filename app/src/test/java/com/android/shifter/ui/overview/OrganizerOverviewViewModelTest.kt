@@ -15,6 +15,7 @@ import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -71,10 +72,14 @@ class OrganizerOverviewViewModelTest {
   private lateinit var viewModel: OrganizerOverviewViewModel
 
   /** Who may be assigned to a mission of each team; null is "General". */
-  private val candidatesByTeam =
+  private var candidatesByTeam =
       mapOf(
-          "logistics" to listOf(AssigneeOption("ana", "Ana"), AssigneeOption("ben", "Ben")),
-          null to listOf(AssigneeOption("eva", "Eva")),
+          "logistics" to
+              listOf(
+                  AssigneeOption("ana", "Ana", shifts = null),
+                  AssigneeOption("ben", "Ben", shifts = null),
+              ),
+          null to listOf(AssigneeOption("eva", "Eva", shifts = null)),
       )
 
   /** Thrown by every load of the candidates when set. */
@@ -804,7 +809,10 @@ class OrganizerOverviewViewModelTest {
     viewModel.openAssign(mission.id)
     advanceUntilIdle()
 
-    assertEquals(listOf(AssigneeOption("eva", "Eva")), assigning!!.selection.candidates)
+    assertEquals(
+        listOf(AssigneeOption("eva", "Eva", shifts = null)),
+        assigning!!.selection.candidates,
+    )
   }
 
   @Test
@@ -823,8 +831,78 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
     viewModel.toggleAssignee("left")
 
-    assertEquals(AssigneeOption("left", null), assigning!!.selection.candidates.last())
+    assertEquals(
+        AssigneeOption("left", null, shifts = null),
+        assigning!!.selection.candidates.last(),
+    )
     assertEquals(listOf("ana"), assigning!!.selection.selectedIds)
+  }
+
+  @Test
+  fun openAssign_outsideTheirShifts_onlyWhoIsAlreadyAssignedStays() = runTest {
+    val mission =
+        addMission(
+            "Set up",
+            "logistics",
+            hour = 1,
+            volunteersNeeded = 3,
+            assigneeIds = listOf("ana"),
+        )
+    // They chose the two hours after the mission; Cléo is free during it.
+    val later = listOf(TimeSlot(mission.endAt, mission.endAt.plus(Duration.ofHours(2))))
+    val during = listOf(TimeSlot(mission.startAt, mission.endAt))
+    candidatesByTeam =
+        mapOf(
+            "logistics" to
+                listOf(
+                    AssigneeOption("ana", "Ana", shifts = later),
+                    AssigneeOption("ben", "Ben", shifts = later),
+                    AssigneeOption("cleo", "Cléo", shifts = during),
+                )
+        )
+    open()
+
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ben")
+    viewModel.toggleAssignee("cleo")
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertEquals(listOf("ana", "cleo"), missions.getMission(eventId, mission.id)?.assigneeIds)
+  }
+
+  @Test
+  fun retryAssignees_afterTheMissionMoved_checksItsNewTime() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    candidatesByTeam =
+        mapOf(
+            "logistics" to
+                listOf(
+                    AssigneeOption(
+                        "ana",
+                        "Ana",
+                        shifts = listOf(TimeSlot(mission.startAt, mission.endAt)),
+                    )
+                )
+        )
+    candidatesFailure = IllegalStateException("offline")
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+
+    val twoHours = Duration.ofHours(2)
+    missions.updateMission(
+        mission.copy(startAt = mission.startAt + twoHours, endAt = mission.endAt + twoHours)
+    )
+    advanceUntilIdle()
+    candidatesFailure = null
+    viewModel.retryAssignees()
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+
+    assertFalse(assigning!!.selection.loadFailed)
+    assertEquals(emptyList<String>(), assigning!!.selection.selectedIds)
   }
 
   @Test
@@ -1248,7 +1326,10 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
 
     assertEquals(listOf("left"), assigning!!.selection.selectedIds)
-    assertEquals(AssigneeOption("left", null), assigning!!.selection.candidates.last())
+    assertEquals(
+        AssigneeOption("left", null, shifts = null),
+        assigning!!.selection.candidates.last(),
+    )
   }
 
   @Test

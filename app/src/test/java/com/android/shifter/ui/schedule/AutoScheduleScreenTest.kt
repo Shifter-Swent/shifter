@@ -271,7 +271,12 @@ class AutoScheduleScreenTest {
   fun assigning_showsTheDialogAndReportsItsActions() {
     val selection =
         AssigneeSelection(
-            candidates = listOf(AssigneeOption("lea", "Léa Petit"), AssigneeOption("bob", "Bob")),
+            slot = null,
+            candidates =
+                listOf(
+                    AssigneeOption("lea", "Léa Petit", shifts = null),
+                    AssigneeOption("bob", "Bob", shifts = null),
+                ),
             selectedIds = listOf("lea"),
             lockedIds = setOf("lea"),
         )
@@ -292,7 +297,7 @@ class AutoScheduleScreenTest {
 
   @Test
   fun assigning_whenTheCandidatesFailed_reportsTheRetry() {
-    val selection = AssigneeSelection(loadFailed = true)
+    val selection = AssigneeSelection(slot = null, loadFailed = true)
     showSchedule(
         proposal.copy(assigning = AssignState("stands", "Set up the stands", 4, selection))
     )

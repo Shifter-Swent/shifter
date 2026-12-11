@@ -170,8 +170,13 @@ class SchedulingEndToEndTest {
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(unstaffed.id))
 
     // ── 5. The organizer generates the schedule, which proposes the volunteer only in their
-    // shift, and accepts it ──
-    app.generateAndAcceptSchedule(mission.id, volunteer.name, unstaffedMissionId = unstaffed.id)
+    // shift, lets nobody pick them by hand for the other one, and accepts it ──
+    app.generateAndAcceptSchedule(
+        mission.id,
+        volunteer.name,
+        unstaffedMissionId = unstaffed.id,
+        unavailableId = volunteerId,
+    )
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       runBlocking { repositories.missionRepository.getMission(event.id, mission.id) }
           ?.assigneeIds == listOf(volunteerId)

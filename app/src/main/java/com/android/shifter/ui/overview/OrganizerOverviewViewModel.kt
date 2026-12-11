@@ -15,6 +15,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.schedule.timeSlotOrNull
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -356,14 +357,18 @@ class OrganizerOverviewViewModel(
                   title = mission.title,
                   limit = mission.volunteersNeeded,
                   selection =
-                      AssigneeSelection(selectedIds = mission.assigneeIds, isLoading = true),
+                      AssigneeSelection(
+                          slot = null,
+                          selectedIds = mission.assigneeIds,
+                          isLoading = true,
+                      ),
               )
       )
     }
     loadCandidates(mission)
   }
 
-  /** Picks or unpicks the candidate [id], within the mission's volunteers needed. */
+  /** Picks or unpicks the candidate [id], within the mission's volunteers needed and time. */
   fun toggleAssignee(id: String) {
     editAssigning { it.copy(selection = it.selection.toggle(id, it.limit), saveFailed = false) }
   }
@@ -522,7 +527,17 @@ class OrganizerOverviewViewModel(
    */
   private fun loadCandidates(mission: OverviewMission) {
     candidatesJob?.cancel()
-    editAssigning { it.copy(selection = it.selection.copy(isLoading = true, loadFailed = false)) }
+    editAssigning {
+      it.copy(
+          selection =
+              it.selection.copy(
+                  // The mission may have moved since a load that failed.
+                  slot = timeSlotOrNull(mission.startAt, mission.endAt),
+                  isLoading = true,
+                  loadFailed = false,
+              )
+      )
+    }
     candidatesJob = viewModelScope.launch {
       try {
         val candidates = assigneeCandidates.load(eventId, mission.teamId)
@@ -530,7 +545,7 @@ class OrganizerOverviewViewModel(
           val former =
               it.selection.selectedIds
                   .filter { id -> candidates.none { candidate -> candidate.id == id } }
-                  .map { id -> AssigneeOption(id, name = null) }
+                  .map { id -> AssigneeOption(id, name = null, shifts = null) }
           it.copy(
               selection = it.selection.copy(candidates = candidates + former, isLoading = false)
           )

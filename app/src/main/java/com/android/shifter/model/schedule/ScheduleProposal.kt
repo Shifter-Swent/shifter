@@ -16,7 +16,21 @@ data class TimeSlot(val start: Instant, val end: Instant) {
   init {
     require(start < end) { "A time slot must end after it starts" }
   }
+
+  /** Whether all the time from [from] to [to] is within this slot. */
+  fun covers(from: Instant, to: Instant): Boolean = start <= from && to <= end
 }
+
+/** The slot from [start] to [end], or null when it does not end after it starts. */
+fun timeSlotOrNull(start: Instant, end: Instant): TimeSlot? =
+    if (start < end) TimeSlot(start, end) else null
+
+/**
+ * Whether someone free during these slots is free during all of [slot]: slots that touch or overlap
+ * count as one, as in [proposeSchedule].
+ */
+fun List<TimeSlot>.cover(slot: TimeSlot): Boolean =
+    merged(this).any { it.covers(slot.start, slot.end) }
 
 /**
  * A volunteer the schedule can propose for missions.
@@ -128,7 +142,7 @@ private class Load(val candidate: ScheduleCandidate, missions: List<Mission>) {
   fun canTake(mission: Mission): Boolean =
       mission.teamId in candidate.teamIds &&
           candidate.userId !in mission.assigneeIds &&
-          free.any { it.start <= mission.startAt && mission.endAt <= it.end } &&
+          free.any { it.covers(mission.startAt, mission.endAt) } &&
           held.none { it.overlaps(mission) }
 }
 

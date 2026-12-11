@@ -17,6 +17,8 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.VolunteersBelowAssigneesException
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.schedule.TimeSlot
+import com.swent.shifter.model.schedule.timeSlotOrNull
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.map.LocationPicking
@@ -78,6 +80,7 @@ data class MissionConflict(val title: String, val start: LocalDateTime, val end:
 enum class MissionFormField {
   TITLE,
   DESCRIPTION,
+  ASSIGNEES,
   DAY,
   SCHEDULE,
   ADDRESS,
@@ -92,6 +95,7 @@ enum class MissionFormError(val field: MissionFormField) {
   TITLE_TOO_LONG(MissionFormField.TITLE),
   DESCRIPTION_EMPTY(MissionFormField.DESCRIPTION),
   DESCRIPTION_TOO_LONG(MissionFormField.DESCRIPTION),
+  ASSIGNEE_OUTSIDE_SHIFTS(MissionFormField.ASSIGNEES),
   DAY_MISSING(MissionFormField.DAY),
   START_MISSING(MissionFormField.SCHEDULE),
   END_MISSING(MissionFormField.SCHEDULE),
@@ -113,7 +117,8 @@ enum class MissionFormError(val field: MissionFormField) {
  *   create such missions; a manager creates them for a team they manage.
  * @property teamId id of the selected team, or null for "General", the missions of no team.
  * @property assignees who may be assigned to the mission and who is picked, reloaded and cleared
- *   whenever the team changes. Never more people than [volunteersNeeded].
+ *   whenever the team changes. Never more people than [volunteersNeeded]. Its slot follows [day],
+ *   [startTime] and [endTime].
  * @property address the address of the optional location, as typed. The location is set as soon as
  *   [address] or [position] is, and then both are required.
  * @property position the point of the optional location, chosen on the map, never typed as numbers
@@ -158,7 +163,7 @@ data class AddMissionUiState(
     val description: String = "",
     val teamId: String? = null,
     val volunteersNeeded: Int = MIN_VOLUNTEERS,
-    val assignees: AssigneeSelection = AssigneeSelection(),
+    val assignees: AssigneeSelection = AssigneeSelection(slot = null),
     val day: LocalDate? = null,
     val startTime: LocalTime? = null,
     val endTime: LocalTime? = null,
@@ -382,7 +387,7 @@ class AddMissionViewModel(
               teams = teams,
               canChooseGeneral = isOrganizer,
               eventPosition = eventPosition,
-              assignees = AssigneeSelection(),
+              assignees = AssigneeSelection(slot = null),
               missionLoaded = true,
               missionNotFound = false,
               missionCompleted = false,
@@ -433,14 +438,20 @@ class AddMissionViewModel(
     if (form.isEditing) return
     if (teamId == null && !form.canChooseGeneral) return
     if (teamId != null && form.teams.none { it.id == teamId }) return
-    edit { it.copy(teamId = teamId) }
-    // The people picked belong to the previous team, so the selection starts over.
-    if (teamId != form.teamId) loadCandidates()
+    if (teamId == form.teamId) {
+      // The same team again changes nothing, but clears the errors of the last save as any edit.
+      edit { it }
+      return
+    }
+    // The people picked belong to the previous team, so the selection starts over, with its error.
+    edit { it.copy(teamId = teamId, assignees = AssigneeSelection(slot = null)) }
+    loadCandidates()
   }
 
   /**
-   * Picks or unpicks the candidate [id], never more people than the mission needs. Ignored when
-   * editing: the assignees of an existing mission are changed from the Overview.
+   * Picks or unpicks the candidate [id], never more people than the mission needs, nor someone
+   * whose shifts do not cover it. Ignored when editing: the assignees of an existing mission are
+   * changed from the Overview.
    */
   fun onToggleAssignee(id: String) {
     if (_uiState.value.isEditing) return
@@ -641,17 +652,18 @@ class AddMissionViewModel(
   private fun loadCandidates() {
     candidatesJob?.cancel()
     val teamId = _uiState.value.teamId
-    _uiState.update { it.copy(assignees = AssigneeSelection(isLoading = true)) }
+    _uiState.update { it.copy(assignees = AssigneeSelection(slot = null, isLoading = true)) }
     candidatesJob = viewModelScope.launch {
       val loaded =
           try {
-            AssigneeSelection(candidates = assigneeCandidates.load(eventId, teamId))
+            AssigneeSelection(slot = null, candidates = assigneeCandidates.load(eventId, teamId))
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
-            AssigneeSelection(loadFailed = true)
+            AssigneeSelection(slot = null, loadFailed = true)
           }
-      _uiState.update { it.copy(assignees = loaded) }
+      // The time of the mission may have changed while they loaded.
+      _uiState.update { it.copy(assignees = loaded.copy(slot = it.missionTime())) }
     }
   }
 
@@ -659,6 +671,7 @@ class AddMissionViewModel(
     _uiState.update { state ->
       val changed =
           change(state)
+              .let { it.copy(assignees = it.assignees.copy(slot = it.missionTime())) }
               .copy(
                   saveFailed = false,
                   needsConnection = false,
@@ -672,6 +685,7 @@ class AddMissionViewModel(
   private fun validate(form: AddMissionUiState): Set<MissionFormError> = buildSet {
     addTitleError(form)
     addDescriptionError(form)
+    if (form.assignees.hasPickOutsideShifts) add(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS)
     addScheduleErrors(form)
     addLocationErrors(form)
   }
@@ -722,6 +736,13 @@ class AddMissionViewModel(
   private fun AddMissionUiState.toLocation(): MissionLocation? =
       if (!hasLocation) null
       else MissionLocation(address = address.trim(), position = checkNotNull(position))
+
+  /** When the mission of this form takes place, or null until its day and times say so. */
+  private fun AddMissionUiState.missionTime(): TimeSlot? {
+    if (day == null || startTime == null || endTime == null) return null
+    val (start, end) = missionSlot(day, startTime, endTime)
+    return timeSlotOrNull(start.atZone(clock.zone).toInstant(), end.atZone(clock.zone).toInstant())
+  }
 
   private fun EventPeriod.containsSlot(day: LocalDate, start: LocalTime, end: LocalTime): Boolean {
     val (startAt, endAt) = missionSlot(day, start, end)
