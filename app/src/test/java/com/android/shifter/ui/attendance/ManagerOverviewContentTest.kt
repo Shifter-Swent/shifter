@@ -176,7 +176,7 @@ class ManagerOverviewContentTest {
     compose.onNodeWithText("My Missions").assertIsDisplayed()
     compose.onNodeWithText("Set up equipment").assertIsDisplayed()
     // Times alone, since the mission runs on the day being read.
-    compose.onNodeWithText("Logistics · 09:00–11:00").assertIsDisplayed()
+    compose.onNodeWithText("09:00–11:00 · Logistics").assertIsDisplayed()
     compose.onNodeWithTag(ManagerOverviewTestTags.counter("m1")).assertTextEquals("2/3")
     // The label heads its counter rather than sitting beside it.
     val label = compose.onAllNodesWithText("LIVE CHECK-IN")[0].getBoundsInRoot()
@@ -207,11 +207,11 @@ class ManagerOverviewContentTest {
 
     // Crossing midnight reads as the two days it spans rather than "22:00–02:00", and after
     // midnight names its date.
-    compose.onNodeWithText("Logistics · Sun 20 Jun 22:00 – Mon 21 Jun 02:00").assertIsDisplayed()
-    compose.onNodeWithText("Logistics · Mon 21 Jun, 02:00–03:00").assertIsDisplayed()
+    compose.onNodeWithText("Sun 20 Jun 22:00 – Mon 21 Jun 02:00 · Logistics").assertIsDisplayed()
+    compose.onNodeWithText("Mon 21 Jun, 02:00–03:00 · Logistics").assertIsDisplayed()
     // On its own day, a mission needs no date: the strip says which day it is.
     pick(LocalDate.of(2027, 6, 21))
-    compose.onNodeWithText("Logistics · 09:05–11:05").assertIsDisplayed()
+    compose.onNodeWithText("09:05–11:05 · Logistics").assertIsDisplayed()
   }
 
   @Test
@@ -221,10 +221,10 @@ class ManagerOverviewContentTest {
     show(loaded.copy(missions = listOf(general, gone, setUp)))
 
     scrollTo(ManagerOverviewTestTags.mission("general"))
-    compose.onNodeWithText("General · 09:00–11:00").assertIsDisplayed()
+    compose.onNodeWithText("09:00–11:00 · General").assertIsDisplayed()
     // A team that no longer exists is not shown as General, which means no team at all.
     scrollTo(ManagerOverviewTestTags.mission("gone"))
-    compose.onNodeWithText("Unknown team · 09:00–11:00").assertIsDisplayed()
+    compose.onNodeWithText("09:00–11:00 · Unknown team").assertIsDisplayed()
     // It keeps an entry of its own, so its missions stay filterable; a mission of no team has none.
     openTeamMenu()
     compose
@@ -1402,7 +1402,7 @@ class ManagerOverviewContentTest {
     )
 
     compose.onNodeWithTag(DayStripTestTags.STRIP).assertDoesNotExist()
-    compose.onNodeWithText("Logistics · Tue 22 Jun, 09:05–11:05").assertIsDisplayed()
+    compose.onNodeWithText("Tue 22 Jun, 09:05–11:05 · Logistics").assertIsDisplayed()
   }
 
   @Test

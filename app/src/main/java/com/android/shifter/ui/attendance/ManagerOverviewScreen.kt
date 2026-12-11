@@ -4,22 +4,17 @@
 package com.swent.shifter.ui.attendance
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
@@ -51,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -67,6 +61,7 @@ import com.swent.shifter.model.checkin.CheckInRules
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.RefreshableList
@@ -324,7 +319,7 @@ fun ManagerOverviewContent(
       // The cards must stay the last items of the list: RevealMission counts their index from the
       // end, so an item added below them would scroll to the wrong card.
       items(missions, key = { it.id }) { mission ->
-        MissionCard(
+        AttendanceCard(
             mission = mission,
             status = mission.status(now),
             expanded = mission.id in expandedMissionIds,
@@ -650,15 +645,16 @@ private fun LoadError(onRetry: () -> Unit) =
     )
 
 /**
- * One mission and its live attendance. Only the header is tappable, so the counter and the lists
- * keep their own accessibility nodes instead of being merged into the card; and it is tappable only
- * when there is something under it, so the arrow never flips on an empty card.
+ * One mission and its live attendance, in the shared [MissionCard]. Only the header is tappable, so
+ * the counter and the lists keep their own accessibility nodes instead of being merged into the
+ * card; and it is tappable only when there is something under it, so the arrow never flips on an
+ * empty card.
  *
  * @param day the day the schedule leaves out: the one picked in the strip, or today without one.
  * @param onEdit opens the mission's edit form from a pencil in the header, none when null.
  */
 @Composable
-private fun MissionCard(
+private fun AttendanceCard(
     mission: AttendanceMission,
     status: AttendanceStatus,
     expanded: Boolean,
@@ -671,91 +667,42 @@ private fun MissionCard(
     onCheckIn: (userId: String) -> Unit,
     onEdit: (() -> Unit)?,
 ) {
-  val shape = RoundedCornerShape(18.dp)
   // Nobody can be present before the check-in opens, and nobody is known while it is not.
   val expandable = mission.attendanceKnown && status != AttendanceStatus.NOT_OPEN
-  Column(
-      modifier =
-          Modifier.fillMaxWidth()
-              .clip(shape)
-              .background(MaterialTheme.colorScheme.surfaceVariant)
-              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-              .padding(16.dp)
-              .testTag(ManagerOverviewTestTags.mission(mission.id)),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (!expandable) Modifier
-                    else
-                        Modifier.clickable(
-                                onClickLabel =
-                                    stringResource(
-                                        if (expanded) R.string.attendance_collapse
-                                        else R.string.attendance_expand
-                                    ),
-                                onClick = onToggle,
-                            )
-                            // What screen readers focus when it expands: its title is read with it.
-                            .refreshAction()
-                )
-                .testTag(ManagerOverviewTestTags.missionHeader(mission.id)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = mission.title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            // Focused on its own when the header does not expand.
-            modifier = Modifier.refreshAction(),
-        )
-        Text(
-            text =
-                stringResource(
-                    R.string.attendance_mission_subtitle,
-                    when {
-                      mission.teamId == null -> stringResource(R.string.attendance_team_general)
-                      else -> mission.teamName ?: stringResource(R.string.attendance_team_unknown)
-                    },
-                    missionSlot(mission.startAt, mission.endAt, day, zone),
-                ),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.shifterColors.mutedText,
-        )
+  MissionCard(
+      title = mission.title,
+      slot = missionSlot(mission.startAt, mission.endAt, day, zone),
+      team =
+          when {
+            mission.teamId == null -> stringResource(R.string.attendance_team_general)
+            else -> mission.teamName ?: stringResource(R.string.attendance_team_unknown)
+          },
+      modifier = Modifier.testTag(ManagerOverviewTestTags.mission(mission.id)),
+      headerModifier =
+          (if (!expandable) Modifier
+              else
+                  Modifier.clickable(
+                          onClickLabel =
+                              stringResource(
+                                  if (expanded) R.string.attendance_collapse
+                                  else R.string.attendance_expand
+                              ),
+                          onClick = onToggle,
+                      )
+                      // What screen readers focus when it expands: its title is read with it.
+                      .refreshAction())
+              .testTag(ManagerOverviewTestTags.missionHeader(mission.id)),
+      // Focused on its own when the header does not expand.
+      titleModifier = Modifier.refreshAction(),
+      subtitle = {
         if (mission.pending) {
           PendingSyncLabel(
               modifier = Modifier.testTag(ManagerOverviewTestTags.pendingSync(mission.id))
           )
         }
-      }
-      // A button of its own, so tapping it opens the form without expanding the card.
-      if (onEdit != null) {
-        IconButton(
-            onClick = onEdit,
-            // As large as a touch target, so a tap meant for it never lands on the card.
-            modifier = Modifier.size(48.dp).testTag(ManagerOverviewTestTags.edit(mission.id)),
-        ) {
-          Icon(
-              imageVector = Icons.Filled.Edit,
-              contentDescription = stringResource(R.string.overview_edit_mission),
-              tint = MaterialTheme.colorScheme.primary,
-          )
-        }
-      }
-      if (expandable) {
-        Icon(
-            imageVector =
-                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            contentDescription = null,
-            tint = MaterialTheme.shifterColors.mutedText,
-        )
-      }
-    }
-
+      },
+      trailing = { HeaderActions(mission.id, expandable, expanded, onEdit) },
+  ) {
     // The label sits directly above the count.
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
@@ -813,9 +760,41 @@ private fun MissionCard(
   }
 }
 
+/** The pencil that opens the mission's form, when [onEdit] is given, then the expand chevron. */
+@Composable
+private fun HeaderActions(
+    missionId: String,
+    expandable: Boolean,
+    expanded: Boolean,
+    onEdit: (() -> Unit)?,
+) {
+  // A button of its own, so tapping it opens the form without expanding the card.
+  if (onEdit != null) {
+    IconButton(
+        onClick = onEdit,
+        // As large as a touch target, so a tap meant for it never lands on the card.
+        modifier = Modifier.size(48.dp).testTag(ManagerOverviewTestTags.edit(missionId)),
+    ) {
+      Icon(
+          imageVector = Icons.Filled.Edit,
+          contentDescription = stringResource(R.string.overview_edit_mission),
+          tint = MaterialTheme.colorScheme.primary,
+      )
+    }
+  }
+  if (expandable) {
+    Icon(
+        imageVector =
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+        contentDescription = null,
+        tint = MaterialTheme.shifterColors.mutedText,
+    )
+  }
+}
+
 /**
  * Who is there and who is not yet, under the divider of an expanded card: the sections of
- * [MissionCard] that depend on nothing but the mission and its status.
+ * [AttendanceCard] that depend on nothing but the mission and its status.
  */
 @Composable
 private fun MissionPeople(
