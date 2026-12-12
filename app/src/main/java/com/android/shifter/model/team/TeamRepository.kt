@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.team
 
 import com.swent.shifter.model.Saved
@@ -124,6 +125,12 @@ interface TeamRepository {
    * A Firestore-backed implementation also deletes the position [userId] shared with this team, in
    * the same write (#305), so their former team stops seeing it; the position they shared with
    * another team of the event is left alone. The in-memory fakes do not model it.
+   *
+   * It is therefore not the way to take out the team's manager, who is never one of its members:
+   * the rules of that position let anyone but its owner take it out only once the commit leaves its
+   * owner out of the team, which this write does not do for a manager, so a Firestore-backed
+   * implementation reports [TeamRepositoryException.PermissionDenied] instead, leaving the members
+   * as they were. Replacing a manager is [setManager]'s work.
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */
