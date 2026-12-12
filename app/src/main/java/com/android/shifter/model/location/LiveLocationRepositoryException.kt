@@ -24,9 +24,9 @@ sealed class LiveLocationRepositoryException(message: String, cause: Throwable? 
    *
    * One device on its own is enough to produce that out of order case: the rules tolerate a measure
    * up to 5 min ahead, so a clock running 4 min fast stores a position dated in the future, and
-   * every real measure taken once the clock is corrected looks older than it and is refused until
-   * the stored time is caught up with. Sending measures in the order they are taken is therefore
-   * not enough to rule a denial out.
+   * every real measure taken once the clock is corrected looks older than it until the stored time
+   * is caught up with, and is refused if it is sent. Sending measures in the order they are taken
+   * is therefore not enough to rule a denial out.
    */
   class PermissionDenied(cause: Throwable? = null) :
       LiveLocationRepositoryException("Access to the live locations was denied", cause)
