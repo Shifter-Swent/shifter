@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -77,6 +79,33 @@ class ShifterLoadingIndicatorTest {
         .onNodeWithTag(TAG)
         .assert(isIndeterminateSpinner)
         .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+  }
+
+  @Test
+  fun shifterLoadingIndicator_withNoArgument_isFoundByItsDescription() {
+    compose.setContent { ShifterTheme { ShifterLoadingIndicator() } }
+
+    compose
+        .onNodeWithContentDescription("Loading")
+        .assert(isIndeterminateSpinner)
+        .assertWidthIsEqualTo(48.dp)
+  }
+
+  @Test
+  fun shifterLoadingIndicator_withAColor_isStillTheSameSpinner() {
+    compose.setContent {
+      ShifterTheme {
+        ShifterLoadingIndicator(
+            modifier = Modifier.testTag(TAG),
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
+      }
+    }
+
+    compose
+        .onNodeWithTag(TAG)
+        .assert(isIndeterminateSpinner)
+        .assertContentDescriptionEquals("Loading")
   }
 
   @Test
