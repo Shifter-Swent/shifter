@@ -610,10 +610,18 @@ them: their events offer no shift to pick, and only events whose shifts were ope
 | `teamId` | string \| null | `null` means "General": the mission belongs to no team |
 | `volunteersNeeded` | number | Whole number, at least 1 (checked by the app) |
 | `startAt`, `endAt` | timestamp | A mission has its own slot, with no `shiftId`: it may cover only part of a shift |
-| `location` | map \| null | `address` (non-blank string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number, both required). Absent or null: no location. A mission with one is "GeoTimed" |
+| `location` | map \| null | `address` (non-blank string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null). Absent or null: no location. A mission whose location has a point is "GeoTimed" |
 | `assigneeIds` | list of string | Queried with `array-contains` across all events to list a volunteer's missions; a mission the app cannot read is left out of that list and logged, so it never hides the others (#625) |
 | `createdAt` | timestamp | |
 | `completed` | boolean | `true` once closed by hand before its end, which cannot be undone (checked by the rules). A mission past its `endAt` is completed whatever this says: that is computed, never written |
+
+A mission keeps its `location` without a point, as an event does: the place is picked on a map,
+which does not load offline and cannot be used with a screen reader. Such a mission is not
+GeoTimed: it is left off the map, it overlaps no other mission, and its volunteers are checked in
+by a manager. The mission form does not write one yet, so only the repository API does.
+**Only a build that reads a point-less location may be given one**: an older build takes it for a
+malformed document and fails loudly on its `location`, showing an error where it would show the
+mission.
 
 Two GeoTimed missions of the same team must not overlap; adjacent slots are allowed. The app checks
 this before writing (`FirestoreMissionRepository.createMission` and `updateMission`), not the
@@ -801,7 +809,7 @@ that changes them; it can also be run by hand from the Actions tab.
 
 **Valid fields** of `teams` and `missions`: no field outside the ones of this page
 (except the legacy `checkInZone` of teams written before #164, kept as it was or removed, never added), and each field that is there with its type above (`volunteersNeeded` of a mission an integer of
-at least 1, a `location` with a non-blank address and coordinates in range). A time slot ends after it
+at least 1, a `location` with a non-blank address and either coordinates in range or none at all). A time slot ends after it
 starts. A field may still be absent: the mappers fail loudly on a missing required one, and a rule
 requiring every field would refuse the partial documents the emulator tests write.
 

@@ -61,9 +61,11 @@ private fun missionsByPerson(
  * or number of volunteers changes nothing for the volunteer's day.
  *
  * The place is told by its address: a new one comes with it, and a place removed comes without any,
- * so a volunteer told a new time never keeps going to the old address. A new point at the same
- * address is not told: the volunteer reads the address, which has not changed, and the map and the
- * automatic check-in follow the new point by themselves.
+ * so a volunteer told a new time never keeps going to the old address. A point added or removed at
+ * the same address is not told: the volunteer reads the address, which has not changed, and still
+ * goes to the same place. What the point changes is shown where it is read instead: the map puts
+ * the mission on it or leaves it out, and the now card of a volunteer running late says their
+ * manager checks them in when there is no point to check them in at.
  */
 internal fun missionChangedData(before: Mission, after: Mission): Map<String, String>? {
   val timeChanged = before.startAt != after.startAt || before.endAt != after.endAt
