@@ -68,6 +68,7 @@ import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.TestQrScanner
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -153,6 +154,7 @@ class ShifterNavHostTest {
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
+          TestSyncTimes.freshRepository(),
       )
 
   @Before
@@ -1524,6 +1526,7 @@ class ShifterNavHostTest {
             readMarkerRepository = repositories.readMarkerRepository,
             accountLocalData = repositories.accountLocalData,
             eventCoverRepository = repositories.eventCoverRepository,
+            syncTimeRepository = repositories.syncTimeRepository,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1771,6 +1774,7 @@ class ShifterNavHostTest {
             repositories.readMarkerRepository,
             repositories.accountLocalData,
             repositories.eventCoverRepository,
+            repositories.syncTimeRepository,
         )
     )
 

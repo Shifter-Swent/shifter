@@ -24,6 +24,7 @@ import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.InboxSchema
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.TeamSchema
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,8 +70,10 @@ class RepositoryProviderFactoryTest {
   private val absent = mockk<DocumentSnapshot>()
   private val empty = mockk<QuerySnapshot>()
 
+  private val syncTimes = FakeSyncTimeRepository()
+
   private val provider =
-      RepositoryProviderFactory.create(firestore, auth, mockk(), FakeAccountLocalData())
+      RepositoryProviderFactory.create(firestore, auth, mockk(), FakeAccountLocalData(), syncTimes)
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before
@@ -93,6 +97,12 @@ class RepositoryProviderFactoryTest {
     every { absent.exists() } returns false
     every { absent.data } returns null
     every { empty.documents } returns emptyList()
+  }
+
+  /** Kept on the phone rather than in Firebase, the sync times are handed over as they are. */
+  @Test
+  fun create_keepsTheSuppliedSyncTimes() {
+    assertSame(syncTimes, provider.syncTimeRepository)
   }
 
   @Test
