@@ -119,6 +119,7 @@ class EventOverviewScreenTest {
             onViewOnMap = onViewOnMap,
             onAddMission = onAddMission,
             onEditMission = onEditMission,
+            managerAutoCheckIn = { Text(OWN_CHECK_IN) },
         )
       }
     }
@@ -133,6 +134,24 @@ class EventOverviewScreenTest {
     compose.onNodeWithTag(ManagerOverviewTestTags.ADD_MISSION_BUTTON).assertIsDisplayed()
     compose.onNodeWithTag(ManagerOverviewTestTags.SUBTITLE).assertDoesNotExist()
     compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
+  }
+
+  @Test
+  fun managerOfATeam_isShownTheirOwnCheckInAboveTheAttendance() {
+    show("manager")
+
+    val checkIn = compose.onNodeWithText(OWN_CHECK_IN).assertIsDisplayed().getBoundsInRoot()
+    val attendance =
+        compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertIsDisplayed().getBoundsInRoot()
+    assertTrue(checkIn.bottom <= attendance.top)
+  }
+
+  @Test
+  fun volunteerOfNoTeam_isNotShownTheManagersCheckIn() {
+    show("ann")
+
+    compose.onNodeWithText("Volunteer planning").assertIsDisplayed()
+    compose.onNodeWithText(OWN_CHECK_IN).assertDoesNotExist()
   }
 
   @Test
@@ -380,6 +399,9 @@ class EventOverviewScreenTest {
   private companion object {
     /** Long enough for the snackbar to be on screen, far shorter than it stays there. */
     const val SNACKBAR_SHOWN_MILLIS = 500L
+
+    /** What the test draws in the manager's automatic check-in slot. */
+    const val OWN_CHECK_IN = "Own check-in"
   }
 
   /**

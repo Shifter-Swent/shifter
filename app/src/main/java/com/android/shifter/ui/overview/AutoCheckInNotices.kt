@@ -2,24 +2,49 @@
 package com.swent.shifter.ui.overview
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.swent.shifter.R
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
+import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.checkin.CheckInPause
 import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.theme.shifterColors
+
+/**
+ * The automatic check-in of a manager, shown above the attendance of their Overview (#319): a
+ * manager can be assigned to missions too, and is checked in to them like a volunteer.
+ *
+ * It runs while this is shown, since [autoCheckIn] only reads positions while its state is
+ * collected, with the lifecycle so the GPS stops in the background. Its notices only show while the
+ * manager has a mission they can still be checked in to: most managers have none, and the
+ * attendance is no place to ask them for their location for nothing.
+ *
+ * @param autoCheckIn the Overview's automatic check-in, the same one a volunteer's Overview uses.
+ */
+@Composable
+fun ManagerAutoCheckIn(autoCheckIn: AutoCheckInViewModel, modifier: Modifier = Modifier) {
+  val state by autoCheckIn.uiState.collectAsStateWithLifecycle()
+  if (state.hasOpenMission) {
+    Column(modifier.padding(horizontal = 16.dp)) {
+      AutoCheckInNotices(state, autoCheckIn::refreshLocation, autoCheckIn::retry)
+    }
+  }
+}
 
 /**
  * What the automatic check-in [checkIn] asks of the user, in either Overview: the location

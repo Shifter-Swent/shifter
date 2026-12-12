@@ -104,11 +104,15 @@ private val Mission.key
  *   through the tries that fail, until the check-in works again: the missions confirmed by the
  *   backend, not only read from the cache, the check-ins of their events read, and a position when
  *   one is needed.
+ * @property hasOpenMission whether the user has a mission they can still be checked in to, the only
+ *   time positions are read: a screen showing the check-in to someone it may not concern, such as a
+ *   manager, shows it only then. It keeps its last value through a pause.
  */
 data class AutoCheckInUiState(
     val locationStatus: LocationStatus = LocationStatus.GRANTED,
     val notCheckedIn: Map<MissionKey, NotCheckedIn> = emptyMap(),
     val paused: CheckInPause? = null,
+    val hasOpenMission: Boolean = false,
 )
 
 /**
@@ -286,7 +290,10 @@ class AutoCheckInViewModel(
         val keys = open.map { it.key }.toSet()
         tried.retainAll(keys)
         _uiState.update {
-          it.copy(notCheckedIn = it.notCheckedIn.filterKeys { key -> key in keys })
+          it.copy(
+              notCheckedIn = it.notCheckedIn.filterKeys { key -> key in keys },
+              hasOpenMission = open.isNotEmpty(),
+          )
         }
       }
     }

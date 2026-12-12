@@ -111,6 +111,7 @@ import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
 import com.swent.shifter.ui.mission.RepositoryAssigneeCandidates
 import com.swent.shifter.ui.overview.DeleteEventMenu
+import com.swent.shifter.ui.overview.ManagerAutoCheckIn
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
 import com.swent.shifter.ui.overview.OrganizerOverviewViewModel
 import com.swent.shifter.ui.overview.VolunteerOverview
@@ -575,9 +576,22 @@ private fun ShifterNavGraph(
                 // the screen out of a failure, such as a listener refused, without a Retry.
                 RefreshOnReturn(viewModel::refresh)
                 val generalChannel = stringResource(R.string.chat_channel_general)
+                // One per Overview, whichever branch it shows: a manager can be assigned to
+                // missions too (#319).
+                val autoCheckIn: AutoCheckInViewModel =
+                    viewModel(
+                        factory =
+                            AutoCheckInViewModel.factory(
+                                repositories.missionRepository,
+                                repositories.checkInRepository,
+                                locationProvider,
+                                currentUserId,
+                            )
+                    )
                 EventOverviewScreen(
                     viewModel = viewModel,
                     clock = repositories.minuteClock,
+                    managerAutoCheckIn = { ManagerAutoCheckIn(autoCheckIn) },
                     // The now card shows the whole team, so the Map opens as its tab, with no
                     // mission of its own to center on.
                     onViewOnMap = { nav.switchTab(VolunteerTabs.Map) },
@@ -605,16 +619,7 @@ private fun ShifterNavGraph(
                                           currentUserId,
                                       )
                               ),
-                          autoCheckIn =
-                              viewModel(
-                                  factory =
-                                      AutoCheckInViewModel.factory(
-                                          repositories.missionRepository,
-                                          repositories.checkInRepository,
-                                          locationProvider,
-                                          currentUserId,
-                                      )
-                              ),
+                          autoCheckIn = autoCheckIn,
                           clock = repositories.minuteClock,
                           onOpenOnMap = { mission ->
                             navController
