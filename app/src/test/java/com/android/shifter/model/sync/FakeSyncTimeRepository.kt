@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * In-memory [SyncTimeRepository] for the tests. Its flows are live: a time moved while a test
- * collects them is emitted right away. Like the app's, a time never moves back.
+ * collects them is emitted right away. Like the app's, the last time marked wins.
  *
  * @param times the times already stored, by user id and scope.
  */
@@ -24,10 +24,7 @@ class FakeSyncTimeRepository(
       state.map { it[userId to scope] }.distinctUntilChanged()
 
   override suspend fun markSynced(userId: String, scope: SyncScope, at: Instant) {
-    state.update { times ->
-      val stored = times[userId to scope]
-      if (stored == null || at.isAfter(stored)) times + ((userId to scope) to at) else times
-    }
+    state.update { times -> times + ((userId to scope) to at) }
   }
 
   override suspend fun forget(userId: String) {

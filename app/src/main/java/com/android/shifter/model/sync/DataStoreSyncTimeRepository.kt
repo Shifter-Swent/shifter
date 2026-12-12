@@ -56,11 +56,8 @@ class DataStoreSyncTimeRepository(private val dataStore: DataStore<Preferences>)
         .distinctUntilChanged()
   }
 
-  // One edit reads and writes at once, so two calls in a row cannot move the time back.
   override suspend fun markSynced(userId: String, scope: SyncScope, at: Instant) = editTimes {
-    val key = keyOf(userId, scope)
-    val stored = it[key]?.let(Instant::parse)
-    if (stored == null || at.isAfter(stored)) it[key] = at.toString()
+    it[keyOf(userId, scope)] = at.toString()
   }
 
   override suspend fun forget(userId: String) = editTimes { times ->

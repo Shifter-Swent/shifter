@@ -68,13 +68,13 @@ class DataStoreSyncTimeRepositoryTest {
     assertEquals(NOON.plusSeconds(60), repository.lastSynced(ALICE, EVENT).first())
   }
 
-  /** Two screens marking the same event cannot undo each other. */
+  /** After the phone's clock is set back, the next sync shows its real time, not a future one. */
   @Test
-  fun markSynced_withAnEarlierTime_neverMovesBack() = runTest {
+  fun markSynced_withAnEarlierTime_replacesIt() = runTest {
     repository.markSynced(ALICE, EVENT, NOON)
     repository.markSynced(ALICE, EVENT, NOON.minusSeconds(60))
 
-    assertEquals(NOON, repository.lastSynced(ALICE, EVENT).first())
+    assertEquals(NOON.minusSeconds(60), repository.lastSynced(ALICE, EVENT).first())
   }
 
   /** The screens follow the time: a move must reach a running collector. */

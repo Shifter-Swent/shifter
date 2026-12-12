@@ -37,8 +37,10 @@ interface SyncTimeRepository {
   fun lastSynced(userId: String, scope: SyncScope): Flow<Instant?>
 
   /**
-   * Moves the sync time of [userId] in [scope] to [at]. It never moves back: an [at] that is not
-   * after the stored time is ignored, so two screens marking the same scope cannot undo each other.
+   * Sets the sync time of [userId] in [scope] to [at], the last one marked winning even when it is
+   * earlier than the stored one. The times come from the phone's clock, so after the clock is set
+   * back, e.g. by the network, a guard against earlier times would keep a time in the future and
+   * never show the real one again.
    */
   suspend fun markSynced(userId: String, scope: SyncScope, at: Instant)
 
