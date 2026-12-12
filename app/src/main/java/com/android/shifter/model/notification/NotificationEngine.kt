@@ -176,14 +176,26 @@ class NotificationEngine(
 
   /**
    * Runs [check] for [userId] at [now] and shows what it returns, keeping the keys it marked only
-   * once they are shown (see [PendingSeenStore]), then throws what failed. A cancellation can only
-   * stop it in the check, before anything is shown or kept: the next run does it again.
+   * once they are shown (see [PendingSeenStore]), then throws what failed. A check that fails in
+   * part, with a [PartialCheckException], has what it built shown and kept the same way, and its
+   * cause thrown after. A cancellation can only stop it in the check, before anything is shown or
+   * kept: the next run does it again.
    */
   private suspend fun runCheck(check: TimedCheck, userId: String, now: Instant) {
     val seen = PendingSeenStore(seenStore(userId, check.kind))
-    val failure = failureOf { notifier.show(check.run(userId, now, seen)) }
+    var checkFailure: Exception? = null
+    val failure = failureOf {
+      val notifications =
+          try {
+            check.run(userId, now, seen)
+          } catch (e: PartialCheckException) {
+            checkFailure = e.cause
+            e.notifications
+          }
+      notifier.show(notifications)
+    }
     seen.commit(shown = failure == null)
-    failure?.let { throw it }
+    (failure ?: checkFailure)?.let { throw it }
   }
 
   /**
