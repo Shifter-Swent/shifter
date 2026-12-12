@@ -1219,7 +1219,7 @@ private inline fun <
       tab,
       host,
       built = true,
-      content = { _, event ->
+      content = { entry, event ->
         ChatChannelsScreen(
             viewModel =
                 viewModel(
@@ -1231,7 +1231,13 @@ private inline fun <
                             currentUserId,
                         )
                 ),
-            onOpenChannel = { kind, teamId, name -> nav.navigateTo(channel(kind, teamId, name)) },
+            onOpenChannel = { kind, teamId, name ->
+              // A second channel tapped before the first opens would reuse its entry, with the
+              // first channel's ViewModel: only the list still on top may open one.
+              if (entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                nav.navigateTo(channel(kind, teamId, name))
+              }
+            },
         )
       },
   ) {
