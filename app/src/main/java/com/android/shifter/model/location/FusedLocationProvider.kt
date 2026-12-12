@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import android.Manifest
@@ -19,6 +20,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -114,11 +116,17 @@ class FusedLocationProvider(
     awaitClose { client.removeLocationUpdates(callback) }
   }
 
-  /** A location without an accuracy can be anywhere, so it is given an infinite one. */
+  /**
+   * A location without an accuracy can be anywhere, so it is given an infinite one. [Location.time]
+   * is the measure's own time, set when the provider read the position: a fix it answers from its
+   * cache keeps the time it was really measured at, before this delivery. It is taken as it is
+   * given, with nothing to fall back on: every fix the fused provider delivers carries one.
+   */
   private fun Location.toMeasuredPosition() =
       MeasuredPosition(
           GeoPosition(latitude, longitude),
           if (hasAccuracy()) accuracy.toDouble() else Double.POSITIVE_INFINITY,
+          Instant.ofEpochMilli(time),
       )
 
   private fun readStatus(): LocationStatus {

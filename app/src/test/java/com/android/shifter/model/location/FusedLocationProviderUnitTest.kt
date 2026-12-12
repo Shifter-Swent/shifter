@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import android.Manifest
@@ -23,6 +24,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -125,7 +127,10 @@ class FusedLocationProviderUnitTest {
     callback.captured.onLocationResult(LocationResult.create(listOf(location(GENEVA, 120f))))
 
     assertEquals(
-        listOf(MeasuredPosition(LAUSANNE, 8.0), MeasuredPosition(GENEVA, 120.0)),
+        listOf(
+            MeasuredPosition(LAUSANNE, 8.0, MEASURED_AT),
+            MeasuredPosition(GENEVA, 120.0, MEASURED_AT),
+        ),
         received,
     )
     job.cancel()
@@ -141,7 +146,10 @@ class FusedLocationProviderUnitTest {
 
     callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, null))))
 
-    assertEquals(listOf(MeasuredPosition(LAUSANNE, Double.POSITIVE_INFINITY)), received)
+    assertEquals(
+        listOf(MeasuredPosition(LAUSANNE, Double.POSITIVE_INFINITY, MEASURED_AT)),
+        received,
+    )
     job.cancel()
   }
 
@@ -299,7 +307,7 @@ class FusedLocationProviderUnitTest {
       client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>())
     }
     callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, 8f))))
-    assertEquals(listOf(MeasuredPosition(LAUSANNE, 8.0)), received)
+    assertEquals(listOf(MeasuredPosition(LAUSANNE, 8.0, MEASURED_AT)), received)
     job.cancel()
   }
 
@@ -343,18 +351,29 @@ class FusedLocationProviderUnitTest {
     shadowOf(application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
   }
 
-  /** A location at [position], with no accuracy when [accuracyMeters] is null. */
-  private fun location(position: GeoPosition, accuracyMeters: Float?) =
+  /**
+   * A location at [position], measured at [measuredAt], with no accuracy when [accuracyMeters] is
+   * null.
+   */
+  private fun location(
+      position: GeoPosition,
+      accuracyMeters: Float?,
+      measuredAt: Instant = MEASURED_AT,
+  ) =
       Location(LocationManager.GPS_PROVIDER).apply {
         latitude = position.latitude
         longitude = position.longitude
         accuracyMeters?.let { accuracy = it }
+        time = measuredAt.toEpochMilli()
       }
 
   private fun availability(isAvailable: Boolean) =
       mockk<LocationAvailability> { every { isLocationAvailable } returns isAvailable }
 
   private companion object {
+    /** When the locations of this test were measured, unless one says otherwise. */
+    val MEASURED_AT: Instant = Instant.parse("2026-11-02T09:00:00Z")
+
     val LAUSANNE = GeoPosition(46.5197, 6.6323)
     val GENEVA = GeoPosition(46.2044, 6.1432)
     val BERN = GeoPosition(46.9480, 7.4474)

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import android.Manifest
@@ -12,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.google.android.gms.location.LocationServices
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -21,6 +23,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +76,9 @@ class FusedLocationProviderTest {
 
   @Test
   fun positions_withMockLocation_emitsIt() {
+    // Read off the same clock as the mock's time, and truncated as it is, so a measure made in
+    // this very millisecond is not read as older than this.
+    val before = Instant.ofEpochMilli(System.currentTimeMillis())
     val position = runBlocking {
       withTimeout(TIMEOUT_MILLIS) {
         // The mock location is pushed again until the provider has started and delivers it.
@@ -86,7 +92,15 @@ class FusedLocationProviderTest {
       }
     }
 
-    assertEquals(MeasuredPosition(LAUSANNE, 1.0), position)
+    assertEquals(LAUSANNE, position.position)
+    assertEquals(1.0, position.accuracyMeters, 0.0)
+    // The mock is pushed again until it is delivered, each time with the time it is pushed at, so
+    // the measure's own time is bounded rather than compared: what matters is that the position
+    // carries the location's time and not a placeholder.
+    assertTrue(
+        "Expected a measure between $before and now, got ${position.measuredAt}",
+        position.measuredAt >= before && position.measuredAt <= Instant.now(),
+    )
   }
 
   private fun mockLocation(position: GeoPosition) =
