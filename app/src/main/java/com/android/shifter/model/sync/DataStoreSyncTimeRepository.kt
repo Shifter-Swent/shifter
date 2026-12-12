@@ -4,6 +4,7 @@ package com.swent.shifter.model.sync
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -55,21 +56,24 @@ class DataStoreSyncTimeRepository(private val dataStore: DataStore<Preferences>)
         .distinctUntilChanged()
   }
 
-  override suspend fun markSynced(userId: String, scope: SyncScope, at: Instant) {
+  // One edit reads and writes at once, so two calls in a row cannot move the time back.
+  override suspend fun markSynced(userId: String, scope: SyncScope, at: Instant) = editTimes {
     val key = keyOf(userId, scope)
-    // One edit reads and writes at once, so two calls in a row cannot move the time back.
-    dataStore.edit { preferences ->
-      val stored = preferences[key]?.let(Instant::parse)
-      if (stored == null || at.isAfter(stored)) preferences[key] = at.toString()
-    }
+    val stored = it[key]?.let(Instant::parse)
+    if (stored == null || at.isAfter(stored)) it[key] = at.toString()
   }
 
-  override suspend fun forget(userId: String) {
+  override suspend fun forget(userId: String) = editTimes { times ->
     val prefix = encode(userId) + "/"
-    dataStore.edit { times ->
-      times.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { times -= it }
-    }
+    times.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { times -= it }
   }
+
+  /**
+   * Applies [transform] to the stored times, in one read and write. Discards the preferences that
+   * [edit] answers, as [markSynced] and [forget] answer nothing.
+   */
+  private suspend fun editTimes(transform: suspend (MutablePreferences) -> Unit) =
+      dataStore.edit(transform).let {}
 
   companion object {
     /** How long [lastSynced] waits before reading the file again after it could not be read. */
