@@ -62,12 +62,12 @@ import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
-import com.swent.shifter.ui.components.RoundedCardShape
 import com.swent.shifter.ui.components.TeamFilterMenu
 import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DayWithoutMissions
@@ -541,7 +541,7 @@ private fun Missions(
     when {
       missions.isNotEmpty() ->
           missions.forEach { mission ->
-            MissionCard(
+            StaffingCard(
                 mission = mission,
                 teamName = state.teamName(mission.teamId),
                 names = state.assigneeNames,
@@ -641,13 +641,14 @@ private fun missionTone(mission: OverviewMission, colors: ShifterColors): Color 
     if (mission.isCompleted) colors.mutedText else staffingOf(mission).color(colors)
 
 /**
- * A mission of the [day] shown: its title, slot and team, how many people it has, a chip per person
- * on it, named from [names], then how many spots are open, with Assign. A mission with some people
- * but not all has its count and border in amber. A completed one keeps its count and status in
- * grey, as there is nothing left to staff, and does not open its form when tapped.
+ * A mission of the [day] shown, in the shared [MissionCard]: its title, slot and team, how many
+ * people it has, a chip per person on it, named from [names], then how many spots are open, with
+ * Assign. A mission with some people but not all has its count and border in amber. A completed one
+ * keeps its count and status in grey, as there is nothing left to staff, and does not open its form
+ * when tapped.
  */
 @Composable
-private fun MissionCard(
+private fun StaffingCard(
     mission: OverviewMission,
     teamName: String?,
     names: Map<String, String?>,
@@ -669,10 +670,17 @@ private fun MissionCard(
   }
   val staffing = staffingOf(mission)
   val tone = missionTone(mission, MaterialTheme.shifterColors)
-  RoundedCard(
+  MissionCard(
+      title = mission.title,
+      slot = missionSlot(mission.startAt, mission.endAt, day, zone),
+      team =
+          when {
+            mission.teamId == null -> stringResource(R.string.overview_team_general)
+            // Its team was not found, e.g. deleted: not shown as General, which means none.
+            else -> teamName ?: stringResource(R.string.overview_team_unknown)
+          },
       modifier =
           Modifier.bringIntoViewRequester(bringIntoView)
-              .clip(RoundedCardShape)
               // A completed mission can no longer be changed, so it does not open the form.
               .clickable(
                   enabled = !mission.isCompleted,
@@ -681,86 +689,57 @@ private fun MissionCard(
                   onClick = onEdit,
               )
               .testTag(OrganizerOverviewScreenTestTags.mission(mission.id)),
-      borderColor =
-          if (tone == MaterialTheme.shifterColors.warning) tone
-          else MaterialTheme.colorScheme.outline,
+      accent = tone.takeIf { it == MaterialTheme.shifterColors.warning },
+      subtitle = { MissionLabels(mission) },
+      // At the top, level with the title, however many labels the slot has under it.
+      trailing = { AssignedCount(mission, tone, Modifier.align(Alignment.Top)) },
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      MissionHeading(mission, teamName, tone, day, zone)
-      if (mission.assigneeIds.isNotEmpty()) MissionPeople(mission, names)
-      MissionFooter(mission, staffing, tone, onAssign)
-    }
+    if (mission.assigneeIds.isNotEmpty()) MissionPeople(mission, names)
+    MissionFooter(mission, staffing, tone, onAssign)
   }
 }
 
-/**
- * The mission's title, slot and team, whether it is completed and whether it waits to be synced;
- * its count on the right, in [tone].
- */
+/** Whether the mission is completed, and whether it waits to be synced. */
 @Composable
-private fun MissionHeading(
-    mission: OverviewMission,
-    teamName: String?,
-    tone: Color,
-    day: LocalDate,
-    zone: ZoneId,
-) {
-  Row(verticalAlignment = Alignment.Top) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(
-          text = mission.title,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-          text =
-              stringResource(
-                  R.string.mission_slot_team,
-                  missionSlot(mission.startAt, mission.endAt, day, zone),
-                  when {
-                    mission.teamId == null -> stringResource(R.string.overview_team_general)
-                    // Its team was not found, e.g. deleted: not shown as General, which means none.
-                    else -> teamName ?: stringResource(R.string.overview_team_unknown)
-                  },
-              ),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.shifterColors.mutedText,
-      )
-      if (mission.isCompleted) {
-        Text(
-            text = stringResource(R.string.overview_mission_completed),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.shifterColors.success,
-            modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.completed(mission.id)),
-        )
-      }
-      if (mission.pending) {
-        PendingSyncLabel(
-            modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.pendingSync(mission.id))
-        )
-      }
-    }
-    val assigned = mission.assigneeIds.size
-    // Read as "2 of 4 people" rather than "2 slash 4".
-    val description =
-        pluralStringResource(
-            R.plurals.mission_count_description,
-            mission.volunteersNeeded,
-            assigned,
-            mission.volunteersNeeded,
-        )
+private fun MissionLabels(mission: OverviewMission) {
+  if (mission.isCompleted) {
     Text(
-        text = stringResource(R.string.mission_count, assigned, mission.volunteersNeeded),
-        style = MaterialTheme.typography.labelMedium,
+        text = stringResource(R.string.overview_mission_completed),
+        style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = tone,
-        modifier =
-            Modifier.semantics { contentDescription = description }
-                .testTag(OrganizerOverviewScreenTestTags.assignedCount(mission.id)),
+        color = MaterialTheme.shifterColors.success,
+        modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.completed(mission.id)),
     )
   }
+  if (mission.pending) {
+    PendingSyncLabel(
+        modifier = Modifier.testTag(OrganizerOverviewScreenTestTags.pendingSync(mission.id))
+    )
+  }
+}
+
+/** How many people the mission has out of those it needs, in [tone]. */
+@Composable
+private fun AssignedCount(mission: OverviewMission, tone: Color, modifier: Modifier = Modifier) {
+  val assigned = mission.assigneeIds.size
+  // Read as "2 of 4 people" rather than "2 slash 4".
+  val description =
+      pluralStringResource(
+          R.plurals.mission_count_description,
+          mission.volunteersNeeded,
+          assigned,
+          mission.volunteersNeeded,
+      )
+  Text(
+      text = stringResource(R.string.mission_count, assigned, mission.volunteersNeeded),
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = tone,
+      modifier =
+          modifier
+              .semantics { contentDescription = description }
+              .testTag(OrganizerOverviewScreenTestTags.assignedCount(mission.id)),
+  )
 }
 
 /** A chip per person on the mission, in the order they were assigned; unknown names say so. */

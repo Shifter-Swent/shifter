@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -50,7 +49,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -58,6 +56,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatTime
+import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DaySelection
 import com.swent.shifter.ui.components.days.DayStrip
@@ -349,92 +348,72 @@ private fun PlanningMissionRow(
     lastRequest.intValue = revealRequest
     if (expanded && asked) bringIntoView.bringIntoView()
   }
-  Column(
+  MissionCard(
+      title = mission.title,
+      slot = missionHours(mission, day, datesOtherDays, zone),
+      team = null,
+      titleMaxLines = 2,
       modifier =
-          Modifier.fillMaxWidth()
-              .bringIntoViewRequester(bringIntoView)
-              .clip(MaterialTheme.shapes.medium)
-              .background(MaterialTheme.colorScheme.surfaceVariant)
+          Modifier.bringIntoViewRequester(bringIntoView)
               .then(
                   if (onClick == null) Modifier
-                  else {
-                    val state =
-                        stringResource(
-                            if (expanded) R.string.planning_expanded
-                            else R.string.planning_collapsed
-                        )
-                    Modifier.clickable(
-                            role = Role.Button,
-                            onClickLabel =
-                                stringResource(
-                                    if (expanded) R.string.planning_hide_details
-                                    else R.string.planning_show_details
-                                ),
-                        ) {
-                          onClick(mission.id)
-                        }
-                        .semantics { stateDescription = state }
-                  }
+                  else Modifier.expandOnClick(mission.id, expanded, onClick)
               )
-              .padding(horizontal = 14.dp, vertical = 10.dp)
-              .testTag(PlanningTestTags.mission(mission.id))
+              .testTag(PlanningTestTags.mission(mission.id)),
+      subtitle = { Details(mission, zone) },
+      trailing = { CheckInMarker(checkedIn = mission.checkedInAt != null) },
   ) {
-    // The marker stays centred on the header, wherever the description below takes the row.
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      CheckInMarker(checkedIn = mission.checkedInAt != null)
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val startDay = mission.startAt.atZone(zone).toLocalDate()
-        Text(
-            text =
-                if (startDay == day) {
-                  stringResource(
-                      R.string.planning_hours,
-                      mission.startAt.formatTime(zone),
-                      mission.endAt.formatTime(zone),
-                  )
-                } else if (datesOtherDays) {
-                  stringResource(
-                      R.string.planning_hours_on_date,
-                      startDay.formatDay(),
-                      mission.startAt.formatTime(zone),
-                      mission.endAt.formatTime(zone),
-                  )
-                } else {
-                  stringResource(
-                      R.string.planning_hours_on_day,
-                      startDay.formatDayOfWeek(),
-                      mission.startAt.formatTime(zone),
-                      mission.endAt.formatTime(zone),
-                  )
-                },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.shifterColors.mutedText,
-        )
-        Text(
-            text = mission.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Details(mission, zone)
-      }
-    }
     if (expanded) {
       Text(
           text = mission.description.ifBlank { stringResource(R.string.planning_no_description) },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          // Lined up with the header's text, past the marker (18 dp) and the gap (12 dp).
-          modifier =
-              Modifier.padding(start = 30.dp, top = 6.dp)
-                  .testTag(PlanningTestTags.description(mission.id)),
+          modifier = Modifier.testTag(PlanningTestTags.description(mission.id)),
       )
     }
+  }
+}
+
+/** Taps on a row expand or collapse it, and screen readers hear which it is and will be. */
+@Composable
+private fun Modifier.expandOnClick(
+    missionId: String,
+    expanded: Boolean,
+    onClick: (String) -> Unit,
+): Modifier {
+  val state =
+      stringResource(if (expanded) R.string.planning_expanded else R.string.planning_collapsed)
+  return clickable(
+          role = Role.Button,
+          onClickLabel =
+              stringResource(
+                  if (expanded) R.string.planning_hide_details else R.string.planning_show_details
+              ),
+      ) {
+        onClick(missionId)
+      }
+      .semantics { stateDescription = state }
+}
+
+/**
+ * The hours of [mission], alone on [day]; on another calendar day, with its weekday, or with its
+ * date when [datesOtherDays].
+ */
+@Composable
+private fun missionHours(
+    mission: PlanningMission,
+    day: LocalDate,
+    datesOtherDays: Boolean,
+    zone: ZoneId,
+): String {
+  val startDay = mission.startAt.atZone(zone).toLocalDate()
+  val start = mission.startAt.formatTime(zone)
+  val end = mission.endAt.formatTime(zone)
+  return when {
+    startDay == day -> stringResource(R.string.planning_hours, start, end)
+    datesOtherDays ->
+        stringResource(R.string.planning_hours_on_date, startDay.formatDay(), start, end)
+    else -> stringResource(R.string.planning_hours_on_day, startDay.formatDayOfWeek(), start, end)
   }
 }
 
