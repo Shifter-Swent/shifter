@@ -730,7 +730,7 @@ private fun ShifterNavGraph(
       composable<Organizer.Tutorial> {
         TutorialScreen(mode = UserMode.ORGANIZER, onDone = nav::goBack)
       }
-      composable<Organizer.CreateEvent> {
+      composable<Organizer.CreateEvent> { entry ->
         // The application's, so the ViewModel, which outlives a rotation, holds no Activity.
         val contentResolver = LocalContext.current.applicationContext.contentResolver
         CreateEventScreen(
@@ -742,6 +742,9 @@ private fun ShifterNavGraph(
                             repositories.eventCoverRepository,
                             AndroidCoverPhotoCompressor(contentResolver),
                             currentUserId,
+                            // Where the form is kept while Android stops the app: this
+                            // handle comes back with the screen.
+                            savedState = entry.savedStateHandle,
                         )
                 ),
             onEventCreated = { event ->

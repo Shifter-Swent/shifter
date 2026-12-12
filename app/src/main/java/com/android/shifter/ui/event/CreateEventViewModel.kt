@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -138,6 +140,9 @@ data class CreateEventUiState(
  *   null when nobody is signed in.
  * @param clock source of the current time, used to reject events starting in the past and to stamp
  *   [Event.createdAt]; inject a fixed clock in tests.
+ * @param savedState where the form is kept while Android stops the app to free memory, e.g. while
+ *   the photo picker is open: the destination's own handle, so the fields and the event's id come
+ *   back with the screen. A plain one by default, as a test or a preview needs.
  */
 class CreateEventViewModel(
     private val repository: EventRepository,
@@ -145,9 +150,10 @@ class CreateEventViewModel(
     private val coverPhotos: CoverPhotoCompressor,
     private val currentUserId: () -> String?,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(CreateEventUiState())
+  private val _uiState = MutableStateFlow(savedState.savedForm())
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
   /** Becomes true on the first submit, after which errors follow every edit. */
@@ -353,17 +359,19 @@ class CreateEventViewModel(
   }
 
   private fun edit(change: (CreateEventUiState) -> CreateEventUiState) {
-    _uiState.update { state ->
-      val edited =
-          change(state)
-              .copy(
-                  saveFailed = false,
-                  notSignedIn = false,
-                  offline = false,
-                  coverUploadFailed = false,
-              )
-      if (submitAttempted) edited.copy(errors = validate(edited)) else edited
-    }
+    savedState.putForm(
+        _uiState.updateAndGet { state ->
+          val edited =
+              change(state)
+                  .copy(
+                      saveFailed = false,
+                      notSignedIn = false,
+                      offline = false,
+                      coverUploadFailed = false,
+                  )
+          if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+        }
+    )
   }
 
   private fun validate(form: CreateEventUiState): Set<EventFormError> = buildSet {
@@ -421,8 +429,70 @@ class CreateEventViewModel(
         coverPhotos: CoverPhotoCompressor,
         currentUserId: () -> String?,
         clock: Clock = Clock.systemDefaultZone(),
+        savedState: SavedStateHandle = SavedStateHandle(),
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock) }
+      initializer {
+        CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock, savedState)
+      }
     }
   }
+}
+
+// What the form keeps in its SavedStateHandle. The handle is the destination's own, shared
+// with the keys the navigation puts there, so each one says which form it belongs to.
+private const val TITLE_KEY = "createEvent.title"
+private const val DESCRIPTION_KEY = "createEvent.description"
+private const val TYPE_KEY = "createEvent.type"
+private const val ADDRESS_KEY = "createEvent.address"
+private const val LATITUDE_KEY = "createEvent.latitude"
+private const val LONGITUDE_KEY = "createEvent.longitude"
+private const val START_AT_KEY = "createEvent.startAt"
+private const val END_AT_KEY = "createEvent.endAt"
+
+/**
+ * Keeps the fields of [form] in this handle, so Android stopping the app does not lose them.
+ *
+ * Only the fields, the event's id and the cover photo being kept under their own keys: the errors
+ * come back on the next submit, which is also what first shows them, and what this leaves out
+ * belongs to an attempt that did not outlive the process it was made in — what was being saved,
+ * what failed, the map left open, the event created.
+ *
+ * The point goes in as its two degrees, since [GeoPosition] is plain Kotlin, neither `Parcelable`
+ * nor `Serializable`.
+ */
+private fun SavedStateHandle.putForm(form: CreateEventUiState) {
+  this[TITLE_KEY] = form.title
+  this[DESCRIPTION_KEY] = form.description
+  this[TYPE_KEY] = form.type?.name
+  this[ADDRESS_KEY] = form.address
+  this[LATITUDE_KEY] = form.position?.latitude
+  this[LONGITUDE_KEY] = form.position?.longitude
+  this[START_AT_KEY] = form.startAt
+  this[END_AT_KEY] = form.endAt
+}
+
+/**
+ * The form [putForm] kept in this handle, or an empty one when it holds none. A type the app no
+ * longer has, which an update that renamed one would leave behind, is read as no type rather than
+ * thrown on.
+ */
+private fun SavedStateHandle.savedForm() =
+    CreateEventUiState(
+        title = get<String>(TITLE_KEY) ?: "",
+        description = get<String>(DESCRIPTION_KEY) ?: "",
+        type =
+            get<String>(TYPE_KEY)?.let { saved ->
+              EventType.entries.firstOrNull { it.name == saved }
+            },
+        address = get<String>(ADDRESS_KEY) ?: "",
+        position = savedPosition(),
+        startAt = get<String>(START_AT_KEY) ?: "",
+        endAt = get<String>(END_AT_KEY) ?: "",
+    )
+
+/** The point [putForm] kept in this handle, or null when it kept none. */
+private fun SavedStateHandle.savedPosition(): GeoPosition? {
+  val latitude = get<Double>(LATITUDE_KEY) ?: return null
+  val longitude = get<Double>(LONGITUDE_KEY) ?: return null
+  return GeoPosition(latitude, longitude)
 }

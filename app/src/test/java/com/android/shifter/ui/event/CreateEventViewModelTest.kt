@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.EventCoverRepositoryException
@@ -63,8 +64,17 @@ class CreateEventViewModelTest {
     photos[uri] ?: throw IOException("unreadable $uri")
   }
 
-  private fun newViewModel(currentUserId: () -> String?) =
-      CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock)
+  private fun newViewModel(
+      savedState: SavedStateHandle = SavedStateHandle(),
+      currentUserId: () -> String?,
+  ) = CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock, savedState)
+
+  /**
+   * The form as it comes back once Android stopped the app: a new ViewModel, as the restored screen
+   * builds, over the handle the gone one wrote in.
+   */
+  private fun restoredFrom(savedState: SavedStateHandle) =
+      newViewModel(savedState) { "organizer-1" }
 
   /** A point whose five-decimal form is "46.50690, 6.62660", as the map would give it. */
   private val ouchy = GeoPosition(46.5069, 6.6266)
@@ -346,6 +356,7 @@ class CreateEventViewModelTest {
 
   @Test
   fun factory_createsViewModelWithGivenDependencies() = runTest {
+    val savedState = SavedStateHandle()
     val factory =
         CreateEventViewModel.factory(
             repository,
@@ -353,6 +364,7 @@ class CreateEventViewModelTest {
             coverPhotos,
             currentUserId = { "organizer-2" },
             clock,
+            savedState,
         )
     viewModel = factory.create(CreateEventViewModel::class.java, CreationExtras.Empty)
 
@@ -361,6 +373,25 @@ class CreateEventViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     assertEquals("organizer-2", repository.events.single().organizerId)
+  }
+
+  @Test
+  fun factory_keepsTheFormInTheHandleItIsGiven() {
+    val savedState = SavedStateHandle()
+    val factory =
+        CreateEventViewModel.factory(
+            repository,
+            covers,
+            coverPhotos,
+            { "organizer-1" },
+            clock,
+            savedState,
+        )
+    viewModel = factory.create(CreateEventViewModel::class.java, CreationExtras.Empty)
+
+    fillValidForm()
+
+    assertEquals("  Paléo Festival ", restoredFrom(savedState).uiState.value.title)
   }
 
   @Test
@@ -871,4 +902,74 @@ class CreateEventViewModelTest {
 
     assertFalse(state.coverUploadFailed)
   }
+
+  @Test
+  fun restore_showsTheFieldsTheOrganizerFilledIn() {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pick(ouchy)
+
+    viewModel = restoredFrom(savedState)
+
+    // As they were typed, down to the spaces only the save trims.
+    assertEquals("  Paléo Festival ", state.title)
+    assertEquals("Open-air music festival", state.description)
+    assertEquals(EventType.MUSIC, state.type)
+    assertEquals("Route de Saint-Cergue 312, Nyon ", state.address)
+    assertEquals(ouchy, state.position)
+    assertEquals("21/07/2027 14:00", state.startAt)
+    assertEquals("26/07/2027 23:30", state.endAt)
+  }
+
+  @Test
+  fun restore_leavesBehindWhatDidNotOutliveTheProcess() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    viewModel.createEvent()
+    fillValidForm()
+    repository.failure = IllegalStateException("refused")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.onPickLocation()
+    assertTrue(state.saveFailed)
+    assertTrue(state.isPickingLocation)
+
+    viewModel = restoredFrom(savedState)
+
+    // Every field at once: only the seven the organizer typed come back, the rest at its default.
+    assertEquals(
+        CreateEventUiState(
+            title = "  Paléo Festival ",
+            description = "Open-air music festival",
+            type = EventType.MUSIC,
+            address = "Route de Saint-Cergue 312, Nyon ",
+            startAt = "21/07/2027 14:00",
+            endAt = "26/07/2027 23:30",
+        ),
+        state,
+    )
+  }
+
+  @Test
+  fun restore_withoutAPositionLeavesTheEventWithNone() {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pick(ouchy)
+    viewModel.onClearLocation()
+
+    assertNull(restoredFrom(savedState).uiState.value.position)
+  }
+
+  @Test
+  fun restore_withATypeTheAppNoLongerHas_showsAnEmptyForm() {
+    // The key the form writes its type under, holding one an update that renamed it left behind.
+    val savedState = SavedStateHandle(mapOf("createEvent.type" to "BANQUET_OF_1998"))
+
+    viewModel = restoredFrom(savedState)
+
+    assertEquals(CreateEventUiState(), state)
+  }
+
 }
