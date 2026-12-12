@@ -43,6 +43,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -161,7 +162,15 @@ class CreateEventScreenTest {
   private fun newViewModel(
       repository: EventRepository,
       covers: EventCoverRepository = RecordingCovers(),
-  ) = CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock)
+  ) =
+      CreateEventViewModel(
+          repository,
+          covers,
+          coverPhotos,
+          { "organizer-1" },
+          clock,
+          SavedStateHandle(),
+      )
 
   private fun setScreen(
       repository: EventRepository,

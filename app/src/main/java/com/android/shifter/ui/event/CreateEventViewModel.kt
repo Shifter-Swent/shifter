@@ -144,7 +144,7 @@ data class CreateEventUiState(
  *   [Event.createdAt]; inject a fixed clock in tests.
  * @param savedState where the form is kept while Android stops the app to free memory, e.g. while
  *   the photo picker is open: the destination's own handle, so the fields and the event's id come
- *   back with the screen. A plain one by default, as a test or a preview needs.
+ *   back with the screen. Required, since a handle of its own would be restored from nothing.
  */
 class CreateEventViewModel(
     private val repository: EventRepository,
@@ -152,7 +152,7 @@ class CreateEventViewModel(
     private val coverPhotos: CoverPhotoCompressor,
     private val currentUserId: () -> String?,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(savedState.savedForm())
@@ -499,7 +499,7 @@ class CreateEventViewModel(
         coverPhotos: CoverPhotoCompressor,
         currentUserId: () -> String?,
         clock: Clock = Clock.systemDefaultZone(),
-        savedState: SavedStateHandle = SavedStateHandle(),
+        savedState: SavedStateHandle,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock, savedState)
