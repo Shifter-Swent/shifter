@@ -304,6 +304,30 @@ class LiveLocationPublisherTest {
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
       }
 
+  /**
+   * What an out-of-order measure comes to when it is the first of a session: nothing shared yet
+   * tells this session that it is older than the stored position, so it goes out and the rules
+   * refuse it. That must cost the session nothing but this write.
+   */
+  @Test
+  fun publish_whenTheFirstWriteOfASessionIsRefused_sharesTheNextPosition() =
+      runTest(UnconfinedTestDispatcher()) {
+        repository.failure = LiveLocationRepositoryException.PermissionDenied()
+        startSession()
+        measure(GENEVA)
+        repository.failure = null
+
+        assertEquals(emptyList<LiveLocation>(), shared())
+        assertEquals(listOf(WAITING, REFUSED), states)
+
+        // Neither the session nor the next measure is held back by the refusal.
+        elapse(MIN_INTERVAL_SECONDS)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
+      }
+
   @Test
   fun publish_whenTakingThePositionOutFails_triesAgainUntilItIsOut() =
       runTest(UnconfinedTestDispatcher()) {
