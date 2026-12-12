@@ -852,6 +852,12 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   `assigneeIds`, is only refused by the app (`VolunteersBelowAssigneesException`), as for a manager
   the rules check the size on every write. Nor do the rules check that a volunteer is still a
   participant or free at that time: they cannot query their other missions.
+- **Only the app keeps assignees within their shifts.** In an event with shifts, the Assign dialog
+  and the add mission form refuse someone whose chosen shifts do not cover the whole mission
+  (#925), but the rules do not: checking it would take a read of every shift the mission spans
+  for each assignee, and a mission's time can change after its people are assigned. Moving a
+  mission keeps its assignees, even outside their shifts. The app reads the shifts from the
+  server for that check, so picking assignees needs a connection.
 
 - **A mission assigned during a move keeps the volunteer.** The missions to leave are found by a
   query, which a transaction cannot run, so they are read before it: a mission of the old team
