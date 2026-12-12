@@ -560,19 +560,7 @@ private fun ShifterNavGraph(
               // the manager of anything, so no event is loaded on behalf of an empty user.
               if (userId != null) {
                 val viewModel: AttendanceViewModel =
-                    viewModel(
-                        factory =
-                            AttendanceViewModel.factory(
-                                eventId,
-                                userId,
-                                repositories.eventRepository,
-                                repositories.missionRepository,
-                                repositories.teamRepository,
-                                repositories.userRepository,
-                                repositories.checkInRepository,
-                                repositories.syncTimeRepository,
-                            )
-                    )
+                    viewModel(factory = AttendanceViewModel.factory(eventId, userId, repositories))
                 // The missions are followed live; following them again on each return also takes
                 // the screen out of a failure, such as a listener refused, without a Retry.
                 RefreshOnReturn(viewModel::refresh)
@@ -1435,18 +1423,14 @@ private fun organizerOverviewViewModel(
         factory =
             OrganizerOverviewViewModel.factory(
                 eventId,
-                repositories.missionRepository,
-                repositories.teamRepository,
+                repositories,
                 RepositoryAssigneeCandidates(
                     repositories.teamRepository,
                     repositories.membershipRequestRepository,
                     repositories.shiftRepository,
                     repositories.userRepository,
                 ),
-                repositories.eventRepository,
-                repositories.userRepository,
                 currentUserId,
-                repositories.syncTimeRepository,
             ),
     )
 

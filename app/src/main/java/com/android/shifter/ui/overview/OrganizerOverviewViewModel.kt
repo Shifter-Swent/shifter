@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
@@ -228,7 +229,7 @@ class OrganizerOverviewViewModel(
   init {
     syncTracker?.let { tracker ->
       viewModelScope.launch {
-        tracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
+        tracker.followLastSynced { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
       }
     }
     refresh()
@@ -757,28 +758,24 @@ class OrganizerOverviewViewModel(
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments.
+     * arguments. It takes the event's repositories out of [repositories].
      */
     fun factory(
         eventId: String,
-        missionRepository: MissionRepository,
-        teamRepository: TeamRepository,
+        repositories: RepositoryProvider,
         assigneeCandidates: AssigneeCandidates,
-        eventRepository: EventRepository,
-        userRepository: UserRepository,
         currentUserId: () -> String?,
-        syncTimes: SyncTimeRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         OrganizerOverviewViewModel(
             eventId,
-            missionRepository,
-            teamRepository,
+            repositories.missionRepository,
+            repositories.teamRepository,
             assigneeCandidates,
-            eventRepository,
-            userRepository,
+            repositories.eventRepository,
+            repositories.userRepository,
             currentUserId,
-            syncTimes,
+            repositories.syncTimeRepository,
         )
       }
     }

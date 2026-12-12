@@ -4,8 +4,6 @@ package com.swent.shifter.model.sync
 import android.util.Log
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 
 /**
  * Keeps, in [syncTimes], when the data a screen follows for [userId] in [scope] was last known to
@@ -32,13 +30,21 @@ class SyncTracker(
   /** Whether the last read came from the backend, so a read from the cache now loses the sync. */
   private var inSync = false
 
-  /** When the data was last synced, again each time it moves; `null` while never or unreadable. */
-  val lastSynced: Flow<Instant?> =
-      syncTimes.lastSynced(userId, scope).catch { e ->
-        if (e is CancellationException) throw e
-        Log.w(TAG, "Could not read a sync time", e)
-        emit(null)
-      }
+  /**
+   * Passes [onTime] when the data was last synced, then again each time it moves, for as long as
+   * the caller's coroutine runs; `null` while it never was. A time that cannot be read is passed as
+   * `null` once, and no longer followed.
+   */
+  suspend fun followLastSynced(onTime: (Instant?) -> Unit) {
+    try {
+      syncTimes.lastSynced(userId, scope).collect(onTime)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not read a sync time", e)
+      onTime(null)
+    }
+  }
 
   /**
    * Takes in a read of the data, from the phone's cache when [fromCache], and marks the time when

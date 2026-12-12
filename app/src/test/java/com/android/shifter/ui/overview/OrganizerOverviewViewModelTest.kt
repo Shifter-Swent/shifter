@@ -4,6 +4,7 @@ package com.swent.shifter.ui.overview
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
@@ -26,12 +27,14 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.clockReading
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.ui.mission.AssignState
+import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -75,6 +78,28 @@ class OrganizerOverviewViewModelTest {
 
   /** Where the ViewModel keeps when the event last synced. */
   private val syncTimes = FakeSyncTimeRepository()
+
+  /** The repositories a factory takes, with [missionRepository] and [eventRepository]. */
+  private fun repositories(missionRepository: MissionRepository, eventRepository: EventRepository) =
+      RepositoryProvider(
+          mockk(),
+          eventRepository,
+          users,
+          mockk(),
+          missionRepository,
+          teams,
+          mockk(),
+          mockk(),
+          mockk(),
+          mockk(),
+          mockk(),
+          mockk(),
+          mockk(),
+          mockk(),
+          FakeAccountLocalData(),
+          mockk(),
+          syncTimes,
+      )
 
   private suspend fun storedSyncTime(): Instant? =
       syncTimes.lastSynced(ORGANIZER, SyncScope.Event(eventId)).first()
@@ -1499,13 +1524,9 @@ class OrganizerOverviewViewModelTest {
     viewModel =
         OrganizerOverviewViewModel.factory(
                 eventId,
-                missions,
-                teams,
+                repositories(missions, events),
                 candidates,
-                events,
-                users,
                 { signedIn },
-                syncTimes,
             )
             .create(OrganizerOverviewViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
@@ -1926,13 +1947,9 @@ class OrganizerOverviewViewModelTest {
             store,
             OrganizerOverviewViewModel.factory(
                 eventId,
-                repository,
-                teams,
+                repositories(repository, eventReads),
                 candidates,
-                eventReads,
-                users,
                 { signedIn },
-                syncTimes,
             ),
         )[OrganizerOverviewViewModel::class.java]
     advanceUntilIdle()

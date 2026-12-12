@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
 import com.swent.shifter.model.checkin.CheckInMethod
@@ -295,7 +296,7 @@ class AttendanceViewModel(
 
   init {
     viewModelScope.launch {
-      syncTracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
+      syncTracker.followLastSynced { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
     }
     refresh()
   }
@@ -725,27 +726,25 @@ class AttendanceViewModel(
      */
     const val RETRY_DELAY_MILLIS = LISTS_RETRY_DELAY_MILLIS
 
-    /** Builds the factory for `viewModel(factory = ...)`, as this ViewModel takes arguments. */
+    /**
+     * Builds the factory for `viewModel(factory = ...)`, as this ViewModel takes arguments. It
+     * takes the event's repositories out of [repositories].
+     */
     fun factory(
         eventId: String,
         currentUserId: String,
-        eventRepository: EventRepository,
-        missionRepository: MissionRepository,
-        teamRepository: TeamRepository,
-        userRepository: UserRepository,
-        checkInRepository: CheckInRepository,
-        syncTimes: SyncTimeRepository,
+        repositories: RepositoryProvider,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         AttendanceViewModel(
             eventId,
             currentUserId,
-            eventRepository,
-            missionRepository,
-            teamRepository,
-            userRepository,
-            checkInRepository,
-            syncTimes,
+            repositories.eventRepository,
+            repositories.missionRepository,
+            repositories.teamRepository,
+            repositories.userRepository,
+            repositories.checkInRepository,
+            repositories.syncTimeRepository,
         )
       }
     }

@@ -324,7 +324,7 @@ class PlanningViewModel(
    */
   private fun CoroutineScope.trackSync(userId: String): SyncTracker {
     val tracker = SyncTracker(syncTimes, userId, SyncScope.Event(eventId), clock::now)
-    launch { tracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } } }
+    launch { tracker.followLastSynced { at -> _uiState.update { it.copy(lastSyncedAt = at) } } }
     return tracker
   }
 

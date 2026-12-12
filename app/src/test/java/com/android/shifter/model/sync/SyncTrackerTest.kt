@@ -8,7 +8,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -91,7 +93,7 @@ class SyncTrackerTest {
     tracker.onRead(fromCache = false)
     tracker.onRead(fromCache = true)
 
-    assertNull("the screen still follows the time, without one", tracker.lastSynced.first())
+    assertEquals("the screen still follows the time", listOf(null), timesFollowed(tracker))
   }
 
   @Test
@@ -104,21 +106,37 @@ class SyncTrackerTest {
   }
 
   @Test
-  fun lastSynced_followsTheStoredTime() = runTest {
+  fun followLastSynced_passesTheStoredTime_thenEachMove() = runTest {
     val tracker = tracker()
-    assertNull(tracker.lastSynced.first())
+    val times = mutableListOf<Instant?>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      tracker.followLastSynced { times += it }
+    }
 
     tracker.onRead(fromCache = false)
+    later(5)
+    tracker.onRead(fromCache = false)
 
-    assertEquals(START, tracker.lastSynced.first())
+    assertEquals(listOf(null, START, now), times)
   }
 
   @Test
-  fun lastSynced_whenTheTimeCannotBeRead_isNull() = runTest {
+  fun followLastSynced_whenTheTimeCannotBeRead_passesNull() = runTest {
     val tracker = tracker(Failing(reading = IllegalStateException("unreadable")))
 
-    assertNull(tracker.lastSynced.first())
+    assertEquals(listOf(null), timesFollowed(tracker))
   }
+
+  @Test
+  fun followLastSynced_whenCancelled_staysCancelled() {
+    val tracker = tracker(Failing(reading = CancellationException("left the screen")))
+
+    assertThrows(CancellationException::class.java) { runBlocking { tracker.followLastSynced {} } }
+  }
+
+  /** The times [tracker] passes to a follower, from a store whose times never move. */
+  private suspend fun timesFollowed(tracker: SyncTracker): List<Instant?> =
+      mutableListOf<Instant?>().also { times -> tracker.followLastSynced { times += it } }
 
   /** A store whose reads fail with [reading] and whose writes fail with [saving], when given. */
   private class Failing(

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckIn
@@ -31,9 +32,11 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.clockReading
+import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
+import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -614,12 +617,25 @@ class AttendanceViewModelTest {
         AttendanceViewModel.factory(
             "event-1",
             "manager",
-            events,
-            missions,
-            teams,
-            users,
-            observing,
-            syncTimes,
+            RepositoryProvider(
+                mockk(),
+                events,
+                users,
+                mockk(),
+                missions,
+                teams,
+                observing,
+                mockk(),
+                mockk(),
+                mockk(),
+                mockk(),
+                mockk(),
+                mockk(),
+                mockk(),
+                FakeAccountLocalData(),
+                mockk(),
+                syncTimes,
+            ),
         ),
     )[AttendanceViewModel::class.java]
     advanceUntilIdle()
