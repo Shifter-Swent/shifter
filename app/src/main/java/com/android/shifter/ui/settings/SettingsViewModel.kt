@@ -4,6 +4,7 @@
 package com.swent.shifter.ui.settings
 
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.exceptions.ClearCredentialException
@@ -12,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.R
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.location.LocalSharingConsent
@@ -62,7 +64,8 @@ enum class NotificationsNotice {
 data class SettingsUiState(
     /** The mode the user is in, which the change of mode leaves. */
     val mode: UserMode = UserMode.VOLUNTEER,
-    val errorMsg: String? = null,
+    /** Why the sign-out failed, as a string resource, until the screen has shown it. */
+    @StringRes val errorMsg: Int? = null,
     /** One-shot event: set once signed out, reset once the screen has navigated. */
     val signedOut: Boolean = false,
     /**
@@ -359,14 +362,16 @@ class SettingsViewModel(
   /**
    * Closes the Firebase session, then clears the Credential Manager state so the next sign-in
    * offers the account picker again. If Firebase fails the user stays signed in and nothing is
-   * cleared; a failure to clear the credentials does not keep a signed-out user on this screen.
+   * cleared: the failure is logged and told in plain words, never with its technical text. A
+   * failure to clear the credentials does not keep a signed-out user on this screen.
    */
   fun signOut(credentialManager: CredentialManager) {
     viewModelScope.launch {
       repository
           .signOut()
           .onFailure { error ->
-            _uiState.update { it.copy(errorMsg = error.localizedMessage ?: "Sign-out failed") }
+            Log.w(TAG, "Could not sign out", error)
+            _uiState.update { it.copy(errorMsg = R.string.settings_sign_out_failed) }
           }
           .onSuccess {
             try {

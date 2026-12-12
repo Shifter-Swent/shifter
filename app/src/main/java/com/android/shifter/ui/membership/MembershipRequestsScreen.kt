@@ -249,10 +249,14 @@ private fun LazyListScope.requestSections(
 }
 
 @Composable
-private fun ErrorMessage(message: String, uiState: MembershipRequestUIState, onRetry: () -> Unit) {
+private fun ErrorMessage(
+    @StringRes message: Int,
+    uiState: MembershipRequestUIState,
+    onRetry: () -> Unit,
+) {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text(
-        text = message,
+        text = stringResource(message),
         color = MaterialTheme.colorScheme.error,
         fontSize = 14.sp,
         textAlign = TextAlign.Center,
@@ -362,7 +366,7 @@ fun MembershipRequestCard(
       RequestAvatar(item, size = 40.dp, fontSize = 14.sp)
       Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
         Text(
-            text = item.displayName,
+            text = item.shownName(),
             color = colors.onSurface,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
@@ -515,7 +519,7 @@ private fun DecidedRow(
     RequestAvatar(item, size = 32.dp, fontSize = 12.sp)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
       Text(
-          text = item.displayName,
+          text = item.shownName(),
           color = MaterialTheme.colorScheme.onSurface,
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,
@@ -535,13 +539,18 @@ private fun DecidedRow(
   }
 }
 
+/** The volunteer's public name, or "Unknown volunteer" as in the participants list without one. */
+@Composable
+private fun MembershipRequestItemUIState.shownName(): String =
+    displayName ?: stringResource(R.string.participants_unknown_volunteer)
+
 /**
  * The volunteer's initials on a round avatar, in their own tint, as the chat colors them. Hidden
  * from TalkBack: the name beside it says who it is.
  */
 @Composable
 private fun RequestAvatar(item: MembershipRequestItemUIState, size: Dp, fontSize: TextUnit) {
-  val initials = avatarInitials(item.displayName)
+  val initials = avatarInitials(item.shownName())
   Box(
       contentAlignment = Alignment.Center,
       modifier =

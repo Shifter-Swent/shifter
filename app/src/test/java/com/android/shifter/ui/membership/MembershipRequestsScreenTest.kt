@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -250,6 +253,22 @@ class MembershipRequestsScreenTest {
     }
   }
 
+  @Test
+  fun pendingCard_withoutAName_saysUnknownVolunteer() {
+    setContent(state(item("alice", name = null)))
+
+    compose.onNodeWithText(string(R.string.participants_unknown_volunteer)).assertIsDisplayed()
+  }
+
+  @Test
+  fun decidedRow_withoutAName_saysUnknownVolunteer() {
+    setContent(state(item("bob", name = null, status = MembershipRequestStatus.ACCEPTED)))
+
+    compose.onNodeWithText(string(R.string.participants_unknown_volunteer)).assertIsDisplayed()
+  }
+
+  private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
   private fun state(vararg items: MembershipRequestItemUIState) =
       MembershipRequestUIState(
           requests = items.toList(),
@@ -260,7 +279,7 @@ class MembershipRequestsScreenTest {
 
   private fun item(
       uid: String,
-      name: String = "$uid Smith",
+      name: String? = "$uid Smith",
       team: String? = "Bar",
       status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
       appliedBefore: Duration = Duration.ofHours(1),
