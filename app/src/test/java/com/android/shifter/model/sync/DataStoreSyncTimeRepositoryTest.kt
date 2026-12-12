@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -75,6 +77,26 @@ class DataStoreSyncTimeRepositoryTest {
     repository.markSynced(ALICE, EVENT, NOON.minusSeconds(60))
 
     assertEquals(NOON.minusSeconds(60), repository.lastSynced(ALICE, EVENT).first())
+  }
+
+  /** The times outlive the app: a store reopened on the same file reads what was stored. */
+  @Test
+  fun lastSynced_afterTheStoreIsReopened_readsTheStoredTime() = runTest {
+    repository.markSynced(ALICE, EVENT, NOON)
+    // Two open stores on one file would throw: the first is closed before the second opens.
+    scope.coroutineContext.job.cancelAndJoin()
+
+    val reopenedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    try {
+      val reopened =
+          PreferenceDataStoreFactory.create(scope = reopenedScope) {
+            File(folder.root, "sync_times.preferences_pb")
+          }
+
+      assertEquals(NOON, DataStoreSyncTimeRepository(reopened).lastSynced(ALICE, EVENT).first())
+    } finally {
+      reopenedScope.cancel()
+    }
   }
 
   /** The screens follow the time: a move must reach a running collector. */
