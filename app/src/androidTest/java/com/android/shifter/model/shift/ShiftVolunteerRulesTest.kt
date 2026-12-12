@@ -25,6 +25,7 @@ import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -171,6 +172,21 @@ class ShiftVolunteerRulesTest {
     signIn(volunteer)
 
     shift(10).update(VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid)).await()
+
+    assertEquals(listOf(volunteer.uid), volunteersOf(10))
+  }
+
+  /**
+   * The write that changes nothing, by one of the shift's own volunteers: an application puts the
+   * volunteer in every shift it names, one an earlier request left them in included, and that write
+   * leaves the shift as it is. They read it anyway, being in it.
+   */
+  @Test
+  fun apply_toAShiftTheyAreAlreadyIn_isAllowed() = emulatorTest {
+    openShifts(10, volunteers = listOf(volunteer.uid))
+    signIn(volunteer)
+
+    commit { applyTo(it, 10) }
 
     assertEquals(listOf(volunteer.uid), volunteersOf(10))
   }
@@ -340,6 +356,21 @@ class ShiftVolunteerRulesTest {
     assertDenied { shift(10).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await() }
   }
 
+  /**
+   * A shift the volunteer is in that their request never named: the shift itself entitles them to
+   * leave it, where the request would not.
+   */
+  @Test
+  fun leave_aShiftTheRequestNeverNamed_isAllowed() = emulatorTest {
+    openShifts(10, volunteers = listOf(volunteer.uid))
+    storeRequest(volunteer, 12)
+    signIn(volunteer)
+
+    shift(10).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await()
+
+    assertEquals(emptyList<String>(), volunteersOf(10))
+  }
+
   @Test
   fun leave_withSomeoneElse_isDenied() = emulatorTest {
     openShifts(10, volunteers = listOf(volunteer.uid))
@@ -372,6 +403,62 @@ class ShiftVolunteerRulesTest {
     }
 
     assertEquals(emptyList<String>(), volunteersOf(10))
+  }
+
+  /**
+   * What the rule costs when the organizer takes a volunteer out meanwhile: a shift their request
+   * no longer names, and that no longer lists them, is refused them, so the withdrawal fails rather
+   * than writing what changes nothing. Trying again leaves that shift out, since the query no
+   * longer finds it either.
+   */
+  @Test
+  fun withdraw_fromAShiftTheirRequestDoesNotName_onceTakenOutOfIt_isDenied() = emulatorTest {
+    openShifts(10)
+    storeRequest(volunteer, 12)
+    signIn(volunteer)
+
+    assertDenied {
+      commit { batch ->
+        batch.delete(request(volunteer))
+        batch.update(shift(10), VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid))
+      }
+    }
+  }
+
+  /** As the withdrawal above, in the commit that changes the shifts rather than one that ends. */
+  @Test
+  fun changeShifts_fromAShiftTheOrganizerTookThemOutOf_isAllowed() = emulatorTest {
+    sendRequest(volunteer, 10)
+    openShifts(12)
+    signIn(organizer)
+    shift(10).update(VOLUNTEER_IDS, emptyList<String>()).await()
+    signIn(volunteer)
+
+    commit { changeShifts(it, from = listOf(10), to = listOf(12)) }
+
+    assertEquals(emptyList<String>(), volunteersOf(10))
+    assertEquals(listOf(volunteer.uid), volunteersOf(12))
+  }
+
+  /**
+   * An account deletion frees the shifts of a rejected request, which the rejection already took
+   * the volunteer out of: each of those writes changes nothing, and the request that names them
+   * goes in the same commit. Refusing them would leave the account undeletable.
+   */
+  @Test
+  fun deleteAccount_fromAShiftARejectionEmptied_isAllowed() = emulatorTest {
+    openShifts(10)
+    storeRequest(volunteer, 10, status = "REJECTED")
+    tombstone(volunteer)
+    signIn(volunteer)
+
+    commit { batch ->
+      batch.delete(request(volunteer))
+      batch.update(shift(10), VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid))
+    }
+
+    assertEquals(emptyList<String>(), volunteersOf(10))
+    assertFalse(FirestoreEmulatorAdmin.documentExists(request(volunteer).path))
   }
 
   @Test
@@ -434,6 +521,22 @@ class ShiftVolunteerRulesTest {
     }
 
     assertEquals(listOf(volunteer.uid), volunteersOf(10))
+  }
+
+  /**
+   * The organizer's removal of nobody, which a rejection repeated makes, and a team or event
+   * deletion whose volunteer left between its query and its commit. Only their own rule grants it
+   * now: isOwnChoice no longer takes such a write from outside the shift, unless the writer's own
+   * request stops naming it in that commit.
+   */
+  @Test
+  fun organizer_takingOutAVolunteerAlreadyOut_isAllowed() = emulatorTest {
+    openShifts(10, volunteers = OTHERS)
+    signIn(organizer)
+
+    shift(10).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await()
+
+    assertEquals(OTHERS, volunteersOf(10))
   }
 
   @Test
@@ -612,6 +715,18 @@ class ShiftVolunteerRulesTest {
       )
       paths.add(0, path)
     }
+  }
+
+  /**
+   * The tombstone of [user], as the commit that starts a deletion leaves it, written as an admin:
+   * the rules only accept that commit with its two other writes.
+   */
+  private suspend fun tombstone(user: Account) {
+    val path = "publicProfiles/${user.uid}"
+    admin("tombstone") {
+      createDocument(path, mapOf("displayName" to "Deleted user", "deleted" to true))
+    }
+    paths.add(0, path)
   }
 
   /** Adds to [batch] the application of [volunteer] to the shifts at [hours], putting them in. */
