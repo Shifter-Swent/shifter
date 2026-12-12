@@ -893,15 +893,34 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   may remove any volunteer from a shift, since a rule cannot check several removed at once, which
   deleting a team needs; they may reject anyone anyway.
 - **A write that changes nothing tells who chose a shift.** A volunteer's write of a shift that
-  leaves `volunteerIds` as it is passes, so a withdrawal still commits when the organizer already
-  took them out of one of its shifts. Anyone signed in can use it without reading the shift: an
-  `arrayUnion` of someone else's uid passes when that uid is already in it, and is refused
-  otherwise. #1022 is to limit that write to those whose request names the shift.
+  leaves `volunteerIds` as it is passes, so a withdrawal, a change of shifts or an account deletion
+  still commits when the organizer already took them out of a shift their request names, which the
+  app takes them out of again without reading it. It now passes only for one of the shift's own
+  volunteers, who reads it anyway, or for a request that named the shift and stops naming it in that
+  same commit. The second of those is what is left, since an `arrayUnion` of someone else's uid
+  changes nothing exactly when that uid is already in the shift, and an `arrayRemove` of it exactly
+  when it is not: the commit that takes the shift out of the writer's own `shiftIds` answers whether
+  a given uid is in it. Anyone who can open the event can get there while it recruits: applying is
+  enough, `shiftIds` is never checked against the event's shifts (see above), so it may name any of
+  them, and it may name the shift again afterwards. Refusing that write to everyone else does not
+  close it, and does not make each answer dear either: one commit may drop a whole group of shifts
+  from `shiftIds` and write every one of them, and it passes only if each of those writes changes
+  nothing, so it answers for the group at once. For a shift that has not started the answer tells
+  them no more than joining it would, which the gap above leaves them; for one that has started,
+  which they may no longer join, it tells them more. Refusing it there would stop a volunteer
+  withdrawing from an event in progress, and no rule can tell that write from the app's own, so
+  closing it needs the shifts to record a volunteer one document at a time rather than in a list,
+  which these rules do not change.
 - **Leaving a shift can fail once if the organizer takes the volunteer out meanwhile.** Leaving
   shifts finds those that list the volunteer with an `array-contains` query, which a transaction
   cannot run, then reads them in the transaction. If the organizer takes a pending volunteer out
   of one of them in between, that read is refused, since the shift no longer lists them, and the
-  withdrawal or the change of shifts fails. Trying again works: the query no longer finds it.
+  withdrawal or the change of shifts fails. Trying again works: the query no longer finds it. An
+  accepted volunteer reads that shift as a participant, so the read lets their commit through and
+  the write decides: it changes nothing by then, which needs their request to name the shift. It
+  does in the ordinary case, so the withdrawal commits; where they had dropped the
+  shift from their `shiftIds` and stayed in it, which the gap on that link describes above, that
+  commit fails instead, and trying again works there too.
 - **The organizer can close a slot volunteers chose, in two writes.** They may take every
   volunteer out of it, then close it once empty. In the app they only do so by rejecting those
   volunteers, but a pending request could then list a shift that no longer exists: the app skips
@@ -909,7 +928,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **A request chooses at most 490 shifts.** A product bound, more than 40 days of 2 h slots, every
   one chosen: applying, changing them and leaving them all each write the request and those shifts
   in one commit, so the bound keeps those commits small. Every shift write reads the request again
-  in the rules, which the emulator counts once; production is to be checked once deployed.
+  in the rules, and one that changes nothing, by someone the shift does not list, reads it once
+  more, before the commit. The emulator does not stop such a commit, which shows nothing about the
+  limits: it enforces none. They count the reads of one document once only where it is cached,
+  which the official limits say may happen rather than promising it, so production is to be checked
+  once deployed.
 - **The rules do not check that a slot starts on an even hour.** That depends on the time zone,
   which only the app knows (`slotOf`): the rules accept any start on a quarter of an hour.
 - **`displayName` is in both `users/{uid}` and `publicProfiles/{uid}`.** The rules keep them equal,
