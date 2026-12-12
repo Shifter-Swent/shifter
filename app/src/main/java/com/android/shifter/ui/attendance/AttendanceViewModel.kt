@@ -18,6 +18,9 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.isCompleted
+import com.swent.shifter.model.sync.SyncScope
+import com.swent.shifter.model.sync.SyncTimeRepository
+import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
@@ -175,6 +178,8 @@ data class AttendanceMission(
  * @property markingCompletedIds the missions being closed by hand, waiting for the backend.
  * @property completionFailedMissionId the mission that could not be closed, until the failure has
  *   been shown; it stays as it was.
+ * @property lastSyncedAt when the event's data was last known to be up to date on this phone, for
+ *   the [offline] notice (#1055); null while it never was, or cannot be read.
  */
 data class AttendanceUiState(
     val isLoading: Boolean = true,
@@ -189,6 +194,7 @@ data class AttendanceUiState(
     val checkInErrors: List<ManualCheckInFailure> = emptyList(),
     val markingCompletedIds: Set<String> = emptySet(),
     val completionFailedMissionId: String? = null,
+    val lastSyncedAt: Instant? = null,
 ) {
   /** Whether the user is known to watch no mission: not while loading, nor after a failure. */
   val isEmpty: Boolean
@@ -233,8 +239,11 @@ data class AttendanceUiState(
  * queued offline stays marked pending, and one the backend refuses, e.g. because the volunteer
  * checked in first, goes back to what the backend holds.
  *
- * @param now the clock giving the time shown for a check-in not confirmed yet, and telling which
- *   missions are open for check-in, replaceable in tests.
+ * Each read of the teams and missions is passed to a [SyncTracker], which keeps in [syncTimes] when
+ * the event's data was last synced, for [AttendanceUiState.lastSyncedAt].
+ *
+ * @param now the clock giving the time shown for a check-in not confirmed yet, telling which
+ *   missions are open for check-in, and dating each sync, replaceable in tests.
  */
 class AttendanceViewModel(
     private val eventId: String,
@@ -244,11 +253,15 @@ class AttendanceViewModel(
     private val teamRepository: TeamRepository,
     private val userRepository: UserRepository,
     private val checkInRepository: CheckInRepository,
+    syncTimes: SyncTimeRepository,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(AttendanceUiState())
   val uiState: StateFlow<AttendanceUiState> = _uiState.asStateFlow()
+
+  /** Keeps when the event's data was last synced, from each read of its teams and missions. */
+  private val syncTracker = SyncTracker(syncTimes, currentUserId, SyncScope.Event(eventId), now)
 
   /**
    * The read of the event and the following of its teams and missions, if any: a newer one cancels
@@ -281,6 +294,9 @@ class AttendanceViewModel(
   private val sending = mutableSetOf<LocalCheckIn>()
 
   init {
+    viewModelScope.launch {
+      syncTracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
+    }
     refresh()
   }
 
@@ -327,6 +343,7 @@ class AttendanceViewModel(
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(isOrganizer, teams, missions, names) },
         sayOffline = ::sayOffline,
+        onRead = syncTracker::onRead,
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
@@ -717,6 +734,7 @@ class AttendanceViewModel(
         teamRepository: TeamRepository,
         userRepository: UserRepository,
         checkInRepository: CheckInRepository,
+        syncTimes: SyncTimeRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         AttendanceViewModel(
@@ -727,6 +745,7 @@ class AttendanceViewModel(
             teamRepository,
             userRepository,
             checkInRepository,
+            syncTimes,
         )
       }
     }

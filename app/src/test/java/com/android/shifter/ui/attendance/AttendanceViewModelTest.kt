@@ -24,6 +24,8 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -40,6 +42,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
@@ -71,6 +74,12 @@ class AttendanceViewModelTest {
   private val users =
       FakeUserRepository(listOf(User("ann", "Ann", "ann@x.org"), User("bob", "Bob", "bob@x.org")))
   private val checkIns = FakeCheckInRepository()
+
+  /** Where the ViewModel keeps when the event last synced. */
+  private val syncTimes = FakeSyncTimeRepository()
+
+  private suspend fun storedSyncTime(userId: String): Instant? =
+      syncTimes.lastSynced(userId, SyncScope.Event("event-1")).first()
 
   private lateinit var viewModel: AttendanceViewModel
 
@@ -171,6 +180,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             checkIns,
+            syncTimes,
             now = { screenTime },
         )
     advanceUntilIdle()
@@ -337,7 +347,16 @@ class AttendanceViewModelTest {
   @Test
   fun load_withoutAnyMission_loadsThenShowsAnEmptyState() = runTest {
     viewModel =
-        AttendanceViewModel("event-1", "organizer", events, missions, teams, users, checkIns)
+        AttendanceViewModel(
+            "event-1",
+            "organizer",
+            events,
+            missions,
+            teams,
+            users,
+            checkIns,
+            syncTimes,
+        )
     assertTrue(viewModel.uiState.value.isLoading)
     assertFalse(viewModel.uiState.value.isEmpty)
 
@@ -383,6 +402,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             silentOnReload,
+            syncTimes,
             now = { tapTime },
         )
     advanceUntilIdle()
@@ -424,7 +444,17 @@ class AttendanceViewModelTest {
   fun refresh_stopsTheFollowingItReplaces() = runTest {
     addMission("Set up", "logistics", hour = 1)
     val following = FollowedMissions()
-    viewModel = AttendanceViewModel("event-1", "manager", events, following, teams, users, checkIns)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            following,
+            teams,
+            users,
+            checkIns,
+            syncTimes,
+        )
     advanceUntilIdle()
 
     viewModel.refresh()
@@ -525,7 +555,17 @@ class AttendanceViewModelTest {
   fun refresh_keepsFollowingTheCheckInsOfTheMissionsStillListed() = runTest {
     val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
     val observing = RecordingCheckIns()
-    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            observing,
+            syncTimes,
+        )
     advanceUntilIdle()
     arrive(setUp.id, "ann")
     advanceUntilIdle()
@@ -548,7 +588,16 @@ class AttendanceViewModelTest {
     val observing = RecordingCheckIns()
 
     viewModel =
-        AttendanceViewModel("event-1", "organizer", events, missions, teams, users, observing)
+        AttendanceViewModel(
+            "event-1",
+            "organizer",
+            events,
+            missions,
+            teams,
+            users,
+            observing,
+            syncTimes,
+        )
     advanceUntilIdle()
 
     assertEquals(emptyList<String>(), observing.observed)
@@ -570,6 +619,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             observing,
+            syncTimes,
         ),
     )[AttendanceViewModel::class.java]
     advanceUntilIdle()
@@ -947,6 +997,7 @@ class AttendanceViewModelTest {
                     teams,
                     users,
                     checkIns,
+                    syncTimes,
                     now = { tapTime },
                 )
               }
@@ -1030,6 +1081,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             FailingOnArrival(),
+            syncTimes,
         )
     advanceUntilIdle()
     // The first snapshot came through, so the attendance is known at this point.
@@ -1062,6 +1114,7 @@ class AttendanceViewModelTest {
             teams,
             users,
             FailingOnArrival(),
+            syncTimes,
             now = { tapTime },
         )
     advanceUntilIdle()
@@ -1180,7 +1233,17 @@ class AttendanceViewModelTest {
   fun markCompleted_whileTheBackendAnswers_staysCompletedAcrossRefreshThenConfirms() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     val pending = PendingCompletion()
-    viewModel = AttendanceViewModel("event-1", "manager", events, pending, teams, users, checkIns)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            pending,
+            teams,
+            users,
+            checkIns,
+            syncTimes,
+        )
     advanceUntilIdle()
 
     viewModel.markCompleted(mission.id)
@@ -1209,7 +1272,17 @@ class AttendanceViewModelTest {
   fun markCompleted_refusedByTheBackend_restoresMissionAndReportsFailure() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     val pending = PendingCompletion()
-    viewModel = AttendanceViewModel("event-1", "manager", events, pending, teams, users, checkIns)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            pending,
+            teams,
+            users,
+            checkIns,
+            syncTimes,
+        )
     advanceUntilIdle()
 
     viewModel.markCompleted(mission.id)
@@ -1268,7 +1341,16 @@ class AttendanceViewModelTest {
               override fun observeTeamsByEvent(eventId: String) = cachedTeams
             }
         viewModel =
-            AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+            AttendanceViewModel(
+                "event-1",
+                "manager",
+                events,
+                missions,
+                partial,
+                users,
+                checkIns,
+                syncTimes,
+            )
         advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
         // Not "no team of theirs" at once: the cache may only miss them for a moment.
         assertNull(viewModel.uiState.value.canViewAttendance)
@@ -1320,7 +1402,17 @@ class AttendanceViewModelTest {
   fun cacheAnsweringFirstForAMoment_doesNotSayOffline() = runTest {
     addMission("Set up", "logistics", hour = 1)
     missions.eventMissionsFromCache = true
-    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, checkIns)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            checkIns,
+            syncTimes,
+        )
     advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS - 500)
 
     missions.eventMissionsFromCache = false
@@ -1378,7 +1470,17 @@ class AttendanceViewModelTest {
     addMission("Set up", "logistics", hour = 1)
     addMission("Serve drinks", "bar", hour = 2)
     val observing = RecordingCheckIns()
-    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            observing,
+            syncTimes,
+        )
     advanceUntilIdle()
     assertEquals(2, observing.active)
 
@@ -1408,7 +1510,17 @@ class AttendanceViewModelTest {
   fun checkIns_ofAMissionStillListed_keepTheirCollection_whenTheListChanges() = runTest {
     val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
     val observing = RecordingCheckIns()
-    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, observing)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            observing,
+            syncTimes,
+        )
     advanceUntilIdle()
     arrive(setUp.id, "ann")
     runCurrent()
@@ -1428,7 +1540,17 @@ class AttendanceViewModelTest {
   fun checkInsThatFailed_stayFailedWhenTheListChanges_untilRetry() = runTest {
     val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
     val failing = FailingOnArrival()
-    viewModel = AttendanceViewModel("event-1", "manager", events, missions, teams, users, failing)
+    viewModel =
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            failing,
+            syncTimes,
+        )
     advanceUntilIdle()
     arrive(setUp.id, "ann")
     runCurrent()
@@ -1437,6 +1559,51 @@ class AttendanceViewModelTest {
     runCurrent()
 
     assertTrue(viewModel.uiState.value.missions.first().attendanceFailed)
+  }
+
+  @Test
+  fun listsFromTheServer_keepTheSyncTime_withoutAnyNotice() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+
+    open("manager")
+
+    assertEquals(screenTime, storedSyncTime("manager"))
+    assertEquals(screenTime, viewModel.uiState.value.lastSyncedAt)
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun connectionLost_afterASync_saysWhenItWentOffline_untilItSyncsAgain() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open("manager")
+    screenTime = tapTime.plus(Duration.ofMinutes(30))
+    val lostAt = screenTime
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(lostAt, viewModel.uiState.value.lastSyncedAt)
+
+    screenTime = tapTime.plus(Duration.ofMinutes(45))
+    missions.failure = null
+    advanceTimeBy(AttendanceViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(screenTime, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun listsFromTheCacheOnly_haveNoSyncTime() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+
+    open("manager")
+    advanceTimeBy(AttendanceViewModel.OFFLINE_GRACE_MILLIS + 1)
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertNull(storedSyncTime("manager"))
   }
 
   @Test

@@ -18,6 +18,9 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.schedule.timeSlotOrNull
+import com.swent.shifter.model.sync.SyncScope
+import com.swent.shifter.model.sync.SyncTimeRepository
+import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -113,6 +116,8 @@ data class OverviewMission(
  *   they stopped being followed after the connection was lost, until they are followed again.
  * @property deletion where the deletion of the event stands, [EventDeletion.NONE] until it is asked
  *   for or the event is read as being deleted.
+ * @property lastSyncedAt when the event's data was last known to be up to date on this phone, for
+ *   the [offline] notice (#1055); null while it never was, or cannot be read.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -127,6 +132,7 @@ data class OrganizerOverviewUiState(
     val revealMissionId: String? = null,
     val offline: Boolean = false,
     val deletion: EventDeletion = EventDeletion.NONE,
+    val lastSyncedAt: Instant? = null,
 ) {
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
@@ -168,7 +174,13 @@ data class OrganizerOverviewUiState(
  * The teams and missions are followed rather than read once: after the app was in the background,
  * Firestore may be offline for a moment and answer from a cache that misses the teams (#809). The
  * lists are shown at once, and replaced as soon as the backend answers; while they come from the
- * cache, the screen says so ([OrganizerOverviewUiState.offline]).
+ * cache, the screen says so ([OrganizerOverviewUiState.offline]). Each read of them is passed to a
+ * [SyncTracker], which keeps in [syncTimes] when the event's data was last synced, for
+ * [OrganizerOverviewUiState.lastSyncedAt].
+ *
+ * @param currentUserId returns the signed-in user's id, whose sync times are kept, or null when
+ *   nobody is signed in, while the app goes back to sign-in: no time is kept then.
+ * @param now the clock telling which missions are completed, and dating each sync.
  */
 class OrganizerOverviewViewModel(
     private val eventId: String,
@@ -177,11 +189,17 @@ class OrganizerOverviewViewModel(
     private val assigneeCandidates: AssigneeCandidates,
     private val eventRepository: EventRepository,
     private val userRepository: UserRepository,
+    currentUserId: () -> String?,
+    syncTimes: SyncTimeRepository,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(OrganizerOverviewUiState())
   val uiState: StateFlow<OrganizerOverviewUiState> = _uiState.asStateFlow()
+
+  /** Keeps when the event's data was last synced, from each read of its teams and missions. */
+  private val syncTracker: SyncTracker? =
+      currentUserId()?.let { SyncTracker(syncTimes, it, SyncScope.Event(eventId), now) }
 
   private var candidatesJob: Job? = null
 
@@ -208,6 +226,11 @@ class OrganizerOverviewViewModel(
   private var missionsShown = 0L
 
   init {
+    syncTracker?.let { tracker ->
+      viewModelScope.launch {
+        tracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } }
+      }
+    }
     refresh()
     // Only the organizer opens this screen, and only they write the cards.
     viewModelScope.launch {
@@ -269,6 +292,7 @@ class OrganizerOverviewViewModel(
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(teams.value, missions, named) },
         sayOffline = ::sayOffline,
+        onRead = { fromCache -> syncTracker?.onRead(fromCache) },
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
@@ -742,6 +766,8 @@ class OrganizerOverviewViewModel(
         assigneeCandidates: AssigneeCandidates,
         eventRepository: EventRepository,
         userRepository: UserRepository,
+        currentUserId: () -> String?,
+        syncTimes: SyncTimeRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         OrganizerOverviewViewModel(
@@ -751,6 +777,8 @@ class OrganizerOverviewViewModel(
             assigneeCandidates,
             eventRepository,
             userRepository,
+            currentUserId,
+            syncTimes,
         )
       }
     }

@@ -19,6 +19,8 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.schedule.TimeSlot
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.merge
@@ -66,6 +69,15 @@ class OrganizerOverviewViewModelTest {
   private val eventId = "event-1"
   private val start = Instant.parse("2027-06-20T08:00:00Z")
   private var clock: Instant = start
+
+  /** The organizer signed in, null once nobody is. */
+  private var signedIn: String? = ORGANIZER
+
+  /** Where the ViewModel keeps when the event last synced. */
+  private val syncTimes = FakeSyncTimeRepository()
+
+  private suspend fun storedSyncTime(): Instant? =
+      syncTimes.lastSynced(ORGANIZER, SyncScope.Event(eventId)).first()
 
   private lateinit var missions: FakeMissionRepository
   private lateinit var repository: SlowMissionRepository
@@ -186,13 +198,25 @@ class OrganizerOverviewViewModelTest {
             candidates,
             eventReads,
             users,
+            currentUserId = { signedIn },
+            syncTimes = syncTimes,
             now = { clock },
         )
   }
 
   @Test
   fun init_startsLoading() {
-    viewModel = OrganizerOverviewViewModel(eventId, missions, teams, candidates, events, users)
+    viewModel =
+        OrganizerOverviewViewModel(
+            eventId,
+            missions,
+            teams,
+            candidates,
+            events,
+            users,
+            { signedIn },
+            syncTimes,
+        )
 
     assertTrue(viewModel.uiState.value.isLoading)
   }
@@ -1473,7 +1497,16 @@ class OrganizerOverviewViewModelTest {
     addMission("Set up", "logistics", hour = 1)
 
     viewModel =
-        OrganizerOverviewViewModel.factory(eventId, missions, teams, candidates, events, users)
+        OrganizerOverviewViewModel.factory(
+                eventId,
+                missions,
+                teams,
+                candidates,
+                events,
+                users,
+                { signedIn },
+                syncTimes,
+            )
             .create(OrganizerOverviewViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
 
@@ -1610,6 +1643,8 @@ class OrganizerOverviewViewModelTest {
             candidates,
             eventReads,
             users,
+            currentUserId = { signedIn },
+            syncTimes = syncTimes,
             now = { clock },
         )
     advanceUntilIdle()
@@ -1676,6 +1711,61 @@ class OrganizerOverviewViewModelTest {
     val followed = viewModel.uiState.value
     assertFalse(followed.offline)
     assertEquals(listOf("Set up", "Serve drinks"), followed.missions.map { it.title })
+  }
+
+  @Test
+  fun listsFromTheServer_keepTheSyncTime_withoutAnyNotice() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+
+    assertEquals(start, storedSyncTime())
+    assertEquals(start, viewModel.uiState.value.lastSyncedAt)
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun connectionLost_afterASync_saysWhenItWentOffline_untilItSyncsAgain() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    open()
+    clock = start.plus(Duration.ofMinutes(30))
+    val lostAt = clock
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(lostAt, viewModel.uiState.value.lastSyncedAt)
+
+    clock = start.plus(Duration.ofMinutes(45))
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(clock, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun listsFromTheCacheOnly_haveNoSyncTime() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+
+    open()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertNull(storedSyncTime())
+  }
+
+  @Test
+  fun nobodySignedIn_keepsNoSyncTime() = runTest {
+    signedIn = null
+    addMission("Set up", "logistics", hour = 1)
+
+    open()
+
+    assertEquals(listOf("Set up"), viewModel.uiState.value.missions.map { it.title })
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertNull(storedSyncTime())
   }
 
   @Test
@@ -1841,6 +1931,8 @@ class OrganizerOverviewViewModelTest {
                 candidates,
                 eventReads,
                 users,
+                { signedIn },
+                syncTimes,
             ),
         )[OrganizerOverviewViewModel::class.java]
     advanceUntilIdle()
@@ -1980,6 +2072,9 @@ class OrganizerOverviewViewModelTest {
   private companion object {
     /** A mission the backend has, but not the cache. */
     const val RECENT = "recent"
+
+    /** The organizer signed in. */
+    const val ORGANIZER = "organizer"
   }
 }
 

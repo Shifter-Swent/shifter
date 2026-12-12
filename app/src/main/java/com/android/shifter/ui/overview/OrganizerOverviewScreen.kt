@@ -352,7 +352,10 @@ private fun OverviewColumn(
       )
     }
     if (state.offline) {
-      OfflineNotice(Modifier.testTag(OrganizerOverviewScreenTestTags.OFFLINE_NOTICE))
+      OfflineNotice(
+          Modifier.testTag(OrganizerOverviewScreenTestTags.OFFLINE_NOTICE),
+          lastSynced = state.lastSyncedAt,
+      )
     }
     // No "Back to today" next to the filter: the strip's "Today" brings today back.
     DayHeader(

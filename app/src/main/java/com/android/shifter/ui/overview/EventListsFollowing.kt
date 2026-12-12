@@ -33,7 +33,9 @@ internal const val LISTS_RETRY_DELAY_MILLIS = 10_000L
  *
  * Lists from the phone's cache may be out of date or incomplete: [sayOffline] is told so once they
  * have come from it for [LISTS_OFFLINE_GRACE_MILLIS], and told otherwise as soon as they come from
- * the backend.
+ * the backend. Each pair of lists read is also passed to [onRead], from the cache when either list
+ * is, so the Overview can keep when it last synced (#1055); a lost connection counts as a read from
+ * the cache, as that is what the lists shown are from then on.
  *
  * A failure before the lists are shown ([listsShown]) [fail]s, for the error and its Retry. A later
  * one keeps the lists shown: a lost connection says it is offline and follows them again after
@@ -46,6 +48,7 @@ internal suspend fun followEventLists(
     listsShown: () -> Boolean,
     show: suspend (Synced<List<Team>>, Synced<List<Mission>>) -> Unit,
     sayOffline: (Boolean) -> Unit,
+    onRead: suspend (fromCache: Boolean) -> Unit,
     fail: () -> Unit,
 ) {
   while (true) {
@@ -53,9 +56,11 @@ internal suspend fun followEventLists(
       coroutineScope {
         var offlineNotice: Job? = null
         combine(teams(), missions(), ::Pair).collect { (teamsRead, missionsRead) ->
+          val fromCache = teamsRead.fromCache || missionsRead.fromCache
           show(teamsRead, missionsRead)
+          onRead(fromCache)
           offlineNotice?.cancel()
-          offlineNotice = noticeIfCached(teamsRead.fromCache || missionsRead.fromCache, sayOffline)
+          offlineNotice = noticeIfCached(fromCache, sayOffline)
         }
       }
       // Lists that end, which a listener never does, stay as they were last shown.
@@ -68,6 +73,7 @@ internal suspend fun followEventLists(
         return
       }
       sayOffline(true)
+      onRead(true)
       delay(LISTS_RETRY_DELAY_MILLIS)
     }
   }

@@ -291,7 +291,7 @@ private fun ShifterNavGraph(
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
   LaunchedEffect(auth, nav) { auth.authState.filter { it == null }.collect { nav.exitToSignIn() } }
   LaunchedEffect(auth, nav) { leaveARestoredSessionBeingDeleted(auth, nav, repositories) }
-  KeepAnUnfinishedDeletionOnItsPage(navController, nav, repositories)
+  KeepAnUnfinishedDeletionOnItsPage(navController, nav, repositories, currentUserId)
 
   val channelNames =
       ChannelNames(
@@ -570,6 +570,7 @@ private fun ShifterNavGraph(
                                 repositories.teamRepository,
                                 repositories.userRepository,
                                 repositories.checkInRepository,
+                                repositories.syncTimeRepository,
                             )
                     )
                 // The missions are followed live; following them again on each return also takes
@@ -802,15 +803,34 @@ private fun ShifterNavGraph(
             OrganizerTabs.Overview,
             tabsHost,
             topBarActions = { entry, event, tabsHidden ->
-              overviewTopBarActions(navController, entry, event.eventId, repositories, tabsHidden)
+              overviewTopBarActions(
+                  navController,
+                  entry,
+                  event.eventId,
+                  repositories,
+                  currentUserId,
+                  tabsHidden,
+              )
             },
             hidesTabs = { entry, event ->
-              organizerOverviewViewModel(navController, entry, event.eventId, repositories)
+              organizerOverviewViewModel(
+                      navController,
+                      entry,
+                      event.eventId,
+                      repositories,
+                      currentUserId,
+                  )
                   .deletionHidesTheOverview()
             },
             content = { entry, event ->
               val viewModel =
-                  organizerOverviewViewModel(navController, entry, event.eventId, repositories)
+                  organizerOverviewViewModel(
+                      navController,
+                      entry,
+                      event.eventId,
+                      repositories,
+                      currentUserId,
+                  )
               // Shows the missions added while the creation form was on top.
               RefreshOnReturn(viewModel::refresh)
               // Asked by a notification about a team, read once as OPEN_REQUESTS_KEY is: the
@@ -1379,12 +1399,13 @@ private fun KeepAnUnfinishedDeletionOnItsPage(
     navController: NavHostController,
     nav: NavigationActions,
     repositories: RepositoryProvider,
+    currentUserId: () -> String?,
 ) {
   val entry = navController.currentBackStackEntryAsState().value ?: return
   if (entry.destination.hierarchy.none { it.hasRoute(OrganizerEvent::class) }) return
   val event = eventRoute<OrganizerEvent>(navController, entry)
   val state =
-      organizerOverviewViewModel(navController, entry, event.eventId, repositories)
+      organizerOverviewViewModel(navController, entry, event.eventId, repositories, currentUserId)
           .uiState
           .collectAsState()
   val unfinished by remember(state) { derivedStateOf { state.value.deletion.isUnfinished } }
@@ -1406,6 +1427,7 @@ private fun organizerOverviewViewModel(
     entry: NavBackStackEntry,
     eventId: String,
     repositories: RepositoryProvider,
+    currentUserId: () -> String?,
 ): OrganizerOverviewViewModel =
     viewModel(
         viewModelStoreOwner =
@@ -1423,6 +1445,8 @@ private fun organizerOverviewViewModel(
                 ),
                 repositories.eventRepository,
                 repositories.userRepository,
+                currentUserId,
+                repositories.syncTimeRepository,
             ),
     )
 
@@ -1438,9 +1462,11 @@ private fun overviewTopBarActions(
     entry: NavBackStackEntry,
     eventId: String,
     repositories: RepositoryProvider,
+    currentUserId: () -> String?,
     deletionHidesTheOverview: Boolean,
 ): (@Composable () -> Unit)? {
-  val viewModel = organizerOverviewViewModel(navController, entry, eventId, repositories)
+  val viewModel =
+      organizerOverviewViewModel(navController, entry, eventId, repositories, currentUserId)
   return if (deletionHidesTheOverview) null
   else {
     { DeleteEventMenu(onDelete = viewModel::askToDelete) }
