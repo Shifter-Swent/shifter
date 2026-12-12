@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import com.swent.shifter.R
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
@@ -199,7 +200,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        val outdated = "The requests could not be updated. They may be out of date."
+        val outdated = R.string.membership_requests_outdated
 
         listener.value = Result.failure(MembershipRequestRepositoryException.Unavailable())
         runCurrent()
@@ -232,10 +233,7 @@ class MembershipRequestVMTest {
         runCurrent()
 
         assertEquals(MembershipRequestStatus.REJECTED, vm.uiState.value.requests[1].request.status)
-        assertEquals(
-            "The requests could not be updated. They may be out of date.",
-            vm.uiState.value.errorMsg,
-        )
+        assertEquals(R.string.membership_requests_outdated, vm.uiState.value.errorMsg)
         // Back up, so the retries end before runTest waits for the work left.
         listener.value = Result.success(requests)
       }
@@ -250,7 +248,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
 
         assertEquals(items(requests), vm.uiState.value.requests)
-        assertTrue(vm.uiState.value.errorMsg!!.contains("permission"))
+        assertEquals(R.string.membership_requests_error_permission, vm.uiState.value.errorMsg)
         assertFalse(vm.uiState.value.isLoading)
         // No longer followed: a later list only shows after a Retry.
         listener.value = Result.success(requests + request("carol"))
@@ -273,7 +271,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
 
         assertEquals(items(updated), vm.uiState.value.requests)
-        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
+        assertEquals(R.string.membership_requests_error_unavailable, vm.uiState.value.errorMsg)
         vm.clearError()
         assertNull(vm.uiState.value.errorMsg)
       }
@@ -305,7 +303,7 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
         // Before the list, a failure shows its error, and waits for Retry instead of retrying.
-        assertTrue(vm.uiState.value.errorMsg!!.contains("unavailable"))
+        assertEquals(R.string.membership_requests_error_unavailable, vm.uiState.value.errorMsg)
         assertFalse(vm.uiState.value.isLoading)
         listener.value = Result.success(requests)
         runCurrent()
@@ -343,14 +341,14 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.PermissionDenied()
         vm.accept("alice")
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.errorMsg!!.contains("permission"))
+        assertEquals(R.string.membership_requests_error_permission, vm.uiState.value.errorMsg)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
         coEvery { repository.reject("event", "alice") } throws
             MembershipRequestRepositoryException.Unknown()
         vm.reject("alice")
         advanceUntilIdle()
-        assertEquals("Something went wrong. Please try again.", vm.uiState.value.errorMsg)
+        assertEquals(R.string.membership_requests_error_unknown, vm.uiState.value.errorMsg)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
         coEvery { repository.accept("event", "alice") } returns Unit
@@ -369,11 +367,20 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.Conflict(MembershipRequestStatus.ACCEPTED)
         vm.reject("alice")
         advanceUntilIdle()
-        assertEquals(
-            "This request was decided meanwhile. Its current status is shown.",
-            vm.uiState.value.errorMsg,
-        )
+        assertEquals(R.string.membership_requests_error_conflict, vm.uiState.value.errorMsg)
         assertEquals(items(requests), vm.uiState.value.requests)
+      }
+
+  @Test
+  fun decisions_onAClosedShift_showTheGenericMessage() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        coEvery { repository.accept("event", "alice") } throws
+            MembershipRequestRepositoryException.ShiftClosed("shift0")
+        vm.accept("alice")
+        advanceUntilIdle()
+        assertEquals(R.string.membership_requests_error_unknown, vm.uiState.value.errorMsg)
       }
 
   @Test
@@ -390,7 +397,7 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun loadRequests_withMissingOrBlankProfiles_usesFallbackNames() =
+  fun loadRequests_withMissingOrBlankProfiles_leavesTheNamesOut() =
       runTest(dispatcher) {
         coEvery { userRepository.getPublicProfile("alice") } returns null
         coEvery { userRepository.getPublicProfile("bob") } returns PublicProfile("bob", "  ")
@@ -398,7 +405,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
         assertEquals(requests, vm.uiState.value.requests.map { it.request })
         assertEquals(
-            listOf("Unknown volunteer", "Unknown volunteer"),
+            listOf(null, null),
             vm.uiState.value.requests.map { it.displayName },
         )
         assertNull(vm.uiState.value.errorMsg)
@@ -414,10 +421,10 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
         assertEquals(requests, vm.uiState.value.requests.map { it.request })
         assertEquals(
-            listOf("Unknown volunteer", "bob Smith"),
+            listOf(null, "bob Smith"),
             vm.uiState.value.requests.map { it.displayName },
         )
-        assertNotNull(vm.uiState.value.errorMsg)
+        assertEquals(R.string.membership_requests_names_failed, vm.uiState.value.errorMsg)
         assertFalse(vm.uiState.value.isLoading)
         vm.accept("alice")
         advanceUntilIdle()

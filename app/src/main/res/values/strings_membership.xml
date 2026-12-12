@@ -4,6 +4,14 @@
     <!-- Membership requests -->
     <string name="membership_requests_empty">No membership requests yet.</string>
     <string name="membership_requests_retry">Retry</string>
+    <!-- Above the list: why it could not be read, or why a decision failed. -->
+    <string name="membership_requests_error_permission">You do not have permission to access these requests.</string>
+    <string name="membership_requests_error_unavailable">The membership service is unavailable. Please try again.</string>
+    <string name="membership_requests_error_conflict">This request was decided meanwhile. Its current status is shown.</string>
+    <string name="membership_requests_error_unknown">Something went wrong. Please try again.</string>
+    <!-- Above the last list shown, once the requests can no longer be followed. -->
+    <string name="membership_requests_outdated">The requests could not be updated. They may be out of date.</string>
+    <string name="membership_requests_names_failed">Some applicant names could not be loaded. Please try again.</string>
     <string name="membership_requests_status_pending">Pending</string>
     <string name="membership_requests_status_accepted">Accepted</string>
     <string name="membership_requests_status_rejected">Rejected</string>

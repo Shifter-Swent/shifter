@@ -2,11 +2,13 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.membership
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.R
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
@@ -33,7 +35,8 @@ import kotlinx.coroutines.launch
 /**
  * A request enriched with what its card shows besides the request itself.
  *
- * @property displayName the public profile name of the volunteer.
+ * @property displayName the public profile name of the volunteer, or null when they have none or it
+ *   could not be read: the screen then names them with its "Unknown volunteer".
  * @property shifts the stretches of the shifts the volunteer chose, back-to-back ones joined,
  *   sorted by start: one line each. They are the request's availability, which is written from
  *   these shifts, so the card needs no read of the shifts and shows them offline too. A request
@@ -44,7 +47,7 @@ import kotlinx.coroutines.launch
  */
 data class MembershipRequestItemUIState(
     val request: MembershipRequest,
-    val displayName: String,
+    val displayName: String?,
     val shifts: List<AvailabilitySlot> = emptyList(),
     val shiftCount: Int = 0,
     val teamName: String? = null,
@@ -64,13 +67,14 @@ data class RequestTeam(val id: String, val name: String)
  * @property teams the teams of the event, followed with the requests, to filter them by; empty
  *   until they are read.
  * @property selectedTeamId the team whose requests are shown, or null for all of them.
+ * @property errorMsg the message shown above the list, as a string resource, or null for none.
  */
 data class MembershipRequestUIState(
     val requests: List<MembershipRequestItemUIState> = emptyList(),
     val isLoading: Boolean = true,
     val hasLoaded: Boolean = false,
     val processingRequestIds: Set<String> = emptySet(),
-    val errorMsg: String? = null,
+    @StringRes val errorMsg: Int? = null,
     val hasEnded: Boolean = false,
     val teams: List<RequestTeam> = emptyList(),
     val selectedTeamId: String? = null,
@@ -122,8 +126,9 @@ class MembershipRequestVM(
    * by Retry or a pull to refresh, it follows them from a new read.
    *
    * A failure before the list is shown shows its error, as does a refusal, which trying again
-   * cannot lift. Once the list is shown, it stays after any other failure with [OUTDATED_MESSAGE],
-   * and the requests are followed again after [RETRY_DELAY_MILLIS].
+   * cannot lift. Once the list is shown, it stays after any other failure with
+   * [R.string.membership_requests_outdated], and the requests are followed again after
+   * [RETRY_DELAY_MILLIS].
    */
   fun loadRequests() {
     followJob?.cancel()
@@ -142,7 +147,9 @@ class MembershipRequestVM(
                       cause !is MembershipRequestRepositoryException.PermissionDenied &&
                       _uiState.value.hasLoaded
               if (retry) {
-                _uiState.update { it.copy(isLoading = false, errorMsg = OUTDATED_MESSAGE) }
+                _uiState.update {
+                  it.copy(isLoading = false, errorMsg = R.string.membership_requests_outdated)
+                }
                 delay(RETRY_DELAY_MILLIS)
               }
               retry
@@ -166,25 +173,23 @@ class MembershipRequestVM(
       val chosen = request.shiftIds.distinct()
       MembershipRequestItemUIState(
           request = request,
-          displayName = names[request.userId] ?: UNKNOWN_NAME,
+          displayName = names[request.userId],
           shifts =
               if (chosen.isEmpty()) emptyList() else request.availability.sortedBy { it.startAt },
           shiftCount = chosen.size,
           teamName = teamNames[request.teamId],
       )
     }
-    val profileError = if (requests.any { it.userId !in names }) PROFILE_ERROR else null
+    val profileError =
+        if (requests.any { it.userId !in names }) R.string.membership_requests_names_failed
+        else null
     _uiState.update {
       it.copy(
           requests = items,
           isLoading = false,
           hasLoaded = true,
           // Keeps the error of a decision, which a new list does not answer.
-          errorMsg =
-              profileError
-                  ?: it.errorMsg?.takeUnless { msg ->
-                    msg == OUTDATED_MESSAGE || msg == PROFILE_ERROR
-                  },
+          errorMsg = profileError ?: it.errorMsg.takeUnless { msg -> msg.isAListNotice() },
           hasEnded = hasEnded,
       )
     }
@@ -296,37 +301,36 @@ class MembershipRequestVM(
   }
 
   /**
-   * The message a new decision leaves on screen: only [OUTDATED_MESSAGE], since the list is still
-   * not followed until the next retry.
+   * The message a new decision leaves on screen: only [R.string.membership_requests_outdated],
+   * since the list is still not followed until the next retry.
    */
-  private fun String?.keptByADecision(): String? = takeIf { it == OUTDATED_MESSAGE }
+  private fun Int?.keptByADecision(): Int? = takeIf { it == R.string.membership_requests_outdated }
 
-  private fun MembershipRequestRepositoryException.toMessage(): String =
+  /** Whether this message is about the list, which a new list answers, rather than a decision. */
+  private fun Int?.isAListNotice(): Boolean =
+      this == R.string.membership_requests_outdated ||
+          this == R.string.membership_requests_names_failed
+
+  /** The message of this failure, as a string resource: never the text of the exception. */
+  @StringRes
+  private fun MembershipRequestRepositoryException.toMessage(): Int =
       when (this) {
         is MembershipRequestRepositoryException.PermissionDenied ->
-            "You do not have permission to access these requests."
+            R.string.membership_requests_error_permission
         is MembershipRequestRepositoryException.Unavailable ->
-            "The membership service is unavailable. Please try again."
+            R.string.membership_requests_error_unavailable
         // The listener shows the decision taken meanwhile.
         is MembershipRequestRepositoryException.Conflict ->
-            "This request was decided meanwhile. Its current status is shown."
+            R.string.membership_requests_error_conflict
         // A closed shift only refuses applying or changing one's shifts, never a decision.
         is MembershipRequestRepositoryException.Unknown,
         is MembershipRequestRepositoryException.ShiftClosed ->
-            "Something went wrong. Please try again."
+            R.string.membership_requests_error_unknown
       }
 
   companion object {
     /** How long the requests wait before being followed again after a failure. */
     internal const val RETRY_DELAY_MILLIS = 10_000L
-
-    /** Shown with the last list once the requests can no longer be followed. */
-    private const val OUTDATED_MESSAGE =
-        "The requests could not be updated. They may be out of date."
-
-    private const val PROFILE_ERROR = "Some applicant names could not be loaded. Please try again."
-
-    private const val UNKNOWN_NAME = "Unknown volunteer"
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
