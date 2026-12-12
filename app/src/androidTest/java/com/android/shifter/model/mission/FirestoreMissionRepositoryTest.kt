@@ -402,6 +402,15 @@ class FirestoreMissionRepositoryTest {
   }
 
   @Test
+  fun getMissionsAssignedTo_leavesOutAMalformedMissionOfAnotherEvent() = emulatorTest {
+    val uid = signedInUid()
+    val valid = create(assignedMission(newEvent(), startHour = 9, uid))
+    writeMalformedMissionAssignedTo(uid)
+
+    assertEquals(listOf(valid), repository.getMissionsAssignedTo(uid))
+  }
+
+  @Test
   fun getMissionsAssignedTo_returnsAnEmptyListForAUserWithoutMissions() = emulatorTest {
     create(assignedMission(newEvent(), startHour = 9, "someone-else"))
 
@@ -434,6 +443,18 @@ class FirestoreMissionRepositoryTest {
     val emitted = repository.observeMissionsAssignedTo(uid).first()
 
     assertEquals(listOf(early, late), emitted.missions)
+  }
+
+  @Test
+  fun observeMissionsAssignedTo_leavesOutAMalformedMissionOfAnotherEvent() = emulatorTest {
+    val uid = signedInUid()
+    val valid = create(assignedMission(newEvent(), startHour = 9, uid))
+    writeMalformedMissionAssignedTo(uid)
+
+    // From the server: the cache only holds the valid mission, which this phone wrote itself.
+    val emitted = repository.observeMissionsAssignedTo(uid).first { !it.fromCache }
+
+    assertEquals(listOf(valid), emitted.missions)
   }
 
   @Test
@@ -710,6 +731,14 @@ class FirestoreMissionRepositoryTest {
       )
     }
     return eventId to document.id
+  }
+
+  /**
+   * Stores, in a new event, a mission assigned to [uid] without its required `completed` field, as
+   * the missions written before it was required (#625).
+   */
+  private suspend fun writeMalformedMissionAssignedTo(uid: String) {
+    writeRawMission { it - MissionSchema.COMPLETED + (MissionSchema.ASSIGNEE_IDS to listOf(uid)) }
   }
 
   /** Asserts that reading the mission fails loudly and that the failure names [field]. */

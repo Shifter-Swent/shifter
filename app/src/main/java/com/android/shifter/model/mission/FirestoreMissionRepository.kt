@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.mission
 
+import android.util.Log
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
@@ -168,8 +169,9 @@ class FirestoreMissionRepository(
   }
 
   /**
-   * Listens to the query of [getMissionsAssignedTo], so the same rules and indexes apply. A
-   * listener error or a malformed mission ends the flow with a [MissionRepositoryException].
+   * Listens to the query of [getMissionsAssignedTo], so the same rules and indexes apply, and
+   * leaves out the same malformed missions. A listener error ends the flow with a
+   * [MissionRepositoryException].
    *
    * Metadata changes are listened to as well: the backend confirming the missions read from the
    * cache changes nothing but `isFromCache`, so it would not be emitted otherwise. The other
@@ -212,7 +214,7 @@ class FirestoreMissionRepository(
    * The missions [userId] is assigned to, from the server, with what this device still has queued
    * settled first: Source.SERVER compensates latency, so an unconfirmed write would otherwise hide
    * a mission the backend still assigns them. The documents are not mapped: a malformed one has to
-   * be left all the same, and [toMission] would fail the whole read.
+   * be left all the same, and [toAssignedMissions] would drop it.
    */
   private suspend fun assignedDocuments(userId: String): List<DocumentSnapshot> {
     firestore.waitForPendingWrites().await()
@@ -259,8 +261,24 @@ class FirestoreMissionRepository(
           .collectionGroup(MissionSchema.COLLECTION)
           .whereArrayContains(MissionSchema.ASSIGNEE_IDS, userId)
 
+  /**
+   * Maps the missions of every event a user is assigned in, leaving out and logging those that do
+   * not match the schema: one malformed mission in an old event must not hide the missions of all
+   * the others. The reads limited to one event still fail on it, as a schema problem must not pass
+   * for "no mission" there.
+   */
   private fun QuerySnapshot.toAssignedMissions(): List<Mission> =
-      documents.map { it.toMission() }.sortedBy { it.startAt }
+      documents
+          .mapNotNull { document ->
+            try {
+              document.toMission()
+            } catch (e: IllegalStateException) {
+              // Only around this pure mapping: around an await() it would swallow cancellation.
+              Log.w(TAG, "Left out the malformed mission ${document.reference.path}", e)
+              null
+            }
+          }
+          .sortedBy { it.startAt }
 
   /**
    * A transaction, because the limit depends on the stored [Mission.volunteersNeeded]: reading it
@@ -559,6 +577,8 @@ class FirestoreMissionRepository(
   }
 
   companion object {
+    private const val TAG = "FirestoreMissionRepository"
+
     /** Translates a Firestore error into the [MissionRepositoryException] callers handle. */
     internal fun toRepositoryException(e: FirebaseFirestoreException): MissionRepositoryException =
         when (e.code) {

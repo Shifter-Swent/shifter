@@ -65,7 +65,8 @@ interface MissionRepository {
   /**
    * Returns every mission, across all events, whose [Mission.assigneeIds] contains [userId],
    * earliest [Mission.startAt] first, or an empty list when they have none. Each mission carries
-   * its [Mission.eventId], so a caller interested in one event filters on it.
+   * its [Mission.eventId], so a caller interested in one event filters on it. A mission that does
+   * not match the schema is left out, so it cannot hide the missions of the other events.
    */
   suspend fun getMissionsAssignedTo(userId: String): List<Mission>
 
