@@ -833,6 +833,26 @@ service cloud.firestore {
             return uid in team().get('memberIds', []) || team().get('managerId', null) == uid;
           }
 
+          // isInTheTeam(), read on the team the current commit leaves behind, which is what the
+          // organizer's delete below is conditioned on: mayShareInTheChannel() asks the same
+          // question of the team as it is now. So the delete is bounded by the membership, not by
+          // whether its owner could share a position at that moment, which the consent and the
+          // event's period also decide.
+          //
+          // A team deleted in the same commit, or gone already, reads as null, so the cleanup that
+          // goes with it stays allowed, and so does the one that goes with a memberIds which is
+          // not a list, as managerIsNotAMember reads it: it holds nobody rather than failing the
+          // request, which would leave a team written before these rules unable to let go of its
+          // positions. getAfter() alone, where an existsAfter() beside it would cost a second
+          // access; the positions deleted in one commit all read this same team.
+          function isInTheTeamAfter() {
+            let path = /databases/$(database)/documents/events/$(eventId)/teams/$(teamId);
+            let after = getAfter(path);
+            let members = after == null ? [] : after.data.get('memberIds', []);
+            return (members is list && uid in members)
+              || (after != null && after.data.get('managerId', null) == uid);
+          }
+
           // Positions are shared on the event day, so both publishing and reading are bounded by
           // the event's period, with an hour of margin on each side for a volunteer arriving early
           // or leaving late. Without it, a volunteer who leaves sharing on keeps publishing weeks
@@ -929,18 +949,23 @@ service cloud.firestore {
           // (see the team's own rules above), so no workflow of theirs removes a volunteer from a
           // team, and reading the positions is all they need.
           //
-          // This bounds who may delete a position, not when. Rules can read the state a commit
-          // will leave behind, with getAfter() and existsAfter() - isTeamMemberAfter() above does
-          // exactly that for a decision - so this delete could be made conditional on the
-          // volunteer no longer being in memberIds afterwards. What no rule can do is the
-          // converse: require a write to memberIds to come with the delete. An organizer writing
-          // memberIds directly, instead of going through the repositories, therefore leaves the
-          // position behind. The repositories are what keep the two together; see
-          // docs/firestore-schema.md.
+          // The organizer's delete is bounded all the same, by the team the commit leaves
+          // behind: it is the removal from the team it goes with, never one of its own. On someone
+          // the team still has, as a member or as its manager, it is refused, so one commit cannot
+          // take a valid position off the maps that read it and leave its owner in the team. Two
+          // commits still can, by taking them out with their position and putting them back. The
+          // staff channel has no team document, so nothing there is held back either.
+          //
+          // What no rule can do is the converse: require a write to memberIds to come with the
+          // delete. An organizer writing memberIds directly, instead of going through the
+          // repositories, therefore leaves the position behind. The repositories are what keep
+          // the two together; see docs/firestore-schema.md.
           //
           // Still allowed while the event is being deleted (#799): a delete leaves nothing behind,
           // and turning sharing off must still hide the position.
-          allow delete: if signedIn() && (request.auth.uid == uid || isOrganizer(eventId));
+          allow delete: if signedIn()
+            && (request.auth.uid == uid
+                || (isOrganizer(eventId) && !isInTheTeamAfter()));
         }
 
         // messages/{messageId}: the team's chat channel, which canUseTeamChannel opens to its
