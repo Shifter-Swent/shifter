@@ -355,6 +355,45 @@ class AutoCheckInViewModelTest {
   }
 
   @Test
+  fun impreciseThenPrecise_clearsWhyAndChecksIn() = runTest {
+    val mission = addMission()
+    open()
+    ineligibleReason = Reason.IMPRECISE_POSITION
+    moveTo(FAR)
+    assertEquals(NotCheckedIn.IMPRECISE_POSITION, state.whyNotCheckedIn(mission))
+
+    moveTo(NEAR)
+
+    assertNull(state.whyNotCheckedIn(mission))
+    assertTrue(isCheckedIn(mission))
+  }
+
+  @Test
+  fun impreciseThenPrecise_clearsWhyBeforeTheCheckInAnswers() = runTest {
+    val mission = addMission()
+    open(NeverAnswers(checkIns))
+    ineligibleReason = Reason.IMPRECISE_POSITION
+    moveTo(FAR)
+
+    moveTo(NEAR)
+
+    assertNull(state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun impreciseThenOutsideTheZone_isOutsideTheZone() = runTest {
+    val mission = addMission()
+    open()
+    ineligibleReason = Reason.IMPRECISE_POSITION
+    moveTo(FAR)
+
+    ineligibleReason = Reason.TOO_FAR
+    moveTo(FAR)
+
+    assertEquals(NotCheckedIn.OUTSIDE_ZONE, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
   fun ineligibleForAnotherReason_isNotOutsideTheZone() = runTest {
     val mission = addMission()
     open()
@@ -511,6 +550,33 @@ class AutoCheckInViewModelTest {
   fun locationTurnedOff_dropsOutsideTheZone() = runTest {
     val mission = addMission()
     open()
+    moveTo(FAR)
+
+    location.setStatus(LocationStatus.LOCATION_OFF)
+    runCurrent()
+
+    assertNull(state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun offlineThenImprecise_isImprecise() = runTest {
+    val mission = addMission()
+    open(NeverAnswers(checkIns))
+    moveTo(NEAR)
+    advanceTimeBy(AutoCheckInViewModel.CHECK_IN_TIMEOUT_MILLIS + 1)
+    assertEquals(NotCheckedIn.OFFLINE, state.whyNotCheckedIn(mission))
+
+    ineligibleReason = Reason.IMPRECISE_POSITION
+    moveTo(FAR)
+
+    assertEquals(NotCheckedIn.IMPRECISE_POSITION, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun locationTurnedOff_dropsImprecisePosition() = runTest {
+    val mission = addMission()
+    open()
+    ineligibleReason = Reason.IMPRECISE_POSITION
     moveTo(FAR)
 
     location.setStatus(LocationStatus.LOCATION_OFF)
@@ -779,6 +845,23 @@ class AutoCheckInViewModelTest {
 
     assertEquals(CheckInPause.OFFLINE, state.paused)
     assertEquals(NotCheckedIn.OUTSIDE_ZONE, state.whyNotCheckedIn(mission))
+  }
+
+  @Test
+  fun pausedOffline_keepsAnImprecisePosition() = runTest {
+    val mission = addMission()
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    missions.fromCache = true
+    missions.failure = null
+    advanceTimeBy(AutoCheckInViewModel.RETRY_DELAY_MILLIS + 1)
+    ineligibleReason = Reason.IMPRECISE_POSITION
+    moveTo(FAR)
+
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    assertEquals(NotCheckedIn.IMPRECISE_POSITION, state.whyNotCheckedIn(mission))
   }
 
   @Test

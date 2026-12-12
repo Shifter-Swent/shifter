@@ -188,6 +188,8 @@ class NowCardTest {
     val messages =
         mapOf(
             NotCheckedIn.OUTSIDE_ZONE to "You're outside the mission's zone.",
+            NotCheckedIn.IMPRECISE_POSITION to
+                "Your position is too imprecise. Step outside, or ask your manager to check you in.",
             NotCheckedIn.REFUSED to "The check-in was refused: ask your manager to check you in.",
             NotCheckedIn.OFFLINE to "Could not reach the server. Check your connection.",
             NotCheckedIn.UNEXPECTED to "Something went wrong with the automatic check-in.",
@@ -226,6 +228,21 @@ class NowCardTest {
     composeTestRule
         .onNodeWithTag(NowCardTestTags.REASON)
         .assertTextEquals("The check-in was refused: ask the organizer to check you in.")
+  }
+
+  @Test
+  fun late_ofNoTeam_impreciseAsksTheOrganizer() {
+    show(
+        NowState.Late(NO_TEAM, null),
+        START.plusSeconds(6 * 60),
+        notCheckedIn = NotCheckedIn.IMPRECISE_POSITION,
+    )
+
+    composeTestRule
+        .onNodeWithTag(NowCardTestTags.REASON)
+        .assertTextEquals(
+            "Your position is too imprecise. Step outside, or ask the organizer to check you in."
+        )
   }
 
   @Test

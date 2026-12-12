@@ -134,39 +134,61 @@ class CheckInEligibilityTest {
   }
 
   @Test
-  fun checkInEligibility_justLessPreciseThanTheMaximum_isNoPosition() {
+  fun checkInEligibility_justLessPreciseThanTheMaximum_isImprecisePosition() {
     val position = MeasuredPosition(place, CheckInRules.MAX_ACCURACY_METERS + 1, start)
 
-    assertEquals(Ineligible(Reason.NO_POSITION), checkInEligibility(mission, start, position))
+    assertEquals(
+        Ineligible(Reason.IMPRECISE_POSITION),
+        checkInEligibility(mission, start, position),
+    )
   }
 
   @Test
-  fun checkInEligibility_impreciseIndoorsInTheZone_isNoPosition() {
+  fun checkInEligibility_impreciseIndoorsInTheZone_isImprecisePosition() {
     // The measured point is on the place, but the volunteer may be 120 m away: not trusted.
     val position = MeasuredPosition(place, 120.0, start)
 
-    assertEquals(Ineligible(Reason.NO_POSITION), checkInEligibility(mission, start, position))
+    assertEquals(
+        Ineligible(Reason.IMPRECISE_POSITION),
+        checkInEligibility(mission, start, position),
+    )
   }
 
   @Test
-  fun checkInEligibility_impreciseOutsideTheZone_isNoPositionRatherThanTooFar() {
+  fun checkInEligibility_impreciseOutsideTheZone_isImprecisePositionRatherThanTooFar() {
     // The volunteer may be on the spot: they are not told they are outside the zone.
     val position = MeasuredPosition(northOfPlace(100.0), 120.0, start)
 
-    assertEquals(Ineligible(Reason.NO_POSITION), checkInEligibility(mission, start, position))
+    assertEquals(
+        Ineligible(Reason.IMPRECISE_POSITION),
+        checkInEligibility(mission, start, position),
+    )
   }
 
   @Test
-  fun checkInEligibility_withoutAccuracy_isNoPosition() {
+  fun checkInEligibility_withoutAccuracy_isImprecisePosition() {
     val position = MeasuredPosition(place, Double.POSITIVE_INFINITY, start)
 
-    assertEquals(Ineligible(Reason.NO_POSITION), checkInEligibility(mission, start, position))
+    assertEquals(
+        Ineligible(Reason.IMPRECISE_POSITION),
+        checkInEligibility(mission, start, position),
+    )
   }
 
   @Test
   fun checkInEligibility_tooEarlyAndTooFar_isTooEarly() {
     val result =
         checkInEligibility(mission, opening - Duration.ofHours(1), accurate(northOfPlace(5_000.0)))
+
+    assertEquals(Ineligible(Reason.TOO_EARLY), result)
+  }
+
+  @Test
+  fun checkInEligibility_tooEarlyAndImprecise_isTooEarly() {
+    val before = opening - Duration.ofSeconds(1)
+    val position = MeasuredPosition(place, 120.0, before)
+
+    val result = checkInEligibility(mission, before, position)
 
     assertEquals(Ineligible(Reason.TOO_EARLY), result)
   }

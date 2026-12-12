@@ -263,11 +263,17 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   )
 }
 
-/** Its message on [mission]: a refusal names who checks in, the other reasons name no one. */
+/**
+ * Its message on [mission]: an imprecise position and a refusal name who checks in, the other
+ * reasons name no one.
+ */
 @StringRes
 private fun NotCheckedIn.message(mission: Mission): Int =
     when (this) {
       NotCheckedIn.OUTSIDE_ZONE -> R.string.now_card_outside_zone
+      NotCheckedIn.IMPRECISE_POSITION ->
+          if (mission.teamId == null) R.string.now_card_imprecise_position_organizer
+          else R.string.now_card_imprecise_position
       NotCheckedIn.REFUSED ->
           if (mission.teamId == null) R.string.auto_check_in_not_allowed_organizer
           else R.string.auto_check_in_not_allowed
