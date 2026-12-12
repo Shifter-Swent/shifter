@@ -263,7 +263,7 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   )
 }
 
-/** The message of this reason on [mission]: a refusal names who checks in, the others no one. */
+/** Its message on [mission]: a refusal names who checks in, the other reasons name no one. */
 @StringRes
 private fun NotCheckedIn.message(mission: Mission): Int =
     when (this) {
