@@ -4,6 +4,8 @@
     <!-- The automatic check-in, told by the volunteer's now card -->
     <string name="auto_check_in_explanation">Enter the event zone and the app checks you in automatically.</string>
     <string name="auto_check_in_not_allowed">The check-in was refused: ask your manager to check you in.</string>
+    <!-- The same, on a mission of no team: the organizer checks its volunteers in -->
+    <string name="auto_check_in_not_allowed_organizer">The check-in was refused: ask the organizer to check you in.</string>
     <string name="auto_check_in_offline">Could not reach the server. Check your connection.</string>
     <string name="auto_check_in_unexpected">Something went wrong with the automatic check-in.</string>
     <!-- On a late mission, while the automatic check-in is paused offline -->
