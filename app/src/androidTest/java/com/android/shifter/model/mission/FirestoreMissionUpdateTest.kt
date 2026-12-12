@@ -3,6 +3,7 @@ package com.swent.shifter.model.mission
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
@@ -16,6 +17,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -140,6 +142,30 @@ class FirestoreMissionUpdateTest {
     repository.updateMission(created.copy(location = null))
 
     assertEquals(null, stored(created).location)
+  }
+
+  @Test
+  fun updateMission_withThePointRemoved_keepsTheAddressAndClearsTheCoordinates() = emulatorTest {
+    val created = create(mission(newEvent(), at = HALL))
+    val addressOnly = MissionLocation(HALL.address)
+
+    repository.updateMission(created.copy(location = addressOnly))
+
+    // The point stored is gone rather than kept beside the address, which would leave a pin and
+    // a check-in zone the organizer removed, and both keys stay, as on a create.
+    assertEquals(addressOnly, stored(created).location)
+    val location =
+        missionDocument(created).get(Source.SERVER).await().get(MissionSchema.LOCATION) as Map<*, *>
+    assertEquals(
+        setOf(
+            MissionSchema.LocationFields.ADDRESS,
+            MissionSchema.LocationFields.LATITUDE,
+            MissionSchema.LocationFields.LONGITUDE,
+        ),
+        location.keys,
+    )
+    assertNull(location[MissionSchema.LocationFields.LATITUDE])
+    assertNull(location[MissionSchema.LocationFields.LONGITUDE])
   }
 
   @Test
@@ -307,14 +333,14 @@ class FirestoreMissionUpdateTest {
 
   private suspend fun create(mission: Mission): Mission =
       step("create") { repository.createMission(mission).value }
-          .also {
-            createdDocuments +=
-                firestore
-                    .collection(EventSchema.COLLECTION)
-                    .document(it.eventId)
-                    .collection(MissionSchema.COLLECTION)
-                    .document(it.id)
-          }
+          .also { createdDocuments += missionDocument(it) }
+
+  private fun missionDocument(mission: Mission): DocumentReference =
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document(mission.eventId)
+          .collection(MissionSchema.COLLECTION)
+          .document(mission.id)
 
   private suspend fun stored(mission: Mission): Mission =
       checkNotNull(step("read") { repository.getMission(mission.eventId, mission.id) })
