@@ -28,7 +28,8 @@ import com.swent.shifter.R
  *   button it is in, already says what runs, so it is not said twice.
  * @param size [ShifterLoadingIndicatorDefaults.Size] for a screen, a sheet or a card,
  *   [ShifterLoadingIndicatorDefaults.SmallSize] inside a button or for a part of a screen that
- *   shows other content around it.
+ *   shows other content around it. Pass the size here, never through [modifier]: a size given there
+ *   would win over this one while the stroke still follows this one.
  * @param color the theme's primary by default; inside a button, its content color.
  */
 @Composable

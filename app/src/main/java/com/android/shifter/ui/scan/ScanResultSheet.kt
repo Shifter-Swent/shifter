@@ -155,4 +155,4 @@ private fun NoEventFound(error: JoinEventError, onScanAgain: () -> Unit) {
   )
 }
 
-private val ICON_SIZE = 22.dp
+private val ICON_SIZE = 24.dp

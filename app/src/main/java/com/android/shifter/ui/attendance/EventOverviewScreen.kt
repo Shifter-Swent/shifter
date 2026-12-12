@@ -4,6 +4,7 @@ package com.swent.shifter.ui.attendance
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -97,19 +99,22 @@ fun EventOverviewScreen(
 /** Either the read is still running, or it failed and is worth another try. */
 @Composable
 private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+  if (!loadFailed) {
+    // The wait of the whole screen, centered as on the other screens.
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      ShifterLoadingIndicator()
+    }
+    return
+  }
   Column(
       modifier = modifier.fillMaxSize().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    if (loadFailed) {
-      Text(
-          text = stringResource(R.string.attendance_load_failed),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.error,
-      )
-      TextButton(onClick = onRetry) { Text(stringResource(R.string.attendance_retry)) }
-    } else {
-      ShifterLoadingIndicator()
-    }
+    Text(
+        text = stringResource(R.string.attendance_load_failed),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+    )
+    TextButton(onClick = onRetry) { Text(stringResource(R.string.attendance_retry)) }
   }
 }
