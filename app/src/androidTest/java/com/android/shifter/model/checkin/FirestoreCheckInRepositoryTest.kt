@@ -406,6 +406,7 @@ class FirestoreCheckInRepositoryTest {
           .set(
               mapOf(
                   "teamId" to teamId,
+                  "volunteersNeeded" to 2,
                   "assigneeIds" to listOf(volunteer.uid, otherVolunteer.uid),
                   "completed" to false,
               )
