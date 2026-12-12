@@ -26,7 +26,8 @@ typealias PhotoPickerFactory = @Composable (onPicked: (String) -> Unit) -> Photo
 
 /**
  * The Android Photo Picker, images only, which needs no storage permission: [onPicked] gets the URI
- * of the photo chosen, readable by the app until it is restarted. Leaving the picker without a
+ * of the photo chosen, readable by the app until it is stopped, or for longer once the app takes
+ * that right with `ContentResolver.takePersistableUriPermission`. Leaving the picker without a
  * photo calls nothing.
  */
 @Composable

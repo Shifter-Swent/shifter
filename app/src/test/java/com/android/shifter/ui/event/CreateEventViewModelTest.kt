@@ -58,11 +58,19 @@ class CreateEventViewModelTest {
   private var compressed = 0
 
   /** Compresses a photo of [photos]; any other cannot be read. */
-  private val coverPhotos = CoverPhotoCompressor { uri ->
-    compressing?.await()
-    compressed++
-    photos[uri] ?: throw IOException("unreadable $uri")
-  }
+  private val coverPhotos =
+      object : CoverPhotoCompressor {
+        override suspend fun compress(photoUri: String): ByteArray {
+          compressing?.await()
+          compressed++
+          return photos[photoUri] ?: throw IOException("unreadable $photoUri")
+        }
+
+        // What the form keeps the right to read is the cover photo's own test's business.
+        override fun keep(photoUri: String) = Unit
+
+        override fun release(photoUri: String) = Unit
+      }
 
   private fun newViewModel(
       savedState: SavedStateHandle = SavedStateHandle(),

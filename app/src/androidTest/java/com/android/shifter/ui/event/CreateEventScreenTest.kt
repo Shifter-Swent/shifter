@@ -140,14 +140,22 @@ class CreateEventScreenTest {
   private var compressing: CompletableDeferred<Unit>? = null
 
   /** Compresses the two photos the fake picker knows; any other cannot be read. */
-  private val coverPhotos = CoverPhotoCompressor { uri ->
-    compressing?.await()
-    when (uri) {
-      "content://photo/blue" -> jpegOf(android.graphics.Color.BLUE)
-      "content://photo/red" -> jpegOf(android.graphics.Color.RED)
-      else -> throw IOException("unreadable $uri")
-    }
-  }
+  private val coverPhotos =
+      object : CoverPhotoCompressor {
+        override suspend fun compress(photoUri: String): ByteArray {
+          compressing?.await()
+          return when (photoUri) {
+            "content://photo/blue" -> jpegOf(android.graphics.Color.BLUE)
+            "content://photo/red" -> jpegOf(android.graphics.Color.RED)
+            else -> throw IOException("unreadable $photoUri")
+          }
+        }
+
+        // The screen's tests never stop the app, so what is kept does not matter to them.
+        override fun keep(photoUri: String) = Unit
+
+        override fun release(photoUri: String) = Unit
+      }
 
   private fun newViewModel(
       repository: EventRepository,
