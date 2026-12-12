@@ -17,6 +17,7 @@ import com.swent.shifter.model.user.UserRepositoryException
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -101,15 +102,35 @@ class AssigneeCandidatesTest {
     shifts.put(shift(hour = 10, "ana"))
     shifts.put(shift(hour = 12, "zoe", eventId = "event-2"))
 
-    // Zoé chose none in this event: she can work at any time.
+    // Zoé chose none in this event, which has shifts: she cannot work any of its missions.
     assertEquals(
-        mapOf("ana" to listOf(slot(8, 10), slot(10, 12)), "zoe" to null, "ghost" to null),
+        mapOf(
+            "ana" to listOf(slot(8, 10), slot(10, 12)),
+            "zoe" to emptyList(),
+            "ghost" to emptyList(),
+        ),
         candidates.load("event-1", "logistics").associate { it.id to it.shifts },
     )
     assertEquals(
         mapOf("ben" to listOf(slot(8, 10))),
         candidates.load("event-1", null).associate { it.id to it.shifts },
     )
+  }
+
+  @Test
+  fun load_inAnEventWithShifts_makesWhoChoseNoneUnavailable() = runTest {
+    shifts.put(shift(hour = 8, "ana"))
+    val zoe = candidates.load("event-1", "logistics").single { it.id == "zoe" }
+
+    assertTrue(zoe.isOutsideShifts(slot(8, 9)))
+  }
+
+  @Test
+  fun load_inAnEventWithoutShifts_letsAnyoneBePickedAtAnyTime() = runTest {
+    shifts.put(shift(hour = 8, "ana", eventId = "event-2"))
+    val zoe = candidates.load("event-1", "logistics").single { it.id == "zoe" }
+
+    assertFalse(zoe.isOutsideShifts(slot(8, 9)))
   }
 
   @Test

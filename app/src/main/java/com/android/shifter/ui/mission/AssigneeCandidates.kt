@@ -16,8 +16,8 @@ import com.swent.shifter.model.user.displayNames
  * Someone who may be assigned to a mission.
  *
  * @property name their display name, or null when it cannot be shown.
- * @property shifts the slots of the shifts they are in, or null when they are in none, e.g. in an
- *   event without shifts: they can then be picked at any time.
+ * @property shifts the slots of the shifts they are in, empty when they chose none, or null when
+ *   the event has no shifts: they can then be picked at any time.
  */
 data class AssigneeOption(val id: String, val name: String?, val shifts: List<TimeSlot>?) {
 
@@ -131,10 +131,12 @@ class RepositoryAssigneeCandidates(
         .sortedWith(compareBy(nullsLast()) { it.name?.lowercase() })
   }
 
-  /** The slots [userId] chose among these shifts, or null when they chose none. */
-  private fun List<Shift>.chosenBy(userId: String): List<TimeSlot>? = filter {
-    userId in it.volunteerIds
-  }
-      .map { TimeSlot(it.startAt, it.endAt) }
-      .ifEmpty { null }
+  /**
+   * The slots [userId] chose among these shifts, or null when there are none: in an event without
+   * shifts, anyone can work at any time, but in one with shifts, someone who chose none cannot
+   * work, as in the proposed schedule.
+   */
+  private fun List<Shift>.chosenBy(userId: String): List<TimeSlot>? =
+      if (isEmpty()) null
+      else filter { userId in it.volunteerIds }.map { TimeSlot(it.startAt, it.endAt) }
 }
