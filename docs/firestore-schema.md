@@ -611,7 +611,7 @@ them: their events offer no shift to pick, and only events whose shifts were ope
 | `volunteersNeeded` | number | Whole number, at least 1 (checked by the app) |
 | `startAt`, `endAt` | timestamp | A mission has its own slot, with no `shiftId`: it may cover only part of a shift |
 | `location` | map \| null | `address` (non-blank string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number, both required). Absent or null: no location. A mission with one is "GeoTimed" |
-| `assigneeIds` | list of string | Queried with `array-contains` across all events to list a volunteer's missions |
+| `assigneeIds` | list of string | Queried with `array-contains` across all events to list a volunteer's missions; a mission the app cannot read is left out of that list and logged, so it never hides the others (#625) |
 | `createdAt` | timestamp | |
 | `completed` | boolean | `true` once closed by hand before its end, which cannot be undone (checked by the rules). A mission past its `endAt` is completed whatever this says: that is computed, never written |
 
