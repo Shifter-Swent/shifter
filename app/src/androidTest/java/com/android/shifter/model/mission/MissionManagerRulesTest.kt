@@ -486,6 +486,40 @@ class MissionManagerRulesTest {
   // ── The organizer's assignments (#753) ──
 
   @Test
+  fun create_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
+    signIn(organizer)
+
+    assertDenied {
+      newMission().set(mission(TEAM_ID, member.uid, "volunteer-b", "volunteer-c")).await()
+    }
+  }
+
+  @Test
+  fun create_byTheOrganizerListingSomeoneTwice_isDenied() = emulatorTest {
+    signIn(organizer)
+
+    assertDenied { newMission().set(mission(TEAM_ID, member.uid, member.uid)).await() }
+  }
+
+  @Test
+  fun create_byTheOrganizerWithinTheNeed_isAllowed() = emulatorTest {
+    signIn(organizer)
+    val assigned = newMission()
+    val atTheNeed = newMission()
+    val unassigned = newMission()
+
+    assigned.set(mission(TEAM_ID, member.uid)).await()
+    // Exactly as many as the mission needs still fits, so the bound stays inclusive.
+    atTheNeed.set(mission(TEAM_ID, member.uid) + ("volunteersNeeded" to 1)).await()
+    // A mission written with nobody on it needs no volunteersNeeded to be bounded by.
+    unassigned.set(mission(TEAM_ID) - "volunteersNeeded").await()
+
+    assertTrue(assigned.get(Source.SERVER).await().exists())
+    assertTrue(atTheNeed.get(Source.SERVER).await().exists())
+    assertTrue(unassigned.get(Source.SERVER).await().exists())
+  }
+
+  @Test
   fun update_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
     val mission = missionByOrganizer(TEAM_ID, member.uid)
 
