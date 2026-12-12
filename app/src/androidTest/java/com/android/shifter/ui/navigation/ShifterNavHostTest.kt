@@ -831,26 +831,78 @@ class ShifterNavHostTest {
   @Test
   fun organizerEvent_unfinishedDeletionOffersOnlyToFinishItThenLeaves() {
     val event = createEvent(signIn())
-    // Marked as the deletion does first, as if it then stopped midway: the rules let the organizer.
-    runBlocking {
-      FirestoreEmulator.firestore
-          .collection(EventSchema.COLLECTION)
-          .document(event.id)
-          .update(EventSchema.DELETING, true)
-          .await()
-    }
+    markAsPartlyDeleted(event)
     openOrganizerEvent(event)
 
     waitForNode(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
     // The menu shares the screen's ViewModel, so it goes with the Overview, bubble and all.
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).assertDoesNotExist()
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()
+    // Nothing else of the event is reachable, but the top bar, which still leaves it.
+    assertOnlyTheFinishPageIsShown()
     composeTestRule
         .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
         .performClick()
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     assertFalse(runBlocking { FirestoreEmulatorAdmin.documentExists("events/${event.id}") })
+  }
+
+  @Test
+  fun organizerEvents_tappingAPartlyDeletedEventCardShowsOnlyTheFinishPage() {
+    val event = createEvent(signIn())
+    markAsPartlyDeleted(event)
+    showSignedInApp(UserMode.ORGANIZER)
+
+    openEvent(event)
+
+    assertOnlyTheFinishPageIsShown()
+  }
+
+  @Test
+  fun organizerEvent_titleSwitchingToAPartlyDeletedEventShowsOnlyTheFinishPage() {
+    val organizer = signIn()
+    val first = createEvent(organizer)
+    val second = createEvent(organizer, title = "City marathon")
+    markAsPartlyDeleted(second)
+    showSignedInApp(UserMode.ORGANIZER)
+    openEvent(first)
+    waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
+    waitForNode(EventSwitcherTestTags.event(second.id))
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+
+    assertOnlyTheFinishPageIsShown()
+    // The top bar still switches: the way out of an event whose deletion cannot be finished.
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun notificationTarget_toAChannelOfAPartlyDeletedEvent_showsOnlyTheFinishPage() {
+    tapNotificationOfAPartlyDeletedEvent { event ->
+      NotificationTarget.Channel(
+          event.id,
+          event.title,
+          UserMode.ORGANIZER,
+          ChannelKind.GENERAL,
+          teamId = null,
+      )
+    }
+
+    // The chat may show for a moment, until the Overview says the deletion is unfinished.
+    assertOnlyTheFinishPageIsShown()
+    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
+  }
+
+  @Test
+  fun notificationTarget_toTheRequestsOfAPartlyDeletedEvent_showsOnlyTheFinishPage() {
+    tapNotificationOfAPartlyDeletedEvent { event ->
+      NotificationTarget.Requests(event.id, event.title)
+    }
+
+    assertOnlyTheFinishPageIsShown()
+    composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).assertDoesNotExist()
   }
 
   @Test
@@ -2353,6 +2405,44 @@ class ShifterNavHostTest {
     composeTestRule.runOnUiThread {
       NavigationActions(navController).enterEvent(OrganizerEvent(event.id, event.title))
     }
+  }
+
+  /**
+   * Marks [event] as the deletion does first, as if it then stopped midway: the rules let its
+   * organizer.
+   */
+  private fun markAsPartlyDeleted(event: Event) {
+    runBlocking {
+      FirestoreEmulator.firestore
+          .collection(EventSchema.COLLECTION)
+          .document(event.id)
+          .update(EventSchema.DELETING, true)
+          .await()
+    }
+  }
+
+  /**
+   * Taps the notification [targetOf] makes for an event of the organizer that was marked partly
+   * deleted, while the organizer is in the app, on their events.
+   */
+  private fun tapNotificationOfAPartlyDeletedEvent(targetOf: (Event) -> NotificationTarget) {
+    val event = createEvent(signIn())
+    markAsPartlyDeleted(event)
+    saveMode(checkNotNull(AuthEmulator.auth.currentUser).uid, UserMode.ORGANIZER)
+    showAppTapping(target = null)
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+
+    composeTestRule.runOnUiThread { tapped.value = targetOf(event) }
+  }
+
+  /**
+   * Waits for the page that finishes a deletion, which is then the only screen of the event: no bar
+   * lists its tabs, while the top bar still leaves it.
+   */
+  private fun assertOnlyTheFinishPageIsShown() {
+    waitForNode(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+    composeTestRule.onNodeWithTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).assertIsDisplayed()
   }
 
   /** Creates a team named [name] in [event]. */
