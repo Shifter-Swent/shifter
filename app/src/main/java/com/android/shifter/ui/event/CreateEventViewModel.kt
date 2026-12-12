@@ -135,7 +135,8 @@ data class CreateEventUiState(
  * event never says it has a cover it does not have.
  *
  * @param covers where the cover photo is uploaded.
- * @param coverPhotos reads and compresses the photo the organizer picks.
+ * @param coverPhotos reads and compresses the photo the organizer picks, and keeps the right to
+ *   read it again once the app was stopped.
  * @param currentUserId returns the signed-in user's id, who becomes the organizer of the event, or
  *   null when nobody is signed in.
  * @param clock source of the current time, used to reject events starting in the past and to stamp
@@ -183,6 +184,12 @@ class CreateEventViewModel(
   /** The map picker's lifecycle, shared with the mission form (see [LocationPicking]). */
   private val picking = LocationPicking(_uiState)
 
+  init {
+    // The photo chosen before Android stopped the app is read again, so the cover comes back with
+    // the form. It no longer opening is not an error: the cover is then the default one.
+    savedState.get<String>(COVER_PHOTO_KEY)?.let { prepareCover(it, reportFailure = false) }
+  }
+
   fun onTitleChange(title: String) = edit { it.copy(title = title) }
 
   fun onDescriptionChange(description: String) = edit { it.copy(description = description) }
@@ -220,6 +227,15 @@ class CreateEventViewModel(
    */
   fun onCoverPhotoPicked(photoUri: String) {
     if (_uiState.value.isSaving) return
+    prepareCover(photoUri, reportFailure = true)
+  }
+
+  /**
+   * The work behind choosing a photo, shared with reading back the one restored with the form.
+   * [reportFailure] tells whether a photo that cannot be read is reported next to the cover, as one
+   * just chosen is, or only forgotten, as a restored one is.
+   */
+  private fun prepareCover(photoUri: String, reportFailure: Boolean) {
     preparingCover?.cancel()
     edit { it.copy(isPreparingCover = true, coverUnreadable = false) }
     preparingCover = viewModelScope.launch {
@@ -229,11 +245,55 @@ class CreateEventViewModel(
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
-            _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = true) }
+            giveUpOnPhoto(photoUri, reportFailure)
             return@launch
           }
+      keepOnly(photoUri)
       edit { it.copy(cover = ChosenCover(jpeg), isPreparingCover = false) }
     }
+  }
+
+  /**
+   * Makes [photoUri] the one photo the form keeps the right to read, letting go of the one it kept
+   * before. Taken once the photo is read rather than as it is chosen, so what the form keeps is
+   * always the photo it shows: the picker's own grant holds until the app is stopped, which is well
+   * past the moment the photo is compressed.
+   */
+  private fun keepOnly(photoUri: String) {
+    coverPhotos.keep(photoUri)
+    savedState
+        .get<String>(COVER_PHOTO_KEY)
+        ?.takeIf { it != photoUri }
+        ?.let { coverPhotos.release(it) }
+    savedState[COVER_PHOTO_KEY] = photoUri
+  }
+
+  /**
+   * Gives up on [photoUri], keeping the cover as it was. One just chosen is [reported] as
+   * unreadable, so the organizer knows why nothing changed; one restored with the form is only
+   * forgotten, since the organizer did nothing and the default cover answers for it. [reported] is
+   * written rather than merged, since [prepareCover] clears it before every attempt.
+   *
+   * The photo is forgotten only while none is on the form: one that failed to be read *again* is
+   * still the cover shown, which it can only stay by being kept, in case the app is stopped before
+   * the organizer picks another one. By the same rule, a photo chosen while a restored one is still
+   * being read leaves that restored one kept when it fails: the form shows the default cover, the
+   * restored photo never having been decoded, but that photo is still the one the form comes back
+   * to, rather than one a failed replacement threw away.
+   */
+  private fun giveUpOnPhoto(photoUri: String, reported: Boolean) {
+    val showsNoPhoto = _uiState.value.cover == null
+    if (showsNoPhoto && savedState.get<String>(COVER_PHOTO_KEY) == photoUri) forgetPhoto()
+    _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = reported) }
+  }
+
+  /**
+   * Lets go of the right to read the photo the form keeps, if any, and forgets it: it was removed,
+   * stored with the event, or can no longer be read.
+   */
+  private fun forgetPhoto() {
+    savedState.get<String>(COVER_PHOTO_KEY)?.let { coverPhotos.release(it) }
+    savedState[COVER_PHOTO_KEY] = null
   }
 
   /**
@@ -242,6 +302,7 @@ class CreateEventViewModel(
   fun onRemoveCoverPhoto() {
     if (_uiState.value.isSaving) return
     preparingCover?.cancel()
+    forgetPhoto()
     edit { it.copy(cover = null, isPreparingCover = false, coverUnreadable = false) }
   }
 
@@ -314,6 +375,9 @@ class CreateEventViewModel(
             withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
               repository.createEvent(event.copy(hasCover = cover != null))
             }
+        // Stored with the event: reading the photo it was made from is no longer needed. An
+        // unconfirmed save keeps it, since submitting again may have to upload it once more.
+        if (created != null) forgetPhoto()
         _uiState.update {
           it.copy(isSaving = false, saveUnconfirmed = created == null, createdEvent = created)
         }
@@ -454,6 +518,13 @@ private const val LATITUDE_KEY = "createEvent.latitude"
 private const val LONGITUDE_KEY = "createEvent.longitude"
 private const val START_AT_KEY = "createEvent.startAt"
 private const val END_AT_KEY = "createEvent.endAt"
+
+/**
+ * The photo chosen as the cover, kept apart from the fields: it is written as it is chosen rather
+ * than on every edit, and only as the URI it was read from, since its JPEG of up to several hundred
+ * kilobytes is far too heavy for a saved state.
+ */
+private const val COVER_PHOTO_KEY = "createEvent.coverPhoto"
 
 /**
  * Keeps the fields of [form] in this handle, so Android stopping the app does not lose them.

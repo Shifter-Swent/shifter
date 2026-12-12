@@ -57,6 +57,12 @@ class CreateEventViewModelTest {
   /** How many photos were compressed. */
   private var compressed = 0
 
+  /**
+   * The photos the form keeps the right to read, as the phone would honour them after the app was
+   * stopped. At most the one the form shows.
+   */
+  private val kept = mutableListOf<String>()
+
   /** Compresses a photo of [photos]; any other cannot be read. */
   private val coverPhotos =
       object : CoverPhotoCompressor {
@@ -66,10 +72,13 @@ class CreateEventViewModelTest {
           return photos[photoUri] ?: throw IOException("unreadable $photoUri")
         }
 
-        // What the form keeps the right to read is the cover photo's own test's business.
-        override fun keep(photoUri: String) = Unit
+        override fun keep(photoUri: String) {
+          if (photoUri !in kept) kept += photoUri
+        }
 
-        override fun release(photoUri: String) = Unit
+        override fun release(photoUri: String) {
+          kept -= photoUri
+        }
       }
 
   private fun newViewModel(
@@ -1002,4 +1011,239 @@ class CreateEventViewModelTest {
     assertFalse(state.saveUnconfirmed)
   }
 
+  @Test
+  fun coverPhotoPicked_keepsTheRightToReadItOnceItIsPrepared() {
+    compressing = CompletableDeferred()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // Nothing is kept for a photo that is not the cover yet.
+    assertTrue(kept.isEmpty())
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("content://photo/1"), kept)
+  }
+
+  @Test
+  fun coverPhotoPicked_again_letsGoOfThePhotoItReplaces() {
+    pickPhoto("content://photo/1")
+
+    pickPhoto("content://photo/2")
+
+    assertEquals(listOf("content://photo/2"), kept)
+  }
+
+  @Test
+  fun coverPhotoPicked_unreadable_keepsThePhotoItShows() {
+    pickPhoto("content://photo/1")
+
+    pickPhoto("content://photo/broken")
+
+    assertTrue(state.coverUnreadable)
+    assertEquals(listOf("content://photo/1"), kept)
+  }
+
+  @Test
+  fun coverPhotoPicked_theSamePhotoUnreadable_stillKeepsItAsTheCoverShown() {
+    pickPhoto("content://photo/1")
+    // The same photo, momentarily unreadable: a cloud photo not downloaded yet, say.
+    photos.remove("content://photo/1")
+
+    pickPhoto("content://photo/1")
+
+    assertTrue(state.coverUnreadable)
+    assertEquals(listOf<Byte>(1), state.cover?.jpeg?.toList())
+    // Still kept, so the cover on the form comes back if Android stops the app now.
+    assertEquals(listOf("content://photo/1"), kept)
+  }
+
+  @Test
+  fun removeCoverPhoto_letsGoOfThePhoto() {
+    pickPhoto()
+
+    viewModel.onRemoveCoverPhoto()
+
+    assertTrue(kept.isEmpty())
+  }
+
+  @Test
+  fun createEvent_withACover_letsGoOfThePhotoOnceItIsStored() = runTest {
+    fillValidForm()
+    pickPhoto()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(repository.events.single().hasCover)
+    assertTrue(kept.isEmpty())
+  }
+
+  @Test
+  fun createEvent_whenTheSaveIsUnconfirmed_keepsThePhotoForTheRetry() = runTest {
+    fillValidForm()
+    pickPhoto()
+    repository.unconfirmedWrites = true
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(state.saveUnconfirmed)
+    assertEquals(listOf("content://photo/1"), kept)
+  }
+
+  @Test
+  fun restore_showsThePhotoChosenAgain() {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    pickPhoto("content://photo/1")
+
+    viewModel = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf<Byte>(1), state.cover?.jpeg?.toList())
+    assertFalse(state.isPreparingCover)
+    assertFalse(state.coverUnreadable)
+    assertEquals(listOf("content://photo/1"), kept)
+  }
+
+  @Test
+  fun restore_whenThePhotoCanNoLongerBeRead_fallsBackToTheDefaultCoverWithoutAnError() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pickPhoto("content://photo/1")
+
+    // The phone no longer lets the app read the photo it kept.
+    photos.remove("content://photo/1")
+    viewModel = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(state.cover)
+    assertFalse(state.coverUnreadable)
+    assertFalse(state.isPreparingCover)
+    assertTrue(kept.isEmpty())
+    // The fields are still there, and the event is created with the default cover of its type.
+    assertEquals("  Paléo Festival ", state.title)
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    assertFalse(repository.events.single().hasCover)
+    assertTrue(covers.covers.isEmpty())
+  }
+
+  @Test
+  fun restore_afterAnUnconfirmedSave_storesOneCoverUnderTheSameEvent() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pickPhoto()
+    repository.unconfirmedWrites = true
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    val firstAttempt = repository.events.single().id
+
+    viewModel = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+    repository.unconfirmedWrites = false
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // One event and one cover, under the id the form reserved before the app was stopped: no
+    // second event, and no photo left behind under an id nothing points to.
+    assertEquals(firstAttempt, repository.events.single().id)
+    assertEquals(setOf(firstAttempt), covers.covers.keys)
+    assertTrue(repository.events.single().hasCover)
+  }
+
+  /**
+   * Restores the form and holds the photo it reads back, as Android does when it stops the app
+   * while the picker is open: the picker's answer only reaches the form once it is rebuilt.
+   */
+  private fun restoreHoldingThePhoto(savedState: SavedStateHandle) {
+    compressing = CompletableDeferred()
+    viewModel = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+  }
+
+  @Test
+  fun restore_whileThePhotoIsBeingRead_holdsTheSubmit() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pickPhoto("content://photo/1")
+    restoreHoldingThePhoto(savedState)
+
+    assertTrue(state.isPreparingCover)
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // The event is not created without the cover the organizer chose before the app was stopped.
+    assertTrue(repository.events.isEmpty())
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    assertTrue(repository.events.single().hasCover)
+  }
+
+  @Test
+  fun coverPhotoPicked_whileTheRestoredPhotoIsBeingRead_replacesIt() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pickPhoto("content://photo/1")
+    restoreHoldingThePhoto(savedState)
+
+    // The photo picked while the app was stopped, which reaches the form once it is rebuilt.
+    viewModel.onCoverPhotoPicked("content://photo/2")
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf<Byte>(2), state.cover?.jpeg?.toList())
+    assertEquals(listOf("content://photo/2"), kept)
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf<Byte>(2), covers.covers[repository.events.single().id]?.toList())
+  }
+
+  @Test
+  fun coverPhotoPicked_whileTheRestoredPhotoIsBeingRead_unreadable_keepsTheRestoredOne() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    pickPhoto("content://photo/1")
+    restoreHoldingThePhoto(savedState)
+
+    viewModel.onCoverPhotoPicked("content://photo/broken")
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    // A failed replacement leaves the cover as it was, here the one the app was stopped with: it
+    // is still kept, so stopping the app again brings it back rather than losing it.
+    assertTrue(state.coverUnreadable)
+    assertNull(state.cover)
+    assertEquals(listOf("content://photo/1"), kept)
+    restoreHoldingThePhoto(savedState)
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf<Byte>(1), state.cover?.jpeg?.toList())
+  }
+
+  @Test
+  fun removeCoverPhoto_whileTheRestoredPhotoIsBeingRead_letsGoOfIt() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    pickPhoto("content://photo/1")
+    restoreHoldingThePhoto(savedState)
+
+    viewModel.onRemoveCoverPhoto()
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(state.cover)
+    assertFalse(state.isPreparingCover)
+    assertTrue(kept.isEmpty())
+  }
 }
