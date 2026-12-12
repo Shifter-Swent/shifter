@@ -155,7 +155,7 @@ private fun Body(
       // Checked in early, the volunteer no longer needs to be told how the check-in works.
       when {
         body.checkedInAt != null -> CheckedInLine(body, body.checkedInAt, zone)
-        state.next.location != null -> Hint()
+        state.next.isGeoTimed -> Hint()
       }
     }
     is NowState.Late -> {
@@ -247,7 +247,7 @@ private fun Detail(text: String) {
 private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   val message =
       when {
-        mission.location != null -> reason?.message
+        mission.isGeoTimed -> reason?.message
         mission.teamId == null -> R.string.now_card_no_place_organizer
         else -> R.string.now_card_no_place
       }
@@ -290,7 +290,7 @@ private fun CheckedInLine(body: NowCardBody, checkedInAt: Instant, zone: ZoneId)
   )
 }
 
-/** How the volunteer is checked in to a mission with a place. */
+/** How the volunteer is checked in to a mission with a point. */
 @Composable
 private fun Hint() {
   Text(
@@ -301,10 +301,10 @@ private fun Hint() {
   )
 }
 
-/** Shows [mission]: on the map when it has a place, its details otherwise. */
+/** Shows [mission]: on the map when it has a point, its details otherwise. */
 @Composable
 private fun OpenAction(mission: Mission, onOpenMission: (Mission) -> Unit) {
-  val onMap = mission.location != null
+  val onMap = mission.isGeoTimed
   PrimaryButton(
       text =
           stringResource(
