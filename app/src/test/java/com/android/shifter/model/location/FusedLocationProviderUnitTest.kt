@@ -136,6 +136,35 @@ class FusedLocationProviderUnitTest {
     job.cancel()
   }
 
+  /**
+   * Each position carries the time the device measured it, its `Location.time`, and not the time it
+   * was delivered: the fused provider may answer from its cache with a fix made a while before, and
+   * a reader of a shared position has to be able to tell how old it is (#631).
+   */
+  @Test
+  fun positions_carryTheTimeTheDeviceMeasuredThem() = runTest {
+    grantFinePermission()
+    val provider = FusedLocationProvider(application)
+    val received = mutableListOf<MeasuredPosition>()
+    val job =
+        launch(UnconfinedTestDispatcher(testScheduler)) { provider.positions().toList(received) }
+
+    val measuredAt = MEASURED_AT.minusSeconds(45)
+    callback.captured.onLocationResult(
+        LocationResult.create(listOf(location(LAUSANNE, 8f, measuredAt)))
+    )
+    callback.captured.onLocationResult(LocationResult.create(listOf(location(GENEVA, 8f))))
+
+    assertEquals(
+        listOf(
+            MeasuredPosition(LAUSANNE, 8.0, measuredAt),
+            MeasuredPosition(GENEVA, 8.0, MEASURED_AT),
+        ),
+        received,
+    )
+    job.cancel()
+  }
+
   @Test
   fun positions_withoutAccuracy_givesAnInfiniteOne() = runTest {
     grantFinePermission()
