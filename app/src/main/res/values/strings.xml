@@ -22,6 +22,9 @@
     </plurals>
     <!-- While a screen shows what the phone saved, the backend being out of reach -->
     <string name="offline_saved_data">Offline: showing saved data, it may be incomplete.</string>
+    <!-- Under the offline notice: when the data shown was last up to date (#1055), today or on an earlier day -->
+    <string name="offline_last_synced_today">Last synced at %1$s</string>
+    <string name="offline_last_synced_day">Last synced on %1$s at %2$s</string>
     <!-- On a mission or team saved on the phone that the backend has not confirmed yet -->
     <string name="pending_sync">Not synced yet</string>
     <!-- Read by screen readers on the loading indicator shared by every screen -->

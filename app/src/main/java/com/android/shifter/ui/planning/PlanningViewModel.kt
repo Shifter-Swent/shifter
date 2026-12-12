@@ -14,6 +14,9 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.sync.SyncScope
+import com.swent.shifter.model.sync.SyncTimeRepository
+import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.model.time.runsOnEventDay
@@ -77,6 +80,8 @@ enum class PlanningError {
  *   those without missions included. Null while unknown: the event is still being read, or could
  *   not be, and the Planning falls back on the days of the missions. The missions never wait for
  *   it.
+ * @property lastSyncedAt when the event's data was last known to be up to date on this phone, for
+ *   the [offline] notice (#1055); null while it never was, or cannot be read.
  */
 data class PlanningUiState(
     val missions: List<PlanningMission> = emptyList(),
@@ -87,6 +92,7 @@ data class PlanningUiState(
     val offline: Boolean = false,
     val now: NowState? = null,
     val eventPeriod: ClosedRange<Instant>? = null,
+    val lastSyncedAt: Instant? = null,
 )
 
 /**
@@ -105,6 +111,9 @@ data class PlanningUiState(
  * collected: the screen must collect it with its lifecycle (`collectAsStateWithLifecycle`), so the
  * timer stops when it is in the background.
  *
+ * Each read of the missions is passed to a [SyncTracker], which keeps in [syncTimes] when the
+ * event's data was last synced, for [PlanningUiState.lastSyncedAt].
+ *
  * @param zone the time zone that decides which missions are today's.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  */
@@ -114,6 +123,7 @@ class PlanningViewModel(
     private val checkInRepository: CheckInRepository,
     private val eventRepository: EventRepository,
     private val clock: MinuteClock,
+    private val syncTimes: SyncTimeRepository,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val currentUserId: () -> String?,
 ) : ViewModel() {
@@ -239,6 +249,7 @@ class PlanningViewModel(
       try {
         // Nobody signed in only happens while the app is going back to sign-in.
         checkNotNull(userId) { "No signed-in user" }
+        val syncTracker = trackSync(userId)
         missionRepository
             .observeMissionsAssignedTo(userId)
             .map { assigned ->
@@ -255,6 +266,7 @@ class PlanningViewModel(
             }
             // Before distinctUntilChanged, so the same list read again still clears the notices.
             .onEach { read ->
+              syncTracker.onRead(read.fromCache)
               _uiState.update { it.copy(missionsOutdated = false) }
               offlineNotice?.cancel()
               offlineNotice = noticeIfCached(read.fromCache)
@@ -304,6 +316,16 @@ class PlanningViewModel(
       delay(OFFLINE_GRACE_MILLIS)
       _uiState.update { it.copy(offline = true) }
     }
+  }
+
+  /**
+   * A [SyncTracker] of the event's data for [userId], whose time is shown in
+   * [PlanningUiState.lastSyncedAt] for as long as this scope runs.
+   */
+  private fun CoroutineScope.trackSync(userId: String): SyncTracker {
+    val tracker = SyncTracker(syncTimes, userId, SyncScope.Event(eventId), clock::now)
+    launch { tracker.lastSynced.collect { at -> _uiState.update { it.copy(lastSyncedAt = at) } } }
+    return tracker
   }
 
   /** When the event starts and ends, or null when it cannot be read. */
@@ -405,6 +427,7 @@ class PlanningViewModel(
         checkInRepository: CheckInRepository,
         eventRepository: EventRepository,
         clock: MinuteClock,
+        syncTimes: SyncTimeRepository,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
@@ -414,6 +437,7 @@ class PlanningViewModel(
             checkInRepository,
             eventRepository,
             clock,
+            syncTimes,
             currentUserId = currentUserId,
         )
       }

@@ -18,6 +18,8 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.ui.components.nowcard.NowState
 import com.swent.shifter.utils.MainDispatcherRule
@@ -27,6 +29,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
@@ -58,10 +61,18 @@ class PlanningViewModelTest {
 
   private val clock = FakeMinuteClock(START.minus(Duration.ofHours(1)))
 
+  /** Where the ViewModel keeps when the event last synced. */
+  private val syncTimes = FakeSyncTimeRepository()
+
+  private suspend fun storedSyncTime(): Instant? =
+      syncTimes.lastSynced(USER, SyncScope.Event(EVENT)).first()
+
   private var userId: String? = USER
 
   private fun viewModel() =
-      PlanningViewModel(EVENT, missions, checkIns, events, clock, ZoneOffset.UTC) { userId }
+      PlanningViewModel(EVENT, missions, checkIns, events, clock, syncTimes, ZoneOffset.UTC) {
+        userId
+      }
 
   /**
    * Runs [body] like [kotlinx.coroutines.test.runTest], then lets the missions be read again: while
@@ -369,7 +380,15 @@ class PlanningViewModelTest {
 
     clock.set(START.plusSeconds(60))
     val viewModel =
-        PlanningViewModel(EVENT, missions, failingAfterAStatus, events, clock, ZoneOffset.UTC) {
+        PlanningViewModel(
+            EVENT,
+            missions,
+            failingAfterAStatus,
+            events,
+            clock,
+            syncTimes,
+            ZoneOffset.UTC,
+        ) {
           userId
         }
     collect(viewModel)
@@ -580,7 +599,9 @@ class PlanningViewModelTest {
           override suspend fun getEvent(eventId: String) = read.await()
         }
     val viewModel =
-        PlanningViewModel(EVENT, missions, checkIns, slowEvents, clock, ZoneOffset.UTC) { userId }
+        PlanningViewModel(EVENT, missions, checkIns, slowEvents, clock, syncTimes, ZoneOffset.UTC) {
+          userId
+        }
 
     checkIn(mission, CHECKED_IN_AT)
 
@@ -699,6 +720,76 @@ class PlanningViewModelTest {
   }
 
   @Test
+  fun missionsFromTheServer_keepTheSyncTime_withoutAnyNotice() = runTest {
+    create("Hand out water")
+    val viewModel = viewModel()
+    runCurrent()
+
+    assertEquals(clock.now(), storedSyncTime())
+    assertEquals(clock.now(), viewModel.uiState.value.lastSyncedAt)
+    assertFalse(viewModel.uiState.value.offline)
+  }
+
+  @Test
+  fun connectionLost_afterASync_saysWhenItWentOffline() = runTest {
+    create("Hand out water")
+    val viewModel = viewModel()
+    runCurrent()
+    clock.advance(Duration.ofMinutes(30))
+    val lostAt = clock.now()
+
+    missions.fromCache = true
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS + 1)
+    // A later read from the cache is not a sync: the time stays the one the connection was lost.
+    clock.advance(Duration.ofMinutes(10))
+    create("Fold the tables")
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(lostAt, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun offlineFromTheStart_keepsTheTimeOfAnEarlierVisit() = runTest {
+    val earlier = START.minus(Duration.ofDays(1))
+    syncTimes.markSynced(USER, SyncScope.Event(EVENT), earlier)
+    create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS + 1)
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(earlier, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun offlineAndNeverSynced_hasNoSyncTime() = runTest {
+    create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS + 1)
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertNull(storedSyncTime())
+  }
+
+  @Test
+  fun backOnline_syncsAgain_andClearsTheNotice() = runTest {
+    create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS + 1)
+    clock.advance(Duration.ofMinutes(5))
+
+    missions.fromCache = false
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(clock.now(), viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
   fun missions_whenTheyFailAfterAList_keepTheListAndSaySo() = runTest {
     val mission = create("Hand out water")
     val viewModel = viewModel()
@@ -766,7 +857,9 @@ class PlanningViewModelTest {
                   .onCompletion { followers-- }
         }
     val viewModel =
-        PlanningViewModel(EVENT, counted, checkIns, events, clock, ZoneOffset.UTC) { userId }
+        PlanningViewModel(EVENT, counted, checkIns, events, clock, syncTimes, ZoneOffset.UTC) {
+          userId
+        }
 
     viewModel.load()
     viewModel.load()
@@ -783,7 +876,9 @@ class PlanningViewModelTest {
               flow<List<CheckIn>> { awaitCancellation() }
         }
     val viewModel =
-        PlanningViewModel(EVENT, missions, silent, events, clock, ZoneOffset.UTC) { userId }
+        PlanningViewModel(EVENT, missions, silent, events, clock, syncTimes, ZoneOffset.UTC) {
+          userId
+        }
 
     missions.markCompleted(EVENT, mission.id)
 
@@ -819,7 +914,9 @@ class PlanningViewModelTest {
                   .onCompletion { followers-- }
         }
     val viewModel =
-        PlanningViewModel(EVENT, missions, counted, events, clock, ZoneOffset.UTC) { userId }
+        PlanningViewModel(EVENT, missions, counted, events, clock, syncTimes, ZoneOffset.UTC) {
+          userId
+        }
 
     viewModel.load()
     viewModel.load()
@@ -855,7 +952,15 @@ class PlanningViewModelTest {
     val mission = create("Hand out water")
     val gate = CompletableDeferred<Unit>()
     val viewModel =
-        PlanningViewModel(EVENT, missions, checkInsAfter(gate), events, clock, ZoneOffset.UTC) {
+        PlanningViewModel(
+            EVENT,
+            missions,
+            checkInsAfter(gate),
+            events,
+            clock,
+            syncTimes,
+            ZoneOffset.UTC,
+        ) {
           userId
         }
     collect(viewModel)
@@ -876,7 +981,9 @@ class PlanningViewModelTest {
     val gate = CompletableDeferred<Unit>()
     val failing = checkInsAfter(gate, CheckInRepositoryException.Unavailable())
     val viewModel =
-        PlanningViewModel(EVENT, missions, failing, events, clock, ZoneOffset.UTC) { userId }
+        PlanningViewModel(EVENT, missions, failing, events, clock, syncTimes, ZoneOffset.UTC) {
+          userId
+        }
     collect(viewModel)
     missions.failure = MissionRepositoryException.Unavailable()
 

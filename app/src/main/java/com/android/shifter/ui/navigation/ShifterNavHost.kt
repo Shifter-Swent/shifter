@@ -616,6 +616,7 @@ private fun ShifterNavGraph(
                                           repositories.checkInRepository,
                                           repositories.eventRepository,
                                           repositories.minuteClock,
+                                          repositories.syncTimeRepository,
                                           currentUserId,
                                       )
                               ),

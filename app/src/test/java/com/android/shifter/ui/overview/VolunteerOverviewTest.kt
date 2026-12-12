@@ -40,11 +40,14 @@ import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.model.time.clockReading
+import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.checkin.CheckInPause
+import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -105,7 +108,16 @@ class VolunteerOverviewTest {
     // Unconfined, so the loads the ViewModels start have answered by the time the screen is read.
     Dispatchers.setMain(UnconfinedTestDispatcher())
     val planning =
-        PlanningViewModel(EVENT, missions, checkIns, FakeEventRepository(), clock) { ANN }
+        PlanningViewModel(
+            EVENT,
+            missions,
+            checkIns,
+            FakeEventRepository(),
+            clock,
+            FakeSyncTimeRepository(),
+        ) {
+          ANN
+        }
     val autoCheckIn =
         AutoCheckInViewModel(
             missions,
@@ -523,6 +535,35 @@ class VolunteerOverviewTest {
 
   private fun string(id: Int): String =
       ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+  @Test
+  fun offline_afterASync_saysWhenItLastSynced() {
+    val syncedAt = Instant.now()
+    showContent({ PlanningUiState(isLoading = false, offline = true, lastSyncedAt = syncedAt) })
+
+    compose
+        .onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+        .assertTextEquals("Last synced at ${syncedAt.formatTime(ZoneId.systemDefault())}")
+  }
+
+  @Test
+  fun offline_neverSynced_showsTheNoticeWithoutATime() {
+    showContent({ PlanningUiState(isLoading = false, offline = true) })
+
+    compose.onNodeWithTag(PlanningScreenTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    compose
+        .onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun online_showsNoSyncTime() {
+    showContent({ PlanningUiState(isLoading = false, lastSyncedAt = Instant.now()) })
+
+    compose
+        .onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
 
   @Test
   fun loading_showsNoCard_butTheGateAndThePlanningLoading() {
