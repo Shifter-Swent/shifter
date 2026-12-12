@@ -685,7 +685,8 @@ class AddMissionViewModel(
   private fun validate(form: AddMissionUiState): Set<MissionFormError> = buildSet {
     addTitleError(form)
     addDescriptionError(form)
-    if (form.assignees.hasPickOutsideShifts) add(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS)
+    if (form.assignees.picksOutsideShifts(kept = emptyList()))
+        add(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS)
     addScheduleErrors(form)
     addLocationErrors(form)
   }

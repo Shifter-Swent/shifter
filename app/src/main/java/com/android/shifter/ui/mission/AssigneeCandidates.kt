@@ -69,9 +69,13 @@ data class AssigneeSelection(
   fun isOutsideShifts(candidate: AssigneeOption): Boolean =
       slot != null && candidate.isOutsideShifts(slot)
 
-  /** Whether someone picked cannot work the mission, e.g. since its time changed. */
-  val hasPickOutsideShifts: Boolean
-    get() = candidates.any { it.id in selectedIds && isOutsideShifts(it) }
+  /**
+   * Whether someone picked, other than those in [kept], cannot work the mission, e.g. since its
+   * time changed. [kept] holds who is already assigned, who stays whatever their shifts.
+   */
+  fun picksOutsideShifts(kept: Collection<String>): Boolean = candidates.any {
+    it.id in selectedIds && it.id !in kept && isOutsideShifts(it)
+  }
 
   /**
    * Unpicks the candidate [id] if picked, and picks them otherwise, unless [limit] people are

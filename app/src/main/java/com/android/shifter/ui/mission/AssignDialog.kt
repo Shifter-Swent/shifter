@@ -26,6 +26,7 @@ object AssignDialogTestTags {
   const val CANCEL = "AssignDialogCancel"
   const val ERROR = "AssignDialogError"
   const val OVER_LIMIT = "AssignDialogOverLimit"
+  const val OUTSIDE_SHIFTS = "AssignDialogOutsideShifts"
 }
 
 /**
@@ -43,6 +44,8 @@ object AssignDialogTestTags {
  * @property busyName the name of the person picked who holds [busyWith], so the organizer knows
  *   whom to unpick; null when it is unknown, e.g. a candidate without a name. Read only with
  *   [busyWith].
+ * @property outsideShiftsRefused whether a save was refused as someone newly picked is outside
+ *   their shifts, e.g. once the mission moved while the dialog was open.
  */
 data class AssignState(
     val missionId: String,
@@ -54,6 +57,7 @@ data class AssignState(
     val saveNeedsConnection: Boolean = false,
     val busyWith: String? = null,
     val busyName: String? = null,
+    val outsideShiftsRefused: Boolean = false,
 ) {
   /**
    * Whether more people are picked than [limit], e.g. after the limit was lowered while they were
@@ -125,6 +129,14 @@ internal fun AssignDialog(
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag(AssignDialogTestTags.OVER_LIMIT),
+            )
+          }
+          if (assigning.outsideShiftsRefused) {
+            Text(
+                text = stringResource(R.string.assign_dialog_outside_shifts),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(AssignDialogTestTags.OUTSIDE_SHIFTS),
             )
           }
           if (assigning.saveFailed) {

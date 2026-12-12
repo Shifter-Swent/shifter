@@ -906,6 +906,52 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun saveAssignees_afterTheMissionMoved_refusesOnlyWhoIsNewlyOutsideTheirShifts() = runTest {
+    val mission =
+        addMission(
+            "Set up",
+            "logistics",
+            hour = 1,
+            volunteersNeeded = 2,
+            assigneeIds = listOf("ana"),
+        )
+    val during = listOf(TimeSlot(mission.startAt, mission.endAt))
+    candidatesByTeam =
+        mapOf(
+            "logistics" to
+                listOf(
+                    AssigneeOption("ana", "Ana", shifts = during),
+                    AssigneeOption("ben", "Ben", shifts = during),
+                )
+        )
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ben")
+
+    // Someone else moves the mission out of their shifts while the dialog is open.
+    val twoHours = Duration.ofHours(2)
+    val moved = TimeSlot(mission.startAt + twoHours, mission.endAt + twoHours)
+    missions.updateMission(missions.created.single().copy(startAt = moved.start, endAt = moved.end))
+    advanceUntilIdle()
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertEquals(moved, assigning!!.selection.slot)
+    assertTrue(assigning!!.outsideShiftsRefused)
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+
+    viewModel.toggleAssignee("ben")
+    assertFalse(assigning!!.outsideShiftsRefused)
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    // Ana was already assigned: she stays, though her shifts no longer cover it.
+    assertNull(assigning)
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+  }
+
+  @Test
   fun openAssign_withUnknownMission_isIgnored() = runTest {
     open()
 

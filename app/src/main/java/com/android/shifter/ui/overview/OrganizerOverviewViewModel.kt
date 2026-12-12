@@ -287,6 +287,7 @@ class OrganizerOverviewViewModel(
               loadFailed = false,
               teams = overviewTeams,
               missions = overviewMissions,
+              assigning = state.assigning?.timedBy(overviewMissions),
               // A profile that cannot be read again keeps the name read before; a read that
               // succeeded wins, even without a name. People no longer assigned are dropped.
               assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
@@ -370,7 +371,13 @@ class OrganizerOverviewViewModel(
 
   /** Picks or unpicks the candidate [id], within the mission's volunteers needed and time. */
   fun toggleAssignee(id: String) {
-    editAssigning { it.copy(selection = it.selection.toggle(id, it.limit), saveFailed = false) }
+    editAssigning {
+      it.copy(
+          selection = it.selection.toggle(id, it.limit),
+          saveFailed = false,
+          outsideShiftsRefused = false,
+      )
+    }
   }
 
   /** Loads the candidates again after a failed load, keeping who is picked. */
@@ -398,11 +405,19 @@ class OrganizerOverviewViewModel(
    * When it was deleted, they are closed and the screen is told once
    * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
    * the same people picked, to try again; offline, they say that saving needs a connection.
+   *
+   * Someone newly picked whose shifts do not cover the mission at its latest known time, e.g. as it
+   * moved while they were open, is refused before anything is stored; those already assigned stay.
    */
   fun saveAssignees() {
     val assigning = _uiState.value.assigning ?: return
     val selection = assigning.selection
     if (assigning.isSaving || selection.isLoading || selection.loadFailed || assigning.overLimit) {
+      return
+    }
+    val assigned = _uiState.value.missions.firstOrNull { it.id == assigning.missionId }
+    if (selection.picksOutsideShifts(kept = assigned?.assigneeIds.orEmpty())) {
+      editAssigning { it.copy(outsideShiftsRefused = true) }
       return
     }
     editAssigning { it.copy(isSaving = true, saveFailed = false) }
@@ -448,6 +463,12 @@ class OrganizerOverviewViewModel(
             .filter { it.id in selection.selectedIds }
             .associate { it.id to it.name }
     _uiState.update { it.copy(assigneeNames = picked + it.assigneeNames) }
+  }
+
+  /** These assignees with the time of their mission among [missions], which may have moved. */
+  private fun AssignState.timedBy(missions: List<OverviewMission>): AssignState {
+    val mission = missions.firstOrNull { it.id == missionId } ?: return this
+    return copy(selection = selection.copy(slot = timeSlotOrNull(mission.startAt, mission.endAt)))
   }
 
   /**

@@ -52,6 +52,7 @@ class AssignDialogTest {
 
     composeTestRule.onNodeWithTag(AssignDialogTestTags.OVER_LIMIT).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.OUTSIDE_SHIFTS).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AssigneePickerTestTags.option("u2")).performClick()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsEnabled().performClick()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.CANCEL).performClick()
@@ -79,6 +80,13 @@ class AssignDialogTest {
             ApplicationProvider.getApplicationContext<Context>()
                 .getString(R.string.assignee_picker_needs_connection)
         )
+  }
+
+  @Test
+  fun refusedOutsideShifts_saysWhy() {
+    showDialog(assigning(outsideShiftsRefused = true))
+
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.OUTSIDE_SHIFTS).assertIsDisplayed()
   }
 
   @Test
@@ -239,6 +247,7 @@ class AssignDialogTest {
       lockedIds: Set<String> = emptySet(),
       busyWith: String? = null,
       busyName: String? = null,
+      outsideShiftsRefused: Boolean = false,
   ) =
       AssignState(
           missionId = "m1",
@@ -259,5 +268,6 @@ class AssignDialogTest {
           saveNeedsConnection = saveNeedsConnection,
           busyWith = busyWith,
           busyName = busyName,
+          outsideShiftsRefused = outsideShiftsRefused,
       )
 }
