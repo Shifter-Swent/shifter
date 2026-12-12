@@ -28,7 +28,8 @@ import org.junit.Test
 /**
  * Covers, through [OpenSpots.run], which missions are short (the 24 h window, started, full,
  * completed), and what is shown: each short mission once, again once it was full then short again,
- * the other events' missions when one event's cannot be read, and nothing marked when a text fails.
+ * the other events' missions when one event's cannot be read, every failure reported when several
+ * cannot, and nothing marked when a text fails.
  */
 class OpenSpotsTest {
 
@@ -236,12 +237,41 @@ class OpenSpotsTest {
   }
 
   @Test
-  fun run_whenCancelledWhileReadingMissions_stopsAtOnce() = runTest {
-    createEvent()
-    val cancelled =
+  fun run_whenSeveralEventsMissionsFail_reportsEveryFailure() = runTest {
+    val first = createEvent(title = "Test1")
+    val second = createEvent(title = "Test2")
+    val failures =
+        mapOf(
+            first.id to IllegalStateException("missing or invalid 'completed' field"),
+            second.id to IllegalStateException("missing or invalid 'startAt' field"),
+        )
+    val failing =
         object : MissionRepository by missionRepository {
           override suspend fun getMissionsByEvent(eventId: String): List<Mission> =
-              throw CancellationException("stopped")
+              throw failures.getValue(eventId)
+        }
+
+    val thrown = runCatching {
+      OpenSpots(eventRepository, failing, texts).run("organizer", now, seen)
+    }
+        .exceptionOrNull()
+
+    val cause = (thrown as PartialCheckException).cause
+    assertSame(failures.getValue(first.id), cause)
+    assertEquals(listOf(failures.getValue(second.id)), cause?.suppressed?.toList())
+  }
+
+  @Test
+  fun run_whenCancelledWhileReadingMissions_stopsAtOnce() = runTest {
+    createEvent(title = "Food drive")
+    createEvent(title = "Flea market")
+    var reads = 0
+    val cancelled =
+        object : MissionRepository by missionRepository {
+          override suspend fun getMissionsByEvent(eventId: String): List<Mission> {
+            reads++
+            throw CancellationException("stopped")
+          }
         }
 
     val thrown = runCatching {
@@ -250,6 +280,8 @@ class OpenSpotsTest {
         .exceptionOrNull()
 
     assertTrue(thrown is CancellationException)
+    // The second event is never read: the cancellation is not caught like a failure.
+    assertEquals(1, reads)
   }
 
   @Test

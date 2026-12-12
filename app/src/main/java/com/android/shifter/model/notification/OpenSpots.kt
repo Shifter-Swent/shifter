@@ -37,8 +37,8 @@ private fun Mission.isShortAt(now: Instant): Boolean =
  * told again if it becomes short again.
  *
  * An event whose missions cannot be read, such as one with a malformed mission, is skipped: the
- * others are still told, then the first failure is thrown in a [PartialCheckException], so it is
- * still reported.
+ * others are still told, then the first failure is thrown in a [PartialCheckException], with the
+ * failures of any other such event suppressed in it, so they are all still reported.
  *
  * It asks no [NotificationScheduler]: the engine (#614) runs the checks at least every 15 minutes,
  * which is soon enough for a mission a day ahead.
@@ -74,7 +74,11 @@ class OpenSpots(
       }
     }
     shown.forEach { seen.markShown(it.key) }
-    failures.firstOrNull()?.let { throw PartialCheckException(shown, it) }
+    failures.firstOrNull()?.let { first ->
+      // The others ride on the first, so the log shows every malformed event at once.
+      failures.drop(1).forEach(first::addSuppressed)
+      throw PartialCheckException(shown, first)
+    }
     return shown
   }
 
