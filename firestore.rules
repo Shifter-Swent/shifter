@@ -1231,9 +1231,18 @@ service cloud.firestore {
         // leaving the others in their order: in it at the end, as arrayUnion writes, before the
         // slot starts and while the request is pending and lists this shift; out of it, as
         // arrayRemove writes, once the request no longer lists it or is withdrawn. A rule cannot go
-        // through a request's shiftIds, so the link is checked from the shift's side only. A write
-        // that changes nothing passes, so a withdrawal still commits when the organizer already
-        // took the volunteer out of one of the shifts.
+        // through a request's shiftIds, so the link is checked from the shift's side only.
+        //
+        // Taking themself out of a shift they are no longer in changes nothing and passes all the
+        // same, so a withdrawal, a change of shifts or an account deletion still commits when the
+        // organizer already took the volunteer out of a shift their request names, which the app
+        // takes them out of again without reading it. Only for a request that named the shift and
+        // stops naming it in that very commit, as those three do: otherwise anyone signed
+        // in could tell who chose a shift without reading it, since an arrayUnion of someone
+        // else's uid changes nothing exactly when that uid is already in it, and an arrayRemove of
+        // it exactly when it is not. One of the shift's own volunteers may write what changes
+        // nothing, as a new request naming a shift that already lists them does, since they read
+        // it anyway.
         function isOwnChoice() {
           let before = resource.data.get('volunteerIds', []);
           let after = request.resource.data.volunteerIds;
@@ -1245,9 +1254,20 @@ service cloud.firestore {
                  && getAfter(application).data.status == 'PENDING'
                  && shiftId in getAfter(application).data.get('shiftIds', []))
               || (after == before.removeAll([request.auth.uid])
+                 && (request.auth.uid in before || chose(application))
                  && (!existsAfter(application)
                      || !(shiftId in getAfter(application).data.get('shiftIds', []))))
-              || after == before);
+              || (after == before && request.auth.uid in before));
+        }
+
+        // Whether the request this user sent names this shift, read before the commit, since a
+        // withdrawal and an account deletion delete it in the commit itself. Read only for a write
+        // that changes nothing by someone the shift does not list, so the organizer taking
+        // volunteers out pays for it only where their write removes nobody. A missing request
+        // reads as null, which costs one document access where exists() and get() would cost two.
+        function chose(application) {
+          let sent = get(application);
+          return sent != null && shiftId in sent.data.get('shiftIds', []);
         }
 
         // A shift is opened with its public slot (#474), equal to it after the same commit, and
