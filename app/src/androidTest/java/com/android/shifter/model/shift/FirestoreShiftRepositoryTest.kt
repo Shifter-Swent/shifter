@@ -152,20 +152,37 @@ class FirestoreShiftRepositoryTest {
 
   @Test
   fun getShifts_offlineAndNeverRead_failsRatherThanSayingThereAreNone() = emulatorTest {
-    firestore.disableNetwork().await()
-    val failure =
-        try {
-          // Never read on this phone, so its cache holds none of its shifts.
-          step("read offline") { runCatching { repository.getShifts("never-read") } }
-              .exceptionOrNull()
-        } finally {
-          firestore.enableNetwork().await()
-        }
+    // Never read on this phone, so its cache holds none of its shifts.
+    val failure = readOffline("never-read")
 
     assertTrue(
         "expected Unavailable, but was: $failure",
         failure is ShiftRepositoryException.Unavailable,
     )
+  }
+
+  @Test
+  fun getShifts_offlineWithShiftsInTheCache_failsRatherThanAnswerFromIt() = emulatorTest {
+    repository.openSlot(eventId, TEN)
+    // The cache now holds this shift, which may be stale by the time the phone is offline.
+    repository.getShifts(eventId)
+
+    val failure = readOffline(eventId)
+
+    assertTrue(
+        "expected Unavailable, but was: $failure",
+        failure is ShiftRepositoryException.Unavailable,
+    )
+  }
+
+  /** What [ShiftRepository.getShifts] of [event] throws with the network off, or null. */
+  private suspend fun readOffline(event: String): Throwable? {
+    firestore.disableNetwork().await()
+    return try {
+      step("read offline") { runCatching { repository.getShifts(event) } }.exceptionOrNull()
+    } finally {
+      firestore.enableNetwork().await()
+    }
   }
 
   @Test

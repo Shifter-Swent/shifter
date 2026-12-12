@@ -659,8 +659,8 @@ class AddMissionViewModel(
             AssigneeSelection(slot = null, candidates = assigneeCandidates.load(eventId, teamId))
           } catch (e: CancellationException) {
             throw e
-          } catch (_: Exception) {
-            AssigneeSelection(slot = null, loadFailed = true)
+          } catch (e: Exception) {
+            AssigneeSelection(slot = null).failedToLoad(e)
           }
       // The time of the mission may have changed while they loaded.
       _uiState.update { it.copy(assignees = loaded.copy(slot = it.missionTime())) }

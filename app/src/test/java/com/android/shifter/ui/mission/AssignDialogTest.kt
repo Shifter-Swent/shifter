@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -12,8 +13,10 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
 import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
@@ -64,6 +67,18 @@ class AssignDialogTest {
 
     assertEquals(listOf("retry"), calls)
     composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun loadFailed_offline_saysAConnectionIsNeeded() {
+    showDialog(assigning(candidates = emptyList(), loadFailed = true, needsConnection = true))
+
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.LOAD_ERROR)
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.assignee_picker_needs_connection)
+        )
   }
 
   @Test
@@ -217,6 +232,7 @@ class AssignDialogTest {
       selectedIds: List<String> = listOf("u1"),
       isLoading: Boolean = false,
       loadFailed: Boolean = false,
+      needsConnection: Boolean = false,
       isSaving: Boolean = false,
       saveFailed: Boolean = false,
       saveNeedsConnection: Boolean = false,
@@ -235,6 +251,7 @@ class AssignDialogTest {
                   selectedIds = selectedIds,
                   isLoading = isLoading,
                   loadFailed = loadFailed,
+                  needsConnection = needsConnection,
                   lockedIds = lockedIds,
               ),
           isSaving = isSaving,

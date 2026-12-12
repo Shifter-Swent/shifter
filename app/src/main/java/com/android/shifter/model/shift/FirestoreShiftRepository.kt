@@ -45,10 +45,9 @@ class FirestoreShiftRepository(
 
   override suspend fun getShifts(eventId: String): List<Shift> = translatingErrors {
     val snapshot = shiftsByStart(eventId).get().await()
-    // Offline, shifts this phone never read come back as none.
-    if (snapshot.documents.isEmpty() && snapshot.metadata.isFromCache) {
-      throw ShiftRepositoryException.Unavailable()
-    }
+    // Offline, the cache holds only the shifts this phone read, as they were then: some may be
+    // missing, or have other volunteers by now.
+    if (snapshot.metadata.isFromCache) throw ShiftRepositoryException.Unavailable()
     snapshot.documents.map { it.toShiftOrThrow() }
   }
 

@@ -73,7 +73,11 @@ fun AssigneePicker(
       selection.loadFailed ->
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stringResource(R.string.assignee_picker_load_failed),
+                text =
+                    stringResource(
+                        if (selection.needsConnection) R.string.assignee_picker_needs_connection
+                        else R.string.assignee_picker_load_failed
+                    ),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f).testTag(AssigneePickerTestTags.LOAD_ERROR),

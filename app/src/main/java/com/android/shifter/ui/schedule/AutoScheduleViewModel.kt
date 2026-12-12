@@ -284,7 +284,12 @@ class AutoScheduleViewModel(
    */
   private fun loadCandidates(mission: Mission) {
     candidatesJob?.cancel()
-    editAssigning { it.copy(selection = it.selection.copy(isLoading = true, loadFailed = false)) }
+    editAssigning {
+      it.copy(
+          selection =
+              it.selection.copy(isLoading = true, loadFailed = false, needsConnection = false)
+      )
+    }
     candidatesJob = viewModelScope.launch {
       try {
         val loaded = assigneeCandidates.load(eventId, mission.teamId)
@@ -297,10 +302,8 @@ class AutoScheduleViewModel(
         }
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        editAssigning(mission.id) {
-          it.copy(selection = it.selection.copy(isLoading = false, loadFailed = true))
-        }
+      } catch (e: Exception) {
+        editAssigning(mission.id) { it.copy(selection = it.selection.failedToLoad(e)) }
       }
     }
   }

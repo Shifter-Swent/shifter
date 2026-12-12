@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Covers [RepositoryAssigneeCandidates] and [AssigneeSelection.toggle]. */
@@ -117,6 +118,31 @@ class AssigneeCandidatesTest {
     shifts.failure = failure
 
     assertSame(failure, runCatching { candidates.load("event-1", "logistics") }.exceptionOrNull())
+  }
+
+  @Test
+  fun load_offline_failsAsTheShiftsMayBeStale() = runTest {
+    shifts.put(shift(hour = 8, "ana"))
+    shifts.offline = true
+
+    assertTrue(
+        runCatching { candidates.load("event-1", "logistics") }.exceptionOrNull()
+            is ShiftRepositoryException.Unavailable
+    )
+  }
+
+  @Test
+  fun failedToLoad_offlineShifts_saysAConnectionIsNeeded() {
+    val failed = AssigneeSelection(slot = null, isLoading = true)
+
+    assertEquals(
+        AssigneeSelection(slot = null, loadFailed = true, needsConnection = true),
+        failed.failedToLoad(ShiftRepositoryException.Unavailable()),
+    )
+    assertEquals(
+        AssigneeSelection(slot = null, loadFailed = true, needsConnection = false),
+        failed.failedToLoad(IllegalStateException("team unreadable")),
+    )
   }
 
   @Test

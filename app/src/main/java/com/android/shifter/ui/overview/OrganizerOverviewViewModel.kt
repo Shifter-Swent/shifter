@@ -535,6 +535,7 @@ class OrganizerOverviewViewModel(
                   slot = timeSlotOrNull(mission.startAt, mission.endAt),
                   isLoading = true,
                   loadFailed = false,
+                  needsConnection = false,
               )
       )
     }
@@ -552,10 +553,8 @@ class OrganizerOverviewViewModel(
         }
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        editAssigning {
-          it.copy(selection = it.selection.copy(isLoading = false, loadFailed = true))
-        }
+      } catch (e: Exception) {
+        editAssigning { it.copy(selection = it.selection.failedToLoad(e)) }
       }
     }
   }

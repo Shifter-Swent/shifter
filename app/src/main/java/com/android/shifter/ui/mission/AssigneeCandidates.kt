@@ -7,6 +7,7 @@ import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.schedule.cover
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
@@ -33,6 +34,8 @@ data class AssigneeOption(val id: String, val name: String?, val shifts: List<Ti
  * @property selectedIds the ids of the candidates picked, in the order they were picked.
  * @property isLoading whether [candidates] are being loaded.
  * @property loadFailed whether loading [candidates] failed.
+ * @property needsConnection whether that load failed as the shifts cannot be read offline: who is
+ *   free for the mission cannot be told without the backend.
  * @property lockedIds the people picked who cannot be unpicked, always also in [selectedIds]: those
  *   already on a mission the proposed schedule only adds to, which never removes anyone. Each one
  *   counts in "Assigned: n/m" even without a row, so whoever builds the selection lists them in
@@ -46,12 +49,21 @@ data class AssigneeSelection(
     val selectedIds: List<String> = emptyList(),
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
+    val needsConnection: Boolean = false,
     val lockedIds: Set<String> = emptySet(),
 ) {
 
   init {
     require(selectedIds.containsAll(lockedIds)) { "Every locked person must be picked" }
   }
+
+  /** This selection once loading its candidates failed with [cause]. */
+  fun failedToLoad(cause: Exception): AssigneeSelection =
+      copy(
+          isLoading = false,
+          loadFailed = true,
+          needsConnection = cause is ShiftRepositoryException.Unavailable,
+      )
 
   /** Whether [candidate] cannot work the mission, as the shifts they chose do not cover it. */
   fun isOutsideShifts(candidate: AssigneeOption): Boolean =
