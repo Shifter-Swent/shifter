@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.swent.shifter.R
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -844,7 +846,10 @@ class PeopleScreenTest {
     compose.setContent {
       MaterialTheme {
         MembershipRequestsScreen(
-            MembershipRequestUIState(isLoading = false, errorMsg = "Names unavailable"),
+            MembershipRequestUIState(
+                isLoading = false,
+                errorMsg = R.string.membership_requests_names_failed,
+            ),
             {},
             {},
             { retried = true },
@@ -853,7 +858,11 @@ class PeopleScreenTest {
         )
       }
     }
-    compose.onNodeWithText("Names unavailable").assertIsDisplayed()
+    val namesFailed =
+        InstrumentationRegistry.getInstrumentation()
+            .targetContext
+            .getString(R.string.membership_requests_names_failed)
+    compose.onNodeWithText(namesFailed).assertIsDisplayed()
     compose.onNodeWithText("Retry").performClick()
     compose.runOnIdle { assertEquals(true, retried) }
   }
