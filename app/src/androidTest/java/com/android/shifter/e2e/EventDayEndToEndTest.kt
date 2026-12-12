@@ -103,7 +103,7 @@ class EventDayEndToEndTest {
     assertEquals(emptyList<CheckIn>(), checkInsOf(day.eventId, day.volunteerId))
 
     // At the desk, they are checked in on their own, and the Planning and the now card say so.
-    location.position = accurate(DESK.position)
+    location.position = accurate(DESK_POINT)
     app.waitForNode(PlanningTestTags.checkIn(day.missionId), useUnmergedTree = true)
     val checkedInAt = context.getString(R.string.now_card_checked_in_at, "").trim()
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
@@ -131,7 +131,7 @@ class EventDayEndToEndTest {
     // ── 5. The volunteer opens their Planning, then loses the connection on the way to the desk ──
     openPlanningAsVolunteer(day)
     app.withoutConnection {
-      location.position = accurate(DESK.position)
+      location.position = accurate(DESK_POINT)
       // The check-in is kept on the phone: the Planning shows it, but the backend has nothing yet.
       app.waitForNode(PlanningTestTags.checkIn(day.missionId), useUnmergedTree = true)
       val kept = checkInsOf(day.eventId, day.volunteerId).single()
@@ -377,7 +377,8 @@ class EventDayEndToEndTest {
 
   private companion object {
     /** Where the welcome desk is, in Nyon. */
-    val DESK = MissionLocation("Place du Château, Nyon", GeoPosition(46.3820, 6.2390))
+    val DESK_POINT = GeoPosition(46.3820, 6.2390)
+    val DESK = MissionLocation("Place du Château, Nyon", DESK_POINT)
 
     /** About 2 km north of the desk, far outside the check-in radius. */
     val AWAY = GeoPosition(46.4000, 6.2390)

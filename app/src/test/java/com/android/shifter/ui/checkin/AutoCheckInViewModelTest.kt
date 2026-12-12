@@ -214,6 +214,8 @@ class AutoCheckInViewModelTest {
   @Test
   fun missionWithoutLocationOrOver_isNotTried() = runTest {
     addMission("Anywhere", at = null)
+    // Placed nowhere too: its address says where to go, not where the check-in zone is.
+    addMission("Address only", at = MissionLocation("Bar tent"))
     // Ended a minute ago, after an hour: a mission always ends after it starts.
     addMission("Over", startAt = NOW - Duration.ofHours(1), endsIn = Duration.ofMinutes(59))
     isEligible = { _, _, _ -> true }

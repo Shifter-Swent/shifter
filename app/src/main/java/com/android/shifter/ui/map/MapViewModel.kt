@@ -836,13 +836,17 @@ class MapViewModel(
     )
   }
 
-  /** The marker of this mission, titled with its name and its hours, or null with no location. */
+  /**
+   * The marker of this mission, titled with its name and its hours, or null without a point: a
+   * mission with no location, or one kept by its address alone, is left off the map.
+   */
   private fun Mission.toMarker(): MapMarker? {
     val location = location ?: return null
+    val position = location.position ?: return null
     val hours = "${startAt.formatTime(zone)}–${endAt.formatTime(zone)}"
     return MapMarker(
         id = id,
-        position = location.position,
+        position = position,
         title = title,
         info = "$hours · ${location.address}",
     )

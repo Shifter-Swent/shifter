@@ -528,6 +528,11 @@ class MapViewModelTest {
     missions.createMission(mission("Cleanup", startHour = 14, endHour = 15, at = TENT))
     missions.createMission(mission("No place", startHour = 9, endHour = 10, at = null))
     missions.createMission(mission("Water", startHour = 10, endHour = 11, at = STAND))
+    // Kept by its address alone: it is placed nowhere, so the map leaves it out.
+    missions.createMission(
+        mission("Address only", startHour = 11, endHour = 12, at = null)
+            .copy(location = MissionLocation("Rue du Lac 3"))
+    )
 
     val state = viewModel().uiState.value
 
@@ -2527,7 +2532,7 @@ class MapViewModelTest {
       title: String,
       startHour: Int,
       endHour: Int,
-      at: MissionLocation?,
+      at: Place?,
       assignees: List<String> = emptyList(),
   ) =
       Mission(
@@ -2537,17 +2542,25 @@ class MapViewModelTest {
           volunteersNeeded = 2,
           startAt = DAY.plusSeconds(startHour * 3600L),
           endAt = DAY.plusSeconds(endHour * 3600L),
-          location = at,
+          location = at?.location,
           assigneeIds = assignees,
           createdAt = DAY,
       )
+
+  /**
+   * A place of these tests. Its [position] is never null, unlike the one of the [MissionLocation]
+   * it builds, so the fixtures can give a point wherever they need one.
+   */
+  private data class Place(val address: String, val position: GeoPosition) {
+    val location = MissionLocation(address, position)
+  }
 
   private companion object {
     const val USER = "volunteer"
     val DAY: Instant = Instant.parse("2026-06-01T00:00:00Z")
     val NOON: Instant = DAY.plusSeconds(12 * 3600L)
-    val TENT = MissionLocation("Tent", GeoPosition(46.521, 6.571))
-    val STAND = MissionLocation("Stand", GeoPosition(46.519, 6.569))
+    val TENT = Place("Tent", GeoPosition(46.521, 6.571))
+    val STAND = Place("Stand", GeoPosition(46.519, 6.569))
     val EVENT =
         Event(
             id = "event-1",

@@ -16,9 +16,10 @@ import org.junit.Test
 class MissionTest {
 
   @Test
-  fun isGeoTimed_followsTheLocation() {
+  fun isGeoTimed_followsThePointOfTheLocation() {
     assertTrue(geoTimed(10, 11).isGeoTimed)
     assertFalse(geoTimed(10, 11).copy(location = null).isGeoTimed)
+    assertFalse(addressOnly(10, 11).isGeoTimed)
   }
 
   @Test
@@ -67,6 +68,13 @@ class MissionTest {
   }
 
   @Test
+  fun conflictsWith_missionPlacedByItsAddressAlone_returnsFalse() {
+    // It is placed nowhere, so the schedules of the two cannot clash over a place.
+    assertConflict(false, geoTimed(10, 12), addressOnly(10, 12))
+    assertConflict(false, addressOnly(10, 12), addressOnly(10, 12))
+  }
+
+  @Test
   fun conflictsWith_differentEvents_returnsFalse() {
     assertConflict(false, geoTimed(10, 12), geoTimed(10, 12).copy(eventId = "event-2"))
   }
@@ -86,6 +94,19 @@ class MissionTest {
     assertThrows(IllegalArgumentException::class.java) {
       MissionLocation(" ", GeoPosition(46.21, 6.14))
     }
+  }
+
+  @Test
+  fun location_withoutAPoint_keepsItsAddress() {
+    val location = MissionLocation("Rue de Lausanne 1, Genève")
+
+    assertEquals("Rue de Lausanne 1, Genève", location.address)
+    assertNull(location.position)
+  }
+
+  @Test
+  fun location_withoutAPoint_stillRejectsABlankAddress() {
+    assertThrows(IllegalArgumentException::class.java) { MissionLocation(" ") }
   }
 
   /** Checks [expected] both ways, since a conflict does not depend on which mission comes first. */
@@ -239,6 +260,10 @@ class MissionTest {
           location = MissionLocation("Rue de Lausanne 1, Genève", GeoPosition(46.21, 6.14)),
           createdAt = at(0),
       )
+
+  /** The same mission with its place kept by its address alone, with no point. */
+  private fun addressOnly(startHour: Int, endHour: Int) =
+      geoTimed(startHour, endHour).copy(location = MissionLocation("Rue de Lausanne 1, Genève"))
 
   private fun at(hour: Int): Instant =
       Instant.parse("2026-06-20T00:00:00Z").plusSeconds(hour * 3600L)

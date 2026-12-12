@@ -50,6 +50,16 @@ class CheckInEligibilityTest {
   }
 
   @Test
+  fun checkInEligibility_withAnAddressAndNoPoint_isNoLocation() {
+    // Nothing says where the zone is, even standing at the address.
+    val addressOnly = mission.copy(location = MissionLocation("Rolex Learning Center"))
+
+    val result = checkInEligibility(addressOnly, start, accurate(place))
+
+    assertEquals(Ineligible(Reason.NO_LOCATION), result)
+  }
+
+  @Test
   fun checkInEligibility_exactlyWhenTheWindowOpens_isEligible() {
     assertEquals(Eligible, checkInEligibility(mission, opening, accurate(place)))
   }
