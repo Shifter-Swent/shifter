@@ -972,4 +972,26 @@ class CreateEventViewModelTest {
     assertEquals(CreateEventUiState(), state)
   }
 
+  @Test
+  fun retryAfterTheAppWasStopped_writesTheSameEventInsteadOfASecond() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    fillValidForm()
+    repository.unconfirmedWrites = true
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    val firstAttempt = repository.events.single()
+
+    // Android stops the app; the organizer comes back to the form it restored and submits again.
+    viewModel = restoredFrom(savedState)
+    repository.unconfirmedWrites = false
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertEquals(firstAttempt.id, saved.id)
+    assertEquals(saved, state.createdEvent)
+    assertFalse(state.saveUnconfirmed)
+  }
+
 }

@@ -163,8 +163,13 @@ class CreateEventViewModel(
    * Id of the event this form creates, kept across retries: a save that timed out may still reach
    * the backend later, so a retry must overwrite that event instead of creating a duplicate. Its
    * cover is uploaded under it before the event exists.
+   *
+   * Saved with the form, so a retry after Android stopped the app writes that same event too,
+   * rather than a second one with a second join code.
    */
-  private val eventId = repository.newEventId()
+  private val eventId =
+      savedState.get<String>(EVENT_ID_KEY)
+          ?: repository.newEventId().also { savedState[EVENT_ID_KEY] = it }
 
   /** The photo being read and compressed, cancelled when another one is chosen or it is removed. */
   private var preparingCover: Job? = null
@@ -440,6 +445,7 @@ class CreateEventViewModel(
 
 // What the form keeps in its SavedStateHandle. The handle is the destination's own, shared
 // with the keys the navigation puts there, so each one says which form it belongs to.
+private const val EVENT_ID_KEY = "createEvent.eventId"
 private const val TITLE_KEY = "createEvent.title"
 private const val DESCRIPTION_KEY = "createEvent.description"
 private const val TYPE_KEY = "createEvent.type"
