@@ -5,10 +5,10 @@ package com.swent.shifter.model.event
 import com.google.firebase.firestore.DocumentSnapshot
 import com.swent.shifter.model.firestore.invalidField
 import com.swent.shifter.model.firestore.optionalBoolean
+import com.swent.shifter.model.firestore.optionalPosition
 import com.swent.shifter.model.firestore.requireInstant
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
-import com.swent.shifter.model.location.GeoPosition
 
 /** Names this entity in the failure a malformed document raises. */
 private const val ENTITY = "Event"
@@ -163,40 +163,26 @@ private fun DocumentSnapshot.requireEventStatus(): EventStatus {
       ?: invalidField(ENTITY, EventSchema.STATUS)
 }
 
+/**
+ * An event with no coordinates has not been geocoded yet; a malformed pair is rejected by
+ * [optionalPosition].
+ */
 private fun DocumentSnapshot.requireLocation(): EventLocation {
   val location =
       get(EventSchema.LOCATION) as? Map<*, *> ?: invalidField(ENTITY, EventSchema.LOCATION)
-  val latitude = requireCoordinate(location, EventSchema.LocationFields.LATITUDE)
-  val longitude = requireCoordinate(location, EventSchema.LocationFields.LONGITUDE)
-  val position =
-      when {
-        latitude == null && longitude == null -> null
-        // A map pin needs both coordinates, so half a pair is a malformed document rather than an
-        // event waiting to be geocoded, as is a coordinate out of range.
-        latitude == null || longitude == null -> invalidField(ENTITY, EventSchema.LOCATION)
-        else ->
-            runCatching { GeoPosition(latitude, longitude) }
-                .getOrElse { invalidField(ENTITY, EventSchema.LOCATION) }
-      }
   return EventLocation(
       address =
           location[EventSchema.LocationFields.ADDRESS] as? String
               ?: invalidField(ENTITY, EventSchema.LOCATION),
-      position = position,
+      position =
+          optionalPosition(
+              ENTITY,
+              EventSchema.LOCATION,
+              location[EventSchema.LocationFields.LATITUDE],
+              location[EventSchema.LocationFields.LONGITUDE],
+          ),
   )
 }
-
-/**
- * An absent or null coordinate means the event has not been geocoded yet; a present one of another
- * type is rejected. Any [Number] is accepted, because a whole-degree coordinate written by hand
- * comes back from Firestore as a Long rather than as a Double.
- */
-private fun DocumentSnapshot.requireCoordinate(location: Map<*, *>, field: String): Double? =
-    when (val value = location[field]) {
-      null -> null
-      is Number -> value.toDouble()
-      else -> invalidField(ENTITY, EventSchema.LOCATION)
-    }
 
 /**
  * An absent field means the event has no emergency contact. A present but malformed entry is

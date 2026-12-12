@@ -4,6 +4,7 @@ package com.swent.shifter.model.firestore
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.swent.shifter.model.location.GeoPosition
 import java.time.Instant
 
 /*
@@ -115,3 +116,24 @@ internal fun DocumentSnapshot.requireParentEventId(entity: String): String =
 
 /** Firestore keeps microsecond precision, so a sub-microsecond [Instant] is truncated on write. */
 internal fun Instant.toFirestoreTimestamp(): Timestamp = Timestamp(epochSecond, nano)
+
+/**
+ * Reads the point of a location stored as the [latitude] and [longitude] values of its map, under
+ * [field]: null when both are absent or null, which is a place known by its address alone.
+ *
+ * Half a pair is rejected, as are a coordinate of another type and one out of range: they would put
+ * the entity at a wrong point, or in no place at all, rather than leave it without one. Any
+ * [Number] is accepted, because a whole-degree coordinate comes back from Firestore as a Long
+ * rather than as a Double.
+ */
+internal fun DocumentSnapshot.optionalPosition(
+    entity: String,
+    field: String,
+    latitude: Any?,
+    longitude: Any?,
+): GeoPosition? {
+  if (latitude == null && longitude == null) return null
+  val lat = (latitude as? Number)?.toDouble() ?: invalidField(entity, field)
+  val lon = (longitude as? Number)?.toDouble() ?: invalidField(entity, field)
+  return runCatching { GeoPosition(lat, lon) }.getOrElse { invalidField(entity, field) }
+}
