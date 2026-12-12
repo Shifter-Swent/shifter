@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.update
  *
  * Setting [failure] makes every call throw it, and every flow of [observeShifts] end with it, to
  * exercise error handling. Setting [offline] makes [closeSlot] answer its close as kept on the
- * phone, and [openSlot] fail with [ShiftRepositoryException.Unavailable], like the real repository,
- * whose open needs the server.
+ * phone, and [openSlot] and [getShifts] fail with [ShiftRepositoryException.Unavailable], like the
+ * real repository, whose open and read need the server.
  *
  * It does not record the shifts volunteers choose: applying with the fake
  * `MembershipRequestRepository` leaves [Shift.volunteerIds] alone, as that link is the backend's
@@ -41,7 +41,7 @@ class FakeShiftRepository(
 
   /**
    * Whether the backend is out of reach: [closeSlot] answers [Saved.pending], the close
-   * unconfirmed, and [openSlot] is refused.
+   * unconfirmed, and [openSlot] and [getShifts] are refused.
    */
   var offline: Boolean = false
 
@@ -55,6 +55,7 @@ class FakeShiftRepository(
 
   override suspend fun getShifts(eventId: String): List<Shift> {
     failure?.let { throw it }
+    if (offline) throw ShiftRepositoryException.Unavailable()
     return shifts.of(eventId)
   }
 
@@ -69,8 +70,10 @@ class FakeShiftRepository(
    * The slots of the shifts of [eventId], sorted by start, as their public slots show them: one per
    * shift, whoever chose it.
    */
-  override suspend fun getShiftSlots(eventId: String): List<ShiftSlot> =
-      getShifts(eventId).map { it.slot }
+  override suspend fun getShiftSlots(eventId: String): List<ShiftSlot> {
+    failure?.let { throw it }
+    return shifts.of(eventId).map { it.slot }
+  }
 
   override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
     failure?.let { throw it }

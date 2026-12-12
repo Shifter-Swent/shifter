@@ -113,11 +113,12 @@ private fun FillByHandPreview() =
                     limit = 2,
                     selection =
                         AssigneeSelection(
+                            slot = null,
                             candidates =
                                 listOf(
-                                    AssigneeOption("lea", "Léa Petit"),
-                                    AssigneeOption("noah", "Noah Martin"),
-                                    AssigneeOption("zoe", "Zoé Blanc"),
+                                    AssigneeOption("lea", "Léa Petit", shifts = null),
+                                    AssigneeOption("noah", "Noah Martin", shifts = null),
+                                    AssigneeOption("zoe", "Zoé Blanc", shifts = null),
                                 ),
                             selectedIds = listOf("lea", "noah"),
                             lockedIds = setOf("lea"),

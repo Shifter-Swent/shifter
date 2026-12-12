@@ -903,6 +903,7 @@ private fun ShifterNavGraph(
                                 RepositoryAssigneeCandidates(
                                     repositories.teamRepository,
                                     repositories.membershipRequestRepository,
+                                    repositories.shiftRepository,
                                     repositories.userRepository,
                                 ),
                             )
@@ -1291,6 +1292,7 @@ private fun AddMissionRoute(
                       RepositoryAssigneeCandidates(
                           repositories.teamRepository,
                           repositories.membershipRequestRepository,
+                          repositories.shiftRepository,
                           repositories.userRepository,
                       ),
                       currentUserId,
@@ -1346,6 +1348,7 @@ private fun organizerOverviewViewModel(
                 RepositoryAssigneeCandidates(
                     repositories.teamRepository,
                     repositories.membershipRequestRepository,
+                    repositories.shiftRepository,
                     repositories.userRepository,
                 ),
                 repositories.eventRepository,

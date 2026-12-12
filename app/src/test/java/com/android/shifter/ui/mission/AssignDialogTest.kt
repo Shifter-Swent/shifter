@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -12,9 +13,13 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
+import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +52,7 @@ class AssignDialogTest {
 
     composeTestRule.onNodeWithTag(AssignDialogTestTags.OVER_LIMIT).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.OUTSIDE_SHIFTS).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AssigneePickerTestTags.option("u2")).performClick()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsEnabled().performClick()
     composeTestRule.onNodeWithTag(AssignDialogTestTags.CANCEL).performClick()
@@ -62,6 +68,25 @@ class AssignDialogTest {
 
     assertEquals(listOf("retry"), calls)
     composeTestRule.onNodeWithTag(AssignDialogTestTags.SAVE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun loadFailed_offline_saysAConnectionIsNeeded() {
+    showDialog(assigning(candidates = emptyList(), loadFailed = true, needsConnection = true))
+
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.LOAD_ERROR)
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.assignee_picker_needs_connection)
+        )
+  }
+
+  @Test
+  fun refusedOutsideShifts_saysWhy() {
+    showDialog(assigning(outsideShiftsRefused = true))
+
+    composeTestRule.onNodeWithTag(AssignDialogTestTags.OUTSIDE_SHIFTS).assertIsDisplayed()
   }
 
   @Test
@@ -169,20 +194,60 @@ class AssignDialogTest {
         .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
   }
 
+  @Test
+  fun assignDialog_withSomeoneOutsideTheirShifts_saysWhyTheyCannotBePicked() {
+    val shifts = listOf(TimeSlot(at(8), at(10)))
+    showDialog(
+        assigning(
+            limit = 3,
+            slot = TimeSlot(at(14), at(15)),
+            candidates =
+                listOf(
+                    AssigneeOption("u1", "Ada", shifts = shifts),
+                    AssigneeOption("u2", "Bob", shifts = shifts),
+                    AssigneeOption("u3", "Cléo", shifts = null),
+                ),
+            selectedIds = listOf("u1"),
+        )
+    )
+
+    // Ada is already on the mission: she can still be unpicked.
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u1"))
+        .assertIsEnabled()
+        .assertTextEquals("Ada", "Their shifts don't cover this mission")
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u2"))
+        .assertIsNotEnabled()
+        .assertTextEquals("Bob", "Their shifts don't cover this mission")
+    composeTestRule
+        .onNodeWithTag(AssigneePickerTestTags.option("u3"))
+        .assertIsEnabled()
+        .assertTextEquals("Cléo")
+  }
+
+  private fun at(hour: Long): Instant = Instant.EPOCH.plusSeconds(hour * 3600)
+
   /** The people picked for a mission needing [limit] of them, among Ada and Bob by default. */
   private fun assigning(
       limit: Int = 2,
+      slot: TimeSlot? = null,
       candidates: List<AssigneeOption> =
-          listOf(AssigneeOption("u1", "Ada"), AssigneeOption("u2", "Bob")),
+          listOf(
+              AssigneeOption("u1", "Ada", shifts = null),
+              AssigneeOption("u2", "Bob", shifts = null),
+          ),
       selectedIds: List<String> = listOf("u1"),
       isLoading: Boolean = false,
       loadFailed: Boolean = false,
+      needsConnection: Boolean = false,
       isSaving: Boolean = false,
       saveFailed: Boolean = false,
       saveNeedsConnection: Boolean = false,
       lockedIds: Set<String> = emptySet(),
       busyWith: String? = null,
       busyName: String? = null,
+      outsideShiftsRefused: Boolean = false,
   ) =
       AssignState(
           missionId = "m1",
@@ -190,10 +255,12 @@ class AssignDialogTest {
           limit = limit,
           selection =
               AssigneeSelection(
+                  slot = slot,
                   candidates = candidates,
                   selectedIds = selectedIds,
                   isLoading = isLoading,
                   loadFailed = loadFailed,
+                  needsConnection = needsConnection,
                   lockedIds = lockedIds,
               ),
           isSaving = isSaving,
@@ -201,5 +268,6 @@ class AssignDialogTest {
           saveNeedsConnection = saveNeedsConnection,
           busyWith = busyWith,
           busyName = busyName,
+          outsideShiftsRefused = outsideShiftsRefused,
       )
 }

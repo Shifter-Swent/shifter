@@ -24,7 +24,11 @@ class AssigneePickerTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   private val candidates =
-      listOf(AssigneeOption("ana", "Ana"), AssigneeOption("ben", "Ben"), AssigneeOption("x", null))
+      listOf(
+          AssigneeOption("ana", "Ana", shifts = null),
+          AssigneeOption("ben", "Ben", shifts = null),
+          AssigneeOption("x", null, shifts = null),
+      )
 
   private fun setContent(
       selection: AssigneeSelection,
@@ -49,7 +53,7 @@ class AssigneePickerTest {
 
   @Test
   fun opening_showsTheCandidatesWhoIsPickedAndTheCount() {
-    setContent(AssigneeSelection(candidates = candidates, selectedIds = listOf("ben")))
+    setContent(AssigneeSelection(slot = null, candidates = candidates, selectedIds = listOf("ben")))
 
     node(AssigneePickerTestTags.COUNT).assertTextEquals("Assigned: 1/2")
     node(AssigneePickerTestTags.option("ana")).assertIsOff()
@@ -60,7 +64,10 @@ class AssigneePickerTest {
   @Test
   fun tappingACandidate_reportsTheirId() {
     val toggled = mutableListOf<String>()
-    setContent(AssigneeSelection(candidates = candidates), onToggle = { toggled += it })
+    setContent(
+        AssigneeSelection(slot = null, candidates = candidates),
+        onToggle = { toggled += it },
+    )
 
     node(AssigneePickerTestTags.option("ana")).performClick()
 
@@ -69,7 +76,10 @@ class AssigneePickerTest {
 
   @Test
   fun whenFull_onlyThePeoplePickedCanBeTapped() {
-    setContent(AssigneeSelection(candidates = candidates, selectedIds = listOf("ana")), limit = 1)
+    setContent(
+        AssigneeSelection(slot = null, candidates = candidates, selectedIds = listOf("ana")),
+        limit = 1,
+    )
 
     node(AssigneePickerTestTags.option("ana")).assertIsEnabled()
     node(AssigneePickerTestTags.option("ben")).assertIsNotEnabled()
@@ -77,7 +87,7 @@ class AssigneePickerTest {
 
   @Test
   fun whileLoading_showsAProgressInsteadOfTheCandidates() {
-    setContent(AssigneeSelection(isLoading = true))
+    setContent(AssigneeSelection(slot = null, isLoading = true))
 
     node(AssigneePickerTestTags.LOADING).assertIsDisplayed()
     node(AssigneePickerTestTags.EMPTY).assertDoesNotExist()
@@ -85,7 +95,7 @@ class AssigneePickerTest {
 
   @Test
   fun withNobodyToAssign_saysSo() {
-    setContent(AssigneeSelection())
+    setContent(AssigneeSelection(slot = null))
 
     node(AssigneePickerTestTags.EMPTY).assertIsDisplayed()
   }
@@ -93,7 +103,7 @@ class AssigneePickerTest {
   @Test
   fun whenLoadingFailed_offersToRetry() {
     var retries = 0
-    setContent(AssigneeSelection(loadFailed = true), onRetry = { retries++ })
+    setContent(AssigneeSelection(slot = null, loadFailed = true), onRetry = { retries++ })
 
     node(AssigneePickerTestTags.LOAD_ERROR).assertIsDisplayed()
     node(AssigneePickerTestTags.RETRY).performClick()

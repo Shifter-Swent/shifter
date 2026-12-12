@@ -194,8 +194,12 @@ class FirestoreShiftRepositoryErrorTest {
         }
   }
 
+  /** A snapshot of [documents] as the server answered it, not the cache. */
   private fun snapshotOf(vararg documents: DocumentSnapshot): QuerySnapshot =
-      mockk<QuerySnapshot>().also { every { it.documents } returns documents.toList() }
+      mockk<QuerySnapshot>().also {
+        every { it.documents } returns documents.toList()
+        every { it.metadata.isFromCache } returns false
+      }
 
   private fun absent(): DocumentSnapshot =
       mockk<DocumentSnapshot>().also { every { it.exists() } returns false }
