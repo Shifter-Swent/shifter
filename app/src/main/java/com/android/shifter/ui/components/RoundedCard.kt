@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +54,8 @@ fun RoundedCard(
  *
  * @param messageTag the test tag of the message.
  * @param retryTag the test tag of the button.
+ * @param retrying whether the retry is running: the button then shows a spinner and cannot be
+ *   tapped, so the retry shows its loading and is not sent twice.
  */
 @Composable
 fun LoadErrorRow(
@@ -61,6 +65,7 @@ fun LoadErrorRow(
     messageTag: String,
     retryTag: String,
     modifier: Modifier = Modifier,
+    retrying: Boolean = false,
 ) {
   Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
     Text(
@@ -69,6 +74,9 @@ fun LoadErrorRow(
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.weight(1f).testTag(messageTag),
     )
-    TextButton(onClick = onRetry, modifier = Modifier.testTag(retryTag)) { Text(retryLabel) }
+    TextButton(onClick = onRetry, enabled = !retrying, modifier = Modifier.testTag(retryTag)) {
+      if (retrying) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+      else Text(retryLabel)
+    }
   }
 }
