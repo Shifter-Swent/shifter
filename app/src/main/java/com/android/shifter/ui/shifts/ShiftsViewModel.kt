@@ -34,12 +34,25 @@ enum class ShiftsMode {
 
 /** Why the last load or save failed. The screen words it; the grid keeps what it had. */
 enum class ShiftsError {
-  /** The event or its shifts could not be read. */
+  /** The shifts could not be read. */
   LOAD_FAILED,
   /** A slot could not be opened or closed. */
   SAVE_FAILED,
   /** The backend could not be reached: the device is offline. */
   OFFLINE,
+}
+
+/**
+ * Why the event's period is unknown, so the slots cannot be edited: unlike [ShiftsError], it stays
+ * until a retry reads the event, for the screen to say it next to its Retry.
+ */
+enum class PeriodError {
+  /** The event could not be read. */
+  LOAD_FAILED,
+  /** The backend could not be reached: the device is offline. */
+  OFFLINE,
+  /** The read answered that no such event exists. */
+  NOT_FOUND,
 }
 
 /**
@@ -57,6 +70,9 @@ data class KeptSlot(val startAt: Instant, val volunteers: Int)
  * @property period when the event runs, its end excluded, or null while unknown: the screen greys
  *   out the slots of [days] that `ShiftSlot.overlaps(start, endInclusive)` refuses, as do the
  *   rules.
+ * @property isLoadingPeriod whether a read of the event, the first one or a retry, is running.
+ * @property periodError why the last read of the event left [period] unknown, until a retry reads
+ *   it.
  * @property days the days of the event, the columns of the grid, in order.
  * @property shifts the slots that are open, sorted by start, each with the volunteers who chose it.
  * @property savingShiftIds the slots whose open or close is in flight, for the screen to show them
@@ -71,6 +87,8 @@ data class ShiftsUiState(
     val shiftsFailed: Boolean = false,
     val mode: ShiftsMode = ShiftsMode.VIEW,
     val period: ClosedRange<Instant>? = null,
+    val isLoadingPeriod: Boolean = true,
+    val periodError: PeriodError? = null,
     val days: List<LocalDate> = emptyList(),
     val shifts: List<Shift> = emptyList(),
     val savingShiftIds: Set<String> = emptySet(),
@@ -190,21 +208,48 @@ class ShiftsViewModel(
     _uiState.update { it.copy(mode = mode) }
   }
 
+  /**
+   * Reads the event again after [ShiftsUiState.periodError], e.g. once back online, without
+   * following the shifts again: they are still followed, and the grid keeps them meanwhile. Does
+   * nothing while a read of the event is running or once its period is known.
+   */
+  fun retryPeriod() {
+    val state = _uiState.value
+    if (state.isLoadingPeriod || state.period != null) return
+    // The error stays on screen while the retry runs, its button a spinner, so the row does not
+    // flicker away and back on a failure that persists.
+    _uiState.update { it.copy(isLoadingPeriod = true) }
+    viewModelScope.launch { loadPeriod() }
+  }
+
   /** Drops the error, the kept slot and the offline close, once the screen has shown them. */
   fun messageShown() {
     _uiState.update { it.copy(error = null, keptSlot = null, closedOffline = false) }
   }
 
-  /** Reads when the event runs, then widens the days to it. Its failure leaves the grid alone. */
+  /**
+   * Reads when the event runs, then widens the days to it. A failed read or a missing event leaves
+   * the grid alone and sets [ShiftsUiState.periodError], which keeps editing off until a retry.
+   * Clears [ShiftsUiState.isLoadingPeriod] in `finally`, so a read ending in any way never leaves
+   * Retry disabled.
+   */
   private suspend fun loadPeriod() {
     try {
-      val period = eventRepository.getEvent(eventId)?.let { it.startAt..it.endAt }
-      _uiState.update { it.copy(period = period).withDays() }
+      val event = eventRepository.getEvent(eventId)
+      val error = if (event == null) PeriodError.NOT_FOUND else null
+      _uiState.update {
+        it.copy(period = event?.let { e -> e.startAt..e.endAt }, periodError = error).withDays()
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       // The days the open slots fall on still draw a grid; only the empty days around them go.
-      _uiState.update { it.copy(error = errorOf(e, ShiftsError.LOAD_FAILED)) }
+      val error =
+          if (e is EventRepositoryException.Unavailable) PeriodError.OFFLINE
+          else PeriodError.LOAD_FAILED
+      _uiState.update { it.copy(periodError = error) }
+    } finally {
+      _uiState.update { it.copy(isLoadingPeriod = false) }
     }
   }
 
@@ -277,9 +322,7 @@ class ShiftsViewModel(
 
   /** [ShiftsError.OFFLINE] when the backend could not be reached, [otherwise] for anything else. */
   private fun errorOf(e: Throwable, otherwise: ShiftsError): ShiftsError =
-      if (e is ShiftRepositoryException.Unavailable || e is EventRepositoryException.Unavailable)
-          ShiftsError.OFFLINE
-      else otherwise
+      if (e is ShiftRepositoryException.Unavailable) ShiftsError.OFFLINE else otherwise
 
   companion object {
     /**

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
@@ -70,10 +71,11 @@ class ShiftsViewModelTest {
       seeded: List<Shift> = emptyList(),
       event: Event? = eventFrom(fri, sun),
       repository: ShiftRepository = shifts,
+      eventRepository: EventRepository = events,
   ) {
     seeded.forEach(shifts::put)
     event?.let { events.events += it }
-    viewModel = ShiftsViewModel(EVENT_ID, repository, events, ZONE)
+    viewModel = ShiftsViewModel(EVENT_ID, repository, eventRepository, ZONE)
     advanceUntilIdle()
   }
 
@@ -147,11 +149,15 @@ class ShiftsViewModelTest {
   fun load_whenTheEventIsNotFound_keepsTheDaysOfTheOpenSlots() = runTest {
     start(seeded = listOf(shift(sat, 10)), event = null)
 
-    // An event that is gone is not a failure to report: its open slots still draw their own days.
+    // Its open slots still draw their own days, and the screen says, for as long as it lasts, why
+    // they cannot be edited, rather than in a snackbar that goes.
     assertEquals(listOf(shift(sat, 10)), state.shifts)
     assertEquals(listOf(sat), state.days)
+    assertEquals(PeriodError.NOT_FOUND, state.periodError)
     assertNull(state.error)
     assertFalse(state.isLoading)
+    assertFalse(state.isLoadingPeriod)
+    assertFalse(state.canEdit)
   }
 
   @Test
@@ -165,6 +171,8 @@ class ShiftsViewModelTest {
     assertEquals(0L, state.openHours)
     assertEquals(ShiftsMode.VIEW, state.mode)
     assertEquals(slotOf(fri, 8, ZONE).startAt..slotOf(sun, 22, ZONE).startAt, state.period)
+    assertFalse(state.isLoadingPeriod)
+    assertNull(state.periodError)
   }
 
   @Test
@@ -431,14 +439,170 @@ class ShiftsViewModelTest {
   // -------------------------------------------------------------- Failures
 
   @Test
-  fun load_whenTheEventCannotBeRead_keepsTheSlotsAndReportsIt() = runTest {
+  fun load_whenTheEventCannotBeReadOffline_keepsTheSlotsAndSaysOffline() = runTest {
     events.failure = EventRepositoryException.Unavailable()
     start(seeded = listOf(shift(sat, 10)))
 
     // The days the open slots fall on still draw a grid; only the empty days around them go.
     assertEquals(listOf(shift(sat, 10)), state.shifts)
     assertEquals(listOf(sat), state.days)
-    assertEquals(ShiftsError.OFFLINE, state.error)
+    assertEquals(PeriodError.OFFLINE, state.periodError)
+    // Said once, by the error that stays, not by a snackbar too.
+    assertNull(state.error)
+    assertFalse(state.canEdit)
+  }
+
+  @Test
+  fun load_whenTheEventReadFails_keepsTheSlotsAndRefusesEdit() = runTest {
+    events.failure = EventRepositoryException.Unknown()
+    start(seeded = listOf(shift(sat, 10)))
+    edit()
+
+    assertEquals(listOf(shift(sat, 10)), state.shifts)
+    assertEquals(PeriodError.LOAD_FAILED, state.periodError)
+    assertFalse(state.isLoadingPeriod)
+    assertEquals(ShiftsMode.VIEW, state.mode)
+  }
+
+  // ------------------------------------------------------------- Retrying the event
+
+  @Test
+  fun retryPeriod_onceTheEventCanBeRead_restoresEditWithoutFollowingTheShiftsAgain() = runTest {
+    val follows = CountingFollows(shifts)
+    events.failure = EventRepositoryException.Unavailable()
+    start(seeded = listOf(shift(sat, 10)), repository = follows)
+
+    events.failure = null
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertEquals(slotOf(fri, 8, ZONE).startAt..slotOf(sun, 22, ZONE).startAt, state.period)
+    assertNull(state.periodError)
+    assertEquals(listOf(fri, sat, sun), state.days)
+    assertEquals(listOf(shift(sat, 10)), state.shifts)
+    assertTrue(state.canEdit)
+    assertEquals("the shifts are still followed, not followed again", 1, follows.follows)
+    edit()
+    assertEquals(ShiftsMode.EDIT, state.mode)
+  }
+
+  @Test
+  fun retryPeriod_whenTheReadFailsAgain_keepsTheErrorAndEditOff() = runTest {
+    events.failure = EventRepositoryException.Unavailable()
+    start(seeded = listOf(shift(sat, 10)))
+
+    events.failure = EventRepositoryException.Unknown()
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertEquals(PeriodError.LOAD_FAILED, state.periodError)
+    assertFalse(state.isLoadingPeriod)
+    assertFalse(state.canEdit)
+    assertNull(state.error)
+    assertEquals(listOf(shift(sat, 10)), state.shifts)
+  }
+
+  @Test
+  fun retryPeriod_onceTheMissingEventIsFound_restoresEdit() = runTest {
+    start(seeded = listOf(shift(sat, 10)), event = null)
+
+    events.events += eventFrom(fri, sun)
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertNull(state.periodError)
+    assertTrue(state.canEdit)
+  }
+
+  @Test
+  fun retryPeriod_whenTheEventIsStillMissing_keepsNotFoundAndEditOff() = runTest {
+    start(seeded = listOf(shift(sat, 10)), event = null)
+
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertEquals(PeriodError.NOT_FOUND, state.periodError)
+    assertFalse(state.isLoadingPeriod)
+    assertFalse(state.canEdit)
+  }
+
+  @Test
+  fun retryPeriod_backOnlineOverAMissingEvent_saysItIsNotFound() = runTest {
+    events.failure = EventRepositoryException.Unavailable()
+    start(seeded = listOf(shift(sat, 10)), event = null)
+    assertEquals(PeriodError.OFFLINE, state.periodError)
+
+    events.failure = null
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertEquals(PeriodError.NOT_FOUND, state.periodError)
+    assertFalse(state.canEdit)
+  }
+
+  @Test
+  fun retryPeriod_whileTheShiftsFollowHasFailed_keepsEditOff() = runTest {
+    // Both prerequisites are needed: a known period does not bring back a follow that ended.
+    shifts.failure = ShiftRepositoryException.Unknown()
+    events.failure = EventRepositoryException.Unknown()
+    start()
+
+    events.failure = null
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertNull(state.periodError)
+    assertTrue(state.shiftsFailed)
+    assertFalse(state.canEdit)
+  }
+
+  @Test
+  fun retryPeriod_whileItRuns_keepsTheErrorAndIsNotSentTwice() = runTest {
+    val gated = GatedReads(events)
+    events.failure = EventRepositoryException.Unavailable()
+    gated.gate.complete(Unit)
+    start(seeded = listOf(shift(sat, 10)), eventRepository = gated)
+
+    events.failure = null
+    gated.gate = CompletableDeferred()
+    viewModel.retryPeriod()
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    // The row stays, its Retry off, until the read answers.
+    assertTrue(state.isLoadingPeriod)
+    assertEquals(PeriodError.OFFLINE, state.periodError)
+    assertEquals(2, gated.reads)
+
+    gated.gate.complete(Unit)
+    advanceUntilIdle()
+    assertFalse(state.isLoadingPeriod)
+    assertNull(state.periodError)
+    assertTrue(state.canEdit)
+  }
+
+  @Test
+  fun retryPeriod_onceThePeriodIsKnown_readsNothing() = runTest {
+    val gated = GatedReads(events)
+    gated.gate.complete(Unit)
+    start(eventRepository = gated)
+
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertEquals(1, gated.reads)
+  }
+
+  @Test
+  fun retryPeriod_beforeTheFirstReadAnswers_readsNothingMore() = runTest {
+    val gated = GatedReads(events)
+    start(eventRepository = gated)
+
+    viewModel.retryPeriod()
+    advanceUntilIdle()
+
+    assertTrue(state.isLoadingPeriod)
+    assertEquals(1, gated.reads)
   }
 
   @Test
@@ -610,6 +774,7 @@ class ShiftsViewModelTest {
     start(seeded = listOf(shift(sat, 10)))
 
     assertNull(state.error)
+    assertNull(state.periodError)
     assertEquals(listOf(shift(sat, 10)), state.shifts)
   }
 
@@ -670,6 +835,26 @@ class ShiftsViewModelTest {
     override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
       opens++
       return delegate.openSlot(eventId, slot)
+    }
+  }
+
+  /** Counts the follows of the shifts, to check a retry of the event does not follow them again. */
+  private class CountingFollows(private val delegate: ShiftRepository) :
+      ShiftRepository by delegate {
+    var follows = 0
+
+    override fun observeShifts(eventId: String) = delegate.observeShifts(eventId).also { follows++ }
+  }
+
+  /** Holds each read of the event until [gate] completes, and counts them. */
+  private class GatedReads(private val delegate: EventRepository) : EventRepository by delegate {
+    var gate = CompletableDeferred<Unit>()
+    var reads = 0
+
+    override suspend fun getEvent(eventId: String): Event? {
+      reads++
+      gate.await()
+      return delegate.getEvent(eventId)
     }
   }
 
