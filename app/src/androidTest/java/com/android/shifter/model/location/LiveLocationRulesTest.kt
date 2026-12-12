@@ -12,6 +12,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
@@ -122,7 +123,7 @@ class LiveLocationRulesTest {
     // Neither a teammate who shares a position of their own, nor the manager, nor the organizer:
     // only the volunteer a position belongs to ever writes it. Who may take one out is a separate
     // question, and a separate test: the organizer may, as the cleanup of #305 needs, which
-    // delete_byTheOrganizer_isAllowedWhileEveryoneElseIsDenied pins together with the denials.
+    // delete_byTheOrganizer_isAllowedWithTheRemovalFromTheTeam pins together with the denials.
     for (user in listOf(otherVolunteer, manager, organizer)) {
       signIn(user)
       assertDenied {
@@ -542,10 +543,12 @@ class LiveLocationRulesTest {
   /**
    * The cleanup of #305: taking a volunteer out of a team is the organizer's doing, so the delete
    * that goes with it has to be theirs as well. The volunteer's own delete cannot cover it, their
-   * device being offline, killed or uninstalled at that moment.
+   * device being offline, killed or uninstalled at that moment. It is that removal the delete is
+   * allowed with: on its own, on a volunteer the team still has, it is refused, so no valid
+   * position is taken off the manager's map while its owner stays in the team.
    */
   @Test
-  fun delete_byTheOrganizer_isAllowedWhileEveryoneElseIsDenied() = emulatorTest {
+  fun delete_byTheOrganizer_isAllowedWithTheRemovalFromTheTeam() = emulatorTest {
     signIn(volunteer)
     locationRef(volunteer).set(location()).await()
 
@@ -556,14 +559,62 @@ class LiveLocationRulesTest {
       signIn(user)
       assertDenied { locationRef(volunteer).delete().await() }
     }
+    // Nor the organizer, as long as the commit leaves the volunteer among the members.
+    signIn(organizer)
+    assertDenied { locationRef(volunteer).delete().await() }
     signIn(manager)
     assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
 
+    // Both in one commit, as every path that takes a volunteer out of a team does.
     signIn(organizer)
-    locationRef(volunteer).delete().await()
+    db.batch()
+        .update(teamRef(TEAM_ID), "memberIds", FieldValue.arrayRemove(volunteer.uid))
+        .delete(locationRef(volunteer))
+        .commit()
+        .await()
 
     signIn(manager)
     assertFalse(locationRef(volunteer).get(Source.SERVER).await().exists())
+  }
+
+  /**
+   * The condition is the team the commit leaves behind, not its members alone: the manager's own
+   * position, which their team and the event's other managers read, is refused on its own just as a
+   * member's is, and goes with the commit that takes them out of the management. What is left to
+   * the organizer is a position outside the team: one whose owner has no place in it any more, and
+   * one under a team that is gone, which is how deleting a team or its event takes the positions
+   * with it.
+   */
+  @Test
+  fun delete_byTheOrganizer_ofAPositionOutsideTheTeam_isAllowed() = emulatorTest {
+    signIn(manager)
+    locationRef(manager).set(location()).await()
+    signIn(volunteer)
+    locationRef(volunteer).set(location()).await()
+
+    signIn(organizer)
+    assertDenied { locationRef(manager).delete().await() }
+    db.batch()
+        .update(teamRef(TEAM_ID), "managerId", null)
+        .delete(locationRef(manager))
+        .commit()
+        .await()
+
+    // What a volunteer taken out of the team without their position leaves behind, and what a
+    // pending applicant, who is in no team either, would leave.
+    teamRef(TEAM_ID).update("memberIds", FieldValue.arrayRemove(volunteer.uid)).await()
+    locationRef(volunteer).delete().await()
+    // Read as the organizer: the team has no manager left to read it.
+    assertEquals(emptySet<String>(), sharedUids())
+
+    // And one under a team that is gone: the team goes with its public card, and the position is
+    // left under it, as a Firestore delete leaves every subcollection. Nobody reads it back then,
+    // so the call going through without a denial is the whole assertion.
+    signIn(otherVolunteer)
+    locationRef(otherVolunteer).set(location()).await()
+    signIn(organizer)
+    teamRef(TEAM_ID).deleteTeam()
+    locationRef(otherVolunteer).delete().await()
   }
 
   @Test
