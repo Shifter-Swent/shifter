@@ -20,6 +20,7 @@ import com.swent.shifter.model.membership.FakeMembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -726,6 +727,7 @@ class SettingsViewModelTest {
           mockk(),
           FakeAccountLocalData(),
           mockk(),
+          FakeSyncTimeRepository(),
       )
 
   /** Builds [viewModel] and lets it read the profile. */

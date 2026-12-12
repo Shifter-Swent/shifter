@@ -19,6 +19,7 @@ import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.notification.NotificationData.Key
 import com.swent.shifter.model.notification.NotificationData.Value
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.FakeAccountLocalData
@@ -69,6 +70,7 @@ class DeviceNotificationsTest {
           mockk(),
           FakeAccountLocalData(),
           mockk(),
+          FakeSyncTimeRepository(),
       )
 
   @Before

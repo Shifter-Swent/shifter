@@ -18,6 +18,7 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.model.RepositoryProviderFactory
 import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.TestAccountLocalData
@@ -55,6 +56,7 @@ class SettingsRouteTest {
           AuthEmulator.auth,
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
+          TestSyncTimes.freshRepository(),
       )
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()
