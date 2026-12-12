@@ -49,6 +49,12 @@
     <!-- The shifts could not be read and none is known, so the grid has nothing to draw -->
     <string name="shifts_load_failed_title">The shifts could not be read</string>
     <string name="shifts_load_failed_body">Leave the screen and open it again to try once more.</string>
+    <!-- The event could not be read, so when it runs is unknown and the slots cannot be edited
+         until Retry reads it (#785) -->
+    <string name="shifts_period_failed">The event could not be read, so the slots cannot be edited.</string>
+    <string name="shifts_period_offline">You are offline. Retry once you are back online to edit the slots.</string>
+    <string name="shifts_period_not_found">The event could not be found, so the slots cannot be edited.</string>
+    <string name="shifts_retry">Retry</string>
     <!-- Tapping a slot volunteers chose: "Sat 10:00 stays" over "3 volunteers chose it." -->
     <string name="shifts_kept_title">%1$s stays</string>
     <plurals name="shifts_kept_reason">

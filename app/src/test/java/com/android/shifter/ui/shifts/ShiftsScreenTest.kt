@@ -4,9 +4,14 @@ package com.swent.shifter.ui.shifts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +45,7 @@ class ShiftsScreenTest {
   private val modes = mutableListOf<ShiftsMode>()
   private val taps = mutableListOf<ShiftSlot>()
   private var messagesShown = 0
+  private var retries = 0
 
   private fun show(state: ShiftsUiState, zone: ZoneId = ZONE) {
     compose.setContent {
@@ -50,6 +56,7 @@ class ShiftsScreenTest {
             onSetMode = { modes += it },
             onToggleSlot = { taps += it },
             onMessageShown = { messagesShown++ },
+            onRetryPeriod = { retries++ },
             zone = zone,
         )
       }
@@ -68,6 +75,7 @@ class ShiftsScreenTest {
       ShiftsUiState(
           isLoading = false,
           mode = mode,
+          isLoadingPeriod = false,
           period = slotOf(sat, 8, ZONE).startAt..slotOf(sun, 22, ZONE).startAt,
           days = listOf(sat, sun),
           shifts = shifts,
@@ -209,7 +217,7 @@ class ShiftsScreenTest {
         mutableStateOf(loaded(shifts = listOf(shift(sat, 10, volunteers = 3)), keptSlot = kept))
     compose.setContent {
       ShifterTheme {
-        ShiftsContent(state, {}, { modes += it }, { taps += it }, { messagesShown++ }, ZONE)
+        ShiftsContent(state, {}, { modes += it }, { taps += it }, { messagesShown++ }, {}, ZONE)
       }
     }
 
@@ -235,7 +243,7 @@ class ShiftsScreenTest {
     var state by mutableStateOf(loaded(keptSlot = kept))
     compose.setContent {
       ShifterTheme {
-        ShiftsContent(state, {}, { modes += it }, { taps += it }, { messagesShown++ }, ZONE)
+        ShiftsContent(state, {}, { modes += it }, { taps += it }, { messagesShown++ }, {}, ZONE)
       }
     }
     compose.onNodeWithTag(ShiftsScreenTestTags.LOCKED_MESSAGE).assertIsDisplayed()
@@ -363,6 +371,95 @@ class ShiftsScreenTest {
     compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
   }
 
+  // ------------------------------------------------------------ The event unknown
+
+  /** The slots of Saturday, read, over an event whose read ended with [error]. */
+  private fun periodFailed(
+      error: PeriodError,
+      shifts: List<Shift> = listOf(shift(sat, 10)),
+      retrying: Boolean = false,
+  ) =
+      ShiftsUiState(
+          isLoading = false,
+          isLoadingPeriod = retrying,
+          periodError = error,
+          days = listOf(sat),
+          shifts = shifts,
+      )
+
+  @Test
+  fun periodFailed_keepsTheSlotsWithEditOffAndOffersRetry() {
+    show(periodFailed(PeriodError.LOAD_FAILED))
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_ERROR).assertIsDisplayed()
+    compose.onNodeWithText(PERIOD_FAILED).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftGridTestTags.GRID).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).performClick()
+
+    assertEquals(1, retries)
+    assertEquals("a failed read of the event is not a snackbar too", 0, messagesShown)
+  }
+
+  @Test
+  fun periodFailed_offline_saysToRetryOnceBackOnline() {
+    show(periodFailed(PeriodError.OFFLINE))
+
+    compose.onNodeWithText(PERIOD_OFFLINE).assertIsDisplayed()
+  }
+
+  @Test
+  fun periodNotFound_saysTheEventCouldNotBeFound_andStillOffersRetry() {
+    show(periodFailed(PeriodError.NOT_FOUND))
+
+    compose.onNodeWithText(PERIOD_NOT_FOUND).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).assertIsEnabled()
+  }
+
+  @Test
+  fun periodFailed_onAnEventWithoutSlots_saysWhyOpenSlotsIsOff() {
+    show(periodFailed(PeriodError.LOAD_FAILED, shifts = emptyList()))
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.EMPTY).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_ERROR).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
+  }
+
+  @Test
+  fun periodRetry_whileItRuns_showsItsSpinnerAndTheMessageStays() {
+    show(periodFailed(PeriodError.OFFLINE, retrying = true))
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_ERROR).assertIsDisplayed()
+    compose
+        .onNode(
+            hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and
+                hasAnyAncestor(hasTestTag(ShiftsScreenTestTags.PERIOD_RETRY)),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+    compose.onNodeWithText("Retry").assertDoesNotExist()
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).assertIsNotEnabled().performClick()
+    assertEquals(0, retries)
+  }
+
+  @Test
+  fun periodRecovered_dropsTheMessageAndOffersEdit() {
+    var state by mutableStateOf(periodFailed(PeriodError.OFFLINE))
+    compose.setContent {
+      ShifterTheme {
+        ShiftsContent(state, {}, { modes += it }, { taps += it }, {}, { retries++ }, ZONE)
+      }
+    }
+    compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
+
+    state = loaded(shifts = listOf(shift(sat, 10)))
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_ERROR).assertDoesNotExist()
+    compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsEnabled().performClick()
+    assertEquals(listOf(ShiftsMode.EDIT), modes)
+  }
+
   private companion object {
     /** Longer than a short snackbar, so the screen reports it as shown. */
     const val SNACKBAR_MILLIS = 10_000L
@@ -375,6 +472,9 @@ class ShiftsScreenTest {
     const val CLOSED_OFFLINE =
         "Slot closed on this phone. It will be sent once you are back online."
     const val LOAD_FAILED = "The shifts could not be read."
+    const val PERIOD_FAILED = "The event could not be read, so the slots cannot be edited."
+    const val PERIOD_OFFLINE = "You are offline. Retry once you are back online to edit the slots."
+    const val PERIOD_NOT_FOUND = "The event could not be found, so the slots cannot be edited."
 
     val ZONE: ZoneId = ZoneId.of("Europe/Zurich")
     val sat: LocalDate = LocalDate.parse("2026-06-20")
