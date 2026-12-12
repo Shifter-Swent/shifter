@@ -4,6 +4,7 @@
     <!-- Settings screen -->
     <string name="settings_title">Settings</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_out_failed">Could not sign out. Check your connection and try again.</string>
     <string name="settings_switch_to_organizer">Switch to Organizer mode</string>
     <string name="settings_switch_to_volunteer">Switch to Volunteer mode</string>
 

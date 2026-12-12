@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.R
 import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
@@ -97,7 +98,8 @@ class SettingsViewModelTest {
       credentialManager.clearCredentialState(any<ClearCredentialStateRequest>())
     }
     assertFalse(viewModel.uiState.value.signedOut)
-    assertEquals("Network down", viewModel.uiState.value.errorMsg)
+    // The text of the exception is never shown.
+    assertEquals(R.string.settings_sign_out_failed, viewModel.uiState.value.errorMsg)
   }
 
   @Test
