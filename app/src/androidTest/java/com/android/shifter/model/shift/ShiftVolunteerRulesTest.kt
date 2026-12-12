@@ -35,7 +35,9 @@ import org.junit.runner.RunWith
  * against the Firestore emulator: a volunteer puts themself in the shifts their pending request
  * lists before they start, and out of those it no longer lists or once withdrawn, leaving the
  * others in their order; the organizer takes volunteers out, and only puts one back by reversing
- * their rejection (#200). An application carries no shifts yet.
+ * their rejection (#200). An application carries no shifts yet. A write that changes nothing is
+ * left to the shift's own volunteers and to the commit in which a request that named the shift
+ * stops naming it, so the app can take a volunteer out of one they were already taken out of.
  *
  * The scratch event runs for a week from midnight UTC. Its shifts, and the requests a test starts
  * from, are written as an admin.
@@ -479,9 +481,87 @@ class ShiftVolunteerRulesTest {
     openShifts(10, volunteers = listOf(volunteer.uid, other.uid))
     signIn(other)
 
-    // Only a write that changes nothing passes: a new order is a change.
+    // A volunteer of the shift may write what changes nothing, but never a new order.
     assertDenied { shift(10).update(VOLUNTEER_IDS, listOf(other.uid, volunteer.uid)).await() }
   }
+
+  /**
+   * A write that changes nothing would tell who chose a shift without reading it: an arrayUnion of
+   * someone else's uid changes nothing exactly when that uid is already in the shift, and an
+   * arrayRemove of it exactly when it is not. Neither is a write this user's own choice makes, so
+   * both are refused whichever answer they would give.
+   */
+  @Test
+  fun someoneElse_writingWhatChangesNothing_isDenied() = emulatorTest {
+    openShifts(10, volunteers = listOf(volunteer.uid))
+    openShifts(12)
+    signIn(other)
+
+    assertDenied { shift(10).update(VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid)).await() }
+    assertDenied { shift(12).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await() }
+  }
+
+  /**
+   * As [someoneElse_writingWhatChangesNothing_isDenied], by a candidate of the event, whether their
+   * own request names the shift or not: naming it entitles them to the commit that stops naming it,
+   * as a change of shifts does, and to nothing else. A request that goes on naming the shift is
+   * refused while it is pending, and once it is rejected (see below).
+   */
+  @Test
+  fun candidate_writingWhatChangesNothing_isDenied() = emulatorTest {
+    openShifts(10, volunteers = listOf(volunteer.uid))
+    openShifts(12)
+    // The shift they chose, 10, and one they did not, 12.
+    storeRequest(other, 10)
+    signIn(other)
+
+    assertDenied { shift(10).update(VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid)).await() }
+    assertDenied { shift(12).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await() }
+  }
+
+  /** As above once the candidate is rejected, when their shiftIds can no longer change at all. */
+  @Test
+  fun candidate_writingWhatChangesNothing_onceRejected_isDenied() = emulatorTest {
+    openShifts(10, volunteers = listOf(volunteer.uid))
+    storeRequest(other, 10, status = "REJECTED")
+    signIn(other)
+
+    assertDenied { shift(10).update(VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid)).await() }
+  }
+
+  /**
+   * The known gap: the write that changes nothing passes in the commit that drops the shift from
+   * the candidate's own shiftIds, as a change of shifts does, so it still answers whether a uid is
+   * in it. Both shifts here have started, so the candidate may neither read nor join them and the
+   * answer tells them what nothing else would. The wrong guess is refused, which is what makes it
+   * an answer.
+   */
+  @Test
+  fun candidate_writingTheShiftTheyDrop_tellsWhoChoseIt() = emulatorTest {
+    openShifts(LONG_AGO, volunteers = listOf(volunteer.uid))
+    openShifts(LONG_AGO + 2)
+    storeRequest(other, LONG_AGO, LONG_AGO + 2)
+    signIn(other)
+
+    // Dropping the empty shift to write it is refused: the volunteer is not in it, so it changes.
+    assertDenied {
+      commit {
+        it.update(request(other), chosen(LONG_AGO))
+        it.update(shift(LONG_AGO + 2), VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid))
+      }
+    }
+    // Dropping the other one passes: the volunteer is in it, so the write changes nothing.
+    commit {
+      it.update(request(other), chosen(LONG_AGO + 2))
+      it.update(shift(LONG_AGO), VOLUNTEER_IDS, FieldValue.arrayUnion(volunteer.uid))
+    }
+
+    assertEquals(listOf(volunteer.uid), volunteersOf(LONG_AGO))
+  }
+
+  /** The shiftIds and availability of a request choosing the shift at [hour], and it alone. */
+  private fun chosen(hour: Int): Map<String, Any> =
+      mapOf(SHIFT_IDS to listOf(shiftId(hour)), MembershipRequestSchema.AVAILABILITY to slots(hour))
 
   /** Opens the shifts starting at [hours], listing [volunteers], as an admin, in one commit. */
   private suspend fun openShifts(vararg hours: Int, volunteers: List<String> = emptyList()) {
