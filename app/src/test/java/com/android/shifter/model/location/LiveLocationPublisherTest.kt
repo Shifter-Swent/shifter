@@ -275,6 +275,35 @@ class LiveLocationPublisherTest {
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, measuredAt)), shared())
       }
 
+  /**
+   * The first position of an access that comes back goes out whatever came before, so that is where
+   * an out-of-order measure would reach the backend and be refused. It is skipped instead, and the
+   * session goes on sharing.
+   */
+  @Test
+  fun publish_withAMeasureOlderThanTheOneShared_skipsItAndSharesTheNextOne() =
+      runTest(UnconfinedTestDispatcher()) {
+        startSession()
+        measure(GENEVA)
+
+        provider.setStatus(LocationStatus.LOCATION_OFF)
+        provider.setStatus(LocationStatus.GRANTED)
+
+        // Measured before the position already shared: the rules refuse such a write, and so does
+        // the fake repository, so attempting it would report REFUSED below.
+        provider.emit(accurate(DOWN_THE_STREET, clock.minusSeconds(60)))
+
+        assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
+        assertTrue("Expected the measure to be skipped, not written: $states", REFUSED !in states)
+
+        // And the session still shares: the next measure, newer than the stored one, goes out.
+        elapse(MIN_INTERVAL_SECONDS)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
+      }
+
   @Test
   fun publish_whenTakingThePositionOutFails_triesAgainUntilItIsOut() =
       runTest(UnconfinedTestDispatcher()) {

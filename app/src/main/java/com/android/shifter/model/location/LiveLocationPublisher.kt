@@ -200,7 +200,7 @@ class LiveLocationPublisher(
       accessLosses: AtomicInteger,
   ) {
     var lastAttemptAt: Instant? = null
-    var lastShared: GeoPosition? = null
+    var lastShared: MeasuredPosition? = null
     // Sequential on purpose: the next position waits for the write of the previous one, so two
     // writes of the same volunteer never overlap.
     locationProvider.positions().collect { measured ->
@@ -208,13 +208,13 @@ class LiveLocationPublisher(
       // Nothing reported since the session started or the access came back: the volunteer is
       // waiting to be shown as shared, so this position goes out at once, whatever came before.
       if (lastWrite.value == null) lastAttemptAt = null
-      if (!isWorthSharing(measured.position, lastShared, lastAttemptAt, collectedAt)) return@collect
+      if (!isWorthSharing(measured, lastShared, lastAttemptAt, collectedAt)) return@collect
       // Counted as attempted whether it succeeds or not, so a backend that keeps refusing costs
       // one write per interval rather than one per position.
       lastAttemptAt = collectedAt
       val lossesBefore = accessLosses.get()
       val outcome = share(eventId, teamId, measured.position, measured.measuredAt)
-      if (outcome == LiveLocationSharingState.SHARED) lastShared = measured.position
+      if (outcome == LiveLocationSharingState.SHARED) lastShared = measured
       // A write that answers once the access is lost belongs to before: kept, it would come back
       // as the state when the access does. The status covers a loss not seen yet, the count one
       // already over.
@@ -227,28 +227,41 @@ class LiveLocationPublisher(
   }
 
   /**
-   * Whether [position] is worth a write: never before [MIN_INTERVAL] has passed, then as soon as
-   * the volunteer has moved [MIN_DISTANCE_METERS], and in any case once [REFRESH_INTERVAL] has
-   * passed, so a volunteer who stands still keeps a position that does not look stale.
+   * Whether [measured] is worth a write: never when it was measured before the position already
+   * shared, never before [MIN_INTERVAL] has passed, then as soon as the volunteer has moved
+   * [MIN_DISTANCE_METERS], and in any case once [REFRESH_INTERVAL] has passed, so a volunteer who
+   * stands still keeps a position that does not look stale.
    *
-   * The intervals are read off [collectedAt], when the app collected the position, rather than off
+   * **A measure older than the one shared is skipped rather than sent.** The rules refuse it
+   * (`isNotOlderThanStored`), so writing it would cost a refusal for a position the manager must
+   * not be shown anyway. It comes before the intervals because a position may go out whatever came
+   * before - the first one of an access that comes back - and would otherwise be sent out of order.
+   * Skipping ends nothing, as any gate here: the next measure that passes them is shared as usual.
+   *
+   * [lastShared] is what this session shared, so a measure older than one an earlier session stored
+   * is not seen here: the first position of a session goes out, and the rules refuse it if it is
+   * older, which [publish] describes.
+   *
+   * The intervals are read off [collectedAt], when the app collected [measured], rather than off
    * the measure's own time, because they space the writes and it is the app that writes. A clock
    * that jumps backwards therefore only delays the next write.
    */
   private fun isWorthSharing(
-      position: GeoPosition,
-      lastShared: GeoPosition?,
+      measured: MeasuredPosition,
+      lastShared: MeasuredPosition?,
       lastAttemptAt: Instant?,
       collectedAt: Instant,
   ): Boolean =
       when {
-        // The first position of a session, or since the access came back, is always worth it.
+        lastShared != null && measured.measuredAt < lastShared.measuredAt -> false
+        // The first position of a session, or since the access came back, needs no interval: it
+        // goes out whatever came before, subject only to the gate above.
         lastAttemptAt == null -> true
         collectedAt < lastAttemptAt + MIN_INTERVAL -> false
         // Nothing stored yet, because the attempts so far failed: distance has no baseline.
         lastShared == null -> true
         collectedAt >= lastAttemptAt + REFRESH_INTERVAL -> true
-        else -> lastShared.distanceTo(position) >= MIN_DISTANCE_METERS
+        else -> lastShared.position.distanceTo(measured.position) >= MIN_DISTANCE_METERS
       }
 
   /**
