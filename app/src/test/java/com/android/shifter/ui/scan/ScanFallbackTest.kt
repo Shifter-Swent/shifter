@@ -34,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * Covers the fallback and the gate that shows it. As in `LocationPermissionGateTest`, the system
@@ -54,6 +55,9 @@ class ScanFallbackTest {
   /** What the gate last told its overlay, null before it drew it. */
   private var overlayCameraShown: Boolean? = null
 
+  /** What the user does in the next permission dialog, before Android answers the gate. */
+  private var inTheDialog: () -> Unit = {}
+
   private val refusingRegistry =
       object : ActivityResultRegistryOwner {
         override val activityResultRegistry =
@@ -65,6 +69,7 @@ class ScanFallbackTest {
                   options: ActivityOptionsCompat?,
               ) {
                 requested += input as String
+                inTheDialog()
                 dispatchResult(requestCode, false)
               }
             }
@@ -116,6 +121,10 @@ class ScanFallbackTest {
 
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
 
+  private fun setRationale(show: Boolean) =
+      shadowOf(compose.activity.packageManager)
+          .setShouldShowRequestPermissionRationale(Manifest.permission.CAMERA, show)
+
   @Test
   fun permissionRefused_showsTheFallbackWithBothButtons() {
     setFallback(ScanFallbackReason.PERMISSION_REFUSED)
@@ -165,6 +174,22 @@ class ScanFallbackTest {
     val intent = started.single()
     assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
     assertEquals("package", intent.data?.scheme)
+  }
+
+  @Test
+  fun allowTheCamera_afterASecondRefusalForGood_opensTheAppSettings() {
+    // The refusal when the gate opens: Android can still ask.
+    setRationale(true)
+    setGate()
+    tag(ScanScreenTestTags.ALLOW_CAMERA).assertIsDisplayed()
+
+    // The second refusal is for good: only the rationale changes.
+    inTheDialog = { setRationale(false) }
+    tag(ScanScreenTestTags.ALLOW_CAMERA).performClick()
+    tag(ScanScreenTestTags.ALLOW_CAMERA).performClick()
+
+    assertEquals(2, requested.size)
+    assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.single().action)
   }
 
   @Test
