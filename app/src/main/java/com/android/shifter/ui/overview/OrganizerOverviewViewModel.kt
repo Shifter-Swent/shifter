@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.mission.AssigneeCandidates
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.model.mission.AssigneesAboveVolunteersException
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
@@ -22,8 +24,6 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.mission.AssignState
-import com.swent.shifter.ui.mission.AssigneeCandidates
-import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneeSelection
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException

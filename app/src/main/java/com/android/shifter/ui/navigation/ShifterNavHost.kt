@@ -47,6 +47,7 @@ import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.event.AndroidCoverPhotoCompressor
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
+import com.swent.shifter.model.mission.RepositoryAssigneeCandidates
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.CameraQrScanner
 import com.swent.shifter.model.scan.QrScanner
@@ -105,7 +106,6 @@ import com.swent.shifter.ui.map.MapViewModel
 import com.swent.shifter.ui.membership.MembershipRequestVM
 import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
-import com.swent.shifter.ui.mission.RepositoryAssigneeCandidates
 import com.swent.shifter.ui.overview.DeleteEventMenu
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
 import com.swent.shifter.ui.overview.OrganizerOverviewViewModel
