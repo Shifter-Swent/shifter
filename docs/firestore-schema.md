@@ -951,9 +951,9 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
       stays stored, and readable to the team and the organizer until an hour after `endAt`. Since
       #364 the organizer cannot clear it for them either, its owner still being in the team. What
       the period bounds is the reading: the document itself stays until that owner's app deletes
-      it, or the administrative cleanup does once they delete their account (#817). So a volunteer
-      who revokes the consent from a device that never comes back leaves a position nobody reads
-      after the event, and nobody removes.
+      it, which deleting their account does for every team they are in. So a volunteer who revokes
+      the consent from a device that never comes back, and never deletes their account, leaves a
+      position nobody reads after the event, and nobody removes.
   - **Leaving the team:** done. Every path that takes a volunteer out of a team's `memberIds`
     deletes their position in the same commit, so the team stops seeing it at once:
 
