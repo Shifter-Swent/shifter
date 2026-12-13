@@ -51,6 +51,11 @@ private fun missedKey(missionId: String, userId: String) = "$missionId:$userId"
  * the General missions, which have no team, have no manager to tell. A volunteer who has checked in
  * since, or a mission over, is forgotten.
  *
+ * An event whose teams or missions cannot be read, or a mission whose check-ins cannot, such as a
+ * malformed one, is skipped: the others are still told and marked, then the first failure is thrown
+ * in a [PartialCheckException], with the others suppressed in it, so they are all still reported
+ * (#1087). A failure to read the requests, the events or the names still stops the run.
+ *
  * It asks [scheduler] to run again when the next mission of those teams is due, so a manager is
  * told on time even with the app closed, rather than at the engine's next periodic run.
  */
@@ -68,31 +73,43 @@ class MissedCheckIn(
   override val kind = NotificationKind.MISSED_CHECK_IN
 
   override suspend fun run(userId: String, now: Instant, seen: SeenStore): List<AppNotification> {
-    // Nothing is marked until every notification is built, so a read or a text that fails loses
-    // none.
+    // Nothing is marked until every notification is built, so a text that fails loses none. A
+    // part that cannot be read is skipped, and reported once what was built is marked.
+    val parts = SkippedParts()
     val missing =
-        managedMissions(userId, now).flatMap { (event, mission) ->
-          missingAt(event, mission, now, seen)
+        managedMissions(userId, now, parts).flatMap { (event, mission) ->
+          missingAt(event, mission, now, seen, parts)
         }
     val names = users.displayNames(missing.map { it.userId })
     val shown = missing.map { notification(it, names[it.userId], now) }
     shown.forEach { seen.markShown(it.key) }
+    parts.throwIfAny(shown)
     return shown
   }
 
   /**
    * The missions of the teams [userId] manages in the events not over yet, each with its event. The
-   * next ones not due yet are asked of [scheduler] on the way.
+   * next ones not due yet are asked of [scheduler] on the way. An event whose teams or missions
+   * cannot be read is left to [parts].
    */
-  private suspend fun managedMissions(userId: String, now: Instant): List<Pair<Event, Mission>> =
+  private suspend fun managedMissions(
+      userId: String,
+      now: Instant,
+      parts: SkippedParts,
+  ): List<Pair<Event, Mission>> =
       requests
           .getMembershipRequestsByUId(userId)
           .filterValues { it.status == MembershipRequestStatus.ACCEPTED }
           .keys
           .mapNotNull { events.getEvent(it)?.takeIf { event -> event.endAt >= now } }
           .flatMap { event ->
-            val teamIds = teams.getTeamsManagedBy(event.id, userId).map { it.id }.toSet()
-            missions.getMissionsByTeams(event.id, teamIds).map { event to it }
+            parts
+                .orSkip {
+                  val teamIds = teams.getTeamsManagedBy(event.id, userId).map { it.id }.toSet()
+                  missions.getMissionsByTeams(event.id, teamIds)
+                }
+                .orEmpty()
+                .map { event to it }
           }
           .onEach { (_, mission) ->
             if (mission.missedCheckInAt > now) scheduler.checkAt(mission.missedCheckInAt)
@@ -100,13 +117,16 @@ class MissedCheckIn(
 
   /**
    * The volunteers of [mission] to tell at [now] and not told yet. Its check-ins are only read once
-   * it is due and not over; those over, and the volunteers checked in since, are forgotten.
+   * it is due and not over; those over, and the volunteers checked in since, are forgotten. When
+   * they cannot be read, the mission is left to [parts] and nobody is forgotten, as nobody is known
+   * to have checked in.
    */
   private suspend fun missingAt(
       event: Event,
       mission: Mission,
       now: Instant,
       seen: SeenStore,
+      parts: SkippedParts,
   ): List<Missing> {
     if (mission.missedCheckInAt > now) return emptyList()
     if (isCompleted(mission.completed, mission.endAt, now)) {
@@ -115,7 +135,8 @@ class MissedCheckIn(
     }
     // Read once, from the server when it is reachable: a listener's first snapshot may be an older
     // copy on this phone, missing a volunteer who checked in on their own phone since.
-    val missing = mission.missingAssignees(checkIns.getCheckIns(event.id, mission.id))
+    val read = parts.orSkip { checkIns.getCheckIns(event.id, mission.id) } ?: return emptyList()
+    val missing = mission.missingAssignees(read)
     // Forgetting early can at worst tell a volunteer twice, never lose one.
     (mission.assigneeIds - missing.toSet()).forEach { seen.forget(missedKey(mission.id, it)) }
     return missing
