@@ -130,7 +130,8 @@ interface TeamRepository {
    * the rules of that position let anyone but its owner take it out only once the commit leaves its
    * owner out of the team, which this write does not do for a manager, so a Firestore-backed
    * implementation reports [TeamRepositoryException.PermissionDenied] instead, leaving the members
-   * as they were. Replacing a manager is [setManager]'s work.
+   * as they were; the in-memory fakes, holding no position, refuse nothing. Replacing a manager is
+   * [setManager]'s work.
    *
    * Throws [TeamRepositoryException.NotFound] when the team does not exist.
    */
