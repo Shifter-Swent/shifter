@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com> -->
+<resources>
+    <!-- The labels of an event's tabs in the bottom bar, shared by the volunteer and organizer tabs. -->
+    <string name="navigation_tab_overview">Overview</string>
+    <string name="navigation_tab_people">People</string>
+    <string name="navigation_tab_map">Map</string>
+    <string name="navigation_tab_chat">Chat</string>
+    <string name="navigation_tab_share">Share</string>
+</resources>

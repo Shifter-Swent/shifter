@@ -99,7 +99,7 @@ class PeopleScreenTest {
       assertEquals("alice", accepted)
       assertEquals("alice", rejected)
     }
-    compose.onNodeWithText("Overview").performClick()
+    compose.onNodeWithTag(OrganizerTabs.Overview.testTag).performClick()
     compose.runOnIdle { assertEquals(OrganizerTabs.Overview, destination) }
     compose.onNodeWithText("Participants").performClick()
     compose.onNodeWithText("Alice Martin").assertDoesNotExist()

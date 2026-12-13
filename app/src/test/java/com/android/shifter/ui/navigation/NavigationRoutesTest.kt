@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
 
+import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.mission.Mission
 import java.time.Instant
@@ -81,11 +82,37 @@ class NavigationRoutesTest {
       set.all.forEach { tab ->
         assertSame(set, tab.set)
         assertTrue(tab.home.title.isNotBlank())
-        assertTrue(tab.label.isNotBlank())
         assertTrue(tab.testTag.isNotBlank())
         assertNotNull(tab.icon)
       }
     }
+  }
+
+  @Test
+  fun tabLabels_matchTheirTabs() {
+    assertEquals(
+        listOf(
+            R.string.navigation_tab_overview,
+            R.string.navigation_tab_map,
+            R.string.navigation_tab_chat,
+        ),
+        VolunteerTabs.all.map { it.label },
+    )
+    assertEquals(
+        listOf(
+            R.string.navigation_tab_overview,
+            R.string.navigation_tab_people,
+            R.string.navigation_tab_map,
+            R.string.navigation_tab_chat,
+            R.string.navigation_tab_share,
+        ),
+        OrganizerTabs.all.map { it.label },
+    )
+  }
+
+  @Test
+  fun tabLabels_areUniqueWithinASet() {
+    tabSets.forEach { set -> assertEquals(set.all.size, set.all.map { it.label }.toSet().size) }
   }
 
   @Test
