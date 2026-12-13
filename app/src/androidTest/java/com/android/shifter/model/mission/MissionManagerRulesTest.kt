@@ -525,9 +525,70 @@ class MissionManagerRulesTest {
   fun update_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
     val mission = missionByOrganizer(TEAM_ID, member.uid)
 
+    // Participants all, so only the need refuses it.
     assertDenied {
-      mission.update("assigneeIds", listOf(member.uid, "volunteer-b", "volunteer-c")).await()
+      mission.update("assigneeIds", listOf(member.uid, manager.uid, otherManager.uid)).await()
     }
+  }
+
+  // ── Only the event's participants are added by the organizer (#1121) ──
+
+  @Test
+  fun update_byTheOrganizerAddingAParticipant_isAllowed() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    mission.update("assigneeIds", listOf(member.uid)).await()
+
+    assertEquals(listOf(member.uid), mission.get(Source.SERVER).await().get("assigneeIds"))
+  }
+
+  @Test
+  fun update_byTheOrganizerAddingSomeoneWhoNeverJoined_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    assertDenied { mission.update("assigneeIds", listOf(formerMember.uid)).await() }
+  }
+
+  @Test
+  fun update_byTheOrganizerAddingSomeoneWhoLeftTheEvent_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+    signIn(member)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, member.uid)
+    signIn(organizer)
+
+    assertDenied { mission.update("assigneeIds", listOf(member.uid)).await() }
+  }
+
+  @Test
+  fun update_byTheOrganizerKeepingSomeoneWhoNeverJoined_isAllowed() = emulatorTest {
+    // Assigned at creation, which the rules do not check, or before #1121: they may stay while a
+    // participant is added. Taking them off is covered by the removals above.
+    val mission = missionByOrganizer(TEAM_ID, formerMember.uid)
+
+    mission.update("assigneeIds", listOf(formerMember.uid, member.uid)).await()
+
+    assertEquals(
+        listOf(formerMember.uid, member.uid),
+        mission.get(Source.SERVER).await().get("assigneeIds"),
+    )
+  }
+
+  @Test
+  fun updateAssignees_byTheOrganizer_addingSomeoneWhoLeftTheEvent_writesNothing() = emulatorTest {
+    // As a save sent after the cleanup that took them off: the mission keeps its assignees, and
+    // nobody is told.
+    val created = missionThroughRepository(assigneeIds = listOf(manager.uid))
+    signIn(member)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, member.uid)
+    val before = inboxOf(member).size
+
+    signIn(organizer)
+    assertDeniedByTheRepository {
+      missions.updateAssignees(eventId, created.id, listOf(manager.uid, member.uid))
+    }
+
+    assertEquals(listOf(manager.uid), missions.getMission(eventId, created.id)?.assigneeIds)
+    assertEquals(before, inboxOf(member).size)
   }
 
   @Test
