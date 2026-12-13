@@ -953,6 +953,10 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   check-ins cannot check participation: nothing in such a query binds the event of each document.
   They can no longer `get` one directly (#337). Taking them off `assigneeIds` when they withdraw or
   are rejected would close it, but #259 keeps them there so the organizer sees whom to unassign.
+  The tombstone that lets an account being deleted take itself off its missions is the user's own
+  write, so a former participant can also reopen those direct reads by starting their own
+  deletion: it cannot be undone and ends with the account gone, but a deletion that fails after
+  the tombstone keeps these reads until it is resumed.
 - **A shift opened before the public slots has none.** No slot is written for it afterwards, so a
   candidate sees no shift to pick on such an event, and applying to it or changing to it reads it
   as closed. Only the events whose shifts were opened since are used.
