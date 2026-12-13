@@ -1400,13 +1400,16 @@ service cloud.firestore {
                     && addsOnlyParticipants(added)));
         }
 
-        // Whether everyone in added is a participant of the event (#1121). The app only offers
-        // them, and a save kept offline then sent after someone left the event or deleted their
-        // account, which takes them off their missions, would otherwise put them back. Those
-        // already assigned may stay, so a former participant can still be taken off.
+        // Whether everyone in added is a participant of the event, or the organizer themself
+        // (#1121). The app only offers the participants, and a save kept offline then sent after
+        // someone left the event or deleted their account, which takes them off their missions,
+        // would otherwise put them back. The organizer can do neither while the event is theirs,
+        // so they may still assign themself. Those already assigned may stay, so a former
+        // participant can still be taken off.
         function addsOnlyParticipants(added) {
           let participants = /databases/$(database)/documents/eventParticipants/$(eventId);
-          return exists(participants) && added.hasOnly(get(participants).data.participantIds);
+          let joined = exists(participants) ? get(participants).data.participantIds : [];
+          return added.hasOnly(joined.concat([request.auth.uid]));
         }
 
         // Nobody is added to a mission completed before or by this write, whoever writes it.
