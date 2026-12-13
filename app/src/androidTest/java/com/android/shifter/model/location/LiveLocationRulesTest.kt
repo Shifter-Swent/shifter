@@ -610,6 +610,30 @@ class LiveLocationRulesTest {
   }
 
   /**
+   * A team written before these rules may hold a memberIds that is not a list, which holds nobody
+   * rather than failing the request, as the team's own managerIsNotAMember reads it too. Its
+   * positions can still be taken out, instead of the team keeping them until the event's period is
+   * over.
+   */
+  @Test
+  fun delete_byTheOrganizer_underATeamWithAMalformedMemberIds_isAllowed() = emulatorTest {
+    signIn(volunteer)
+    locationRef(volunteer).set(location()).await()
+
+    // Written by the admin API: the rules refuse a memberIds that is not a list (isValidTeam).
+    FirestoreEmulatorAdmin.writeDocument(
+        teamRef(TEAM_ID).path,
+        mapOf("managerId" to manager.uid, "memberIds" to volunteer.uid),
+    )
+
+    signIn(organizer)
+    locationRef(volunteer).delete().await()
+
+    signIn(manager)
+    assertEquals(emptySet<String>(), sharedUids())
+  }
+
+  /**
    * What is left to the organizer is a position outside the team: one whose owner has no place in
    * it any more, which their own app may no longer be there to clear, and one under a team that is
    * gone, which is how deleting a team or its event takes the positions with it.
