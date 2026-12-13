@@ -192,6 +192,28 @@ class TeamLocationCleanupTest {
       }
 
   /**
+   * removeMember is not the way to take the team's manager out, as TeamRepository says: it never
+   * clears managerId, so the rules refuse the position it deletes, and the transaction with it,
+   * leaving the members and the positions as they were.
+   */
+  @Test
+  fun removeMember_ofTheManager_isDeniedAndChangesNothing() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(manager)
+        step("share") { locationRef(manager).set(location()).await() }
+
+        signIn(organizer)
+        val failure = runCatching { teams.removeMember(eventId, TEAM_ID, manager.uid) }
+        assertTrue(
+            "Expected PermissionDenied, got ${failure.exceptionOrNull()}",
+            failure.exceptionOrNull() is TeamRepositoryException.PermissionDenied,
+        )
+
+        assertEquals(listOf(volunteer.uid, teammate.uid), memberIds())
+        assertEquals(setOf(manager.uid), positionsSeenBy(manager))
+      }
+
+  /**
    * The cleanup cannot be undone by a write that was already on its way: a position queued on the
    * volunteer's device before their removal, and sent once it is done, is refused because the rules
    * read `memberIds` at the time the write lands. Locked in here, so a later change to the `create,
