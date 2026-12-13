@@ -37,8 +37,9 @@ import org.junit.runner.RunWith
  * lists before they start, and out of those it no longer lists or once withdrawn, leaving the
  * others in their order; the organizer takes volunteers out, and only puts one back by reversing
  * their rejection (#200). An application carries no shifts yet. A write that changes nothing is
- * left to the shift's own volunteers and to the commit in which a request that named the shift
- * stops naming it, so the app can take a volunteer out of one they were already taken out of.
+ * left to the shift's own volunteers, and to anyone else only where their request named the shift
+ * or they are a participant of the event, and the commit leaves their request not naming it, so the
+ * app can take a volunteer out of one they were already taken out of.
  *
  * The scratch event runs for a week from midnight UTC. Its shifts, and the requests a test starts
  * from, are written as an admin.
@@ -371,6 +372,23 @@ class ShiftVolunteerRulesTest {
     assertEquals(emptyList<String>(), volunteersOf(10))
   }
 
+  /**
+   * The same shift, by a participant of the event: they read every shift of it, so taking them out
+   * of one they are already out of tells them nothing, and the write a withdrawal makes passes
+   * where a candidate's is refused.
+   */
+  @Test
+  fun leave_asAParticipant_aShiftTheirRequestDoesNotName_isAllowed() = emulatorTest {
+    openShifts(10)
+    storeRequest(volunteer, 12, status = "ACCEPTED")
+    participate(volunteer)
+    signIn(volunteer)
+
+    shift(10).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await()
+
+    assertEquals(emptyList<String>(), volunteersOf(10))
+  }
+
   @Test
   fun leave_withSomeoneElse_isDenied() = emulatorTest {
     openShifts(10, volunteers = listOf(volunteer.uid))
@@ -406,10 +424,11 @@ class ShiftVolunteerRulesTest {
   }
 
   /**
-   * What the rule costs when the organizer takes a volunteer out meanwhile: a shift their request
-   * no longer names, and that no longer lists them, is refused them, so the withdrawal fails rather
-   * than writing what changes nothing. Trying again leaves that shift out, since the query no
-   * longer finds it either.
+   * What the rule refuses a candidate: a shift their request no longer names, and that no longer
+   * lists them, which they may not read either, so the write would tell them something. Their own
+   * withdrawal never reaches it, the transaction being refused that shift's read first (see the gap
+   * on leaving a shift), and a participant is allowed it, see
+   * [leave_asAParticipant_aShiftTheirRequestDoesNotName_isAllowed].
    */
   @Test
   fun withdraw_fromAShiftTheirRequestDoesNotName_onceTakenOutOfIt_isDenied() = emulatorTest {
@@ -425,7 +444,10 @@ class ShiftVolunteerRulesTest {
     }
   }
 
-  /** As the withdrawal above, in the commit that changes the shifts rather than one that ends. */
+  /**
+   * As [withdraw_fromAShiftTheOrganizerTookThemOutOf_isAllowed], in the commit that changes the
+   * shifts rather than one that ends.
+   */
   @Test
   fun changeShifts_fromAShiftTheOrganizerTookThemOutOf_isAllowed() = emulatorTest {
     sendRequest(volunteer, 10)
@@ -526,8 +548,8 @@ class ShiftVolunteerRulesTest {
   /**
    * The organizer's removal of nobody, which a rejection repeated makes, and a team or event
    * deletion whose volunteer left between its query and its commit. Only their own rule grants it
-   * now: isOwnChoice no longer takes such a write from outside the shift, unless the writer's own
-   * request stops naming it in that commit.
+   * here: holding no request and being no participant of this event, they are none of those
+   * isOwnChoice leaves such a write to.
    */
   @Test
   fun organizer_takingOutAVolunteerAlreadyOut_isAllowed() = emulatorTest {
@@ -622,7 +644,7 @@ class ShiftVolunteerRulesTest {
     assertDenied { shift(12).update(VOLUNTEER_IDS, FieldValue.arrayRemove(volunteer.uid)).await() }
   }
 
-  /** As above once the candidate is rejected, when their shiftIds can no longer change at all. */
+  /** As above once the candidate is rejected, which the rule does not take for an answer either. */
   @Test
   fun candidate_writingWhatChangesNothing_onceRejected_isDenied() = emulatorTest {
     openShifts(10, volunteers = listOf(volunteer.uid))
@@ -717,6 +739,11 @@ class ShiftVolunteerRulesTest {
     }
   }
 
+  /** Makes [user] a participant of the event, as the organizer's acceptance commit does. */
+  private suspend fun participate(user: Account) {
+    admin("participants") { paths.add(0, createParticipants(event.id, listOf(user.uid))) }
+  }
+
   /**
    * The tombstone of [user], as the commit that starts a deletion leaves it, written as an admin:
    * the rules only accept that commit with its two other writes.
@@ -725,8 +752,8 @@ class ShiftVolunteerRulesTest {
     val path = "publicProfiles/${user.uid}"
     admin("tombstone") {
       createDocument(path, mapOf("displayName" to "Deleted user", "deleted" to true))
+      paths.add(0, path)
     }
-    paths.add(0, path)
   }
 
   /** Adds to [batch] the application of [volunteer] to the shifts at [hours], putting them in. */
