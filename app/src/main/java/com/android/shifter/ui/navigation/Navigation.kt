@@ -2,6 +2,7 @@
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Map
@@ -16,6 +17,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
+import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.mission.Mission
@@ -53,7 +55,8 @@ sealed interface Destination {
 
 sealed interface Tab {
   val home: Destination
-  val label: String
+  /** The name under its [icon] in the bar, shared by the tabs of both sets that open one screen. */
+  @get:StringRes val label: Int
   val icon: ImageVector
   val testTag: String
   val set: TabSet
@@ -258,7 +261,7 @@ object VolunteerTabs : TabSet {
     override val home
       get() = VolunteerEventScreen.Overview
 
-    override val label = "Overview"
+    override val label = R.string.navigation_tab_overview
     override val icon = Icons.Outlined.Dashboard
     override val testTag = NavigationTestTags.OVERVIEW_TAB
     override val set
@@ -270,7 +273,7 @@ object VolunteerTabs : TabSet {
     override val home
       get() = VolunteerEventScreen.Map
 
-    override val label = "Map"
+    override val label = R.string.navigation_tab_map
     override val icon = Icons.Filled.Map
     override val testTag = NavigationTestTags.MAP_TAB
     override val set
@@ -282,7 +285,7 @@ object VolunteerTabs : TabSet {
     override val home
       get() = VolunteerEventScreen.Chat
 
-    override val label = "Chat"
+    override val label = R.string.navigation_tab_chat
     override val icon = Icons.AutoMirrored.Filled.Chat
     override val testTag = NavigationTestTags.CHAT_TAB
     override val set
@@ -406,7 +409,7 @@ object OrganizerTabs : TabSet {
     override val home
       get() = OrganizerEventScreen.Overview
 
-    override val label = "Overview"
+    override val label = R.string.navigation_tab_overview
     override val icon = Icons.Outlined.Dashboard
     override val testTag = NavigationTestTags.OVERVIEW_TAB
     override val set
@@ -418,7 +421,7 @@ object OrganizerTabs : TabSet {
     override val home
       get() = OrganizerEventScreen.People
 
-    override val label = "People"
+    override val label = R.string.navigation_tab_people
     override val icon = Icons.Filled.People
     override val testTag = NavigationTestTags.PEOPLE_TAB
     override val set
@@ -430,7 +433,7 @@ object OrganizerTabs : TabSet {
     override val home
       get() = OrganizerEventScreen.Map
 
-    override val label = "Map"
+    override val label = R.string.navigation_tab_map
     override val icon = Icons.Filled.Map
     override val testTag = NavigationTestTags.MAP_TAB
     override val set
@@ -442,7 +445,7 @@ object OrganizerTabs : TabSet {
     override val home
       get() = OrganizerEventScreen.Chat
 
-    override val label = "Chat"
+    override val label = R.string.navigation_tab_chat
     override val icon = Icons.AutoMirrored.Filled.Chat
     override val testTag = NavigationTestTags.CHAT_TAB
     override val set
@@ -454,7 +457,7 @@ object OrganizerTabs : TabSet {
     override val home
       get() = OrganizerEventScreen.Sharing
 
-    override val label = "Share"
+    override val label = R.string.navigation_tab_share
     override val icon = Icons.Filled.QrCode2
     override val testTag = NavigationTestTags.SHARING_TAB
     override val set

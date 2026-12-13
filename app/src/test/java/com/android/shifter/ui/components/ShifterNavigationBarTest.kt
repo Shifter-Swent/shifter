@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
@@ -37,6 +39,10 @@ class ShifterNavigationBarTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
+  /** The text the bar shows for [tab], read from the resources. */
+  private fun label(tab: Tab): String =
+      ApplicationProvider.getApplicationContext<Context>().getString(tab.label)
+
   private fun show(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit = {}) {
     composeTestRule.setContent {
       ShifterTheme { ShifterNavigationBar(tabs = tabs, selected = selected, onSelect = onSelect) }
@@ -50,7 +56,16 @@ class ShifterNavigationBarTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU).assertIsDisplayed()
     OrganizerTabs.all.forEach { tab ->
       composeTestRule.onNodeWithTag(tab.testTag).assertIsDisplayed()
-      composeTestRule.onNode(hasTestTag(tab.testTag) and hasText(tab.label)).assertIsDisplayed()
+      composeTestRule.onNode(hasTestTag(tab.testTag) and hasText(label(tab))).assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun bar_showsEachVolunteerTabWithItsLabel() {
+    show(VolunteerTabs.all, VolunteerTabs.Map)
+
+    VolunteerTabs.all.forEach { tab ->
+      composeTestRule.onNode(hasTestTag(tab.testTag) and hasText(label(tab))).assertIsDisplayed()
     }
   }
 
@@ -71,14 +86,14 @@ class ShifterNavigationBarTest {
       val results = mutableListOf<TextLayoutResult>()
       composeTestRule
           .onNode(
-              hasText(tab.label) and hasAnyAncestor(hasTestTag(tab.testTag)),
+              hasText(label(tab)) and hasAnyAncestor(hasTestTag(tab.testTag)),
               useUnmergedTree = true,
           )
           .fetchSemanticsNode()
           .config[SemanticsActions.GetTextLayoutResult]
           .action!!
           .invoke(results)
-      assertFalse("${tab.label} is cut", results.single().isLineEllipsized(0))
+      assertFalse("${label(tab)} is cut", results.single().isLineEllipsized(0))
     }
   }
 
