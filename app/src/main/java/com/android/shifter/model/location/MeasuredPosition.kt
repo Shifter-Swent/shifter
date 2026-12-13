@@ -12,9 +12,11 @@ import java.time.Instant
  * @property accuracyMeters the radius around [position] in which the device most likely is (68%
  *   confidence, as Android gives it): a few meters outdoors, often 50 to 150 indoors. Infinite when
  *   the device gave none.
- * @property measuredAt when the device measured [position], its `Location.time`, rather than when
- *   the app read it: a provider may answer from its cache with a measure made a while before, and a
- *   reader has to be able to tell how old the position really is.
+ * @property measuredAt when the device measured [position], rather than when the app read it: a
+ *   provider may answer from its cache with a measure made a while before, and a reader has to be
+ *   able to tell how old the position really is. A provider works it out from the age of the fix,
+ *   the one clock Android guarantees to be monotonic, so it is as exact as that age; see
+ *   [FusedLocationProvider].
  */
 data class MeasuredPosition(
     val position: GeoPosition,

@@ -94,9 +94,10 @@ class FusedLocationProviderTest {
 
     assertEquals(LAUSANNE, position.position)
     assertEquals(1.0, position.accuracyMeters, 0.0)
-    // The mock is pushed again until it is delivered, each time with the time it is pushed at, so
-    // the measure's own time is bounded rather than compared: what matters is that the position
-    // carries the location's time and not a placeholder.
+    // The mock is pushed again until it is delivered, each time measured at the moment it is
+    // pushed, so the measure's time is bounded rather than compared: what matters here is that the
+    // position carries a real measure, the age of the fix taken off its elapsed realtime, rather
+    // than a placeholder. How old exactly is checked by FusedLocationProviderUnitTest.
     assertTrue(
         "Expected a measure between $before and now, got ${position.measuredAt}",
         position.measuredAt >= before && position.measuredAt <= Instant.now(),
