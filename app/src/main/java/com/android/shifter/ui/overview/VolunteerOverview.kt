@@ -65,7 +65,7 @@ object VolunteerOverviewTestTags {
  * app goes to the background.
  *
  * @param clock moves the card's countdowns on each minute.
- * @param onOpenOnMap opens the Map tab on a mission that has a place.
+ * @param onOpenOnMap opens the Map tab on a mission that has a point.
  * @param onContact the card's "Contact your manager" or "Tell your manager", for its mission.
  */
 @Composable
@@ -91,7 +91,7 @@ fun VolunteerOverview(
       revealRequest = revealRequest,
       onMissionClick = { id -> expanded = if (expanded == id) null else id },
       onOpenMission = { mission ->
-        if (mission.location != null) onOpenOnMap(mission)
+        if (mission.hasPoint) onOpenOnMap(mission)
         else {
           expanded = mission.id
           revealRequest++

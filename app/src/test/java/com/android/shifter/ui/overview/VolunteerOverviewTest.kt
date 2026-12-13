@@ -194,6 +194,24 @@ class VolunteerOverviewTest {
   }
 
   @Test
+  fun viewDetails_ofAMissionWithAnAddressAndNoPoint_expandsItsRowInThePlanning() {
+    // The map has no pin to open on it, so its details are shown in place, as with no place.
+    val mission =
+        annMission(
+            Duration.ofMinutes(20),
+            at = MissionLocation(DESK.address),
+            description = "Greet the runners",
+        )
+    show()
+    description(mission.id).assertDoesNotExist()
+
+    compose.onNodeWithText("View details").performClick()
+
+    description(mission.id).assertTextEquals("Greet the runners")
+    assertTrue(openedOnMap.isEmpty())
+  }
+
+  @Test
   fun viewDetails_onARowAlreadyExpanded_bringsItIntoViewAgain() {
     // Missions over earlier today, listed first, push the next one's row far below the card.
     repeat(10) { annMission(Duration.ofHours(-(it + 2L)), title = "Earlier $it") }

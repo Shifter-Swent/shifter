@@ -662,6 +662,31 @@ class FirestoreMissionRepositoryTest {
   }
 
   @Test
+  fun createMission_withALocationKeptByItsAddress_storesAndReadsItBack() = emulatorTest {
+    val eventId = newEvent()
+    val addressOnly = MissionLocation(LOCATION.address)
+
+    val created =
+        create(geoTimed(eventId, startHour = 12, endHour = 13).copy(location = addressOnly))
+
+    // The rules accept it, and both coordinates are stored as null rather than left out, so the
+    // document keeps the shape of a located one.
+    val stored = missionDocument(eventId, created.id).get(Source.SERVER).await()
+    val location = stored.get(MissionSchema.LOCATION) as Map<*, *>
+    assertEquals(
+        setOf(
+            MissionSchema.LocationFields.ADDRESS,
+            MissionSchema.LocationFields.LATITUDE,
+            MissionSchema.LocationFields.LONGITUDE,
+        ),
+        location.keys,
+    )
+    assertNull(location[MissionSchema.LocationFields.LATITUDE])
+    assertNull(location[MissionSchema.LocationFields.LONGITUDE])
+    assertEquals(addressOnly, repository.getMission(eventId, created.id)?.location)
+  }
+
+  @Test
   fun getMission_mapsAnAbsentLocationToNoLocation() = emulatorTest {
     // Every mission written before locations existed has no such field.
     val (eventId, missionId) = writeRawMission { it - MissionSchema.LOCATION }
@@ -674,9 +699,22 @@ class FirestoreMissionRepositoryTest {
     val halfFilled =
         mapOf(
             MissionSchema.LocationFields.ADDRESS to LOCATION.address,
-            MissionSchema.LocationFields.LATITUDE to LOCATION.position.latitude,
+            MissionSchema.LocationFields.LATITUDE to POINT.latitude,
         )
     val (eventId, missionId) = writeRawMission { it + (MissionSchema.LOCATION to halfFilled) }
+
+    assertFailsOnField(eventId, missionId, MissionSchema.LOCATION)
+  }
+
+  @Test
+  fun getMission_failsLoudlyOnACoordinateOfAnotherType() = emulatorTest {
+    val wrongType =
+        mapOf(
+            MissionSchema.LocationFields.ADDRESS to LOCATION.address,
+            MissionSchema.LocationFields.LATITUDE to "46.21",
+            MissionSchema.LocationFields.LONGITUDE to POINT.longitude,
+        )
+    val (eventId, missionId) = writeRawMission { it + (MissionSchema.LOCATION to wrongType) }
 
     assertFailsOnField(eventId, missionId, MissionSchema.LOCATION)
   }
@@ -687,7 +725,7 @@ class FirestoreMissionRepositoryTest {
         mapOf(
             MissionSchema.LocationFields.ADDRESS to LOCATION.address,
             MissionSchema.LocationFields.LATITUDE to 91.0,
-            MissionSchema.LocationFields.LONGITUDE to LOCATION.position.longitude,
+            MissionSchema.LocationFields.LONGITUDE to POINT.longitude,
         )
     val (eventId, missionId) = writeRawMission { it + (MissionSchema.LOCATION to outOfRange) }
 
@@ -714,6 +752,28 @@ class FirestoreMissionRepositoryTest {
         listOf(existing),
         repository.getMissionsByEvent(eventId),
     )
+  }
+
+  @Test
+  fun createMission_refusesAMissionPlacedByItsAddressOverlappingOneOfTheSameTeam() = emulatorTest {
+    val eventId = newEvent()
+    val existing = create(geoTimed(eventId, startHour = 12, endHour = 14))
+
+    // Its place is not on the map, but it still takes the team's slot.
+    val failure = runCatching {
+      create(
+          geoTimed(eventId, startHour = 13, endHour = 15)
+              .copy(location = MissionLocation(LOCATION.address))
+      )
+    }
+        .exceptionOrNull()
+
+    assertTrue(
+        "an overlap must fail with MissionOverlapException, but was: $failure",
+        failure is MissionOverlapException,
+    )
+    assertEquals(existing, (failure as MissionOverlapException).conflictingMission)
+    assertEquals(listOf(existing), repository.getMissionsByEvent(eventId))
   }
 
   @Test
@@ -849,6 +909,7 @@ class FirestoreMissionRepositoryTest {
   }
 
   private companion object {
-    val LOCATION = MissionLocation("Rue de Lausanne 1, 1201 Genève", GeoPosition(46.21, 6.14))
+    val POINT = GeoPosition(46.21, 6.14)
+    val LOCATION = MissionLocation("Rue de Lausanne 1, 1201 Genève", POINT)
   }
 }

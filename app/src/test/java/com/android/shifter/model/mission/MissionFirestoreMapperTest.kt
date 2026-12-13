@@ -8,7 +8,8 @@ import org.junit.Test
 
 /**
  * Keeps the fields [toEditableFieldsMap] writes in line with those [Mission.withEditableFieldsOf]
- * copies, so the Firestore repository saves what the fake does.
+ * copies, so the Firestore repository saves what the fake does, and checks the shape of the
+ * location written. The round trip through a document is covered by the emulator tests.
  */
 class MissionFirestoreMapperTest {
 
@@ -49,6 +50,33 @@ class MissionFirestoreMapperTest {
     assertEquals(
         stored.withEditableFieldsOf(edited).toFirestoreMap(),
         stored.toFirestoreMap() + edited.toEditableFieldsMap(),
+    )
+  }
+
+  @Test
+  fun toFirestoreMap_ofALocationKeptByItsAddress_writesBothCoordinatesAsNull() {
+    val mission =
+        Mission(
+            eventId = "event-1",
+            title = "Accueillir",
+            description = "À l'entrée.",
+            volunteersNeeded = 1,
+            startAt = Instant.parse("2030-06-20T12:00:00Z"),
+            endAt = Instant.parse("2030-06-20T13:00:00Z"),
+            location = MissionLocation("Salle"),
+            createdAt = Instant.parse("2030-05-01T00:00:00Z"),
+        )
+
+    val location = mission.toFirestoreMap()[MissionSchema.LOCATION] as Map<*, *>
+
+    // Null rather than left out, so a point removed overwrites the one stored.
+    assertEquals(
+        mapOf(
+            MissionSchema.LocationFields.ADDRESS to "Salle",
+            MissionSchema.LocationFields.LATITUDE to null,
+            MissionSchema.LocationFields.LONGITUDE to null,
+        ),
+        location,
     )
   }
 }

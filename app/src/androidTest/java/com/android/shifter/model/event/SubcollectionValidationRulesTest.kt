@@ -87,8 +87,10 @@ class SubcollectionValidationRulesTest {
     assertDenied { newDocument("missions").set(MISSION + ("title" to 42)).await() }
     assertDenied { newDocument("missions").set(MISSION + ("volunteersNeeded" to 0)).await() }
     assertDenied { newDocument("missions").set(MISSION + ("endAt" to START)).await() }
+    // A place is kept by its address alone, with no coordinates; half a point is refused.
+    newDocument("missions").set(MISSION + ("location" to mapOf("address" to "Nyon"))).await()
     assertDenied {
-      newDocument("missions").set(MISSION + ("location" to mapOf("address" to "Nyon"))).await()
+      newDocument("missions").set(MISSION + ("location" to LOCATION - "longitude")).await()
     }
     assertDenied {
       newDocument("missions").set(MISSION + ("location" to LOCATION + ("latitude" to 91.0))).await()

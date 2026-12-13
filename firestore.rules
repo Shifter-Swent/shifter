@@ -1362,18 +1362,26 @@ service cloud.firestore {
           return request.resource.data.get('teamId', null);
         }
 
-        // A location is whole: a non-blank address and coordinates in range, as MissionLocation
-        // requires it. Rules have no trim(), and \S takes only ASCII whitespace as blank; (?s) lets
-        // an address span several lines.
+        // A location needs a non-blank address, as MissionLocation does. Rules have no trim(),
+        // and \S takes only ASCII whitespace as blank; (?s) lets an address span several lines.
         function isValidLocation(location) {
           return location is map
             && location.keys().hasOnly(['address', 'latitude', 'longitude'])
             && location.address is string
             && location.address.matches('(?s).*\\S.*')
-            && location.latitude is number
-            && location.longitude is number
-            && location.latitude >= -90 && location.latitude <= 90
-            && location.longitude >= -180 && location.longitude <= 180;
+            && hasValidPoint(location);
+        }
+
+        // Both coordinates in range, or neither: a place is kept by its address alone, as an
+        // event's is, and the mapper reads half a pair as a malformed document rather than as a
+        // mission placed nowhere. An absent and a null coordinate are the same, as in the mapper.
+        function hasValidPoint(location) {
+          let latitude = location.get('latitude', null);
+          let longitude = location.get('longitude', null);
+          return (latitude == null && longitude == null)
+            || (latitude is number && longitude is number
+                && latitude >= -90 && latitude <= 90
+                && longitude >= -180 && longitude <= 180);
         }
 
         // The fields of MissionSchema. A mission of no team has a null teamId, and one without a

@@ -406,9 +406,12 @@ class AutoCheckInViewModel(
     }
   }
 
-  /** Whether this mission can still be checked in to: not closed, and its window not over. */
+  /**
+   * Whether this mission can still be checked in to: it has a point to check in at, it is not
+   * closed, and its window is not over.
+   */
   private fun Mission.isOpen(): Boolean =
-      !completed && isGeoTimed && now() <= checkInWindow().endInclusive
+      !completed && hasPoint && now() <= checkInWindow().endInclusive
 
   private fun checkInsTo(events: Set<String>, userId: String): Flow<KnownCheckIns> =
       if (events.isEmpty()) flowOf(KnownCheckIns())

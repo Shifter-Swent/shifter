@@ -52,7 +52,8 @@ import org.junit.runner.RunWith
  * twice, never above the need, and, for anyone, nobody added to a completed mission.
  *
  * Most writes use raw maps, so the rules are checked on their own; the others go through
- * [FirestoreMissionRepository], the way the app writes.
+ * [FirestoreMissionRepository], the way the app writes. The fields a mission is written with are
+ * checked here too, such as the location of a place kept by its address alone.
  */
 @RunWith(AndroidJUnit4::class)
 class MissionManagerRulesTest {
@@ -258,6 +259,29 @@ class MissionManagerRulesTest {
     signIn(organizer)
 
     assertDenied { newMission().set(mission(TEAM_ID) - "completed").await() }
+  }
+
+  @Test
+  fun create_withALocationKeptByItsAddress_isAllowed() = emulatorTest {
+    signIn(organizer)
+    val document = newMission()
+
+    document.set(mission(TEAM_ID) + locatedAt(latitude = null, longitude = null)).await()
+
+    assertTrue(document.get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun create_withAMalformedLocation_isDenied() = emulatorTest {
+    signIn(organizer)
+
+    // Half a point, a coordinate of another type, one out of range and a blank address: each
+    // would place the mission at a wrong point, or in no place at all.
+    assertDenied { createLocated(latitude = 46.21, longitude = null) }
+    assertDenied { createLocated(latitude = null, longitude = 6.14) }
+    assertDenied { createLocated(latitude = "46.21", longitude = 6.14) }
+    assertDenied { createLocated(latitude = 91.0, longitude = 6.14) }
+    assertDenied { createLocated(latitude = null, longitude = null, address = " ") }
   }
 
   @Test
@@ -584,6 +608,25 @@ class MissionManagerRulesTest {
     )
     signIn(organizer)
     requests.accept(eventId, user.uid)
+  }
+
+  /**
+   * The `location` field of a mission, as the rules take it: an address with the coordinates given,
+   * both null for a place kept by its address alone.
+   */
+  private fun locatedAt(
+      latitude: Any?,
+      longitude: Any?,
+      address: String = "Rue de Lausanne 1, 1201 Genève",
+  ) = "location" to mapOf("address" to address, "latitude" to latitude, "longitude" to longitude)
+
+  /** Creates a mission of [TEAM_ID] held at [locatedAt], as the signed-in user. */
+  private suspend fun createLocated(
+      latitude: Any?,
+      longitude: Any?,
+      address: String = "Rue de Lausanne 1, 1201 Genève",
+  ) {
+    newMission().set(mission(TEAM_ID) + locatedAt(latitude, longitude, address)).await()
   }
 
   private suspend fun missionByOrganizer(

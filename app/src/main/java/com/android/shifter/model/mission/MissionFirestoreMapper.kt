@@ -3,6 +3,7 @@ package com.swent.shifter.model.mission
 
 import com.google.firebase.firestore.DocumentSnapshot
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.optionalPosition
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireBoolean
 import com.swent.shifter.model.firestore.requireInstant
@@ -11,7 +12,6 @@ import com.swent.shifter.model.firestore.requireParentEventId
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
-import com.swent.shifter.model.location.GeoPosition
 
 /** Names this entity in the failure a malformed document raises. */
 private const val ENTITY = "Mission"
@@ -113,18 +113,16 @@ internal fun DocumentSnapshot.toMission(): Mission =
 private fun MissionLocation.toFirestoreMap(): Map<String, Any?> =
     mapOf(
         MissionSchema.LocationFields.ADDRESS to address,
-        MissionSchema.LocationFields.LATITUDE to position.latitude,
-        MissionSchema.LocationFields.LONGITUDE to position.longitude,
+        // Null rather than left out when the place has no point, so the map keeps both keys.
+        MissionSchema.LocationFields.LATITUDE to position?.latitude,
+        MissionSchema.LocationFields.LONGITUDE to position?.longitude,
     )
 
 /**
- * An absent or null field means the mission has no location. A location that is there is mapped in
- * full: half a location would put the mission on the map at a wrong point, or in no place at all,
- * so it is rejected rather than completed with a default, as are a blank address and coordinates
- * out of range.
- *
- * Any [Number] is accepted for the coordinates, because a whole-degree coordinate comes back from
- * Firestore as a Long rather than as a Double.
+ * An absent or null field means the mission has no location. A location that is there needs its
+ * address, and keeps the point [optionalPosition] reads, which may be missing: the mission is then
+ * placed nowhere rather than at a wrong point, so a blank address and a malformed pair of
+ * coordinates are rejected rather than completed with a default.
  */
 private fun DocumentSnapshot.optionalLocation(): MissionLocation? {
   val value = get(MissionSchema.LOCATION) ?: return null
@@ -132,11 +130,13 @@ private fun DocumentSnapshot.optionalLocation(): MissionLocation? {
   val address =
       location[MissionSchema.LocationFields.ADDRESS] as? String
           ?: invalidField(ENTITY, MissionSchema.LOCATION)
-  val latitude = requireCoordinate(location, MissionSchema.LocationFields.LATITUDE)
-  val longitude = requireCoordinate(location, MissionSchema.LocationFields.LONGITUDE)
-  return runCatching { MissionLocation(address, GeoPosition(latitude, longitude)) }
+  val position =
+      optionalPosition(
+          ENTITY,
+          MissionSchema.LOCATION,
+          location[MissionSchema.LocationFields.LATITUDE],
+          location[MissionSchema.LocationFields.LONGITUDE],
+      )
+  return runCatching { MissionLocation(address, position) }
       .getOrElse { invalidField(ENTITY, MissionSchema.LOCATION) }
 }
-
-private fun DocumentSnapshot.requireCoordinate(location: Map<*, *>, field: String): Double =
-    (location[field] as? Number)?.toDouble() ?: invalidField(ENTITY, MissionSchema.LOCATION)

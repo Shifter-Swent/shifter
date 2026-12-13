@@ -107,6 +107,18 @@ class NowCardTest {
   }
 
   @Test
+  fun soon_withAnAddressAndNoPoint_showsItWithoutTheMapNorTheGpsHint() {
+    show(NowState.Soon(ADDRESS_ONLY), START.minus(Duration.ofMinutes(20)))
+
+    // The address is still what tells the volunteer where to go.
+    composeTestRule.onNodeWithText("Hall B").assertExists()
+    composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).assertTextEquals("View details")
+    composeTestRule
+        .onNodeWithText("checks you in automatically", substring = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun late_saysWhyAndTellsTheManager() {
     show(
         NowState.Late(BAR, null),
@@ -142,12 +154,26 @@ class NowCardTest {
   }
 
   @Test
+  fun late_withAnAddressAndNoPoint_saysTheManagerChecksIn() {
+    show(
+        NowState.Late(ADDRESS_ONLY, null),
+        START.plusSeconds(6 * 60),
+        notCheckedIn = NotCheckedIn.OUTSIDE_ZONE,
+    )
+
+    // There is no zone to be outside of: nothing says where the mission is on the map.
+    composeTestRule
+        .onNodeWithTag(NowCardTestTags.REASON)
+        .assertTextEquals("This mission is not on the map: your manager checks you in.")
+  }
+
+  @Test
   fun late_withoutPlaceNorTeam_saysTheOrganizerChecksIn() {
     show(NowState.Late(NO_PLACE_NOR_TEAM, null), START.plusSeconds(6 * 60))
 
     composeTestRule
         .onNodeWithTag(NowCardTestTags.REASON)
-        .assertTextEquals("This mission has no place: the organizer checks you in.")
+        .assertTextEquals("This mission is not on the map: the organizer checks you in.")
   }
 
   @Test
@@ -305,6 +331,7 @@ class NowCardTest {
         start: Instant = START,
         place: String? = "Hall B",
         team: String? = "t",
+        onMap: Boolean = true,
     ) =
         Mission(
             id = title,
@@ -315,7 +342,8 @@ class NowCardTest {
             volunteersNeeded = 2,
             startAt = start,
             endAt = start.plus(Duration.ofMinutes(90)),
-            location = place?.let { MissionLocation(it, GeoPosition(46.52, 6.57)) },
+            location =
+                place?.let { MissionLocation(it, if (onMap) GeoPosition(46.52, 6.57) else null) },
             createdAt = START,
         )
 
@@ -323,6 +351,8 @@ class NowCardTest {
     val NO_PLACE = mission("Stage", place = null)
     val NO_TEAM = mission("Info stand", team = null)
     val NO_PLACE_NOR_TEAM = mission("Info stand", place = null, team = null)
+    /** Its address is known, but no point: it is not on the map. */
+    val ADDRESS_ONLY = mission("Cloakroom", onMap = false)
     val DESK = mission("Welcome desk", START.plus(Duration.ofMinutes(105)), "Main gate")
   }
 }

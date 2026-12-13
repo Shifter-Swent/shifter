@@ -17,7 +17,10 @@ sealed interface CheckInEligibility {
 
   /** Why a volunteer cannot check in. */
   enum class Reason {
-    /** The mission has no location, so its assignees are checked in by a manager instead. */
+    /**
+     * The mission is placed nowhere, having no location or only an address, so its assignees are
+     * checked in by a manager instead.
+     */
     NO_LOCATION,
 
     /** The check-in window has not opened yet. */
@@ -46,7 +49,7 @@ object CheckInRules {
   val OPENS_BEFORE_START: Duration = Duration.ofMinutes(15)
 
   /**
-   * The radius of the zone around the mission's location, in meters: about one place on a site (a
+   * The radius of the zone around the mission's point, in meters: about one place on a site (a
    * stand, a gate), so a volunteer is not checked in from the next stand or the car park.
    */
   const val RADIUS_METERS = 50.0
@@ -75,8 +78,9 @@ fun Mission.checkInWindow(): ClosedRange<Instant> = checkInWindow(startAt, endAt
 
 /**
  * Tells whether a volunteer at [position] can check in to [mission] at [now]: during its
- * [checkInWindow], within [CheckInRules.RADIUS_METERS] of the mission's location, both bounds
- * included. A position less precise than [CheckInRules.MAX_ACCURACY_METERS] counts as no position.
+ * [checkInWindow], within [CheckInRules.RADIUS_METERS] of the mission's point, both bounds
+ * included. A mission with no point, an address alone included, has no zone to be in. A position
+ * less precise than [CheckInRules.MAX_ACCURACY_METERS] counts as no position.
  *
  * It does not check that the volunteer is assigned to the mission: the caller only passes their
  * missions, and the backend rules enforce it. The time is checked before the position, so a mission
@@ -89,8 +93,8 @@ fun checkInEligibility(
     now: Instant,
     position: MeasuredPosition?,
 ): CheckInEligibility {
-  val location =
-      mission.location
+  val point =
+      mission.location?.position
           ?: return CheckInEligibility.Ineligible(CheckInEligibility.Reason.NO_LOCATION)
   val window = mission.checkInWindow()
   val reason =
@@ -99,7 +103,7 @@ fun checkInEligibility(
         now > window.endInclusive -> CheckInEligibility.Reason.TOO_LATE
         position == null || position.accuracyMeters > CheckInRules.MAX_ACCURACY_METERS ->
             CheckInEligibility.Reason.NO_POSITION
-        position.position.distanceTo(location.position) > CheckInRules.RADIUS_METERS ->
+        position.position.distanceTo(point) > CheckInRules.RADIUS_METERS ->
             CheckInEligibility.Reason.TOO_FAR
         else -> return CheckInEligibility.Eligible
       }

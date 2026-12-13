@@ -20,7 +20,7 @@ import java.time.Instant
  * @property startAt when the mission starts, as a time-zone independent instant.
  * @property endAt when the mission ends, as a time-zone independent instant.
  * @property location where the mission takes place, or null for a mission with no fixed place. A
- *   mission with a location is called GeoTimed.
+ *   mission with a location is called GeoTimed, whether or not it holds a point.
  * @property assigneeIds ids of the people assigned to the mission, possibly empty.
  * @property createdAt when the mission was first persisted.
  * @property completed whether the mission was closed by hand before its end; see [isCompleted].
@@ -45,9 +45,16 @@ data class Mission(
     val pending: Boolean = false,
 ) {
 
-  /** Whether the mission has a location, which is what puts it on the map. */
+  /** Whether the mission has a location, which is what makes its slot the team's. */
   val isGeoTimed: Boolean
     get() = location != null
+
+  /**
+   * Whether the mission has a point, which is what puts it on the map and lets a volunteer check
+   * themself in. A location kept by its address alone has none.
+   */
+  val hasPoint: Boolean
+    get() = location?.position != null
 
   /**
    * Whether this mission and [other] cannot both be scheduled: they are GeoTimed missions of the
@@ -55,6 +62,8 @@ data class Mission(
    *
    * Adjacent slots, where one mission ends exactly when the other starts, do not overlap. Missions
    * of no team ("General") never conflict, since there is no team whose schedule they would share.
+   * A location kept by its address alone counts as any other: a team cannot be in two places at
+   * once, whether or not those places are on the map.
    */
   fun conflictsWith(other: Mission): Boolean =
       isGeoTimed &&
@@ -239,16 +248,18 @@ fun isCompleted(completed: Boolean, endAt: Instant, now: Instant): Boolean =
     completed || now >= endAt
 
 /**
- * Where a GeoTimed mission takes place.
+ * Where a mission takes place.
  *
- * Unlike an event's location, the position is required: a mission only has a location to be shown
- * on the map and to check volunteers in, which both need a point. It is a [GeoPosition] rather than
- * a Firebase GeoPoint, so the domain model carries no backend dependency.
+ * As for an event, the point is optional: it is picked on a map, which does not load offline and
+ * cannot be used with a screen reader, so a place may be kept by its address alone, and the mission
+ * is then shown without a pin and left off the map. The mission form does not offer that yet: it
+ * still asks for the point of an address. It is a [GeoPosition] rather than a Firebase GeoPoint, so
+ * the domain model carries no backend dependency.
  *
  * @property address the address shown to the volunteers, never blank.
- * @property position the point the mission takes place at.
+ * @property position the point the mission takes place at, or null when only its address is known.
  */
-data class MissionLocation(val address: String, val position: GeoPosition) {
+data class MissionLocation(val address: String, val position: GeoPosition? = null) {
   init {
     require(address.isNotBlank()) { "Address must not be blank" }
   }
