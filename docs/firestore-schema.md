@@ -468,11 +468,18 @@ deliberately separate:
 
 `measuredAt` is the device's time on purpose: a position measured offline keeps the time it was
 measured at when it is finally sent, so a reader can tell how old it is. `LiveLocationPublisher`
-writes the measure's own time, the `Location.time` the device's provider gives it
-(`MeasuredPosition.measuredAt`, #631), and not the time the app collected the position, which would
-make one answered from the provider's cache look newer than it is. The past is therefore
-open, and how old a position may be before it is ignored is the reader's call. The rules bound the
-field on two sides all the same, because the reader's call is made on this very field:
+writes the measure's own time (`MeasuredPosition.measuredAt`), not the time the app collected
+the position, which would make one answered from the provider's cache look newer than it is. The
+provider works that time out as the device's time now less the age of the fix, read off the elapsed
+realtime clock, the only one Android guarantees to be monotonic: `Location.time` is set from the
+satellites' clock or the device's depending on the fix, and Android documents that it must not be
+used to order or compare fixes. The age is therefore exact, but the time it is mapped onto is the
+writer's clock, right or wrong: a phone running late dates every position of its own late with it,
+so a volunteer whose clock is ten minutes behind is greyed out on the map
+(`MapViewModel.STALE_AFTER`) and one more than an hour behind is not shown at all (`HIDDEN_AFTER`),
+although their position is fresh and the rules accept it. The past is therefore open, and how old a
+position may be before it is ignored is the reader's call. The rules bound the field on two sides
+all the same, because the reader's call is made on this very field:
 
 - **Not in the future**, beyond 5 min of tolerance for a device clock that runs ahead. A measure
   dated 2099 would otherwise be considered fresh for ever, pinning the volunteer at a wrong place
