@@ -49,9 +49,11 @@ sealed interface App {
   val start: Any
 }
 
-sealed interface Destination {
-  val title: String
-}
+/**
+ * A screen the app navigates to: [NavigationActions.navigateTo] and the graphs of [ShifterNavHost]
+ * take one. Each screen shows its own title, from its strings (#580, #628).
+ */
+sealed interface Destination
 
 sealed interface Tab {
   val home: Destination
@@ -78,8 +80,6 @@ sealed interface ChannelScreen : Destination {
   val kind: ChannelKind
   val teamId: String?
   val name: String?
-  override val title: String
-    get() = name.orEmpty()
 
   /** The channel this screen shows, in the event [eventId]. */
   fun channelId(eventId: String): ChatChannelId =
@@ -121,10 +121,7 @@ data object SignedOut : App {
   /**
    * The only sign-in: the mode is the one saved on the profile, or chosen once in [ChoosingMode].
    */
-  @Serializable
-  data object SignIn : Destination {
-    override val title = "Sign in"
-  }
+  @Serializable data object SignIn : Destination
 }
 
 // ── Starting ────────────────────────────────────────────────────────────────
@@ -135,10 +132,7 @@ data object Starting : App {
   override val start
     get() = Loading
 
-  @Serializable
-  data object Loading : Destination {
-    override val title = "Loading"
-  }
+  @Serializable data object Loading : Destination
 }
 
 // ── Accepting the terms ─────────────────────────────────────────────────────
@@ -155,11 +149,7 @@ data class AcceptingTerms(val mode: UserMode?) : App {
   override val start
     get() = Terms
 
-  @Serializable
-  data object Terms : Destination {
-    // "Our terms have changed" on screen for a user with a profile; the route has one title.
-    override val title = "Before you start"
-  }
+  @Serializable data object Terms : Destination
 }
 
 // ── Choosing the mode ───────────────────────────────────────────────────────
@@ -173,10 +163,7 @@ data object ChoosingMode : App {
   override val start
     get() = Choice
 
-  @Serializable
-  data object Choice : Destination {
-    override val title = "Choose your mode"
-  }
+  @Serializable data object Choice : Destination
 }
 
 // ── Finishing a deletion ────────────────────────────────────────────────────
@@ -190,10 +177,7 @@ data object FinishingDeletion : App {
   override val start
     get() = Finish
 
-  @Serializable
-  data object Finish : Destination {
-    override val title = "Finish deleting your account"
-  }
+  @Serializable data object Finish : Destination
 }
 
 // ── Volunteer ───────────────────────────────────────────────────────────────
@@ -203,40 +187,22 @@ data object Volunteer : App {
   override val start
     get() = Events
 
-  @Serializable
-  data object Events : Destination {
-    override val title = "My events"
-  }
+  @Serializable data object Events : Destination
 
-  @Serializable
-  data object ProfileSettings : Destination {
-    override val title = "Profile & Settings"
-  }
+  @Serializable data object ProfileSettings : Destination
 
   /** The people the user blocked, opened from [ProfileSettings]. */
-  @Serializable
-  data object BlockedPeople : Destination {
-    override val title = "Blocked people"
-  }
+  @Serializable data object BlockedPeople : Destination
 
   /**
    * The tutorial of the mode, opened on top of [Events] the first time an account chooses the mode
    * on this phone, and from [ProfileSettings]: leaving it returns where it was opened.
    */
-  @Serializable
-  data object Tutorial : Destination {
-    override val title = "Tutorial"
-  }
+  @Serializable data object Tutorial : Destination
 
-  @Serializable
-  data object QrApply : Destination {
-    override val title = "Join an event"
-  }
+  @Serializable data object QrApply : Destination
 
-  @Serializable
-  data object Scan : Destination {
-    override val title = "Scan a QR code"
-  }
+  @Serializable data object Scan : Destination
 }
 
 @Serializable
@@ -294,33 +260,17 @@ object VolunteerTabs : TabSet {
 }
 
 sealed interface VolunteerEventScreen : Destination {
-  @Serializable
-  data object Overview : VolunteerEventScreen {
-    override val title = "Overview"
-  }
+  @Serializable data object Overview : VolunteerEventScreen
 
   /** Mission creation form of a manager, opened on top of the event's Overview. */
-  @Serializable
-  data object AddMission : VolunteerEventScreen {
-    override val title = "Add mission"
-  }
+  @Serializable data object AddMission : VolunteerEventScreen
 
   /** The same form editing [missionId], a mission of a team the manager leads. */
-  @Serializable
-  data class EditMission(val missionId: String) : VolunteerEventScreen {
-    override val title
-      get() = "Edit mission"
-  }
+  @Serializable data class EditMission(val missionId: String) : VolunteerEventScreen
 
-  @Serializable
-  data object Map : VolunteerEventScreen {
-    override val title = "Map"
-  }
+  @Serializable data object Map : VolunteerEventScreen
 
-  @Serializable
-  data object Chat : VolunteerEventScreen {
-    override val title = "Chat"
-  }
+  @Serializable data object Chat : VolunteerEventScreen
 
   /** A chat channel, opened from the Chat tab. */
   @Serializable
@@ -338,53 +288,30 @@ data object Organizer : App {
   override val start
     get() = Events
 
-  @Serializable
-  data object Events : Destination {
-    override val title = "My organized events"
-  }
+  @Serializable data object Events : Destination
 
-  @Serializable
-  data object ProfileSettings : Destination {
-    override val title = "Profile & Settings"
-  }
+  @Serializable data object ProfileSettings : Destination
 
   /** The people the user blocked, opened from [ProfileSettings]. */
-  @Serializable
-  data object BlockedPeople : Destination {
-    override val title = "Blocked people"
-  }
+  @Serializable data object BlockedPeople : Destination
 
   /**
    * The tutorial of the mode, opened on top of [Events] the first time an account chooses the mode
    * on this phone, and from [ProfileSettings]: leaving it returns where it was opened.
    */
-  @Serializable
-  data object Tutorial : Destination {
-    override val title = "Tutorial"
-  }
+  @Serializable data object Tutorial : Destination
 
-  @Serializable
-  data object CreateEvent : Destination {
-    override val title = "Create event"
-  }
+  @Serializable data object CreateEvent : Destination
 
   /**
    * Teams of the event [eventId] just created, in place of the creation form: the event is already
    * saved, so Back from here returns to the events list rather than to a form that would save it
    * again.
    */
-  @Serializable
-  data class TeamSetup(val eventId: String) : Destination {
-    override val title
-      get() = "Team setup"
-  }
+  @Serializable data class TeamSetup(val eventId: String) : Destination
 
   /** Shows the join code of the event [eventId] just created, in place of the creation form. */
-  @Serializable
-  data class EventCreated(val eventId: String) : Destination {
-    override val title
-      get() = "Event created"
-  }
+  @Serializable data class EventCreated(val eventId: String) : Destination
 }
 
 @Serializable
@@ -466,62 +393,31 @@ object OrganizerTabs : TabSet {
 }
 
 sealed interface OrganizerEventScreen : Destination {
-  @Serializable
-  data object Overview : OrganizerEventScreen {
-    override val title = "Overview"
-  }
+  @Serializable data object Overview : OrganizerEventScreen
 
   /** Mission creation form, opened on top of the event's Overview. */
-  @Serializable
-  data object AddMission : OrganizerEventScreen {
-    override val title = "Add mission"
-  }
+  @Serializable data object AddMission : OrganizerEventScreen
 
   /** Edit form of the mission [missionId], opened on top of the event's Overview. */
-  @Serializable
-  data class EditMission(val missionId: String) : OrganizerEventScreen {
-    override val title
-      get() = "Edit mission"
-  }
+  @Serializable data class EditMission(val missionId: String) : OrganizerEventScreen
 
   /** Teams of an event that already exists, opened on top of its Overview. */
-  @Serializable
-  data object ManageTeams : OrganizerEventScreen {
-    override val title = "Manage teams"
-  }
+  @Serializable data object ManageTeams : OrganizerEventScreen
 
   /** The 2 h slots of the event in a week grid, opened on top of its Overview. */
-  @Serializable
-  data object ManageShifts : OrganizerEventScreen {
-    override val title = "Shifts"
-  }
+  @Serializable data object ManageShifts : OrganizerEventScreen
 
   /** The proposed schedule of the event, opened on top of its Overview by Generate schedule. */
-  @Serializable
-  data object AutoSchedule : OrganizerEventScreen {
-    override val title = "Proposed schedule"
-  }
+  @Serializable data object AutoSchedule : OrganizerEventScreen
 
-  @Serializable
-  data object People : OrganizerEventScreen {
-    override val title = "People"
-  }
+  @Serializable data object People : OrganizerEventScreen
 
-  @Serializable
-  data object Map : OrganizerEventScreen {
-    override val title = "Map"
-  }
+  @Serializable data object Map : OrganizerEventScreen
 
-  @Serializable
-  data object Chat : OrganizerEventScreen {
-    override val title = "Chat"
-  }
+  @Serializable data object Chat : OrganizerEventScreen
 
   /** The event's join code and its QR code, to share with volunteers. */
-  @Serializable
-  data object Sharing : OrganizerEventScreen {
-    override val title = "Share"
-  }
+  @Serializable data object Sharing : OrganizerEventScreen
 
   /** A chat channel, opened from the Chat tab. */
   @Serializable
