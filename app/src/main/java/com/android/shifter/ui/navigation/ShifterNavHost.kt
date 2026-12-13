@@ -791,8 +791,8 @@ private fun ShifterNavGraph(
         tab<OrganizerTabs.Overview, OrganizerEventScreen.Overview, OrganizerEvent>(
             OrganizerTabs.Overview,
             tabsHost,
-            topBarActions = { entry, event ->
-              overviewTopBarActions(navController, entry, event.eventId, repositories)
+            topBarActions = { entry, event, tabsHidden ->
+              overviewTopBarActions(navController, entry, event.eventId, repositories, tabsHidden)
             },
             hidesTabs = { entry, event ->
               organizerOverviewViewModel(navController, entry, event.eventId, repositories)
@@ -1069,16 +1069,19 @@ private fun ShifterNavGraph(
  * Registers [tab] as its own graph, so it keeps its own back stack: its home screen, showing
  * [content], given its back stack entry and event route, under a bar with the event's name and a
  * back button leaving the event, and the [screens] opened on top of it. [topBarActions] gives the
- * actions on the right of the bar, such as a menu, for this tab only, or null for none. [hidesTabs]
- * tells whether the bar listing the event's tabs gives way to [content], which is then alone.
+ * actions on the right of the bar, such as a menu, for this tab only, or null for none; it is told
+ * whether the tabs are hidden. [hidesTabs] tells whether the bar listing the event's tabs gives way
+ * to [content], which is then alone.
  */
 private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
     .tab(
     tab: Tab,
     host: EventTabsHost,
     built: Boolean = false,
-    noinline topBarActions: @Composable (NavBackStackEntry, E) -> (@Composable () -> Unit)? =
-        { _, _ ->
+    noinline topBarActions:
+        @Composable
+        (NavBackStackEntry, E, Boolean) -> (@Composable () -> Unit)? =
+        { _, _, _ ->
           null
         },
     noinline hidesTabs: @Composable (NavBackStackEntry, E) -> Boolean = { _, _ -> false },
@@ -1090,13 +1093,14 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
   navigation<T>(startDestination = tab.home) {
     composable<S> { entry ->
       val event = eventRoute<E>(navController, entry)
+      val tabsHidden = hidesTabs(entry, event)
       TabPage(
           tab,
           nav,
           event.eventTitle,
           host.switching.switcherOf<E>(navController, entry),
-          actions = topBarActions(entry, event),
-          showsTabs = !hidesTabs(entry, event),
+          actions = topBarActions(entry, event, tabsHidden),
+          showsTabs = !tabsHidden,
       ) { padding ->
         // Consumed, so the content, e.g. its imePadding, does not leave room for the bars again.
         Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
@@ -1409,8 +1413,8 @@ private fun organizerOverviewViewModel(
 /**
  * The actions of the top bar of the Overview of [eventId]: the menu to delete the event. It shares
  * the screen's ViewModel, which it asks to delete. It stays under the dialogs, which take every
- * touch, and goes, with its bubble, with the Overview: once only finishing an unfinished deletion
- * is left, or once the event is deleted.
+ * touch, and goes, with its bubble, with the Overview: once [deletionHidesTheOverview], that is
+ * once only finishing an unfinished deletion is left, or once the event is deleted.
  */
 @Composable
 private fun overviewTopBarActions(
@@ -1418,9 +1422,10 @@ private fun overviewTopBarActions(
     entry: NavBackStackEntry,
     eventId: String,
     repositories: RepositoryProvider,
+    deletionHidesTheOverview: Boolean,
 ): (@Composable () -> Unit)? {
   val viewModel = organizerOverviewViewModel(navController, entry, eventId, repositories)
-  return if (viewModel.deletionHidesTheOverview()) null
+  return if (deletionHidesTheOverview) null
   else {
     { DeleteEventMenu(onDelete = viewModel::askToDelete) }
   }

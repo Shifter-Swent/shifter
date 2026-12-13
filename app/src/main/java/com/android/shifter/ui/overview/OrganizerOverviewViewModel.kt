@@ -193,6 +193,13 @@ class OrganizerOverviewViewModel(
   // ones from the backend drop it either way (#809).
   private var pendingReveal: String? = null
 
+  // The event's reading running, apart from the load so that the lists coming back from the backend
+  // can ask for it again without cancelling them.
+  private var eventJob: Job? = null
+
+  // Whether the event was read once: the deletion it stopped midway is only known from then on.
+  private var eventRead = false
+
   // Whether the missions shown came from the phone's cache, which may miss recent ones.
   private var missionsFromCache = true
 
@@ -220,12 +227,31 @@ class OrganizerOverviewViewModel(
   fun refresh() {
     loadJob?.cancel()
     _uiState.update { it.copy(isLoading = true, loadFailed = false) }
-    loadJob = viewModelScope.launch {
-      // Alongside the missions, which never wait for it, and kept as soon as it is read, even if
-      // the missions fail.
-      launch { readEvent()?.let { event -> _uiState.update { it.showing(event) } } }
-      follow()
+    // Alongside the missions, which never wait for it, and kept as soon as it is read, even if the
+    // missions fail.
+    loadEvent()
+    loadJob = viewModelScope.launch { follow() }
+  }
+
+  /** Reads the event, replacing a reading still running. */
+  private fun loadEvent() {
+    eventJob?.cancel()
+    eventJob = viewModelScope.launch {
+      readEvent()?.let { event ->
+        eventRead = true
+        _uiState.update { it.showing(event) }
+      }
     }
+  }
+
+  /**
+   * Says whether the lists may be out of date. The backend answering after the event could not be
+   * read, e.g. when a notification opened another tab offline, reads it again: otherwise a deletion
+   * stopped midway would stay unknown until the organizer leaves the event.
+   */
+  private fun sayOffline(offline: Boolean) {
+    _uiState.update { it.copy(offline = offline) }
+    if (!offline && !eventRead && eventJob?.isActive != true) loadEvent()
   }
 
   /**
@@ -242,7 +268,7 @@ class OrganizerOverviewViewModel(
         missions = { missionRepository.observeMissionsByEvent(eventId) },
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(teams.value, missions, named) },
-        sayOffline = { offline -> _uiState.update { it.copy(offline = offline) } },
+        sayOffline = ::sayOffline,
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
