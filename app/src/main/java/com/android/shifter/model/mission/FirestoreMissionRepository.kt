@@ -13,7 +13,6 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.Transaction
 import com.swent.shifter.model.RefusedWrite
 import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.Saved
@@ -23,6 +22,7 @@ import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
 import com.swent.shifter.model.firestore.confirmedOrReported
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.notification.InboxDocs
@@ -49,9 +49,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Firestore errors are rethrown as [MissionRepositoryException]. [auth] gives the signed-in user
  * who sends the notifications of a write. [clock] tells [updateMission], [addAssignees] and
  * [updateAssignees] whether a mission is past its end, and is injected so tests can fix it.
- * [writeTimeout] bounds [createMission] and [markCompleted], and is injected so tests need not wait
- * for it. [refusedWrites] hears of those two when the backend refuses them after that wait (#1058):
- * the app's own instance, shared with the screen that tells the user.
+ * [writeTimeout] bounds [createMission], [updateAssignees] and [markCompleted], and is injected so
+ * tests need not wait for it. [refusedWrites] hears of [createMission] and [markCompleted] when the
+ * backend refuses them after that wait (#1058): the app's own instance, shared with the screen that
+ * tells the user.
  */
 class FirestoreMissionRepository(
     private val firestore: FirebaseFirestore,
@@ -293,58 +294,59 @@ class FirestoreMissionRepository(
           .sortedBy { it.startAt }
 
   /**
-   * A transaction, because the limit depends on the stored [Mission.volunteersNeeded]: reading it
-   * before a plain write would check a value that may have changed in between. Like every
-   * transaction, it needs a connection.
+   * A read, then a batch rather than a transaction, so the change is kept on the phone offline
+   * (#1077): a transaction needs a connection. The mission, and the event when someone is told, are
+   * read from the server within [writeTimeout], or else from the cache, as [createMission] reads
+   * its overlap check. The commit waits for the rest of [writeTimeout]: offline, the change is then
+   * [Saved.pending], kept on the phone until the connection is back.
    *
-   * In the same transaction, each person added gets a MISSION_ASSIGNED (ADDED) and each person
-   * removed one (REMOVED), so a volunteer is never told of an assignment that did not happen. The
-   * one acting is never told, even when they assign themself, and the event's title is read only
-   * when someone else is. A completed mission tells nobody: once it is over, changing its assignees
-   * only records who was really there.
+   * The limit and the completion are checked against the mission read, which may be older than the
+   * stored one. `firestore.rules` checks both again on the stored mission, so the backend refuses
+   * an assignment above the need or onto a completed mission; a refusal that comes after the wait
+   * is not reported (#1058). The read and the commit are not atomic, online as well as offline: the
+   * whole list is written, so a change made meanwhile on another phone or by a cleanup (someone
+   * leaving the event, or deleting their account) is overwritten, and the notifications are worked
+   * out from the mission read, so they may tell someone of a change that the stored list had
+   * already made or undone (see Known gaps in `docs/firestore-schema.md`).
+   *
+   * In the same batch, each person added gets a MISSION_ASSIGNED (ADDED) and each person removed
+   * one (REMOVED), so a volunteer is never told of an assignment that was not written. The one
+   * acting is never told, even when they assign themself, and the event's title is read only when
+   * someone else is. A completed mission tells nobody: once it is over, changing its assignees only
+   * records who was really there.
    */
   override suspend fun updateAssignees(
       eventId: String,
       missionId: String,
       assigneeIds: List<String>,
-  ) {
+  ): Saved<Unit> {
     requireDistinctAssignees(assigneeIds)
     val senderId = signedInUserId()
     val document = missionsOf(eventId).document(missionId)
-    translatingErrors {
-      firestore
-          .runTransaction { transaction ->
-            val stored = transaction.get(document).toStoredMission()
-            requireRoomInMission(stored.volunteersNeeded, assigneeIds.size)
-            val changes =
-                if (isCompleted(stored.completed, stored.endAt, clock.instant())) emptyList()
-                else listOf(stored to stored.copy(assigneeIds = assigneeIds))
-            val added = missionsByAddedPerson(changes) - senderId
-            val removed = missionsByRemovedPerson(changes) - senderId
-            // Every read before any write, as a transaction requires.
-            val eventTitle =
-                if (added.isEmpty() && removed.isEmpty()) null
-                else transaction.get(eventOf(eventId)).toEventTitle()
-            transaction.update(document, MissionSchema.ASSIGNEE_IDS, assigneeIds)
-            if (eventTitle != null) {
-              transaction.notifyAssigned(
-                  eventId,
-                  eventTitle,
-                  senderId,
-                  NotificationData.Value.ADDED,
-                  added,
-              )
-              transaction.notifyAssigned(
-                  eventId,
-                  eventTitle,
-                  senderId,
-                  NotificationData.Value.REMOVED,
-                  removed,
-              )
-            }
-            null
-          }
-          .await()
+    return translatingErrors {
+      val deadline = TimeSource.Monotonic.markNow() + writeTimeout
+      val stored = document.readWithin(deadline).toStoredMission()
+      requireRoomInMission(stored.volunteersNeeded, assigneeIds.size)
+      val changes =
+          if (isCompleted(stored.completed, stored.endAt, clock.instant())) emptyList()
+          else listOf(stored to stored.copy(assigneeIds = assigneeIds))
+      val added = missionsByAddedPerson(changes) - senderId
+      val removed = missionsByRemovedPerson(changes) - senderId
+      val batch = firestore.batch().update(document, MissionSchema.ASSIGNEE_IDS, assigneeIds)
+      if (added.isNotEmpty() || removed.isNotEmpty()) {
+        val eventTitle = eventOf(eventId).readWithin(deadline).toEventTitle()
+        val notices =
+            assignedNotices(eventId, eventTitle, senderId, NotificationData.Value.ADDED, added) +
+                assignedNotices(
+                    eventId,
+                    eventTitle,
+                    senderId,
+                    NotificationData.Value.REMOVED,
+                    removed,
+                )
+        notices.forEach { (inboxDocument, fields) -> batch[inboxDocument] = fields }
+      }
+      Saved(Unit, pending = !batch.commit().confirmedWithin(deadline.remaining()))
     }
   }
 
@@ -396,13 +398,14 @@ class FirestoreMissionRepository(
                   updated.assigneeIds,
               )
             }
-            transaction.notifyAssigned(
-                eventId,
-                eventTitle,
-                senderId,
-                NotificationData.Value.ADDED,
-                missionsByAddedPerson(changes),
-            )
+            assignedNotices(
+                    eventId,
+                    eventTitle,
+                    senderId,
+                    NotificationData.Value.ADDED,
+                    missionsByAddedPerson(changes),
+                )
+                .forEach { (inboxDocument, fields) -> transaction.set(inboxDocument, fields) }
             null
           }
           .await()
@@ -454,29 +457,36 @@ class FirestoreMissionRepository(
           }
 
   /**
-   * Sets, for each person of [missionsByPerson], one MISSION_ASSIGNED listing their missions, in
-   * the write of [this] transaction, leaving out [senderId] as [InboxDocs.documents] does.
+   * For each person of [missionsByPerson], one MISSION_ASSIGNED listing their missions, as a
+   * document and its fields for the caller's write, leaving out [senderId] as [InboxDocs.documents]
+   * does.
    */
-  private fun Transaction.notifyAssigned(
+  private fun assignedNotices(
       eventId: String,
       eventTitle: String,
       senderId: String,
       change: String,
       missionsByPerson: Map<String, List<Mission>>,
-  ) {
-    for ((userId, missions) in missionsByPerson) {
-      InboxDocs.documents(
-              firestore,
-              listOf(userId),
-              NotificationKind.MISSION_ASSIGNED,
-              eventId,
-              eventTitle,
-              senderId,
-              missionAssignedData(change, missions),
-          )
-          .forEach { (document, fields) -> set(document, fields) }
-    }
-  }
+  ): List<Pair<DocumentReference, Map<String, Any>>> =
+      missionsByPerson.flatMap { (userId, missions) ->
+        InboxDocs.documents(
+            firestore,
+            listOf(userId),
+            NotificationKind.MISSION_ASSIGNED,
+            eventId,
+            eventTitle,
+            senderId,
+            missionAssignedData(change, missions),
+        )
+      }
+
+  /**
+   * This document read from the server until [deadline], or else from the cache: offline, a read
+   * from the server would wait until Firestore notices the connection is gone. A document the cache
+   * does not hold then fails with UNAVAILABLE.
+   */
+  private suspend fun DocumentReference.readWithin(deadline: TimeMark): DocumentSnapshot =
+      withTimeoutOrNull(deadline.remaining()) { get().await() } ?: get(Source.CACHE).await()
 
   /** The signed-in user, who acts and so sends the notifications, read before any request. */
   private fun signedInUserId(): String =
@@ -499,7 +509,7 @@ class FirestoreMissionRepository(
    *
    * The overlap check reads the team's missions before the write, so like in [createMission] it is
    * not atomic. The limit on [Mission.volunteersNeeded] depends on the stored mission, so it is
-   * checked again in a transaction, as in [updateAssignees]. Like every transaction, it needs a
+   * checked again in a transaction, as in [addAssignees]. Like every transaction, it needs a
    * connection.
    *
    * `firestore.rules` is what refuses the change of a completed mission, measured by the server's

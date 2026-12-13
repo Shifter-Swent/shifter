@@ -196,6 +196,10 @@ class OrganizerOverviewViewModel(
   // Whether the missions shown came from the phone's cache, which may miss recent ones.
   private var missionsFromCache = true
 
+  // How many times the missions followed were shown, so a save can tell whether they were shown
+  // since it began, and already hold its change or a newer state (#1077).
+  private var missionsShown = 0L
+
   init {
     refresh()
     // Only the organizer opens this screen, and only they write the cards.
@@ -280,6 +284,7 @@ class OrganizerOverviewViewModel(
     // not.
     if (reveal != null || !missions.fromCache) pendingReveal = null
     missionsFromCache = missions.fromCache
+    missionsShown++
     _uiState.update { state ->
       state
           .copy(
@@ -398,13 +403,16 @@ class OrganizerOverviewViewModel(
 
   /**
    * Stores the people picked as the mission's assignees, then closes them: the missions followed
-   * show the change by themselves. Nothing is stored before the candidates are loaded.
+   * show the change by themselves. Nothing is stored before the candidates are loaded. Offline, the
+   * change is kept on the phone and they close as well, the mission shown
+   * [pending][OverviewMission.pending] until the backend has it (#1077).
    *
    * When the mission now needs fewer people than picked, they stay open with the same people picked
    * and the new limit, so the organizer unpicks some; nothing is stored while too many are picked.
    * When it was deleted, they are closed and the screen is told once
    * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
-   * the same people picked, to try again; offline, they say that saving needs a connection.
+   * the same people picked, to try again; when offline the phone does not hold the mission, they
+   * say that saving needs a connection.
    *
    * Someone newly picked whose shifts do not cover the mission at its latest known time, e.g. as it
    * moved while they were open, is refused before anything is stored; those already assigned stay.
@@ -427,14 +435,20 @@ class OrganizerOverviewViewModel(
   /** Stores the people picked in [assigning] and reacts to how it ends, see [saveAssignees]. */
   private suspend fun storeAssignees(assigning: AssignState) {
     val selectedIds = assigning.selection.selectedIds
+    val shownBefore = missionsShown
     try {
-      missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
+      val saved = missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
       keepNamesOf(assigning.selection)
+      // Missions shown since the save began are newer than its answer: Firestore shows a write to
+      // its listeners as soon as it is made, then its confirmation or its rollback, which this
+      // answer must not overwrite.
+      if (missionsShown != shownBefore) return closeAssign(assigning.missionId)
       closeAssign(assigning.missionId) { missions ->
         // Reopening the mission before the missions followed show the save must offer who was just
-        // saved.
+        // saved, and a save kept offline is shown waiting to be sent at once.
         missions.map {
-          if (it.id == assigning.missionId) it.copy(assigneeIds = selectedIds) else it
+          if (it.id != assigning.missionId) it
+          else it.copy(assigneeIds = selectedIds, pending = it.pending || saved.pending)
         }
       }
     } catch (e: CancellationException) {

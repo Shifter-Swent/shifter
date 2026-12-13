@@ -122,6 +122,12 @@ interface MissionRepository {
    * action. The event is read only when someone is told. A [completed][isCompleted] mission tells
    * nobody: once it is over, changing its assignees only records who was really there.
    *
+   * Offline, the change is kept on the phone and returned [Saved.pending], to be sent once the
+   * connection is back, and [observeMissionsByEvent] shows the mission [Mission.pending] meanwhile
+   * (#1077). The checks below are then made on the mission as the phone last read it; the backend
+   * checks the limit and the completion again, and a refusal it sends after the call returned is
+   * not reported (#1058).
+   *
    * Nothing is written when one of these errors is thrown.
    *
    * @throws IllegalArgumentException when [assigneeIds] lists someone twice; nothing is read then.
@@ -131,12 +137,18 @@ interface MissionRepository {
    *   is allowed then.
    * @throws MissionRepositoryException.NotFound when the mission does not exist, or the event when
    *   someone is told.
+   * @throws MissionRepositoryException.Unavailable when offline the phone does not hold the
+   *   mission, or the event when someone is told, so nothing can be checked.
    * @throws AssigneesAboveVolunteersException when [assigneeIds] holds more people than the stored
    *   mission's [Mission.volunteersNeeded].
    * @throws IllegalStateException when the stored mission is malformed, or the stored event when
    *   someone is told, e.g. an event without a title.
    */
-  suspend fun updateAssignees(eventId: String, missionId: String, assigneeIds: List<String>)
+  suspend fun updateAssignees(
+      eventId: String,
+      missionId: String,
+      assigneeIds: List<String>,
+  ): Saved<Unit>
 
   /**
    * Adds, for each mission id of [additions] in the event [eventId], the people it lists after the

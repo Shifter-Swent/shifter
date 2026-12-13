@@ -52,6 +52,22 @@ object FirestoreEmulatorAdmin {
   }
 
   /**
+   * The paths of the documents of the collection at [path], whatever `firestore.rules` say, so a
+   * test can check what landed in a collection its signed-in user may not read, such as someone
+   * else's inbox. At most 300, which no test reaches.
+   */
+  suspend fun documentPaths(path: String): List<String> {
+    var listing: JSONObject? = null
+    request("GET", "/$path?pageSize=300", onBody = { listing = JSONObject(it) }) { status ->
+      check(status == 200) { "Emulator listing failed for $path: $status" }
+    }
+    val documents = listing?.optJSONArray("documents") ?: return emptyList()
+    return List(documents.length()) {
+      documents.getJSONObject(it).getString("name").substringAfter("/documents/")
+    }
+  }
+
+  /**
    * Creates the document at [path] with [fields], whatever `firestore.rules` say, so a test can
    * store a document no client may write, such as a malformed one. Each value is null, a [String],
    * a [Boolean], an [Int] or a [Long], a [Double], an [Instant] or a [Timestamp], a nested [Map] or

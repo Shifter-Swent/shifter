@@ -17,9 +17,10 @@ import kotlinx.coroutines.flow.update
  * In-memory [MissionRepository] for unit tests: a mission is created under its own id when it has
  * one, which a second creation overwrites like the real repository, or else under an id assigned in
  * creation order, and setting [failure] makes every call throw it, to exercise error handling.
- * Setting [offline] makes [createMission] and [markCompleted] keep their write as pending, like
- * Firestore offline. Like the real repository, it refuses a mission that conflicts with one already
- * created, and [clock] tells it, as the real one, whether a mission is past its end.
+ * Setting [offline] makes [createMission], [updateAssignees] and [markCompleted] keep their write
+ * as pending, like Firestore offline. Like the real repository, it refuses a mission that conflicts
+ * with one already created, and [clock] tells it, as the real one, whether a mission is past its
+ * end.
  *
  * [addAssignees], [updateAssignees] and [updateMission] deliver their notifications to [inbox], as
  * sent by [senderId], the signed-in user of the real repository, with the title [eventTitle] gives,
@@ -56,7 +57,7 @@ class FakeMissionRepository(
    * Whether [createMission] answers the mission as kept on the phone, unconfirmed by the backend,
    * and stores it [Mission.pending], so the observers see it waiting to be synced. Nothing confirms
    * it later: a mission stored offline stays pending, even once this is set back to false. The same
-   * goes for [markCompleted].
+   * goes for [updateAssignees] and [markCompleted].
    */
   var offline: Boolean = false
 
@@ -161,7 +162,7 @@ class FakeMissionRepository(
       eventId: String,
       missionId: String,
       assigneeIds: List<String>,
-  ) {
+  ): Saved<Unit> {
     failure?.let { throw it }
     requireDistinctAssignees(assigneeIds)
     val index = missions.indexOfFirst { it.eventId == eventId && it.id == missionId }
@@ -169,13 +170,14 @@ class FakeMissionRepository(
     val mission = missions[index]
     requireRoomInMission(mission.volunteersNeeded, assigneeIds.size)
     val updated = mission.copy(assigneeIds = assigneeIds)
-    replace(index, updated)
+    replace(index, updated.copy(pending = mission.pending || offline))
     // As the real one, a completed mission tells nobody.
     val changes =
         if (isCompleted(mission.completed, mission.endAt, clock.instant())) emptyList()
         else listOf(mission to updated)
     deliverAssigned(eventId, NotificationData.Value.ADDED, missionsByAddedPerson(changes))
     deliverAssigned(eventId, NotificationData.Value.REMOVED, missionsByRemovedPerson(changes))
+    return Saved(Unit, pending = offline)
   }
 
   /**
