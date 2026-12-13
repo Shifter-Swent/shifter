@@ -1383,18 +1383,30 @@ service cloud.firestore {
         }
 
         // The organizer's assignments (#753), as the app checks them: nobody listed twice, and
-        // when someone is added, never more than the mission needs (and, for anyone, never on a
-        // completed mission, see addsNobodyOnceCompleted). Taking someone off, or reordering,
+        // when a mission is created or someone is added, never more than the mission needs, only
+        // among the event's participants or the organizer themself (#1121), and, for anyone, never
+        // on a completed mission (see addsNobodyOnceCompleted). Taking someone off, or reordering,
         // passes even above the need, as long as nobody is left listed twice, so such a mission
         // can still be emptied and a volunteer moved to another team. Called with no previous
-        // list when a mission is created, where everyone on it is added, so the need bounds them
-        // all and a mission is never created above it.
+        // list when a mission is created, where everyone on it is added, so the need and the
+        // participants bound them all.
         function organizerAssignees(previous) {
           let next = request.resource.data.get('assigneeIds', []);
+          let added = next.toSet().difference(previous.toSet());
           return next is list
             && next.size() == next.toSet().size()
-            && (next.toSet().difference(previous.toSet()).size() == 0
-                || next.size() <= request.resource.data.get('volunteersNeeded', 0));
+            && (added.size() == 0
+                || (next.size() <= request.resource.data.get('volunteersNeeded', 0)
+                    && addsOnlyParticipants(added)));
+        }
+
+        // Whether everyone in added is a participant of the event (#1121). The app only offers
+        // them, and a save kept offline then sent after someone left the event or deleted their
+        // account, which takes them off their missions, would otherwise put them back. Those
+        // already assigned may stay, so a former participant can still be taken off.
+        function addsOnlyParticipants(added) {
+          let participants = /databases/$(database)/documents/eventParticipants/$(eventId);
+          return exists(participants) && added.hasOnly(get(participants).data.participantIds);
         }
 
         // Nobody is added to a mission completed before or by this write, whoever writes it.
@@ -1655,8 +1667,9 @@ service cloud.firestore {
             || (request.resource.data.participantIds.size() == 1
                 && hasStatus(request.resource.data.participantIds[0], 'ACCEPTED')));
       // An event with no participants document yet, which an account deletion still has to take
-      // itself out of: the organizer may assign anyone to a mission, so the uid can be reached
-      // through one without ever having joined. It may only write the empty list, under an event
+      // itself out of: an organizer creating a mission may assign anyone, and one assigned before
+      // #1121 may not have joined, so the uid can be reached through one without ever having
+      // joined. It may only write the empty list, under an event
       // that exists, which says what was already true.
       allow create: if signedIn()
         && isEventOpen(eventId)
