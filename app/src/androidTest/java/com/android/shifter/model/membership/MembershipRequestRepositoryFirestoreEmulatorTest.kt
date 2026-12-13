@@ -294,6 +294,28 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun acceptAndReject_ofARequestWithoutTeam_failWithoutWriting() = emulatorTest {
+    // A request may name no team (#1083), which cannot be decided yet.
+    val eventId = event()
+    val pending = apply(eventId, volunteer).copy(teamId = null)
+    val path = requestRef(eventId, volunteer).path
+    // As an admin: the rules do not let a volunteer send it yet.
+    FirestoreEmulatorAdmin.deleteDocument(path)
+    FirestoreEmulatorAdmin.createDocument(path, pending.toFirestoreMap())
+    signIn(organizer)
+
+    assertUnknown { repository.accept(eventId, volunteer.uid) }
+    assertUnknown { repository.reject(eventId, volunteer.uid) }
+
+    assertNull(participantIds(eventId))
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+    assertEquals(
+        pending,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+  }
+
+  @Test
   fun reject_requiresConsistentStatusAndParticipantRemoval() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer)

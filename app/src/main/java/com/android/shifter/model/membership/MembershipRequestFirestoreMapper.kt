@@ -4,6 +4,7 @@ package com.swent.shifter.model.membership
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireStringList
 import java.time.Instant
 
@@ -39,7 +40,8 @@ internal object MembershipRequestSchema {
 /** The document body written to `/events/{eventId}/membershipRequests/{requestId}`. */
 internal fun MembershipRequest.toFirestoreMap(): Map<String, Any?> = buildMap {
   put(MembershipRequestSchema.USER_ID, userId)
-  put(MembershipRequestSchema.TEAM_ID, teamId)
+  // Absent rather than null without a team: the rules read it with get('teamId', null).
+  if (teamId != null) put(MembershipRequestSchema.TEAM_ID, teamId)
   put(MembershipRequestSchema.AVAILABILITY, availability.map { it.toFirestoreMap() })
   put(MembershipRequestSchema.SHIFT_IDS, shiftIds)
   put(MembershipRequestSchema.STATUS, status.name)
@@ -66,7 +68,7 @@ internal fun DocumentSnapshot.toMembershipRequest(): MembershipRequest {
   return MembershipRequest(
       id = id,
       userId = requireString(MembershipRequestSchema.USER_ID),
-      teamId = requireTeamId(),
+      teamId = optionalTeamId(),
       availability = requireAvailability(),
       // Absent for a request with no shifts, and for those sent before shifts existed.
       shiftIds = requireStringList(ENTITY, MembershipRequestSchema.SHIFT_IDS),
@@ -93,12 +95,15 @@ private fun DocumentSnapshot.requireStatus(): MembershipRequestStatus {
 }
 
 /**
- * Required and non-blank: a request applies to exactly one team, and accepting it adds the
- * volunteer to that team, so a request without one cannot be decided.
+ * Absent, or null, for a request that names no team (#1083), as the rules' `get('teamId', null)`
+ * reads it. A blank one is rejected rather than read as no team: no mapper writes one, so it is a
+ * malformed document, and reading it as none would accept the volunteer outside the team the
+ * document meant.
  */
-private fun DocumentSnapshot.requireTeamId(): String =
-    requireString(MembershipRequestSchema.TEAM_ID).takeIf { it.isNotBlank() }
-        ?: invalid(MembershipRequestSchema.TEAM_ID)
+private fun DocumentSnapshot.optionalTeamId(): String? =
+    optionalString(ENTITY, MembershipRequestSchema.TEAM_ID)?.also {
+      if (it.isBlank()) invalid(MembershipRequestSchema.TEAM_ID)
+    }
 
 /**
  * Required, and required to hold at least one slot: an organizer cannot schedule a volunteer who

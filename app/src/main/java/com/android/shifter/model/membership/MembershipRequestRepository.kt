@@ -41,9 +41,9 @@ interface MembershipRequestRepository {
    * Marks the request from [userId] for [eventId] as [MembershipRequestStatus.ACCEPTED] and adds
    * the user, without duplicates, to the event participants and to the members of the team they
    * applied to ([MembershipRequest.teamId]), atomically. Fails with
-   * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist.
-   * Security rules may instead deny the operation with
-   * [MembershipRequestRepositoryException.PermissionDenied].
+   * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist, or if
+   * the request names no team (#1083), which cannot be decided yet. Security rules may instead deny
+   * the operation with [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation drops an APPLICATION_DECIDED (ACCEPTED) in the volunteer's
    * inbox in the same write, unless the request was accepted already or the event has no title,
@@ -60,7 +60,8 @@ interface MembershipRequestRepository {
    * manager in the same write. Other participants are preserved; if the participants document is
    * absent, an empty list is created. A team deleted since the request was sent is left alone, so
    * the request can still be rejected. Fails with [MembershipRequestRepositoryException.Unknown] if
-   * the request does not exist. Security rules may instead deny the operation with
+   * the request does not exist or names no team (#1083), which cannot be decided yet. Security
+   * rules may instead deny the operation with
    * [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in

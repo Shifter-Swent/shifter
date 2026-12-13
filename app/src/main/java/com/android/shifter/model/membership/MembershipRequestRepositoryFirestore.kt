@@ -931,8 +931,9 @@ class MembershipRequestRepositoryFirestore(
   private fun DocumentSnapshot.eventTitle(): String? = get(EventSchema.TITLE) as? String
 
   /**
-   * Why the request in [snapshot] cannot be decided: it does not exist, or it does not match the
-   * schema. Both are reported as [MembershipRequestRepositoryException.Unknown].
+   * Why the request in [snapshot] cannot be decided: it does not exist, it does not match the
+   * schema, or it names no team (#1083). All are reported as
+   * [MembershipRequestRepositoryException.Unknown].
    */
   private fun undecidable(
       snapshot: DocumentSnapshot,
@@ -1027,9 +1028,10 @@ class MembershipRequestRepositoryFirestore(
     }
 
     /**
-     * The team an acceptable request names, or null when it is missing or malformed: the whole
-     * document is mapped, as [toRequestOrThrow] did before the decision read it in a transaction,
-     * so a request no screen could show is refused rather than accepted.
+     * The team an acceptable request names, or null when it is missing, malformed or names no team
+     * (#1083), which cannot be decided yet: [undecidable] tells them apart. The whole document is
+     * mapped, as [toRequestOrThrow] did before the decision read it in a transaction, so a request
+     * no screen could show is refused rather than accepted.
      */
     private fun DocumentSnapshot.acceptableTeamId(): String? =
         if (!exists()) null
