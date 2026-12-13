@@ -264,7 +264,7 @@ service cloud.firestore {
     // reads, which have no commit to read after. The deletion leaves every event before it frees
     // the missions it is still on (AccountDeletion), so it reads them, and its check-ins there,
     // once it is no longer a participant (#337).
-    function isBeingDeleted() {
+    function accountBeingDeleted() {
       let profile = /databases/$(database)/documents/publicProfiles/$(request.auth.uid);
       return signedIn() && exists(profile) && get(profile).data.get('deleted', false) == true;
     }
@@ -1559,7 +1559,7 @@ service cloud.firestore {
         allow read: if canReadEventContent(eventId)
           || (signedIn()
               && request.auth.uid in resource.data.get('assigneeIds', [])
-              && isBeingDeleted());
+              && accountBeingDeleted());
         // While the event is being deleted (#799), no mission is added or changed, and only the
         // organizer deletes them, with the event.
         allow create: if request.resource.data.completed is bool
@@ -1629,7 +1629,8 @@ service cloud.firestore {
           // reads theirs while they take part in the event, or while their account is being
           // deleted and frees the mission: one who withdrew or was rejected does not (#337).
           allow read: if signedIn()
-            && ((request.auth.uid == uid && (canReadEventContent(eventId) || isBeingDeleted()))
+            && ((request.auth.uid == uid
+                 && (canReadEventContent(eventId) || accountBeingDeleted()))
                 || canManage());
           // checkedInAt and checkedInBy must equal the server's time and the signed-in user, so
           // nobody can backdate a check-in or pretend someone else recorded it. A volunteer who
