@@ -12,6 +12,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.GeoPosition
 import io.mockk.every
@@ -101,21 +104,69 @@ class FirestoreMissionRepositoryErrorTest {
     verify(exactly = 0) { document.set(any()) }
   }
 
-  /** The mission's document, whose write the server never answers. */
-  private fun unansweredDocument(): DocumentReference {
+  /** A mission saved pending and refused on reconnect is reported, with its title (#1058). */
+  @Test(timeout = HANG_LIMIT_MILLIS)
+  fun createMission_whenRefusedAfterTheWait_reportsItWithItsTitle() = runBlocking {
+    val write = TaskCompletionSource<Void>()
+    val refusedWrites = RefusedWrites()
+    val repository = repositoryWith(unansweredDocument(write), emptyList(), refusedWrites)
+
+    assertTrue(repository.createMission(geoTimedMission()).pending)
+    write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(
+        listOf(RefusedWrite(WriteKind.MISSION_CREATED, "Set up")),
+        refusedWrites.refused.value,
+    )
+  }
+
+  @Test
+  fun markCompleted_whenRefusedAfterTheWait_reportsIt() = runTest {
+    val write = TaskCompletionSource<Void>()
+    val document = mockk<DocumentReference>()
+    every { document.update(MissionSchema.COMPLETED, true) } returns write.task
+    val firestore = mockk<FirebaseFirestore>()
+    every {
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document(EVENT_ID)
+          .collection(MissionSchema.COLLECTION)
+          .document(MISSION_ID)
+    } returns document
+    val refusedWrites = RefusedWrites()
+    val repository =
+        FirestoreMissionRepository(
+            firestore,
+            mockk(),
+            writeTimeout = TIMEOUT,
+            refusedWrites = refusedWrites,
+        )
+
+    assertTrue(repository.markCompleted(EVENT_ID, MISSION_ID).pending)
+    write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(RefusedWrite(WriteKind.MISSION_COMPLETED)), refusedWrites.refused.value)
+  }
+
+  /** The mission's document, whose [write] the server does not answer unless the test does. */
+  private fun unansweredDocument(
+      write: TaskCompletionSource<Void> = TaskCompletionSource()
+  ): DocumentReference {
     val document = mockk<DocumentReference>()
     every { document.id } returns MISSION_ID
-    every { document.set(any()) } returns TaskCompletionSource<Void>().task
+    every { document.set(any()) } returns write.task
     return document
   }
 
   /**
    * A repository whose server never answers the read of the team's missions, while the cache holds
-   * [cached], and whose new mission is [document].
+   * [cached], whose new mission is [document], and which reports its refused writes to
+   * [refusedWrites].
    */
   private fun repositoryWith(
       document: DocumentReference,
       cached: List<DocumentSnapshot>,
+      refusedWrites: RefusedWrites = RefusedWrites(),
   ): FirestoreMissionRepository {
     val teamMissions = mockk<Query>()
     every { teamMissions.get(Source.DEFAULT) } returns TaskCompletionSource<QuerySnapshot>().task
@@ -132,7 +183,12 @@ class FirestoreMissionRepositoryErrorTest {
           .document(EVENT_ID)
           .collection(MissionSchema.COLLECTION)
     } returns missions
-    return FirestoreMissionRepository(firestore, mockk(), writeTimeout = TIMEOUT)
+    return FirestoreMissionRepository(
+        firestore,
+        mockk(),
+        writeTimeout = TIMEOUT,
+        refusedWrites = refusedWrites,
+    )
   }
 
   /** A snapshot of [mission] as stored, under its event. */

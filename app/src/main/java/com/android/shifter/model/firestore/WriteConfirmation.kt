@@ -1,9 +1,14 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.firestore
 
+import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -32,3 +37,44 @@ suspend fun Task<*>.confirmedWithin(timeout: Duration = WRITE_CONFIRMATION_TIMEO
       await()
       true
     } ?: false
+
+/**
+ * [confirmedWithin], which also tells [refusedWrites] about [refusal] when the backend refuses this
+ * write after the wait: the write was then reported kept on the phone, and the user must learn it
+ * was not saved after all (#1058). A refusal within the wait still throws, for the caller to report
+ * as it does now, and is not reported again.
+ *
+ * A caller cancelled during the wait, a screen left while its spinner turned say, leaves the write
+ * queued all the same, so its later refusal is reported too, and the cancellation rethrown. The
+ * listener is added once the wait is over: on a task that has already failed it runs at once, so a
+ * refusal that comes just as the wait ends is not lost.
+ *
+ * The refusal is reported on the thread that completes the task, as [RefusedWrites.report] may be
+ * called from any. Only the kind and the error code are logged, never [RefusedWrite.label].
+ */
+suspend fun Task<*>.confirmedOrReported(
+    refusal: RefusedWrite,
+    refusedWrites: RefusedWrites,
+    timeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+): Boolean {
+  val confirmed =
+      try {
+        confirmedWithin(timeout)
+      } catch (e: CancellationException) {
+        reportLateRefusal(refusal, refusedWrites)
+        throw e
+      }
+  if (!confirmed) reportLateRefusal(refusal, refusedWrites)
+  return confirmed
+}
+
+/** Tells [refusedWrites] about [refusal] if the backend refuses this write from now on. */
+private fun Task<*>.reportLateRefusal(refusal: RefusedWrite, refusedWrites: RefusedWrites) {
+  addOnFailureListener(Runnable::run) { e ->
+    val code = (e as? FirebaseFirestoreException)?.code
+    Log.w(TAG, "The backend refused a ${refusal.kind} write kept on the phone ($code)")
+    refusedWrites.report(refusal)
+  }
+}
+
+private const val TAG = "WriteConfirmation"

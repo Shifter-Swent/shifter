@@ -10,6 +10,9 @@ import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.GeoPosition
 import java.time.Instant
@@ -112,6 +115,36 @@ class FirestoreMissionRepositoryTest {
     step("sync") { firestore.waitForPendingWrites().await() }
     assertEquals(mission, repository.getMission(eventId, mission.id))
     assertTrue(missionDocument(eventId, mission.id).get(Source.SERVER).await().exists())
+  }
+
+  /**
+   * A mission kept on the phone that the rules refuse once it is sent is reported, with its title,
+   * so the user learns it was not saved (#1058). Its event does not exist, which the rules check
+   * only on the server: offline, the phone has no way to know.
+   */
+  @Test
+  fun createMission_offlineThenRefusedOnReconnect_reportsTheRefusal() = emulatorTest {
+    val refusedWrites = RefusedWrites()
+    val mission = richMission("missing-" + UUID.randomUUID()).copy(id = "refused")
+    firestore.disableNetwork().await()
+    val saved =
+        try {
+          step("create offline") {
+            FirestoreMissionRepository(
+                    firestore,
+                    auth,
+                    writeTimeout = 1.seconds,
+                    refusedWrites = refusedWrites,
+                )
+                .createMission(mission)
+          }
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the mission is kept on the phone", saved.pending)
+    val refused = step("refusal") { refusedWrites.refused.first { it.isNotEmpty() } }
+    assertEquals(listOf(RefusedWrite(WriteKind.MISSION_CREATED, mission.title)), refused)
   }
 
   @Test
