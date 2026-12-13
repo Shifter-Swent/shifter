@@ -14,12 +14,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.events.components.EmptyEventsHint
@@ -279,6 +282,25 @@ class MyEventsComponentsTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.UPCOMING_TAB).performClick()
 
     assertEquals(listOf(EventTab.PAST, EventTab.UPCOMING), selected)
+  }
+
+  @Test
+  fun eventTabs_shareTheRowAndAreCentered() {
+    composeTestRule.setContent {
+      ShifterTheme { EventTabs(selected = EventTab.UPCOMING, onSelect = {}) }
+    }
+
+    val row = composeTestRule.onRoot().getBoundsInRoot()
+    val upcoming = composeTestRule.onNodeWithTag(MyEventsTestTags.UPCOMING_TAB).getBoundsInRoot()
+    val past = composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).getBoundsInRoot()
+    // Within 1 dp, as the row splits its width in whole pixels.
+    val tolerance = 1.dp.value
+    assertEquals(upcoming.width.value, past.width.value, tolerance)
+    // Filling the row: only its 24 dp padding is left on the side.
+    assertEquals(24f, (upcoming.left - row.left).value, tolerance)
+    assertEquals((upcoming.left - row.left).value, (row.right - past.right).value, tolerance)
+    // Side by side, with no gap between them.
+    assertEquals(upcoming.right.value, past.left.value, tolerance)
   }
 
   private fun setLayout(state: MyEventsUiState) {
