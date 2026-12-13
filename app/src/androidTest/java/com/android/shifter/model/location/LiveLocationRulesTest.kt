@@ -587,32 +587,44 @@ class LiveLocationRulesTest {
 
   /**
    * The condition is the team the commit leaves behind, not its members alone: the manager's own
-   * position, which their team and the event's other managers read, is refused on its own just as a
-   * member's is, and goes with the commit that takes them out of the management. What is left to
-   * the organizer is a position outside the team: one whose owner has no place in it any more, and
-   * one under a team that is gone, which is how deleting a team or its event takes the positions
-   * with it.
+   * position, which their team and the event's other managers read, is held back like a member's.
+   * The organizer takes it out in the commit that takes them out of the management, as a withdrawal
+   * or a rejection does, and never on its own.
    */
   @Test
-  fun delete_byTheOrganizer_ofAPositionOutsideTheTeam_isAllowed() = emulatorTest {
+  fun delete_byTheOrganizer_ofTheManagersPosition_needsTheirRemoval() = emulatorTest {
     signIn(manager)
     locationRef(manager).set(location()).await()
-    signIn(volunteer)
-    locationRef(volunteer).set(location()).await()
 
     signIn(organizer)
     assertDenied { locationRef(manager).delete().await() }
+    assertTrue(locationRef(manager).get(Source.SERVER).await().exists())
+
     db.batch()
         .update(teamRef(TEAM_ID), "managerId", null)
         .delete(locationRef(manager))
         .commit()
         .await()
 
+    assertEquals(emptySet<String>(), sharedUids())
+  }
+
+  /**
+   * What is left to the organizer is a position outside the team: one whose owner has no place in
+   * it any more, which their own app may no longer be there to clear, and one under a team that is
+   * gone, which is how deleting a team or its event takes the positions with it.
+   */
+  @Test
+  fun delete_byTheOrganizer_ofAPositionOutsideTheTeam_isAllowed() = emulatorTest {
+    signIn(volunteer)
+    locationRef(volunteer).set(location()).await()
+
     // What a volunteer taken out of the team without their position leaves behind, and what a
     // pending applicant, who is in no team either, would leave.
+    signIn(organizer)
     teamRef(TEAM_ID).update("memberIds", FieldValue.arrayRemove(volunteer.uid)).await()
     locationRef(volunteer).delete().await()
-    // Read as the organizer: the team has no manager left to read it.
+    signIn(manager)
     assertEquals(emptySet<String>(), sharedUids())
 
     // And one under a team that is gone: the team goes with its public card, and the position is
