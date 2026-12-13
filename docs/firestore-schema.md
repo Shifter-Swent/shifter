@@ -865,7 +865,7 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   an announcement in an event of 500 participants or more would be refused, its message with it.
   Splitting the notifications into other commits would lose that; a Cloud Function writing them
   would not have the limit.
-- **A need lowered under the assignees is only checked by the app.** The rules check the
+- **Some bounds on a mission's assignees are only checked by the app.** The rules check the
   organizer's assignees as a manager's: nobody listed twice, and never above `volunteersNeeded`
   when a mission is created or someone is added to one. Nobody is added to a mission completed by
   hand or past its `endAt` by the server's clock either, whoever writes it, but only on an update:
