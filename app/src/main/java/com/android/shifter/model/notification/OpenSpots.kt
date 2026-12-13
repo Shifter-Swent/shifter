@@ -2,7 +2,6 @@
 package com.swent.shifter.model.notification
 
 import com.swent.shifter.R
-import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
@@ -11,7 +10,6 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserMode
 import java.time.Duration
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 
 /**
  * How long before its start a mission short of volunteers is notified. Also written in the text of
@@ -54,12 +52,14 @@ class OpenSpots(
   override suspend fun run(userId: String, now: Instant, seen: SeenStore): List<AppNotification> {
     // Nothing is marked until every notification is built, so a text that fails loses none. An
     // event already over has no mission left to staff, so its missions are not read.
-    val failures = mutableListOf<Exception>()
+    val parts = SkippedParts()
     val missionsByEvent =
         events
             .getEventsByOrganizer(userId)
             .filter { it.endAt >= now }
-            .mapNotNull { event -> missionsOf(event, failures)?.let { event to it } }
+            .mapNotNull { event ->
+              parts.orSkip { missions.getMissionsByEvent(event.id) }?.let { event to it }
+            }
     val shown = missionsByEvent.flatMap { (event, eventMissions) ->
       eventMissions.mapNotNull { mission ->
         when {
@@ -74,27 +74,9 @@ class OpenSpots(
       }
     }
     shown.forEach { seen.markShown(it.key) }
-    failures.firstOrNull()?.let { first ->
-      // The others ride on the first, so the log shows every malformed event at once.
-      failures.drop(1).forEach(first::addSuppressed)
-      throw PartialCheckException(shown, first)
-    }
+    parts.throwIfAny(shown)
     return shown
   }
-
-  /**
-   * The missions of [event], or null when they cannot be read, as when one of them is malformed,
-   * with the failure added to [failures]: one event that fails never stops the others.
-   */
-  private suspend fun missionsOf(event: Event, failures: MutableList<Exception>): List<Mission>? =
-      try {
-        missions.getMissionsByEvent(event.id)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        failures += e
-        null
-      }
 
   private fun notification(
       eventId: String,

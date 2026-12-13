@@ -2,6 +2,7 @@
 package com.swent.shifter.model.notification
 
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 
 /**
  * A notification nobody writes, computed on the phone from the current time: a missed check-in, or
@@ -34,6 +35,41 @@ class PartialCheckException(
     val notifications: List<AppNotification>,
     override val cause: Exception,
 ) : Exception(cause.message, cause)
+
+/**
+ * The parts a [TimedCheck] skipped because it could not read them, such as one event among several:
+ * the check goes on with the others, marks what it built, then reports every failure at once.
+ */
+internal class SkippedParts {
+
+  private val failures = mutableListOf<Exception>()
+
+  /**
+   * What [read] returns, or null when it fails, the failure being kept for [throwIfAny]: one part
+   * that fails never stops the others. A cancellation is not a failure of the part, so it goes
+   * through.
+   */
+  suspend fun <T> orSkip(read: suspend () -> T): T? =
+      try {
+        read()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failures += e
+        null
+      }
+
+  /**
+   * Throws a [PartialCheckException] with [shown] when a part was skipped, its cause the first
+   * failure, with the others suppressed in it, so the log shows them all. To call once [shown] is
+   * marked, or the next run would show it again.
+   */
+  fun throwIfAny(shown: List<AppNotification>) {
+    val first = failures.firstOrNull() ?: return
+    failures.drop(1).forEach(first::addSuppressed)
+    throw PartialCheckException(shown, first)
+  }
+}
 
 /**
  * The [AppNotification.key]s a [TimedCheck] already showed, kept on the phone for one user and one
