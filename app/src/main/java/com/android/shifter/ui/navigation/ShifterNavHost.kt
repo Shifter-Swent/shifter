@@ -1188,7 +1188,7 @@ private inline fun <
       tab,
       host,
       built = true,
-      content = { _, event ->
+      content = { entry, event ->
         ChatChannelsScreen(
             viewModel =
                 viewModel(
@@ -1200,7 +1200,13 @@ private inline fun <
                             currentUserId,
                         )
                 ),
-            onOpenChannel = { kind, teamId, name -> nav.navigateTo(channel(kind, teamId, name)) },
+            onOpenChannel = { kind, teamId, name ->
+              // A second tap before the channel opens would reuse its entry and its ViewModel, so
+              // the bar would name one channel while the messages go to the other (#627).
+              if (entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                nav.navigateTo(channel(kind, teamId, name))
+              }
+            },
         )
       },
   ) {

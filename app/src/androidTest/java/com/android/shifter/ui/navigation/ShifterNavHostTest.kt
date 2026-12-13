@@ -1239,6 +1239,38 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun chat_twoChannelsTappedQuickly_sendsToTheChannelShown() {
+    val event = acceptedEvent(asManager = false)
+    val teamChannel = ChatChannelId.Team(event.id, teamIds.getValue(event.id))
+    showApp()
+    openEvent(event)
+    waitForNode(NavigationTestTags.CHAT_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    waitForNode(ChatChannelsTestTags.channel(teamChannel.teamId))
+
+    // Both taps land before the general channel has opened, as with a quick double tap (#627).
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.channel(teamChannel.teamId)).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    // The channel tapped first opens, and the bar names the channel the messages go to.
+    waitForNode(TeamChatTestTags.INPUT)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodes(hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText("General"))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("On my way")
+    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      texts(ChatChannelId.General(event.id)) == listOf("On my way")
+    }
+    assertEquals(emptyList<String>(), texts(teamChannel))
+  }
+
+  @Test
   fun organizerEvent_opensOnOverviewAndReachesEveryTab() {
     val nav = setAppAndGetNavigation(UserMode.ORGANIZER)
 
