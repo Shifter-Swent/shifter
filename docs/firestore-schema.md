@@ -867,6 +867,12 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   for each assignee, and a mission's time can change after its people are assigned. Moving a
   mission keeps its assignees, even outside their shifts. The app reads the shifts from the
   server for that check, so picking assignees needs a connection.
+- **Assignees saved offline replace the whole list.** Saving who is assigned to a mission is a
+  batch, not a transaction, so it is kept on the phone offline (#1077). It writes the whole
+  `assigneeIds`, checked against the mission as the phone last read it: a change made meanwhile on
+  another phone is overwritten once it is sent, and its notifications follow that older list. The
+  rules still refuse it above `volunteersNeeded` or on a completed mission, but such a refusal,
+  once the app said the change was kept, is not reported yet (#1058).
 
 - **A mission assigned during a move keeps the volunteer.** The missions to leave are found by a
   query, which a transaction cannot run, so they are read before it: a mission of the old team

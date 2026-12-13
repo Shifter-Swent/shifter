@@ -37,7 +37,7 @@ object AssignDialogTestTags {
  * @property isSaving whether the picked people are being saved.
  * @property saveFailed whether saving them failed; the selection is kept to try again.
  * @property saveNeedsConnection whether that failure came from the backend being out of reach:
- *   saving them reads the mission from the server, so it needs a connection. Read only with
+ *   offline, saving them is kept on the phone only when it holds the mission. Read only with
  *   [saveFailed].
  * @property busyWith the title of the mission someone picked already holds at the same time, when
  *   that refused the save (#784), or null. Read only with [saveFailed].

@@ -398,13 +398,16 @@ class OrganizerOverviewViewModel(
 
   /**
    * Stores the people picked as the mission's assignees, then closes them: the missions followed
-   * show the change by themselves. Nothing is stored before the candidates are loaded.
+   * show the change by themselves. Nothing is stored before the candidates are loaded. Offline, the
+   * change is kept on the phone and they close as well, the mission shown
+   * [pending][OverviewMission.pending] until the backend has it (#1077).
    *
    * When the mission now needs fewer people than picked, they stay open with the same people picked
    * and the new limit, so the organizer unpicks some; nothing is stored while too many are picked.
    * When it was deleted, they are closed and the screen is told once
    * ([OrganizerOverviewUiState.assignedMissionDeleted]). On any other failure they stay open with
-   * the same people picked, to try again; offline, they say that saving needs a connection.
+   * the same people picked, to try again; when offline the phone does not hold the mission, they
+   * say that saving needs a connection.
    *
    * Someone newly picked whose shifts do not cover the mission at its latest known time, e.g. as it
    * moved while they were open, is refused before anything is stored; those already assigned stay.
@@ -428,13 +431,14 @@ class OrganizerOverviewViewModel(
   private suspend fun storeAssignees(assigning: AssignState) {
     val selectedIds = assigning.selection.selectedIds
     try {
-      missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
+      val saved = missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
       keepNamesOf(assigning.selection)
       closeAssign(assigning.missionId) { missions ->
         // Reopening the mission before the missions followed show the save must offer who was just
-        // saved.
+        // saved, and a save kept offline is shown waiting to be sent at once.
         missions.map {
-          if (it.id == assigning.missionId) it.copy(assigneeIds = selectedIds) else it
+          if (it.id != assigning.missionId) it
+          else it.copy(assigneeIds = selectedIds, pending = it.pending || saved.pending)
         }
       }
     } catch (e: CancellationException) {

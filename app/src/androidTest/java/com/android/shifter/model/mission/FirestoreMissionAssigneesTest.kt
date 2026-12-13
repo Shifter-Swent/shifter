@@ -3,6 +3,7 @@ package com.swent.shifter.model.mission
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
@@ -10,9 +11,12 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
 import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -131,16 +135,72 @@ class FirestoreMissionAssigneesTest {
     )
   }
 
+  @Test
+  fun updateAssignees_online_isConfirmed() = emulatorTest {
+    val created = create(mission(volunteersNeeded = 2))
+
+    val saved = repository.updateAssignees(created.eventId, created.id, listOf("user-1"))
+
+    assertFalse("online, the backend confirms the assignees", saved.pending)
+  }
+
+  @Test
+  fun updateAssignees_offline_isKeptPendingThenReachesTheServer() = emulatorTest {
+    val created = create(mission(volunteersNeeded = 2, "user-1"))
+    firestore.disableNetwork().await()
+    val (saved, shown) =
+        try {
+          // A short bound, so the test does not wait the default one. "user-2" is told, so the
+          // event's title is read from the cache too.
+          val saved =
+              step("assign offline") {
+                FirestoreMissionRepository(firestore, auth, writeTimeout = 1.seconds)
+                    .updateAssignees(created.eventId, created.id, listOf("user-2"))
+              }
+          saved to repository.observeMissionsByEvent(created.eventId).first().value.single()
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue("offline, the assignees are kept on the phone", saved.pending)
+    assertEquals(listOf("user-2"), shown.assigneeIds)
+    assertTrue("the mission shows it waits to be sent", shown.pending)
+    step("sync") { firestore.waitForPendingWrites().await() }
+    val onServer = missionDocument(created).get(Source.SERVER).await()
+    assertEquals(listOf("user-2"), onServer.get(MissionSchema.ASSIGNEE_IDS))
+  }
+
+  @Test
+  fun updateAssignees_offline_ofAMissionNotOnThePhone_failsUnavailable() = emulatorTest {
+    val eventId = newEvent()
+    firestore.disableNetwork().await()
+    val failure =
+        try {
+          runCatching {
+            FirestoreMissionRepository(firestore, auth, writeTimeout = 1.seconds)
+                .updateAssignees(eventId, "never-read", listOf("user-1"))
+          }
+              .exceptionOrNull()
+        } finally {
+          firestore.enableNetwork().await()
+        }
+
+    assertTrue(
+        "a mission the phone does not hold cannot be checked offline, but was: $failure",
+        failure is MissionRepositoryException.Unavailable,
+    )
+  }
+
+  private fun missionDocument(mission: Mission): DocumentReference =
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document(mission.eventId)
+          .collection(MissionSchema.COLLECTION)
+          .document(mission.id)
+
   private suspend fun create(mission: Mission): Mission =
       step("create") { repository.createMission(mission).value }
-          .also {
-            createdDocuments +=
-                firestore
-                    .collection(EventSchema.COLLECTION)
-                    .document(it.eventId)
-                    .collection(MissionSchema.COLLECTION)
-                    .document(it.id)
-          }
+          .also { createdDocuments += missionDocument(it) }
 
   private suspend fun stored(mission: Mission): Mission =
       checkNotNull(step("read") { repository.getMission(mission.eventId, mission.id) })

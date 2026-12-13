@@ -83,7 +83,7 @@
     <string name="assign_dialog_cancel">Cancel</string>
     <string name="assign_dialog_failed">Could not save who is assigned. Try again.</string>
     <string name="assign_dialog_outside_shifts">The shifts of someone you picked don\'t cover this mission any more. Unpick them to save.</string>
-    <!-- Saving who is assigned reads the mission from the server, so it fails offline. -->
+    <!-- Offline, saving who is assigned is kept on the phone, unless the phone does not hold the mission (#1077). -->
     <string name="assign_dialog_needs_connection">Assigning volunteers needs a connection.</string>
     <!-- The mission %1$s someone picked already holds at the same time (#784). -->
     <string name="assign_dialog_busy">Someone you picked is already on \"%1$s\" at that time.</string>

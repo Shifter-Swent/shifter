@@ -4,6 +4,7 @@ package com.swent.shifter.ui.overview
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
@@ -1037,7 +1038,46 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun saveAssignees_offline_saysItNeedsAConnection() = runTest {
+  fun saveAssignees_offline_closesAndShowsTheMissionPending() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+    missions.offline = true
+    // The missions followed do not show the save yet: the mission must be pending at once.
+    repository.delivery = CompletableDeferred()
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertNull(assigning)
+    val shown = viewModel.uiState.value.missions.single()
+    assertEquals(listOf("ana"), shown.assigneeIds)
+    assertTrue("a save kept offline waits to be sent", shown.pending)
+
+    repository.delivery!!.complete(Unit)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.missions.single().pending)
+  }
+
+  @Test
+  fun saveAssignees_online_showsTheMissionSynced() = runTest {
+    val mission = addMission("Set up", "logistics", hour = 1)
+    open()
+    viewModel.openAssign(mission.id)
+    advanceUntilIdle()
+    viewModel.toggleAssignee("ana")
+
+    viewModel.saveAssignees()
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.missions.single().pending)
+  }
+
+  @Test
+  fun saveAssignees_missionNotOnThePhone_saysItNeedsAConnection() = runTest {
     val mission = addMission("Set up", "logistics", hour = 1)
     open()
     viewModel.openAssign(mission.id)
@@ -1929,11 +1969,11 @@ private class SlowMissionRepository(private val missions: FakeMissionRepository)
       eventId: String,
       missionId: String,
       assigneeIds: List<String>,
-  ) {
+  ): Saved<Unit> {
     saves++
     save?.await()
     saveFailure?.let { throw it }
-    missions.updateAssignees(eventId, missionId, assigneeIds)
+    return missions.updateAssignees(eventId, missionId, assigneeIds)
   }
 }
 
