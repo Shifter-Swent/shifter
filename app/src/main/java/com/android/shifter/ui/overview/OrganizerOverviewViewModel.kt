@@ -196,6 +196,10 @@ class OrganizerOverviewViewModel(
   // Whether the missions shown came from the phone's cache, which may miss recent ones.
   private var missionsFromCache = true
 
+  // How many times the missions followed were shown, so a save can tell whether they were shown
+  // since it began, and already hold its change or a newer state (#1077).
+  private var missionsShown = 0L
+
   init {
     refresh()
     // Only the organizer opens this screen, and only they write the cards.
@@ -280,6 +284,7 @@ class OrganizerOverviewViewModel(
     // not.
     if (reveal != null || !missions.fromCache) pendingReveal = null
     missionsFromCache = missions.fromCache
+    missionsShown++
     _uiState.update { state ->
       state
           .copy(
@@ -430,9 +435,14 @@ class OrganizerOverviewViewModel(
   /** Stores the people picked in [assigning] and reacts to how it ends, see [saveAssignees]. */
   private suspend fun storeAssignees(assigning: AssignState) {
     val selectedIds = assigning.selection.selectedIds
+    val shownBefore = missionsShown
     try {
       val saved = missionRepository.updateAssignees(eventId, assigning.missionId, selectedIds)
       keepNamesOf(assigning.selection)
+      // Missions shown since the save began are newer than its answer: Firestore shows a write to
+      // its listeners as soon as it is made, then its confirmation or its rollback, which this
+      // answer must not overwrite.
+      if (missionsShown != shownBefore) return closeAssign(assigning.missionId)
       closeAssign(assigning.missionId) { missions ->
         // Reopening the mission before the missions followed show the save must offer who was just
         // saved, and a save kept offline is shown waiting to be sent at once.
