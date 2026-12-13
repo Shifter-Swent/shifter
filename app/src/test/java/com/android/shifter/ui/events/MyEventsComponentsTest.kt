@@ -222,6 +222,27 @@ class MyEventsComponentsTest {
   }
 
   @Test
+  fun withdrawConsequence_followsTheApplicationAndTheRole() {
+    assertEquals(
+        WithdrawConsequence.CANCEL_APPLICATION,
+        card("e1", EventBadge.PENDING_APPROVAL).withdrawConsequence,
+    )
+    assertEquals(WithdrawConsequence.LEAVE, card("e1", EventBadge.CONFIRMED).withdrawConsequence)
+    assertEquals(
+        WithdrawConsequence.LEAVE_AS_MANAGER,
+        card("e1", EventBadge.CONFIRMED).copy(footer = EventCardFooter.MANAGER).withdrawConsequence,
+    )
+  }
+
+  @Test
+  fun withdrawConsequence_ofARejectedOrEndedEvent_isNone() {
+    // The rules refuse both: there is nothing to confirm.
+    for (badge in EventBadge.entries - EventBadge.PENDING_APPROVAL - EventBadge.CONFIRMED) {
+      assertEquals(null, card("e1", badge).withdrawConsequence)
+    }
+  }
+
+  @Test
   fun eventCard_buttonsHaveTheMinimumTouchSize() {
     composeTestRule.setContent {
       ShifterTheme {

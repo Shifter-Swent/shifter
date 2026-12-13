@@ -5,6 +5,7 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaspersky.kaspresso.testcases.api.testcase.TestCase
@@ -24,6 +25,7 @@ import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsTestTags
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
+import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import io.github.kakaocup.compose.node.element.ComposeScreen
 import io.github.kakaocup.compose.node.element.KNode
@@ -102,12 +104,13 @@ class MyEventsScreensTest : TestCase() {
         card("beach-cleanup").assertIsDisplayed()
         scanQrButton { assertIsDisplayed() }
       }
-      step("Withdraw goes through the ViewModel and removes the card") {
+      step("Withdraw, once confirmed, goes through the ViewModel and removes the card") {
         // The list was scrolled down to the third card: bring the first one's button back.
         composeTestRule
             .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
             .performScrollToNode(hasTestTag(MyEventsTestTags.eventAction("city-marathon")))
         action("city-marathon").performClick()
+        composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CONFIRM_BUTTON).performClick()
         composeTestRule.waitForIdle()
         assertEquals(listOf("city-marathon"), withdrawn)
         card("city-marathon").assertDoesNotExist()

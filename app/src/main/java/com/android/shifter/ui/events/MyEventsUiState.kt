@@ -79,11 +79,33 @@ data class EventCardUi(
     get() = badge != EventBadge.PENDING_APPROVAL && badge != EventBadge.REJECTED
 
   /**
-   * Whether the user can withdraw from the event: not once it is over, nor after the organizer
-   * rejected them, as the rules refuse both, so the rejection cannot be undone by applying again.
+   * What withdrawing from this event does, which the user confirms before it happens (#796), or
+   * null when they can no longer withdraw: from an event that is over, nor from one the organizer
+   * rejected them from, as the rules refuse it so a rejection cannot be undone by applying again.
    */
+  val withdrawConsequence: WithdrawConsequence?
+    get() =
+        when (badge) {
+          EventBadge.PENDING_APPROVAL -> WithdrawConsequence.CANCEL_APPLICATION
+          EventBadge.CONFIRMED ->
+              if (footer == EventCardFooter.MANAGER) WithdrawConsequence.LEAVE_AS_MANAGER
+              else WithdrawConsequence.LEAVE
+          else -> null
+        }
+
+  /** Whether the user can still withdraw from the event, as [withdrawConsequence] says. */
   val canWithdraw: Boolean
-    get() = badge != EventBadge.ENDED && badge != EventBadge.REJECTED
+    get() = withdrawConsequence != null
+}
+
+/** What withdrawing from an event does, as `MembershipRequestRepository.withdraw` does it. */
+enum class WithdrawConsequence {
+  /** The application is cancelled, and the shifts picked for it are freed. */
+  CANCEL_APPLICATION,
+  /** The volunteer leaves the event, their team and their shifts. */
+  LEAVE,
+  /** As [LEAVE], and their team is left without a manager. */
+  LEAVE_AS_MANAGER,
 }
 
 /**

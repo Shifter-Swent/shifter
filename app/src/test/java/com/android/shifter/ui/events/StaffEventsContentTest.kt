@@ -1,10 +1,11 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +37,7 @@ import com.swent.shifter.ui.components.isIndeterminateSpinner
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
+import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,26 +62,32 @@ class StaffEventsContentTest {
   private val changedShifts = mutableListOf<String>()
   private var errorsShown = 0
 
+  /** The state shown, which a test changes as the ViewModel would. */
+  private var shown by mutableStateOf(MyEventsUiState())
+
   private fun setContent(initial: MyEventsUiState) {
-    composeTestRule.setContent {
-      var state by remember { mutableStateOf(initial) }
-      ShifterTheme {
-        StaffEventsContent(
-            state = state,
-            avatarInitial = "J",
-            onTabSelected = { state = state.copy(selectedTab = it) },
-            onWithdraw = { withdrawn += it },
-            onOpenEvent = { opened += it },
-            onScanQrClick = { scanQrClicks++ },
-            onAvatarClick = { avatarClicks++ },
-            onRefresh = { refreshes++ },
-            onChangeShifts = { changedShifts += it },
-            onErrorShown = {
-              errorsShown++
-              state = state.copy(failedWithdrawal = null)
-            },
-        )
-      }
+    shown = initial
+    composeTestRule.setContent { Content() }
+  }
+
+  @Composable
+  private fun Content() {
+    ShifterTheme {
+      StaffEventsContent(
+          state = shown,
+          avatarInitial = "J",
+          onTabSelected = { shown = shown.copy(selectedTab = it) },
+          onWithdraw = { withdrawn += it },
+          onOpenEvent = { opened += it },
+          onScanQrClick = { scanQrClicks++ },
+          onAvatarClick = { avatarClicks++ },
+          onRefresh = { refreshes++ },
+          onChangeShifts = { changedShifts += it },
+          onErrorShown = {
+            errorsShown++
+            shown = shown.copy(failedWithdrawal = null)
+          },
+      )
     }
   }
 
@@ -209,6 +219,8 @@ class StaffEventsContentTest {
     setScreen(viewModel)
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(leaving.id)).performClick()
+    // Withdraw asks first (#796); Retry does not ask again, as the user already confirmed.
+    composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CONFIRM_BUTTON).performClick()
     composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
     composeTestRule.onNodeWithText(RETRY).performClick()
 
@@ -326,8 +338,26 @@ class StaffEventsContentTest {
     )
   }
 
+  /**
+   * Taps Withdraw on the card of [id] through its click action: scrolled into view, a card's button
+   * may sit under the floating buttons, which would take a touch.
+   */
+  private fun tapWithdraw(id: String) {
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.EVENT_LIST)
+        .performScrollToNode(hasTestTag(MyEventsTestTags.eventAction(id)))
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.eventAction(id))
+        .performSemanticsAction(SemanticsActions.OnClick)
+  }
+
+  private fun dialog() = composeTestRule.onNodeWithTag(WithdrawDialogTestTags.DIALOG)
+
+  private fun confirm() =
+      composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CONFIRM_BUTTON).performClick()
+
   @Test
-  fun withdraw_reportsTheEventIdWithoutOpeningTheEvent() {
+  fun withdraw_asksFirstWithoutWithdrawingNorOpeningTheEvent() {
     setContent(MyEventsUiState(upcoming = upcoming))
 
     composeTestRule
@@ -335,9 +365,114 @@ class StaffEventsContentTest {
         .assertTextEquals("Withdraw")
         .performClick()
 
-    assertEquals(listOf("city-marathon"), withdrawn)
+    dialog().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Withdraw from City Marathon 2025?").assertIsDisplayed()
+    assertEquals(emptyList<String>(), withdrawn)
     assertEquals(emptyList<EventCardUi>(), opened)
   }
+
+  @Test
+  fun confirmingTheWithdrawal_reportsTheEventIdOnceAndCloses() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+    tapWithdraw("city-marathon")
+
+    confirm()
+
+    assertEquals(listOf("city-marathon"), withdrawn)
+    dialog().assertDoesNotExist()
+    assertEquals(emptyList<EventCardUi>(), opened)
+  }
+
+  @Test
+  fun cancellingTheWithdrawal_withdrawsNothing() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+    tapWithdraw("city-marathon")
+
+    composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CANCEL_BUTTON).performClick()
+
+    dialog().assertDoesNotExist()
+    assertEquals(emptyList<String>(), withdrawn)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("city-marathon")).assertExists()
+  }
+
+  @Test
+  fun withdrawDialog_saysWhatWithdrawingDoes() {
+    val manager = upcoming.first { it.id == "city-marathon" }.copy(footer = EventCardFooter.MANAGER)
+    setContent(MyEventsUiState(upcoming = upcoming))
+
+    tapWithdraw("beach-cleanup")
+    composeTestRule.onNodeWithText(PENDING, substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CANCEL_BUTTON).performClick()
+
+    tapWithdraw("city-marathon")
+    composeTestRule.onNodeWithText(ACCEPTED, substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText(MANAGER, substring = true).assertDoesNotExist()
+
+    shown = shown.copy(upcoming = listOf(manager) + upcoming.drop(1))
+    composeTestRule.onNodeWithText(MANAGER, substring = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun anApplicationAcceptedWhileAsking_saysWhatLeavingDoes() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+    tapWithdraw("beach-cleanup")
+
+    shown = shown.copy(upcoming = upcoming.map(::accepted))
+
+    composeTestRule.onNodeWithText(ACCEPTED, substring = true).assertIsDisplayed()
+    confirm()
+    assertEquals(listOf("beach-cleanup"), withdrawn)
+  }
+
+  @Test
+  fun anApplicationRejectedWhileAsking_closesTheQuestion() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+    tapWithdraw("beach-cleanup")
+
+    shown = shown.copy(upcoming = upcoming.map(::rejected))
+
+    dialog().assertDoesNotExist()
+    assertEquals(emptyList<String>(), withdrawn)
+    // Accepted later, it does not ask again by itself.
+    shown = shown.copy(upcoming = upcoming.map(::accepted))
+    dialog().assertDoesNotExist()
+  }
+
+  @Test
+  fun aCardGoneWhileLoading_keepsTheQuestionUntilTheCardsAreKnown() {
+    setContent(MyEventsUiState(upcoming = upcoming))
+    tapWithdraw("beach-cleanup")
+
+    shown = MyEventsUiState(isLoading = true)
+    dialog().assertDoesNotExist()
+    shown = MyEventsUiState(upcoming = upcoming)
+
+    dialog().assertIsDisplayed()
+  }
+
+  @Test
+  fun withdrawDialog_survivesAConfigurationChange() {
+    shown = MyEventsUiState(upcoming = upcoming)
+    val restorer = StateRestorationTester(composeTestRule)
+    restorer.setContent { Content() }
+    tapWithdraw("city-marathon")
+
+    restorer.emulateSavedInstanceStateRestore()
+
+    dialog().assertIsDisplayed()
+    confirm()
+    assertEquals(listOf("city-marathon"), withdrawn)
+  }
+
+  private fun accepted(card: EventCardUi) =
+      if (card.id == "beach-cleanup")
+          card.copy(badge = EventBadge.CONFIRMED, footer = EventCardFooter.VOLUNTEER)
+      else card
+
+  private fun rejected(card: EventCardUi) =
+      if (card.id == "beach-cleanup")
+          card.copy(badge = EventBadge.REJECTED, footer = EventCardFooter.DECLINED)
+      else card
 
   @Test
   fun card_ofAnAcceptedEvent_opensIt() {
@@ -498,5 +633,8 @@ class StaffEventsContentTest {
   private companion object {
     const val WITHDRAW_FAILED = "Could not withdraw from the event"
     const val RETRY = "Retry"
+    const val PENDING = "Your application is cancelled"
+    const val ACCEPTED = "You leave the event and your team"
+    const val MANAGER = "Your team is left without a manager."
   }
 }
