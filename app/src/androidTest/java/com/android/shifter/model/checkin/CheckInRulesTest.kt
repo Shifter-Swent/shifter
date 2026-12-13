@@ -344,6 +344,56 @@ class CheckInRulesTest {
   }
 
   @Test
+  fun get_byAnAssigneeWhoWithdrew_isDenied() = emulatorTest {
+    val former = formerParticipant { user ->
+      signIn(user)
+      withdraw(eventId, user.uid)
+    }
+
+    assertReadsNothingDirectly(former)
+  }
+
+  @Test
+  fun get_byAnAssigneeWhoWasRejected_isDenied() = emulatorTest {
+    val former = formerParticipant { user -> reject(eventId, user.uid) }
+
+    assertReadsNothingDirectly(former)
+  }
+
+  @Test
+  fun get_ofTheMissionAndTheirCheckIn_byACurrentAssignee_isAllowed() = emulatorTest {
+    signIn(volunteer)
+    checkInRef(volunteer).set(checkIn(volunteer, SELF, by = volunteer)).await()
+
+    assertTrue(missionRef(MISSION_ID).get(Source.SERVER).await().exists())
+    assertTrue(checkInRef(volunteer).get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun collectionGroupQueries_byAFormerAssignee_stillListTheirMissionsAndCheckIns() = emulatorTest {
+    val former = formerParticipant { user ->
+      signIn(user)
+      withdraw(eventId, user.uid)
+    }
+    signIn(former)
+
+    // The gap #337 leaves, in "Known gaps" of docs/firestore-schema.md: a query cannot check
+    // participation, as nothing in it binds the event of each document. Only the lists remain.
+    val missions =
+        db.collectionGroup("missions")
+            .whereArrayContains("assigneeIds", former.uid)
+            .get(Source.SERVER)
+            .await()
+    assertEquals(setOf(MISSION_ID, GENERAL_MISSION_ID), missions.documents.map { it.id }.toSet())
+    val checkIns =
+        db.collectionGroup(CHECK_INS).whereEqualTo("userId", former.uid).get(Source.SERVER).await()
+    assertEquals(
+        listOf(checkInRef(former, GENERAL_MISSION_ID).path),
+        checkIns.documents.map { it.reference.path },
+    )
+  }
+
+  @Test
   fun list_ofAMission_isAllowedToTheManagerAndTheOrganizerOnly() = emulatorTest {
     signIn(volunteer)
     checkInRef(volunteer).set(checkIn(volunteer, SELF, by = volunteer)).await()
@@ -542,6 +592,21 @@ class CheckInRulesTest {
     const val GENERAL_MISSION_ID = "mission-general"
     const val SELF = "SELF"
     const val MANAGER = "MANAGER"
+  }
+
+  /**
+   * [former] still sits in both missions' `assigneeIds`, with a check-in at [GENERAL_MISSION_ID],
+   * but no longer gets either mission nor their check-ins directly (#337).
+   */
+  private suspend fun assertReadsNothingDirectly(former: Account) {
+    signIn(former)
+    for (missionId in listOf(MISSION_ID, GENERAL_MISSION_ID)) {
+      assertDenied { missionRef(missionId).get(Source.SERVER).await() }
+      assertDenied { checkInRef(former, missionId).get(Source.SERVER).await() }
+    }
+    // The organizer still reads them: what was denied is the former participant, not the reads.
+    signIn(organizer)
+    assertTrue(checkInRef(former, GENERAL_MISSION_ID).get(Source.SERVER).await().exists())
   }
 
   /** Neither [user] themself, the team's manager nor the organizer may check [user] in. */

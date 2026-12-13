@@ -260,6 +260,15 @@ service cloud.firestore {
       return existsAfter(profile) && getAfter(profile).data.get('deleted', false) == true;
     }
 
+    // Whether the signed-in user's account is being deleted, as its stored tombstone says: for
+    // reads, which have no commit to read after. The deletion leaves every event before it frees
+    // the missions it is still on (AccountDeletion), so it reads them, and its check-ins there,
+    // once it is no longer a participant (#337).
+    function isBeingDeleted() {
+      let profile = /databases/$(database)/documents/publicProfiles/$(request.auth.uid);
+      return signedIn() && exists(profile) && get(profile).data.get('deleted', false) == true;
+    }
+
     function isOrganizer(eventId) {
       return signedIn()
         && get(/databases/$(database)/documents/events/$(eventId)).data.organizerId
@@ -1544,7 +1553,13 @@ service cloud.firestore {
             && hasDeletionTombstone(me);
         }
 
-        allow read: if canReadEventContent(eventId);
+        // Its participants, and an assignee whose account is being deleted, who reads the mission
+        // to take itself off it (isOwnUnassignment) after leaving the event. A volunteer who
+        // withdrew or was rejected stays in assigneeIds, so being on it is not enough (#337).
+        allow read: if canReadEventContent(eventId)
+          || (signedIn()
+              && request.auth.uid in resource.data.get('assigneeIds', [])
+              && isBeingDeleted());
         // While the event is being deleted (#799), no mission is added or changed, and only the
         // organizer deletes them, with the event.
         allow create: if request.resource.data.completed is bool
@@ -1610,8 +1625,12 @@ service cloud.firestore {
                   && (startAt == null || data.occurredAt >= startAt - duration.value(15, 'm')));
           }
 
-          // Checks the path, not the document, so a missing check-in can be read too.
-          allow read: if signedIn() && (request.auth.uid == uid || canManage());
+          // Checks the path, not the document, so a missing check-in can be read too. A volunteer
+          // reads theirs while they take part in the event, or while their account is being
+          // deleted and frees the mission: one who withdrew or was rejected does not (#337).
+          allow read: if signedIn()
+            && ((request.auth.uid == uid && (canReadEventContent(eventId) || isBeingDeleted()))
+                || canManage());
           // checkedInAt and checkedInBy must equal the server's time and the signed-in user, so
           // nobody can backdate a check-in or pretend someone else recorded it. A volunteer who
           // withdrew or was rejected stays in assigneeIds until unassigned, so they must also
@@ -1644,15 +1663,17 @@ service cloud.firestore {
     }
 
     // Enables a volunteer's collection-group query of the missions they are assigned to, filtered
-    // by assigneeIds, without granting writes.
+    // by assigneeIds, without granting writes. Only list: a direct get goes through the rules of
+    // events/{eventId}/missions, which check that the user takes part in the event (#337). A query
+    // cannot check it, as nothing binds the event of each mission: see "Known gaps".
     match /{path=**}/missions/{missionId} {
-      allow read: if signedIn() && request.auth.uid in resource.data.assigneeIds;
+      allow list: if signedIn() && request.auth.uid in resource.data.assigneeIds;
     }
 
     // Enables a volunteer's collection-group query of their own check-ins, filtered by userId,
-    // without granting writes.
+    // without granting writes. Only list, as for the missions above (#337).
     match /{path=**}/checkIns/{uid} {
-      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow list: if signedIn() && resource.data.userId == request.auth.uid;
     }
 
     // Enables a user's collection-group query of the covers they uploaded, filtered by organizerId,
