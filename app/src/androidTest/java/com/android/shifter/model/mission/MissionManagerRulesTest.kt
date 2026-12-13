@@ -492,6 +492,8 @@ class MissionManagerRulesTest {
     assertDenied {
       newMission().set(mission(TEAM_ID, member.uid, "volunteer-b", "volunteer-c")).await()
     }
+    // A mission that declares no need has one of zero, so even a single assignee is above it.
+    assertDenied { newMission().set(mission(TEAM_ID, member.uid) - "volunteersNeeded").await() }
   }
 
   @Test
