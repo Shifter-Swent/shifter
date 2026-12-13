@@ -31,8 +31,10 @@ import com.swent.shifter.ui.theme.shifterColors
  *
  * It runs while this is shown, since [autoCheckIn] only reads positions while its state is
  * collected, with the lifecycle so the GPS stops in the background. Its notices only show while the
- * manager has a mission they can still be checked in to: most managers have none, and the
- * attendance is no place to ask them for their location for nothing.
+ * manager has a mission they can still be checked in to, in any event, including one whose window
+ * has not opened yet, as the check-in itself follows them all: most managers have none, and the
+ * attendance is no place to ask them for their location for nothing. The location permission gate
+ * is the compact one, as it stays above the attendance while the list scrolls under it.
  *
  * @param autoCheckIn the Overview's automatic check-in, the same one a volunteer's Overview uses.
  */
@@ -41,7 +43,12 @@ fun ManagerAutoCheckIn(autoCheckIn: AutoCheckInViewModel, modifier: Modifier = M
   val state by autoCheckIn.uiState.collectAsStateWithLifecycle()
   if (state.hasOpenMission) {
     Column(modifier.padding(horizontal = 16.dp)) {
-      AutoCheckInNotices(state, autoCheckIn::refreshLocation, autoCheckIn::retry)
+      AutoCheckInNotices(
+          state,
+          autoCheckIn::refreshLocation,
+          autoCheckIn::retry,
+          compactGate = true,
+      )
     }
   }
 }
@@ -53,17 +60,21 @@ fun ManagerAutoCheckIn(autoCheckIn: AutoCheckInViewModel, modifier: Modifier = M
  *
  * @param onRefreshLocation reads the permission and the location services again.
  * @param onRetryCheckIn follows the missions again at once, which it also tries on its own.
+ * @param compactGate shows the smaller location permission gate, for a screen where it does not
+ *   scroll away with the content.
  */
 @Composable
 fun AutoCheckInNotices(
     checkIn: AutoCheckInUiState,
     onRefreshLocation: () -> Unit,
     onRetryCheckIn: () -> Unit,
+    compactGate: Boolean = false,
 ) {
   if (checkIn.locationStatus != LocationStatus.GRANTED) {
     LocationPermissionGate(
         status = checkIn.locationStatus,
         onRefreshStatus = onRefreshLocation,
+        compact = compactGate,
         modifier = Modifier.padding(top = 12.dp).testTag(VolunteerOverviewTestTags.LOCATION_GATE),
     )
   }

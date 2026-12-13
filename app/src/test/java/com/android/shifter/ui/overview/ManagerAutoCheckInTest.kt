@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.overview
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.location.LocationPermissionTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
 import java.time.Instant
@@ -26,6 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +97,17 @@ class ManagerAutoCheckInTest {
     show(FakeLocationProvider(LocationStatus.DENIED))
 
     compose.onNodeWithTag(VolunteerOverviewTestTags.LOCATION_GATE).assertIsDisplayed()
+  }
+
+  @Test
+  fun withAnOpenMission_andTheLocationDenied_asksWithTheCompactGate() {
+    managerMission()
+    show(FakeLocationProvider(LocationStatus.DENIED))
+
+    // The compact gate puts its action on the row of its message, so the attendance keeps room.
+    val message = compose.onNodeWithTag(LocationPermissionTestTags.MESSAGE).getBoundsInRoot()
+    val action = compose.onNodeWithTag(LocationPermissionTestTags.ACTION).getBoundsInRoot()
+    assertTrue(action.top < message.bottom)
   }
 
   @Test

@@ -106,7 +106,9 @@ private val Mission.key
  *   one is needed.
  * @property hasOpenMission whether the user has a mission they can still be checked in to, the only
  *   time positions are read: a screen showing the check-in to someone it may not concern, such as a
- *   manager, shows it only then. It keeps its last value through a pause.
+ *   manager, shows it only then. It counts the missions of every event, not only the one a screen
+ *   shows, including one whose window has not opened yet, as the check-in follows them all. It
+ *   keeps its last value through a pause, and is false until the missions are first read.
  */
 data class AutoCheckInUiState(
     val locationStatus: LocationStatus = LocationStatus.GRANTED,
