@@ -137,6 +137,9 @@ class SettingsViewModel(
    */
   private var themeAskedFor: ThemeChoice? = null
 
+  /** How many choices are still being kept, [themeAskedFor] holding the last of them. */
+  private var themeSavesInFlight = 0
+
   init {
     loadLocationSharing()
     observeNotifications()
@@ -163,6 +166,7 @@ class SettingsViewModel(
     _uiState.update { it.copy(themeSaveFailed = false) }
     if (theme == (themeAskedFor ?: _uiState.value.theme)) return
     themeAskedFor = theme
+    themeSavesInFlight++
     // Undispatched, as the change of mode is: the write is handed to the repository before
     // Settings can leave and cancel viewModelScope, which would otherwise drop the choice.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -176,8 +180,11 @@ class SettingsViewModel(
             Log.w(TAG, "Could not save the theme", e)
             true
           }
-      // The theme drawn is the one shown again, so the same choice may be asked for once more.
-      if (themeAskedFor == theme) themeAskedFor = null
+      // Once none is left, the theme drawn is the one shown again, so the same choice may be
+      // asked for once more. Until then the last one asked for is what a new choice differs from:
+      // forgetting it here would let a tap on the theme being drawn be taken for no change, while
+      // a choice made after it is still to land.
+      if (--themeSavesInFlight == 0) themeAskedFor = null
       _uiState.update { it.copy(themeSaveFailed = failed) }
     }
   }
