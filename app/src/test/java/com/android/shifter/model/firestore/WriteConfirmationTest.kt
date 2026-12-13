@@ -75,13 +75,28 @@ class WriteConfirmationTest {
   }
 
   @Test
-  fun confirmedOrReported_whenTheCallerIsCancelled_stopsWaitingAndReportsNothing() = runTest {
+  fun confirmedOrReported_whenTheCallerIsCancelledThenRefused_reportsTheRefusal() = runTest {
     val waiting = launch { write.task.confirmedOrReported(refusal, refusedWrites, TIMEOUT) }
     runCurrent()
 
     waiting.cancel()
     runCurrent()
+    assertTrue(waiting.isCancelled)
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+
     write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(refusal), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun confirmedOrReported_whenTheCallerIsCancelledThenConfirmed_reportsNothing() = runTest {
+    val waiting = launch { write.task.confirmedOrReported(refusal, refusedWrites, TIMEOUT) }
+    runCurrent()
+
+    waiting.cancel()
+    runCurrent()
+    write.setResult(null)
 
     assertTrue(waiting.isCancelled)
     assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
