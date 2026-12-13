@@ -53,4 +53,12 @@ class RefusedWrites {
   fun dismiss(write: RefusedWrite) {
     writes.update { it - write }
   }
+
+  /**
+   * Forgets every write not told yet, once the user is signed out, so the next account to sign in
+   * on the phone is never told about the previous one's.
+   */
+  fun clear() {
+    writes.value = emptyList()
+  }
 }

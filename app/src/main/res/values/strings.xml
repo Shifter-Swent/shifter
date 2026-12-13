@@ -31,4 +31,15 @@
     <string name="content_description_loading">Loading</string>
     <!-- The action of the Snackbar that says an action failed, which runs it again -->
     <string name="retry">Retry</string>
+    <!-- A change the app said was kept on the phone, then refused by the server once back online (#1058). %1$s is what the user named it. -->
+    <string name="refused_write_mission_created">Mission “%1$s” was not saved: the server refused it.</string>
+    <string name="refused_write_mission_created_unnamed">A new mission was not saved: the server refused it.</string>
+    <string name="refused_write_mission_completed">A mission was not marked as done: the server refused it.</string>
+    <string name="refused_write_team_created">Team “%1$s” was not created: the server refused it.</string>
+    <string name="refused_write_team_created_unnamed">A new team was not created: the server refused it.</string>
+    <string name="refused_write_team_updated">The changes to team “%1$s” were not saved: the server refused them.</string>
+    <string name="refused_write_team_updated_unnamed">The changes to a team were not saved: the server refused them.</string>
+    <string name="refused_write_slot_closed">A shift slot was not closed: the server refused it.</string>
+    <!-- The action that dismisses the message of a refused change -->
+    <string name="refused_write_dismiss">OK</string>
 </resources>

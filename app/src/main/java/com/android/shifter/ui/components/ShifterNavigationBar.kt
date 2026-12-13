@@ -44,6 +44,15 @@ private val BarShape = RoundedCornerShape(32.dp)
 private val ItemShape = RoundedCornerShape(24.dp)
 private val TOUCH_HEIGHT = 64.dp
 private val HIGHLIGHT_HEIGHT = 60.dp
+private val OUTER_VERTICAL_PADDING = 8.dp
+private val INNER_VERTICAL_PADDING = 4.dp
+
+/**
+ * The height [ShifterNavigationBar] takes above the system's navigation bar, so what floats over a
+ * tab, such as a message, can stay clear of it.
+ */
+val ShifterNavigationBarHeight =
+    TOUCH_HEIGHT + (OUTER_VERTICAL_PADDING + INNER_VERTICAL_PADDING) * 2
 
 /**
  * The floating bar of an event's tabs. Stateless: the caller says which of [tabs] is [selected],
@@ -62,7 +71,7 @@ fun ShifterNavigationBar(
           modifier
               .fillMaxWidth()
               .navigationBarsPadding()
-              .padding(horizontal = 12.dp, vertical = 8.dp)
+              .padding(horizontal = 12.dp, vertical = OUTER_VERTICAL_PADDING)
               .testTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU),
       shape = BarShape,
       color = colors.surfaceContainer,
@@ -70,7 +79,9 @@ fun ShifterNavigationBar(
       shadowElevation = 6.dp,
   ) {
     Row(
-        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).selectableGroup(),
+        modifier =
+            Modifier.padding(horizontal = 6.dp, vertical = INNER_VERTICAL_PADDING)
+                .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       tabs.forEach { tab ->

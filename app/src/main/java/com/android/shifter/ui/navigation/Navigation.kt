@@ -468,6 +468,13 @@ fun NavBackStackEntry.isInEventsApp(): Boolean =
     destination.hierarchy.any { it.hasRoute(Volunteer::class) || it.hasRoute(Organizer::class) }
 
 /**
+ * Whether this screen is the home of one of an event's tabs, the only screens shown above the
+ * floating bar of the tabs. The screens opened on top of a tab are not.
+ */
+fun NavBackStackEntry.isTabHome(): Boolean =
+    (VolunteerTabs.all + OrganizerTabs.all).any { destination.hasRoute(it.home::class) }
+
+/**
  * The key, in the saved state of a volunteer's event graph, asking its Planning to open on a day
  * rather than today, as a notification about a mission does: the day as `LocalDate.toString()`.
  */

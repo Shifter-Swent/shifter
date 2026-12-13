@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -72,7 +74,9 @@ import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.components.PhotoPickerFactory
+import com.swent.shifter.ui.components.RefusedWriteSnackbar
 import com.swent.shifter.ui.components.ShifterNavigationBar
+import com.swent.shifter.ui.components.ShifterNavigationBarHeight
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.event.CreateEventScreen
@@ -219,24 +223,57 @@ fun ShifterNavHost(
           onOpenSettings = nav::openSettings,
           onRefreshStatus = locationProvider::refreshStatus,
       )
-  // Every top bar reads the sharing from here, rather than each screen passing it on.
-  CompositionLocalProvider(LocalLocationSharing provides sharing) {
-    ShifterNavGraph(
-        isSignedIn,
+  // Over every screen, as a change kept on the phone can be refused once its screen is closed.
+  Box(modifier = Modifier.fillMaxSize()) {
+    // Every top bar reads the sharing from here, rather than each screen passing it on.
+    CompositionLocalProvider(LocalLocationSharing provides sharing) {
+      ShifterNavGraph(
+          isSignedIn,
+          repositories,
+          tutorialProgress,
+          modifier,
+          navController,
+          nav,
+          credentialManager,
+          locationProvider,
+          eventSharer,
+          qrScanner,
+          photoPicker,
+          notificationTarget,
+          onNotificationTargetOpened,
+      )
+    }
+    RefusedWritesMessage(
         repositories,
-        tutorialProgress,
-        modifier,
         navController,
-        nav,
-        credentialManager,
-        locationProvider,
-        eventSharer,
-        qrScanner,
-        photoPicker,
-        notificationTarget,
-        onNotificationTargetOpened,
+        Modifier.align(Alignment.BottomCenter),
     )
   }
+}
+
+/**
+ * Tells the user about a change the backend refused after it was kept on the phone (#1058), at the
+ * bottom of whatever screen is open, above the bar of an event's tabs when it is shown.
+ */
+@Composable
+private fun RefusedWritesMessage(
+    repositories: RepositoryProvider,
+    navController: NavHostController,
+    modifier: Modifier = Modifier,
+) {
+  val viewModel: RefusedWritesViewModel =
+      viewModel(factory = RefusedWritesViewModel.factory(repositories))
+  val refusal by viewModel.current.collectAsState()
+  val entry by navController.currentBackStackEntryAsState()
+  val aboveTabs = entry?.isTabHome() == true
+  RefusedWriteSnackbar(
+      refusal,
+      onDismiss = viewModel::dismiss,
+      modifier =
+          modifier
+              .navigationBarsPadding()
+              .padding(bottom = if (aboveTabs) ShifterNavigationBarHeight else 0.dp),
+  )
 }
 
 /**
