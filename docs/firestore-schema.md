@@ -867,12 +867,23 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   for each assignee, and a mission's time can change after its people are assigned. Moving a
   mission keeps its assignees, even outside their shifts. The app reads the shifts from the
   server for that check, so picking assignees needs a connection.
-- **Assignees saved offline replace the whole list.** Saving who is assigned to a mission is a
-  batch, not a transaction, so it is kept on the phone offline (#1077). It writes the whole
-  `assigneeIds`, checked against the mission as the phone last read it: a change made meanwhile on
-  another phone is overwritten once it is sent, and its notifications follow that older list. The
-  rules still refuse it above `volunteersNeeded` or on a completed mission, but such a refusal,
-  once the app said the change was kept, is not reported yet (#1058).
+- **Saved assignees replace the whole list.** Saving who is assigned to a mission is a read, then
+  a batch rather than a transaction, so it is kept on the phone offline (#1077). The read and the
+  commit are not atomic, online too, and offline the commit may be sent much later. It writes the
+  whole `assigneeIds` the organizer picked, checked against the mission as the phone last read it,
+  so both the list and its notifications may rest on stale data:
+  - a change made meanwhile on another phone is overwritten once it is sent, and the notifications
+    may tell someone of an assignment the stored list already had, or no longer had;
+  - a cleanup that took someone off the mission meanwhile is undone when that person is still
+    picked: someone who left the event (`leaveEveryEvent`), was moved out of the team, or deleted
+    their account (`leaveAssignedMissions`), who then also gets a MISSION_ASSIGNED in an inbox
+    `deleteAll` may already have emptied. The rules let the organizer add anyone, so they do not
+    refuse it. The transaction this replaced also wrote the picked list, so the same happened when
+    the cleanup ran while the dialog was open; offline, the window lasts until the save is sent.
+    A rule that lets an organizer add only the event's participants would close it.
+
+  The rules still refuse a list above `volunteersNeeded` or onto a completed mission, but such a
+  refusal, once the app said the change was kept, is not reported yet (#1058).
 
 - **A mission assigned during a move keeps the volunteer.** The missions to leave are found by a
   query, which a transaction cannot run, so they are read before it: a mission of the old team

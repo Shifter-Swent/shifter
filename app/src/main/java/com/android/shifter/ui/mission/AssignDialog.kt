@@ -36,9 +36,11 @@ object AssignDialogTestTags {
  * @property limit the most people that can be picked; the caller decides what it counts.
  * @property isSaving whether the picked people are being saved.
  * @property saveFailed whether saving them failed; the selection is kept to try again.
- * @property saveNeedsConnection whether that failure came from the backend being out of reach:
- *   offline, saving them is kept on the phone only when it holds the mission. Read only with
- *   [saveFailed].
+ * @property saveNeedsConnection whether that failure came from the backend being out of reach. It
+ *   depends on who saves: the Organizer Overview's save is kept on the phone offline when the phone
+ *   holds the mission, and the event too when someone is told of it, so it needs a connection only
+ *   when one of them is missing (#1077); the Auto-schedule's save, a transaction, always needs one.
+ *   Read only with [saveFailed].
  * @property busyWith the title of the mission someone picked already holds at the same time, when
  *   that refused the save (#784), or null. Read only with [saveFailed].
  * @property busyName the name of the person picked who holds [busyWith], so the organizer knows

@@ -303,8 +303,11 @@ class FirestoreMissionRepository(
    * The limit and the completion are checked against the mission read, which may be older than the
    * stored one. `firestore.rules` checks both again on the stored mission, so the backend refuses
    * an assignment above the need or onto a completed mission; a refusal that comes after the wait
-   * is not reported (#1058). The whole list is written, so a change made meanwhile on another phone
-   * is overwritten (see Known gaps in `docs/firestore-schema.md`).
+   * is not reported (#1058). The read and the commit are not atomic, online as well as offline: the
+   * whole list is written, so a change made meanwhile on another phone or by a cleanup (someone
+   * leaving the event, or deleting their account) is overwritten, and the notifications are worked
+   * out from the mission read, so they may tell someone of a change that the stored list had
+   * already made or undone (see Known gaps in `docs/firestore-schema.md`).
    *
    * In the same batch, each person added gets a MISSION_ASSIGNED (ADDED) and each person removed
    * one (REMOVED), so a volunteer is never told of an assignment that was not written. The one
@@ -506,7 +509,7 @@ class FirestoreMissionRepository(
    *
    * The overlap check reads the team's missions before the write, so like in [createMission] it is
    * not atomic. The limit on [Mission.volunteersNeeded] depends on the stored mission, so it is
-   * checked again in a transaction, as in [updateAssignees]. Like every transaction, it needs a
+   * checked again in a transaction, as in [addAssignees]. Like every transaction, it needs a
    * connection.
    *
    * `firestore.rules` is what refuses the change of a completed mission, measured by the server's
