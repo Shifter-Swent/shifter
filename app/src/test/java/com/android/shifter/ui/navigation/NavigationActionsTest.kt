@@ -449,6 +449,28 @@ class NavigationActionsTest {
     assertFalse(nav.isInEitherApp())
   }
 
+  @Test
+  fun isTabHome_onTheHomeOfATab_isTrue() {
+    assertTrue(entryOn(OrganizerTabs.People.home).isTabHome())
+  }
+
+  @Test
+  fun isTabHome_onAScreenOpenedOverATab_isFalse() {
+    assertFalse(entryOn(null).isTabHome())
+  }
+
+  /** A back stack entry whose screen is [home], the home of a tab, or none of them when null. */
+  private fun entryOn(home: Destination?): NavBackStackEntry {
+    val destination = mockk<NavDestination>(relaxed = true)
+    val entry = mockk<NavBackStackEntry>()
+    every { entry.destination } returns destination
+    mockkObject(NavDestination.Companion)
+    every {
+      with(NavDestination.Companion) { destination.hasRoute(any<kotlin.reflect.KClass<*>>()) }
+    } answers { secondArg<kotlin.reflect.KClass<*>>() == home?.let { it::class } }
+    return entry
+  }
+
   /** The names of the event's own channels, as the app's strings give them. */
   private val names = ChannelNames(general = "General", admin = "Admin")
 
