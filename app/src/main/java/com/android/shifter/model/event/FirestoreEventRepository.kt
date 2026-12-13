@@ -1,8 +1,10 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
@@ -25,6 +27,8 @@ import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.user.USERS_COLLECTION
+import java.time.Instant
 import kotlin.random.Random
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -168,10 +172,56 @@ class FirestoreEventRepository(
     }
   }
 
+  /** The `deletedEvents` collection of the user [userId]. */
+  private fun noticesOf(userId: String) =
+      firestore
+          .collection(USERS_COLLECTION)
+          .document(userId)
+          .collection(DeletedEventSchema.COLLECTION)
+
+  override suspend fun getDeletedEvents(userId: String): List<DeletedEvent> = translatingErrors {
+    noticesOf(userId).get().await().documents.map { it.toDeletedEvent() }
+  }
+
+  override suspend fun removeDeletedEvent(userId: String, eventId: String) {
+    translatingErrors { noticesOf(userId).document(eventId).delete().await() }
+  }
+
+  override suspend fun removeAllDeletedEvents(userId: String) = translatingErrors {
+    noticesOf(userId).deleteAllOnServer()
+  }
+
+  /**
+   * Leaves a notice to each accepted volunteer and pending applicant of [event], whose requests the
+   * deletion is about to remove, unless it is over: nobody needs to be told about an event that
+   * already ended, nor about one too malformed to say what it was. Each notice is keyed by the
+   * event's id, so writing it again lands on the same document, and goes by a few per batch, since
+   * the rules of each read its request.
+   */
+  private suspend fun leaveDeletedEventNotices(event: DocumentReference, found: DocumentSnapshot) {
+    val notice = found.toNoticeOrNull() ?: return
+    if (!notice.endAt.isAfter(Instant.now())) return
+    val fields = notice.toFirestoreMap()
+    val kept = setOf(MembershipRequestStatus.ACCEPTED.name, MembershipRequestStatus.PENDING.name)
+    val members =
+        event
+            .collection(MembershipRequestSchema.COLLECTION)
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .filter { it.getString(MembershipRequestSchema.STATUS) in kept }
+    for (chunk in members.chunked(NOTICES_PER_BATCH)) {
+      val batch = firestore.batch()
+      chunk.forEach { batch.set(noticesOf(it.id).document(event.id), fields) }
+      batch.commit().await()
+    }
+  }
+
   private suspend fun deleteWithEverythingUnder(event: DocumentReference) {
     val found = event.get(Source.SERVER).await()
     if (!found.exists()) return
     event.update(EventSchema.DELETING, true).await()
+    leaveDeletedEventNotices(event, found)
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
     // as deleteAllOnServer does for the collections it empties.
@@ -338,6 +388,13 @@ class FirestoreEventRepository(
      * so this is a precaution for the production rules.
      */
     private const val PENDING_REQUESTS_PER_BATCH = 10
+
+    /**
+     * The notices written in one batch. The rules of each read its request, and all of them the
+     * event, out of the 20 documents a batch may read: 10 notices read 11. The emulator does not
+     * enforce it, so this is a precaution for the production rules.
+     */
+    private const val NOTICES_PER_BATCH = 10
 
     /**
      * The shifts deleted in one batch, each with its public slot (#474). The rules of each read the

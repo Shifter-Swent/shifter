@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 import com.swent.shifter.model.block.BlockRepository
@@ -50,7 +51,7 @@ class AccountDeletionTest {
       // The tombstone is read before the first ownership read, which is what makes alreadyStarted
       // a fact; the owned events are read before anything happens and once more right after the
       // tombstone; the missions are found before anything is left; participation goes before the
-      // missions it would otherwise keep writable; and the three sweeps go last.
+      // missions it would otherwise keep writable; and the four sweeps go last.
       users.hasDeletionTombstone(UID)
       events.getEventsByOrganizerFromServer(UID)
       missions.assignedMissionEvents(UID)
@@ -60,6 +61,7 @@ class AccountDeletionTest {
       missions.leaveAssignedMissions(UID)
       inbox.deleteAll(UID)
       blocked.deleteAll(UID)
+      events.removeAllDeletedEvents(UID)
       covers.deleteOrphans(UID)
     }
   }

@@ -15,7 +15,8 @@ field names, next to its mapper in `model/<entity>/`. This page explains how the
 ```
 users/{uid}
   ├── notifications/{id}
-  └── blockedUsers/{blockedUid}
+  ├── blockedUsers/{blockedUid}
+  └── deletedEvents/{eventId}
 publicProfiles/{uid}
 deletionRequests/{uid}
 events/{eventId}
@@ -38,6 +39,7 @@ joinCodes/{code}
 | `users/{uid}` | A user's private profile, keyed by their Firebase Auth uid | `UserRepositoryFirestore` |
 | `users/{uid}/notifications/{id}` | The user's inbox: a notification waiting for their phone | `InboxSchema` |
 | `users/{uid}/blockedUsers/{blockedUid}` | Someone the user blocked, keyed by their uid | `BlockSchema` |
+| `users/{uid}/deletedEvents/{eventId}` | The notice an event's deletion leaves to a member, keyed by the event | `DeletedEventSchema` |
 | `publicProfiles/{uid}` | What any signed-in user may see of a user | `UserRepositoryFirestore` |
 | `deletionRequests/{uid}` | What the administrative cleanup still has to remove for a deleted account | `UserRepositoryFirestore` |
 | `events/{eventId}` | An event created by an organizer | `EventSchema` |
@@ -152,6 +154,24 @@ reads from the server and waits for every delete.
 | Field | Type | Notes |
 |---|---|---|
 | `blockedAt` | timestamp | Server timestamp, equal to `request.time`. Read as an estimate while the write is pending. Blocking someone again renews it |
+
+### `users/{uid}/deletedEvents/{eventId}`
+
+What the deletion of an event leaves to those who were in it (#802), so it does not vanish from
+their events without a reason. The organizer's app writes one for each accepted volunteer and
+pending applicant, right after marking the event as being deleted and before its requests go,
+and none when the event is over. The document id is the event's, so a retried deletion writes the
+same document. Notices go a few at a time (`NOTICES_PER_BATCH`), as the rules of each read its
+request and a batch may read 20 documents. The user's app reads them with
+`EventRepository.getDeletedEvents` and removes one with `removeDeletedEvent`. Deleting the
+account sweeps them with the inbox and the blocked users; what a sweep cannot reach is left to the
+administrative cleanup (#817).
+
+| Field | Type | Notes |
+|---|---|---|
+| `title` | string | The event's title when it was deleted |
+| `startAt` | timestamp | When the event was to start |
+| `endAt` | timestamp | When it was to end; the notice is of no use after it |
 
 ### `publicProfiles/{uid}`
 
@@ -781,6 +801,7 @@ every access to it is denied.
 | `users/{uid}` | The user | Create and update by the user. Only `displayName`, `locationSharingEnabled`, `mode`, `notificationSettings`, `acceptedTermsVersion` and `termsAcceptedAt` can change; a new `displayName` must be written to the public profile in the same commit, a `mode` must be a known one, `notificationSettings` changes on its own, with every value a boolean and every key it changes a known `NotificationKind` name (a key already stored may stay, even one the app no longer knows), and the acceptance of the terms changes on its own too (or with the `mode` of a profile that takes one), with a version of 1 to 32 characters and `termsAcceptedAt` equal to the request time. A create must hold such an acceptance. No create once the public profile is a tombstone, read as the commit leaves it. Delete by the user only as one of the three writes that start a deletion |
 | `users/{uid}/notifications/{id}` | The user | Create only, by any signed-in user but the owner, with only `kind` (a kind of the inbox), `eventId` and `eventTitle` strings, `senderId` equal to the signed-in user, `data` with known keys and string values, and `createdAt` equal to the request time. No update. Delete by the user |
 | `users/{uid}/blockedUsers/{blockedUid}` | The user | Create and update by the user, never for their own uid, with only `blockedAt` equal to the request time. Delete by the user, even of someone not blocked |
+| `users/{uid}/deletedEvents/{eventId}` | The user | Create and update by the organizer of the event, only while it is being deleted, for a user who has a request in it, with only `title` (string), `startAt` and `endAt` (timestamps). Delete by the user. No update by the user |
 | `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit; or the tombstone, as one of the three writes that start a deletion. A stored tombstone refuses every later write, so the deletion is never taken back. No delete |
 | `deletionRequests/{uid}` | Nobody: the cleanup reads it with the Admin SDK | Create by the user, with only `requestedAt` equal to the request time, and only in the commit that deletes their private profile, so a uid whose request the cleanup already handled writes no second one. No update, no delete |
 | `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`, unless the same commit leaves your public profile a tombstone, so a deletion cannot open an event beside itself, and never with `deleting` other than `false`. Update and delete by the organizer only, never changing `joinCode`, with `deleting` a boolean when present. No update once `deleting` is `true`, except one that changes nothing. Delete only once `deleting` is `true` in an earlier commit, or once it is gone, so deleting it again succeeds |

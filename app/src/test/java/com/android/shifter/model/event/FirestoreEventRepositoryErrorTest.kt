@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import com.google.android.gms.tasks.Task
@@ -165,6 +166,9 @@ class FirestoreEventRepositoryErrorTest {
     every { event.id } returns EVENT_ID
     val stored = mockk<DocumentSnapshot>()
     every { stored.exists() } returns true
+    // No title, so the deletion leaves no notice: these tests are about the teams.
+    every { stored.id } returns EVENT_ID
+    every { stored.get(any<String>()) } returns null
     val found = Tasks.forResult(stored)
     every { event.get(Source.SERVER) } returnsMany listOf(found, afterwards ?: found)
     every { event.update(EventSchema.DELETING, true) } returns Tasks.forResult(null)
