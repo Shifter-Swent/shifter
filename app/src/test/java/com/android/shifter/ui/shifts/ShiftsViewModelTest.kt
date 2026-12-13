@@ -143,6 +143,23 @@ class ShiftsViewModelTest {
     assertFalse(state.canEdit)
     viewModel.setMode(ShiftsMode.EDIT)
     assertEquals(ShiftsMode.VIEW, state.mode)
+    assertFalse("the screen-wide wait is the only one shown", state.isWaitingForPeriod)
+  }
+
+  @Test
+  fun load_whenTheShiftsArriveBeforeTheEvent_waitsForItOverTheGrid() = runTest {
+    val gated = GatedReads(events)
+    start(seeded = listOf(shift(sat, 10)), eventRepository = gated)
+
+    // The grid is there, but Edit waits for the period, and says it is waiting.
+    assertEquals(listOf(shift(sat, 10)), state.shifts)
+    assertTrue(state.isWaitingForPeriod)
+    assertFalse(state.canEdit)
+
+    gated.gate.complete(Unit)
+    advanceUntilIdle()
+    assertFalse(state.isWaitingForPeriod)
+    assertTrue(state.canEdit)
   }
 
   @Test
@@ -569,8 +586,9 @@ class ShiftsViewModelTest {
     viewModel.retryPeriod()
     advanceUntilIdle()
 
-    // The row stays, its Retry off, until the read answers.
+    // The row stays, its Retry off, until the read answers; its spinner is the only wait shown.
     assertTrue(state.isLoadingPeriod)
+    assertFalse(state.isWaitingForPeriod)
     assertEquals(PeriodError.OFFLINE, state.periodError)
     assertEquals(2, gated.reads)
 
@@ -603,6 +621,22 @@ class ShiftsViewModelTest {
 
     assertTrue(state.isLoadingPeriod)
     assertEquals(1, gated.reads)
+  }
+
+  @Test
+  fun messageShown_withTheShiftsAndTheEventBothFailing_keepsThePeriodError() = runTest {
+    shifts.failure = ShiftRepositoryException.Unavailable()
+    events.failure = EventRepositoryException.Unavailable()
+    start()
+    assertEquals(ShiftsError.OFFLINE, state.error)
+    assertEquals(PeriodError.OFFLINE, state.periodError)
+
+    viewModel.messageShown()
+
+    // The snackbar's message goes; the row and its Retry stay until a retry reads the event.
+    assertNull(state.error)
+    assertEquals(PeriodError.OFFLINE, state.periodError)
+    assertFalse(state.canEdit)
   }
 
   @Test

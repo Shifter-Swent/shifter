@@ -108,6 +108,14 @@ data class ShiftsUiState(
     get() = !isLoading && !shiftsFailed && period != null
 
   /**
+   * Whether the shifts are read but the first read of the event still runs, which keeps Edit off:
+   * the screen then shows a small indicator next to it, over the grid it keeps. A retry shows its
+   * own spinner in Retry instead.
+   */
+  val isWaitingForPeriod: Boolean
+    get() = !isLoading && isLoadingPeriod && periodError == null
+
+  /**
    * The hours every open slot adds up to: the "26 h" of "26 h open over 3 days", from each slot's
    * own start and end, so one lasts the 1 h or 3 h it really does on a night the clocks change.
    */

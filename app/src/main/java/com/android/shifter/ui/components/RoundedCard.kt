@@ -19,7 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.swent.shifter.R
 
 /** The shape of a [RoundedCard], to clip what a tappable card draws on a tap to its corners. */
 internal val RoundedCardShape = RoundedCornerShape(18.dp)
@@ -55,7 +59,8 @@ fun RoundedCard(
  * @param messageTag the test tag of the message.
  * @param retryTag the test tag of the button.
  * @param retrying whether the retry is running: the button then shows a spinner and cannot be
- *   tapped, so the retry shows its loading and is not sent twice.
+ *   tapped, so the retry shows its loading and is not sent twice. The spinner is read as "Loading",
+ *   so a screen reader still says what the button does once its text is gone.
  */
 @Composable
 fun LoadErrorRow(
@@ -75,8 +80,13 @@ fun LoadErrorRow(
         modifier = Modifier.weight(1f).testTag(messageTag),
     )
     TextButton(onClick = onRetry, enabled = !retrying, modifier = Modifier.testTag(retryTag)) {
-      if (retrying) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-      else Text(retryLabel)
+      if (retrying) {
+        val loading = stringResource(R.string.content_description_loading)
+        CircularProgressIndicator(
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(16.dp).semantics { contentDescription = loading },
+        )
+      } else Text(retryLabel)
     }
   }
 }

@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ object ShiftsScreenTestTags {
   const val SAVING = "ShiftsScreen.SAVING"
   const val PERIOD_ERROR = "ShiftsScreen.PERIOD_ERROR"
   const val PERIOD_RETRY = "ShiftsScreen.PERIOD_RETRY"
+  const val PERIOD_LOADING = "ShiftsScreen.PERIOD_LOADING"
 }
 
 /**
@@ -303,6 +306,16 @@ private fun Header(state: ShiftsUiState, editing: Boolean, onSetMode: (ShiftsMod
       CircularProgressIndicator(
           strokeWidth = 2.dp,
           modifier = Modifier.size(16.dp).testTag(ShiftsScreenTestTags.SAVING),
+      )
+    }
+    if (state.isWaitingForPeriod) {
+      val loading = stringResource(R.string.shifts_period_loading)
+      CircularProgressIndicator(
+          strokeWidth = 2.dp,
+          modifier =
+              Modifier.size(16.dp).testTag(ShiftsScreenTestTags.PERIOD_LOADING).semantics {
+                contentDescription = loading
+              },
       )
     }
     // The empty state carries its own "Open slots" at the bottom instead.

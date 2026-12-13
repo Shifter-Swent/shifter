@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -108,6 +110,19 @@ class ShiftsScreenTest {
     compose.onNodeWithTag(ShiftsScreenTestTags.LOADING).assertIsDisplayed()
     compose.onNodeWithTag(ShiftsScreenTestTags.EMPTY).assertDoesNotExist()
     compose.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_LOADING).assertDoesNotExist()
+  }
+
+  @Test
+  fun periodLoading_overTheShifts_showsItsIndicatorNextToEditAndKeepsTheGrid() {
+    show(ShiftsUiState(isLoading = false, days = listOf(sat), shifts = listOf(shift(sat, 10))))
+
+    compose
+        .onNodeWithTag(ShiftsScreenTestTags.PERIOD_LOADING)
+        .assertIsDisplayed()
+        .assertContentDescriptionEquals(PERIOD_LOADING)
+    compose.onNodeWithTag(ShiftGridTestTags.GRID).assertIsDisplayed()
+    compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
   }
 
   @Test
@@ -434,11 +449,14 @@ class ShiftsScreenTest {
     compose
         .onNode(
             hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and
+                // A screen reader still hears what the button does once its text is gone.
+                hasContentDescription("Loading") and
                 hasAnyAncestor(hasTestTag(ShiftsScreenTestTags.PERIOD_RETRY)),
             useUnmergedTree = true,
         )
         .assertIsDisplayed()
     compose.onNodeWithText("Retry").assertDoesNotExist()
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_LOADING).assertDoesNotExist()
     compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).assertIsNotEnabled().performClick()
     assertEquals(0, retries)
   }
@@ -475,6 +493,7 @@ class ShiftsScreenTest {
     const val PERIOD_FAILED = "The event could not be read, so the slots cannot be edited."
     const val PERIOD_OFFLINE = "You are offline. Retry once you are back online to edit the slots."
     const val PERIOD_NOT_FOUND = "The event could not be found, so the slots cannot be edited."
+    const val PERIOD_LOADING = "Loading the event dates"
 
     val ZONE: ZoneId = ZoneId.of("Europe/Zurich")
     val sat: LocalDate = LocalDate.parse("2026-06-20")
