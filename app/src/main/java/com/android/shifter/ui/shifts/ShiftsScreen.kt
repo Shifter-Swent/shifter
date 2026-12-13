@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatTime
+import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.shifts.ShiftGrid
 import com.swent.shifter.ui.components.shifts.ShiftGridMode
@@ -66,6 +69,9 @@ object ShiftsScreenTestTags {
   const val MESSAGE = "ShiftsScreen.MESSAGE"
   const val LOCKED_MESSAGE = "ShiftsScreen.LOCKED_MESSAGE"
   const val SAVING = "ShiftsScreen.SAVING"
+  const val PERIOD_ERROR = "ShiftsScreen.PERIOD_ERROR"
+  const val PERIOD_RETRY = "ShiftsScreen.PERIOD_RETRY"
+  const val PERIOD_LOADING = "ShiftsScreen.PERIOD_LOADING"
 }
 
 /**
@@ -88,6 +94,7 @@ fun ShiftsScreen(
       onSetMode = viewModel::setMode,
       onToggleSlot = viewModel::toggleSlot,
       onMessageShown = viewModel::messageShown,
+      onRetryPeriod = viewModel::retryPeriod,
       zone = zone,
   )
 }
@@ -97,7 +104,8 @@ fun ShiftsScreen(
  *
  * The grid is only offered once the shifts have arrived. A read that failed with nothing to show
  * says so rather than passing for an event without a slot, and one that failed over slots already
- * read keeps them, frozen, behind its message.
+ * read keeps them, frozen, behind its message. An event that could not be read says why Edit is
+ * off, with a Retry, above whatever the shifts draw.
  */
 @Composable
 fun ShiftsContent(
@@ -106,6 +114,7 @@ fun ShiftsContent(
     onSetMode: (ShiftsMode) -> Unit,
     onToggleSlot: (ShiftSlot) -> Unit,
     onMessageShown: () -> Unit,
+    onRetryPeriod: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
@@ -143,6 +152,7 @@ fun ShiftsContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Header(state, editing, onSetMode)
+      state.periodError?.let { PeriodErrorRow(it, state.isLoadingPeriod, onRetryPeriod) }
       when {
         state.isLoading ->
             Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
@@ -218,6 +228,29 @@ private val ShiftsError.message: Int
         ShiftsError.LOAD_FAILED -> R.string.shifts_error_load
       }
 
+/**
+ * Why the slots cannot be edited while the event is unknown, which stays until [onRetry] reads it;
+ * its button shows a spinner while [retrying].
+ */
+@Composable
+private fun PeriodErrorRow(error: PeriodError, retrying: Boolean, onRetry: () -> Unit) {
+  LoadErrorRow(
+      message =
+          stringResource(
+              when (error) {
+                PeriodError.OFFLINE -> R.string.shifts_period_offline
+                PeriodError.LOAD_FAILED -> R.string.shifts_period_failed
+                PeriodError.NOT_FOUND -> R.string.shifts_period_not_found
+              }
+          ),
+      retryLabel = stringResource(R.string.shifts_retry),
+      onRetry = onRetry,
+      messageTag = ShiftsScreenTestTags.PERIOD_ERROR,
+      retryTag = ShiftsScreenTestTags.PERIOD_RETRY,
+      retrying = retrying,
+  )
+}
+
 /** The snackbar of the last message: a kept slot takes the lock and two lines of the design. */
 @Composable
 private fun MessageHost(hostState: SnackbarHostState) {
@@ -273,6 +306,16 @@ private fun Header(state: ShiftsUiState, editing: Boolean, onSetMode: (ShiftsMod
       CircularProgressIndicator(
           strokeWidth = 2.dp,
           modifier = Modifier.size(16.dp).testTag(ShiftsScreenTestTags.SAVING),
+      )
+    }
+    if (state.isWaitingForPeriod) {
+      val loading = stringResource(R.string.shifts_period_loading)
+      CircularProgressIndicator(
+          strokeWidth = 2.dp,
+          modifier =
+              Modifier.size(16.dp).testTag(ShiftsScreenTestTags.PERIOD_LOADING).semantics {
+                contentDescription = loading
+              },
       )
     }
     // The empty state carries its own "Open slots" at the bottom instead.
