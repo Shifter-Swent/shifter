@@ -27,8 +27,10 @@ import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,7 +51,7 @@ class AutoScheduleScreenLifecycleTest {
 
   private val eventId = "event-1"
   private val start = Instant.parse("2027-06-20T08:00:00Z")
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(Clock.fixed(start, ZoneOffset.UTC))
   private val requests = FakeMembershipRequestRepository()
   // Built once the mission and the request exist, since it reads them as soon as it is made.
   private val viewModel by lazy {

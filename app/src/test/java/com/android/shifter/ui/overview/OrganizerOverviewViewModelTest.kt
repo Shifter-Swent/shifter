@@ -20,6 +20,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
@@ -93,7 +94,7 @@ class OrganizerOverviewViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
-    missions = FakeMissionRepository()
+    missions = FakeMissionRepository(clockReading { clock })
     repository = SlowMissionRepository(missions)
     teams =
         FakeTeamRepository(

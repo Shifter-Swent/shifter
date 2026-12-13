@@ -28,6 +28,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
@@ -64,7 +65,8 @@ class AttendanceViewModelTest {
 
   private val start = Instant.parse("2027-06-20T08:00:00Z")
   private val events = FakeEventRepository()
-  private val missions = FakeMissionRepository()
+  // Reads the screen's clock, so a mission is completed only as the screen sees it.
+  private val missions = FakeMissionRepository(clockReading { screenTime })
   private val teams = FakeTeamRepository()
   private val users =
       FakeUserRepository(listOf(User("ann", "Ann", "ann@x.org"), User("bob", "Bob", "bob@x.org")))

@@ -62,7 +62,8 @@ class AddMissionScreenLifecycleTest {
           location = EventLocation(address = "Grand Place, Lille"),
           createdAt = Instant.parse("2027-06-01T10:00:00Z"),
       )
-  private val missions = FakeMissionRepository()
+  private val missions =
+      FakeMissionRepository(Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), zone))
   private val viewModel =
       AddMissionViewModel(
           eventId = event.id,

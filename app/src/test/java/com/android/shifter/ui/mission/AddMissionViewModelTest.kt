@@ -111,7 +111,7 @@ class AddMissionViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
-    missions = FakeMissionRepository()
+    missions = FakeMissionRepository(clock)
     events = StubEventRepository(event)
     teamRepository =
         FakeTeamRepository(

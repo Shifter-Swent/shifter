@@ -30,6 +30,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.time.FakeMinuteClock
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -62,7 +63,7 @@ class EventOverviewScreenTest {
 
   private val start = Instant.parse("2027-06-20T08:00:00Z")
   private val events = FakeEventRepository()
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(clockReading { clock.now() })
   private val teams = FakeTeamRepository()
   private val users = FakeUserRepository(listOf(User("ann", "Ann", "ann@x.org")))
   private val checkIns = FakeCheckInRepository()
