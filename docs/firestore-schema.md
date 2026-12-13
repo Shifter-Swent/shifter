@@ -948,11 +948,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
       the event's period and stop at `endAt`: if none comes before the end, the position stays
       stored and readable until an hour after `endAt`, then nobody can read it.
     - **Uninstalled, or never reconnected:** the batch never leaves the device, and the position
-      stays stored, and readable to the team and the organizer until an hour after `endAt`. Since
-      #364 the organizer cannot clear it for them either, its owner still being in the team. What
-      the period bounds is the reading: the document itself stays until that owner's app deletes
-      it, which deleting their account does for every team they are in. So a volunteer who revokes
-      the consent from a device that never comes back, and never deletes their account, leaves a
+      stays stored, and readable to the team and the organizer until an hour after `endAt`. The
+      organizer cannot clear it for them either, its owner still being in the team. What the period
+      bounds is the reading: the document itself stays until that owner's app deletes it, which
+      deleting their account does for every team they are in. So a volunteer who revokes the
+      consent from a device that never comes back, and never deletes their account, leaves a
       position nobody reads after the event, and nobody removes.
   - **Leaving the team:** done. Every path that takes a volunteer out of a team's `memberIds`
     deletes their position in the same commit, so the team stops seeing it at once:
@@ -983,8 +983,8 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
     `managerId` and so never remove anyone. A batch or a transaction commits whole, so a membership
     change that is refused deletes nothing either.
 
-    The organizer's delete is bounded by the team the commit leaves behind (`isInTheTeamAfter`,
-    #364): it is allowed only once `uid` is out of the team, neither among its `memberIds` nor its
+    The organizer's delete is bounded by the team the commit leaves behind (`isInTheTeamAfter`): it
+    is allowed only once `uid` is out of the team, neither among its `memberIds` nor its
     `managerId`, or once there is no team left to read. Every path above satisfies it, each
     deleting the position in the very commit that takes the volunteer out, and so do `deleteTeam`
     and the deletion of an event, which delete the team with the positions. What it refuses is the
