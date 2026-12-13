@@ -26,9 +26,6 @@ import com.swent.shifter.ui.membership.MembershipRequestItemUIState
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
-import com.swent.shifter.ui.navigation.NavigationTestTags
-import com.swent.shifter.ui.navigation.OrganizerTabs
-import com.swent.shifter.ui.navigation.Tab
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -70,7 +67,6 @@ class PeopleScreenTest {
   fun tabs_showRequestsAndButtonsSendApplicantUid() {
     var accepted: String? = null
     var rejected: String? = null
-    var destination: Tab? = null
     compose.setContent {
       MaterialTheme {
         PeopleScreen(
@@ -84,8 +80,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = { destination = it },
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -101,8 +95,6 @@ class PeopleScreenTest {
       assertEquals("alice", accepted)
       assertEquals("alice", rejected)
     }
-    compose.onNodeWithTag(OrganizerTabs.Overview.testTag).performClick()
-    compose.runOnIdle { assertEquals(OrganizerTabs.Overview, destination) }
     compose.onNodeWithText("Participants").performClick()
     compose.onNodeWithText("Alice Martin").assertDoesNotExist()
   }
@@ -228,8 +220,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -291,8 +281,6 @@ class PeopleScreenTest {
             onRemoveManager = onRemoveManager,
             onMoveToTeam = onMoveToTeam,
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -415,8 +403,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -452,8 +438,6 @@ class PeopleScreenTest {
             onRemoveManager = onRemoveManager,
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = onFailureShown,
             onSelectTeam = {},
             clock = clock,
@@ -620,8 +604,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -665,8 +647,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> moves++ },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
@@ -691,37 +671,6 @@ class PeopleScreenTest {
         )
     compose.onNodeWithTag(MoveDialogTestTags.DIALOG).assertDoesNotExist()
     compose.runOnIdle { assertEquals(0, moves) }
-  }
-
-  @Test
-  fun topBar_showsTheEventNameAndBackCallsOnBack() {
-    var backs = 0
-    compose.setContent {
-      MaterialTheme {
-        PeopleScreen(
-            uiState = MembershipRequestUIState(isLoading = false),
-            onAccept = {},
-            onReject = {},
-            onRetry = {},
-            participants = ParticipantsUiState(),
-            onReloadParticipants = {},
-            onAppointManager = { _, _ -> },
-            onRemoveManager = {},
-            onMoveToTeam = { _, _ -> },
-            eventTitle = "City Marathon",
-            onBack = { backs++ },
-            onNavigate = {},
-            onManagerChangeFailureShown = {},
-            onSelectTeam = {},
-            clock = clock,
-        )
-      }
-    }
-
-    compose.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("City Marathon")
-    compose.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
-
-    assertEquals(1, backs)
   }
 
   @Test
@@ -917,8 +866,6 @@ class PeopleScreenTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             initialTab = PeopleTab.REQUESTS,
             onSelectTeam = {},

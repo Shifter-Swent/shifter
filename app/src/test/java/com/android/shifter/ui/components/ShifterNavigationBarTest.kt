@@ -74,7 +74,7 @@ class ShifterNavigationBarTest {
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
   @Test
   fun bar_onAPhoneWidth_showsEachOrganizerLabelInFullOnceSelected() {
-    var selected by mutableStateOf<Tab>(OrganizerTabs.home)
+    var selected by mutableStateOf<Tab>(OrganizerTabs.Overview)
     composeTestRule.setContent {
       ShifterTheme { ShifterNavigationBar(OrganizerTabs.all, selected, onSelect = {}) }
     }
@@ -110,7 +110,7 @@ class ShifterNavigationBarTest {
   @Test
   fun tappingATab_reportsThatTab() {
     val tapped = mutableListOf<Tab>()
-    show(OrganizerTabs.all, OrganizerTabs.home, onSelect = { tapped += it })
+    show(OrganizerTabs.all, OrganizerTabs.Overview, onSelect = { tapped += it })
 
     composeTestRule.onNodeWithTag(OrganizerTabs.Map.testTag).performClick()
 
@@ -119,7 +119,7 @@ class ShifterNavigationBarTest {
 
   @Test
   fun tabs_haveATouchTargetOfAtLeast48dp() {
-    show(OrganizerTabs.all, OrganizerTabs.home)
+    show(OrganizerTabs.all, OrganizerTabs.Overview)
 
     OrganizerTabs.all.forEach { tab ->
       val height = composeTestRule.onNodeWithTag(tab.testTag).getUnclippedBoundsInRoot().height

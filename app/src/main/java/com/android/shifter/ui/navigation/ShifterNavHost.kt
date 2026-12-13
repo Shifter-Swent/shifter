@@ -4,7 +4,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,7 +75,6 @@ import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.RefusedWriteSnackbar
-import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterNavigationBarHeight
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
@@ -99,7 +97,6 @@ import com.swent.shifter.ui.events.StaffEventsLoader
 import com.swent.shifter.ui.events.StaffEventsViewModel
 import com.swent.shifter.ui.events.avatarInitial
 import com.swent.shifter.ui.events.components.EventSwitcher
-import com.swent.shifter.ui.events.components.EventTopBarLayout
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
@@ -267,7 +264,7 @@ private fun RefusedWritesMessage(
       viewModel(factory = RefusedWritesViewModel.factory(repositories))
   val refusal by viewModel.current.collectAsState()
   val entry by navController.currentBackStackEntryAsState()
-  val aboveTabs = entry?.isTabHome() == true
+  val aboveTabs = entry?.isEventTabsHost() == true
   RefusedWriteSnackbar(
       refusal,
       onDismiss = viewModel::dismiss,
@@ -576,10 +573,12 @@ private fun ShifterNavGraph(
             onScanAgain = joinEvent::changeCode,
         )
       }
-      navigation<VolunteerEvent>(startDestination = VolunteerTabs.home) {
-        tab<VolunteerTabs.Overview, VolunteerEventScreen.Overview, VolunteerEvent>(
+      navigation<VolunteerEvent>(startDestination = VolunteerTabs.host) {
+        val pages: TabPages = mutableMapOf()
+        tab<VolunteerEvent>(
             VolunteerTabs.Overview,
             tabsHost,
+            pages,
             // The Overview lays out its own content, so it is not put in the stand-in page.
             built = true,
             content = { entry, event ->
@@ -701,9 +700,10 @@ private fun ShifterNavGraph(
             AddMissionRoute(eventId, repositories, currentUserId, nav::goBack, missionId)
           }
         }
-        mapTab<VolunteerTabs.Map, VolunteerEventScreen.Map, VolunteerEvent>(
+        mapTab<VolunteerEvent>(
             VolunteerTabs.Map,
             tabsHost,
+            pages,
             repositories,
             currentUserId,
             locationProvider,
@@ -716,19 +716,16 @@ private fun ShifterNavGraph(
                     repositories.eventRepository,
                 ),
         )
-        chatTab<
-            VolunteerTabs.Chat,
-            VolunteerEventScreen.Chat,
-            VolunteerEventScreen.Channel,
-            VolunteerEvent,
-        >(
+        chatTab<VolunteerEventScreen.Channel, VolunteerEvent>(
             VolunteerTabs.Chat,
             asOrganizer = false,
             tabsHost,
+            pages,
             repositories,
             currentUserId,
             channel = VolunteerEventScreen::Channel,
         )
+        eventTabs<VolunteerEventScreen.Tabs, VolunteerEvent>(tabsHost, pages)
       }
     }
 
@@ -833,29 +830,14 @@ private fun ShifterNavGraph(
             onDone = { nav.backTo(Organizer.Events) },
         )
       }
-      navigation<OrganizerEvent>(startDestination = OrganizerTabs.home) {
-        tab<OrganizerTabs.Overview, OrganizerEventScreen.Overview, OrganizerEvent>(
+      navigation<OrganizerEvent>(startDestination = OrganizerTabs.host) {
+        val pages: TabPages = mutableMapOf()
+        tab<OrganizerEvent>(
             OrganizerTabs.Overview,
             tabsHost,
-            topBarActions = { entry, event, tabsHidden ->
-              overviewTopBarActions(
-                  navController,
-                  entry,
-                  event.eventId,
-                  repositories,
-                  currentUserId,
-                  tabsHidden,
-              )
-            },
-            hidesTabs = { entry, event ->
-              organizerOverviewViewModel(
-                      navController,
-                      entry,
-                      event.eventId,
-                      repositories,
-                      currentUserId,
-                  )
-                  .deletionHidesTheOverview()
+            pages,
+            topBarActions = { entry, event ->
+              overviewTopBarActions(navController, entry, event.eventId, repositories, currentUserId)
             },
             content = { entry, event ->
               val viewModel =
@@ -997,101 +979,94 @@ private fun ShifterNavGraph(
             )
           }
         }
-        navigation<OrganizerTabs.People>(startDestination = OrganizerTabs.People.home) {
-          composable<OrganizerEventScreen.People> { entry ->
-            BackHandler { nav.leaveEvent(OrganizerTabs) }
-            // The event's id is in the route of the event graph this screen belongs to.
-            val event = eventRoute<OrganizerEvent>(navController, entry)
-            val eventId = event.eventId
-            // Asked by a notification of new requests. Read once: the tab picked is then saved by
-            // the screen, so coming back to People later shows the tab left. Read in composition,
-            // as openTarget always enters the app afresh: People is then a new entry, never one
-            // already shown.
-            val initialTab =
-                remember(entry) {
-                  val handle = navController.getBackStackEntry<OrganizerEvent>().savedStateHandle
-                  if (handle.remove<Boolean>(OPEN_REQUESTS_KEY) == true) PeopleTab.REQUESTS
-                  else PeopleTab.PARTICIPANTS
-                }
-            val requests: MembershipRequestVM =
-                viewModel(
-                    factory =
-                        MembershipRequestVM.factory(
-                            eventId,
-                            repositories.membershipRequestRepository,
-                            repositories.userRepository,
-                            repositories.eventRepository,
-                            repositories.teamRepository,
-                        )
-                )
-            val participants: ParticipantsViewModel =
-                viewModel(
-                    factory =
-                        ParticipantsViewModel.factory(
-                            eventId,
-                            repositories.membershipRequestRepository,
-                            repositories.teamRepository,
-                            repositories.userRepository,
-                        )
-                )
-            val reports: ReportsViewModel =
-                viewModel(
-                    factory =
-                        ReportsViewModel.factory(
-                            eventId,
-                            repositories.reportRepository,
-                            repositories.userRepository,
-                            repositories.teamRepository,
-                            repositories.chatRepository,
-                            repositories.membershipRequestRepository,
-                            currentUserId,
-                        )
-                )
-            // Shows the participants that changed while another tab was on top; the requests and
-            // the reports are followed live.
-            RefreshOnReturn(participants::load)
-            // PeopleScreen draws its own bottom bar, so it is not wrapped in a TabPage.
-            PeopleScreen(
-                uiState = requests.uiState.collectAsState().value,
-                onAccept = requests::accept,
-                onReject = requests::reject,
-                onRetry = requests::loadRequests,
-                onSelectTeam = requests::selectTeam,
-                participants = participants.uiState.collectAsState().value,
-                onReloadParticipants = participants::load,
-                onAppointManager = participants::appointManager,
-                onRemoveManager = participants::removeManager,
-                onMoveToTeam = participants::moveToTeam,
-                eventTitle = event.eventTitle,
-                onBack = { nav.leaveEvent(OrganizerTabs) },
-                switcher =
-                    switching.switcherOf<OrganizerEvent>(
-                        navController,
-                        entry,
-                        OrganizerTabs.People,
-                    ),
-                onNavigate = nav::switchTab,
-                onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
-                reports = reports.uiState.collectAsState().value,
-                reportsCallbacks =
-                    ReportsCallbacks(
-                        actions =
-                            ReportActions(
-                                onDismiss = reports::dismiss,
-                                onDeleteMessage = reports::deleteMessage,
-                                onRemoveSender = reports::removeSender,
-                            ),
-                        onRetry = reports::load,
-                        onNoticeShown = reports::onNoticeShown,
-                    ),
-                clock = repositories.minuteClock,
-                initialTab = initialTab,
-            )
-          }
-        }
-        mapTab<OrganizerTabs.Map, OrganizerEventScreen.Map, OrganizerEvent>(
+        tab<OrganizerEvent>(
+            OrganizerTabs.People,
+            tabsHost,
+            pages,
+            built = true,
+            content = { entry, event ->
+              val eventId = event.eventId
+              // Asked by a notification of new requests. Read once: the tab picked is then saved by
+              // the screen, so coming back to People later shows the tab left. Read in composition,
+              // as openTarget always enters the app afresh: the pager is then a new entry, which
+              // opens on People.
+              val initialTab =
+                  remember(entry) {
+                    val handle = navController.getBackStackEntry<OrganizerEvent>().savedStateHandle
+                    if (handle.remove<Boolean>(OPEN_REQUESTS_KEY) == true) PeopleTab.REQUESTS
+                    else PeopleTab.PARTICIPANTS
+                  }
+              val requests: MembershipRequestVM =
+                  viewModel(
+                      factory =
+                          MembershipRequestVM.factory(
+                              eventId,
+                              repositories.membershipRequestRepository,
+                              repositories.userRepository,
+                              repositories.eventRepository,
+                              repositories.teamRepository,
+                          )
+                  )
+              val participants: ParticipantsViewModel =
+                  viewModel(
+                      factory =
+                          ParticipantsViewModel.factory(
+                              eventId,
+                              repositories.membershipRequestRepository,
+                              repositories.teamRepository,
+                              repositories.userRepository,
+                          )
+                  )
+              val reports: ReportsViewModel =
+                  viewModel(
+                      factory =
+                          ReportsViewModel.factory(
+                              eventId,
+                              repositories.reportRepository,
+                              repositories.userRepository,
+                              repositories.teamRepository,
+                              repositories.chatRepository,
+                              repositories.membershipRequestRepository,
+                              currentUserId,
+                          )
+                  )
+              // Shows the participants that changed while another tab was shown; the requests and
+              // the reports are followed live.
+              RefreshOnReturn(participants::load)
+              PeopleScreen(
+                  uiState = requests.uiState.collectAsState().value,
+                  onAccept = requests::accept,
+                  onReject = requests::reject,
+                  onRetry = requests::loadRequests,
+                  onSelectTeam = requests::selectTeam,
+                  participants = participants.uiState.collectAsState().value,
+                  onReloadParticipants = participants::load,
+                  onAppointManager = participants::appointManager,
+                  onRemoveManager = participants::removeManager,
+                  onMoveToTeam = participants::moveToTeam,
+                  eventTitle = event.eventTitle,
+                  onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
+                  reports = reports.uiState.collectAsState().value,
+                  reportsCallbacks =
+                      ReportsCallbacks(
+                          actions =
+                              ReportActions(
+                                  onDismiss = reports::dismiss,
+                                  onDeleteMessage = reports::deleteMessage,
+                                  onRemoveSender = reports::removeSender,
+                              ),
+                          onRetry = reports::load,
+                          onNoticeShown = reports::onNoticeShown,
+                      ),
+                  clock = repositories.minuteClock,
+                  initialTab = initialTab,
+              )
+            },
+        )
+        mapTab<OrganizerEvent>(
             OrganizerTabs.Map,
             tabsHost,
+            pages,
             repositories,
             currentUserId,
             // Shows the organizer where they are, to them alone: the map shares nothing.
@@ -1099,22 +1074,19 @@ private fun ShifterNavGraph(
             // The organizer sees every mission, and the volunteers and managers of every team.
             audience = MapAudiences.organizer(repositories.teamRepository),
         )
-        chatTab<
-            OrganizerTabs.Chat,
-            OrganizerEventScreen.Chat,
-            OrganizerEventScreen.Channel,
-            OrganizerEvent,
-        >(
+        chatTab<OrganizerEventScreen.Channel, OrganizerEvent>(
             OrganizerTabs.Chat,
             asOrganizer = true,
             tabsHost,
+            pages,
             repositories,
             currentUserId,
             channel = OrganizerEventScreen::Channel,
         )
-        tab<OrganizerTabs.Sharing, OrganizerEventScreen.Sharing, OrganizerEvent>(
+        tab<OrganizerEvent>(
             OrganizerTabs.Sharing,
             tabsHost,
+            pages,
             built = true,
             content = { _, event ->
               SharingScreen(
@@ -1130,55 +1102,97 @@ private fun ShifterNavGraph(
               )
             },
         )
+        eventTabs<OrganizerEventScreen.Tabs, OrganizerEvent>(
+            tabsHost,
+            pages,
+            onlyTab = { entry, event ->
+              val viewModel =
+                  organizerOverviewViewModel(navController, entry, event.eventId, repositories)
+              if (viewModel.deletionHidesTheOverview()) OrganizerTabs.Overview else null
+            },
+        )
       }
     }
   }
 }
 
 /**
- * Registers [tab] as its own graph, so it keeps its own back stack: its home screen, showing
- * [content], given its back stack entry and event route, under a bar with the event's name and a
- * back button leaving the event, and the [screens] opened on top of it. [topBarActions] gives the
- * actions on the right of the bar, such as a menu, for this tab only, or null for none; it is told
- * whether the tabs are hidden. [hidesTabs] tells whether the bar listing the event's tabs gives way
- * to [content], which is then alone.
+ * Registers [tab] of the event open in the graph [E] as a page of its pager: [content], given the
+ * pager's back stack entry and the event's route, kept clear of the bars, and the [screens] opened
+ * on top of the pager from it. [topBarActions] gives the actions on the right of the bar, such as a
+ * menu, for this tab only, or null for none.
  */
-private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
-    .tab(
+private inline fun <reified E : EventMode> NavGraphBuilder.tab(
     tab: Tab,
     host: EventTabsHost,
+    pages: TabPages,
     built: Boolean = false,
-    noinline topBarActions:
-        @Composable
-        (NavBackStackEntry, E, Boolean) -> (@Composable () -> Unit)? =
-        { _, _, _ ->
+    noinline topBarActions: @Composable (NavBackStackEntry, E) -> (@Composable () -> Unit)? =
+        { _, _ ->
           null
         },
-    noinline hidesTabs: @Composable (NavBackStackEntry, E) -> Boolean = { _, _ -> false },
     noinline content: @Composable (NavBackStackEntry, E) -> Unit = { _, _ -> },
-    crossinline screens: NavGraphBuilder.() -> Unit = {},
+    screens: NavGraphBuilder.() -> Unit = {},
 ) {
-  val nav = host.nav
   val navController = host.navController
-  navigation<T>(startDestination = tab.home) {
-    composable<S> { entry ->
-      val event = eventRoute<E>(navController, entry)
-      val tabsHidden = hidesTabs(entry, event)
+  pages[tab] =
       TabPage(
-          tab,
-          nav,
-          event.eventTitle,
-          host.switching.switcherOf<E>(navController, entry, tab),
-          actions = topBarActions(entry, event, tabsHidden),
-          showsTabs = !tabsHidden,
-      ) { padding ->
+          actions = { entry -> topBarActions(entry, eventRoute<E>(navController, entry)) },
+      ) { entry, padding ->
+        val event = eventRoute<E>(navController, entry)
         // Consumed, so the content, e.g. its imePadding, does not leave room for the bars again.
-        Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
           if (built) content(entry, event) else PlaceholderPage { content(entry, event) }
         }
       }
-    }
-    screens()
+  screens()
+}
+
+/**
+ * The page of a tab in the pager of its event: its [content], given the pager's back stack entry
+ * and the padding of the bars, and the [actions] of the top bar while it is shown.
+ */
+private class TabPage(
+    val actions: @Composable (NavBackStackEntry) -> (@Composable () -> Unit)? = { null },
+    val content: @Composable (NavBackStackEntry, PaddingValues) -> Unit,
+)
+
+/** The page of each tab of an event, filled as its graph is built. */
+private typealias TabPages = MutableMap<Tab, TabPage>
+
+/**
+ * Registers [H], the screen of the event open in the graph [E] holding the [pages] of the tabs of
+ * its mode in a pager: the event opens there, and the screens opened from a tab are stacked on it.
+ * [onlyTab] gives the tab the event is then kept on, without the others, or null to show them all.
+ */
+private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuilder.eventTabs(
+    host: EventTabsHost,
+    pages: TabPages,
+    noinline onlyTab: @Composable (NavBackStackEntry, E) -> Tab? = { _, _ -> null },
+) {
+  val nav = host.nav
+  val navController = host.navController
+  composable<H> { entry ->
+    val event = eventRoute<E>(navController, entry)
+    val set = event.tabs
+    val handle = entry.savedStateHandle
+    val requested by handle.getStateFlow<Int?>(REQUESTED_TAB_KEY, null).collectAsState()
+    EventTabs(
+        set,
+        event.eventTitle,
+        host.switching.switcherOf<E>(navController, entry, set.all.first()),
+        requestedTab = requested?.let(set.all::getOrNull),
+        onRequestShown = { tab ->
+          // Only if it is still the one asked for, and not a newer request.
+          if (handle.get<Int?>(REQUESTED_TAB_KEY) == set.all.indexOf(tab)) {
+            handle[REQUESTED_TAB_KEY] = null
+          }
+        },
+        onLeave = { nav.leaveEvent(set) },
+        onlyTab = onlyTab(entry, event),
+        actions = { tab -> pages.getValue(tab).actions(entry) },
+        page = { tab, padding -> pages.getValue(tab).content(entry, padding) },
+    )
   }
 }
 
@@ -1208,54 +1222,45 @@ private const val SCHEDULE_SAVED_KEY = "scheduleSaved"
  * user's position read from [locationProvider], and the people of the user's [audience] who share
  * their position. Without [audience], the map shows nobody.
  */
-private inline fun <reified T : Tab, reified S : Destination, reified E : EventMode> NavGraphBuilder
-    .mapTab(
+private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
     tab: Tab,
     host: EventTabsHost,
+    pages: TabPages,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     locationProvider: LocationProvider,
     audience: MapAudienceSource? = null,
 ) {
-  val nav = host.nav
   val navController = host.navController
-  navigation<T>(startDestination = tab.home) {
-    composable<S> { entry ->
-      val event = eventRoute<E>(navController, entry)
-      val viewModel: MapViewModel =
-          viewModel(
-              factory =
-                  MapViewModel.factory(
-                      event.eventId,
-                      repositories.eventRepository,
-                      repositories.missionRepository,
-                      currentUserId,
-                      repositories.minuteClock,
-                      locationProvider,
-                      liveLocations = repositories.liveLocationRepository,
-                      audience = audience,
-                      userRepository = repositories.userRepository,
-                  )
-          )
-      // A mission another tab asked to show, such as the now card's "View on map": read once, so
-      // coming back to the map later does not open it again.
-      val handle = remember(entry) { navController.getBackStackEntry<E>().savedStateHandle }
-      val missionToOpen by handle.getStateFlow<String?>(OPEN_MISSION_KEY, null).collectAsState()
-      LaunchedEffect(missionToOpen) {
-        missionToOpen?.let {
-          viewModel.openMission(it)
-          handle[OPEN_MISSION_KEY] = null
-        }
-      }
-      TabPage(
-          tab,
-          nav,
-          event.eventTitle,
-          host.switching.switcherOf<E>(navController, entry, tab),
-      ) { padding ->
-        MapScreen(viewModel = viewModel, contentPadding = padding)
+  pages[tab] = TabPage { entry, padding ->
+    val event = eventRoute<E>(navController, entry)
+    val viewModel: MapViewModel =
+        viewModel(
+            factory =
+                MapViewModel.factory(
+                    event.eventId,
+                    repositories.eventRepository,
+                    repositories.missionRepository,
+                    currentUserId,
+                    repositories.minuteClock,
+                    locationProvider,
+                    liveLocations = repositories.liveLocationRepository,
+                    audience = audience,
+                    userRepository = repositories.userRepository,
+                )
+        )
+    // A mission another tab asked to show, such as the now card's "View on map": read once, so
+    // coming back to the map later does not open it again.
+    val handle = remember(entry) { navController.getBackStackEntry<E>().savedStateHandle }
+    val missionToOpen by handle.getStateFlow<String?>(OPEN_MISSION_KEY, null).collectAsState()
+    LaunchedEffect(missionToOpen) {
+      missionToOpen?.let {
+        viewModel.openMission(it)
+        handle[OPEN_MISSION_KEY] = null
       }
     }
+    // Drawn behind the bars, which it only keeps its controls clear of.
+    MapScreen(viewModel = viewModel, contentPadding = padding)
   }
 }
 
@@ -1265,24 +1270,21 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
  * channel picked, as the destination [channel] makes of its kind, team id (for a team's channel)
  * and name, under a bar with that name, where the organizer may announce in the event's channels.
  */
-private inline fun <
-    reified T : Tab,
-    reified S : Destination,
-    reified C : ChannelScreen,
-    reified E : EventMode,
-> NavGraphBuilder.chatTab(
+private inline fun <reified C : ChannelScreen, reified E : EventMode> NavGraphBuilder.chatTab(
     tab: Tab,
     asOrganizer: Boolean,
     host: EventTabsHost,
+    pages: TabPages,
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     noinline channel: (kind: ChannelKind, teamId: String?, name: String?) -> C,
 ) {
   val nav = host.nav
   val navController = host.navController
-  tab<T, S, E>(
+  tab<E>(
       tab,
       host,
+      pages,
       built = true,
       content = { entry, event ->
         ChatChannelsScreen(
@@ -1358,10 +1360,13 @@ private fun NavigationActions.leaveEvent(set: TabSet) {
 @Composable
 private fun RefreshOnReturn(viewModel: MyEventsViewModel) = RefreshOnReturn(viewModel::refresh)
 
-/** Calls [refresh] each time the screen comes back on top, but not when it is first shown. */
+/**
+ * Calls [refresh] each time the screen comes back on top, or its tab back into view in the pager of
+ * an event, but not when it is first shown.
+ */
 @Composable
 private fun RefreshOnReturn(refresh: () -> Unit) {
-  // Saveable, as the list leaves the composition while another screen is on top of it.
+  // Saveable, as the list leaves the composition while another screen or tab is shown.
   var shownOnce by rememberSaveable { mutableStateOf(false) }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (shownOnce) refresh() else shownOnce = true }
 }
@@ -1435,8 +1440,9 @@ private suspend fun leaveARestoredSessionBeingDeleted(
 /**
  * Keeps an organizer on the page that finishes the deletion of the event they are in, while it is
  * unfinished: whichever way they came in (their events, the switcher of the bar, or a notification
- * opening another tab), any screen of the event but its Overview sends them back to it. The
- * Overview ViewModel that says so is the event graph's, which the Overview shares.
+ * opening another tab), a screen opened on top of the event's tabs is closed. The tabs themselves
+ * are then kept on the Overview, by the `onlyTab` of their pager. The Overview ViewModel that says
+ * so is the event graph's, which the Overview shares.
  */
 @Composable
 private fun KeepAnUnfinishedDeletionOnItsPage(
@@ -1453,10 +1459,10 @@ private fun KeepAnUnfinishedDeletionOnItsPage(
           .uiState
           .collectAsState()
   val unfinished by remember(state) { derivedStateOf { state.value.deletion.isUnfinished } }
-  val onOverview = entry.destination.hasRoute(OrganizerEventScreen.Overview::class)
+  val onTabs = entry.destination.hasRoute(OrganizerEventScreen.Tabs::class)
   // Keyed by the screen too, so a redirection that did not take place is tried again.
   LaunchedEffect(unfinished, entry) {
-    if (unfinished && !onOverview) nav.switchTab(OrganizerTabs.Overview)
+    if (unfinished && !onTabs) nav.switchTab(OrganizerTabs.Overview)
   }
 }
 
@@ -1503,11 +1509,10 @@ private fun overviewTopBarActions(
     eventId: String,
     repositories: RepositoryProvider,
     currentUserId: () -> String?,
-    deletionHidesTheOverview: Boolean,
 ): (@Composable () -> Unit)? {
   val viewModel =
       organizerOverviewViewModel(navController, entry, eventId, repositories, currentUserId)
-  return if (deletionHidesTheOverview) null
+  return if (viewModel.deletionHidesTheOverview()) null
   else {
     { DeleteEventMenu(onDelete = viewModel::askToDelete) }
   }
@@ -1528,43 +1533,6 @@ private fun OrganizerOverviewViewModel.deletionHidesTheOverview(): Boolean {
 @Composable
 private fun PlaceholderPage(content: @Composable () -> Unit) {
   Column(modifier = Modifier.fillMaxSize().padding(16.dp)) { content() }
-}
-
-/**
- * A tab of an event showing [content], under a top bar with its title, a way out of the event and
- * the [switcher] to the user's other events, and above the floating bar listing the other tabs of
- * the event. [content] fills the page, and gets the padding that keeps it clear of the bars.
- * [actions], if any, are shown on the right of the top bar. Without [showsTabs], the floating bar
- * is gone and [content] is the only screen of the event, as when only finishing its deletion is
- * left.
- */
-@Composable
-private fun TabPage(
-    current: Tab,
-    nav: NavigationActions,
-    eventTitle: String,
-    switcher: EventSwitcher,
-    actions: (@Composable () -> Unit)? = null,
-    showsTabs: Boolean = true,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-  BackHandler { nav.leaveEvent(current.set) }
-  // Back from an event leads to the list of events, so the button shows a list.
-  EventTopBarLayout(
-      eventTitle,
-      onBack = { nav.leaveEvent(current.set) },
-      switcher,
-      actions = actions,
-  ) { topBar ->
-    Scaffold(
-        topBar = topBar,
-        bottomBar = {
-          if (showsTabs) ShifterNavigationBar(current.set.all, current, nav::switchTab)
-        },
-    ) { padding ->
-      content(padding)
-    }
-  }
 }
 
 /**

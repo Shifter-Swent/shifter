@@ -49,12 +49,26 @@ class NavigationRoutesTest {
         ),
         OrganizerTabs.all,
     )
-    assertEquals(VolunteerTabs.Overview, VolunteerTabs.home)
-    assertEquals(OrganizerTabs.Overview, OrganizerTabs.home)
   }
 
   @Test
-  fun everyTab_isConsistentWithItsScreen() {
+  fun tabSets_areHeldByTheTabsScreenOfTheirMode() {
+    assertEquals(VolunteerEventScreen.Tabs, VolunteerTabs.host)
+    assertEquals(OrganizerEventScreen.Tabs, OrganizerTabs.host)
+  }
+
+  @Test
+  fun onlyTheMapTabs_takeHorizontalDrags() {
+    tabSets.forEach { set ->
+      set.all.forEach { tab ->
+        val isMap = tab == VolunteerTabs.Map || tab == OrganizerTabs.Map
+        assertEquals(isMap, tab.takesHorizontalDrags)
+      }
+    }
+  }
+
+  @Test
+  fun everyTab_isConsistentWithItsSet() {
     tabSets.forEach { set ->
       set.all.forEach { tab ->
         assertSame(set, tab.set)
