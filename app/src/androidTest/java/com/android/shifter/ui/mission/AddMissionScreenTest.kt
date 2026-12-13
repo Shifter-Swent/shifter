@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
 import androidx.compose.runtime.getValue
@@ -653,6 +654,14 @@ private class SingleEventRepository(private val event: Event) : EventRepository 
   override suspend fun getEventsByOrganizer(organizerId: String): List<Event> = emptyList()
 
   override suspend fun deleteEvent(eventId: String) = throw UnsupportedOperationException()
+
+  override suspend fun getDeletedEvents(userId: String) = throw UnsupportedOperationException()
+
+  override suspend fun removeDeletedEvent(userId: String, eventId: String) =
+      throw UnsupportedOperationException()
+
+  override suspend fun removeAllDeletedEvents(userId: String) =
+      throw UnsupportedOperationException()
 }
 
 /** A [TeamOption] as the [Team] of [eventId] it stands for. */

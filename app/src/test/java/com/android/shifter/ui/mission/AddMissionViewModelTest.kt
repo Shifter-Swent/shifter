@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -1711,4 +1712,12 @@ private class StubEventRepository(private val event: Event) : EventRepository {
       throw UnsupportedOperationException()
 
   override suspend fun deleteEvent(eventId: String) = throw UnsupportedOperationException()
+
+  override suspend fun getDeletedEvents(userId: String) = throw UnsupportedOperationException()
+
+  override suspend fun removeDeletedEvent(userId: String, eventId: String) =
+      throw UnsupportedOperationException()
+
+  override suspend fun removeAllDeletedEvents(userId: String) =
+      throw UnsupportedOperationException()
 }

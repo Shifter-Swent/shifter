@@ -68,21 +68,19 @@ interface EventRepository {
   /**
    * The notices the deletion of an event left to [userId], in no order: one for each event that was
    * deleted while it was not over and the user was in or had applied to. Offline, it answers from
-   * what the phone has cached. An implementation with no backend of its own has none.
+   * what the phone has cached.
    */
-  suspend fun getDeletedEvents(userId: String): List<DeletedEvent> = emptyList()
+  suspend fun getDeletedEvents(userId: String): List<DeletedEvent>
 
   /**
    * Deletes the notice of [eventId] from [userId]'s events, as the user does once they have seen
-   * it. A notice already gone is not an error. An implementation with no backend of its own has
-   * none to delete.
+   * it. A notice already gone is not an error.
    */
-  suspend fun removeDeletedEvent(userId: String, eventId: String) {}
+  suspend fun removeDeletedEvent(userId: String, eventId: String)
 
   /**
    * Deletes every notice [userId] holds, for the deletion of their account: it reads them from the
-   * server and waits for each delete, so a failure is reported rather than left behind. An
-   * implementation with no backend of its own has none to delete.
+   * server and waits for each delete, so a failure is reported rather than left behind.
    */
-  suspend fun removeAllDeletedEvents(userId: String) {}
+  suspend fun removeAllDeletedEvents(userId: String)
 }
