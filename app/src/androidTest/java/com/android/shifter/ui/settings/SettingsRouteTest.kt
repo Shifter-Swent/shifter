@@ -20,6 +20,7 @@ import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.theme.TestThemes
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.User
@@ -57,6 +58,7 @@ class SettingsRouteTest {
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
           TestSyncTimes.freshRepository(),
+          TestThemes.freshRepository(),
       )
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()

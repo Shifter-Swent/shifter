@@ -19,6 +19,7 @@ import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.theme.ThemeRepository
 import com.swent.shifter.model.time.DeviceMinuteClock
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.user.AccountDeletion
@@ -68,6 +69,8 @@ class RepositoryProvider(
      * it is (#1055).
      */
     val syncTimeRepository: SyncTimeRepository,
+    /** The theme chosen on this phone, which the application root and Settings both follow. */
+    val themeRepository: ThemeRepository,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a

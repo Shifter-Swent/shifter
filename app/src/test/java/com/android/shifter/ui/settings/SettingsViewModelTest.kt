@@ -24,6 +24,7 @@ import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.theme.FakeThemeRepository
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
@@ -746,6 +747,7 @@ class SettingsViewModelTest {
           FakeAccountLocalData(),
           mockk(),
           FakeSyncTimeRepository(),
+          FakeThemeRepository(),
       )
 
   /** Builds [viewModel] and lets it read the profile. */
