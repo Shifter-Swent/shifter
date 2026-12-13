@@ -37,8 +37,8 @@ import kotlinx.coroutines.launch
  *   read to tell the volunteer about it (see [publish]).
  *
  * [LocationProvider.positions] emits a [MeasuredPosition] carrying the time the device measured it,
- * and that time is what goes out as [LiveLocation.measuredAt] (#631), so a reader can tell how old
- * a position really is even when the provider answered it from its cache. [now] stamps nothing: it
+ * and that time is what goes out as [LiveLocation.measuredAt], so a reader can tell how old a
+ * position really is even when the provider answered it from its cache. [now] stamps nothing: it
  * only spaces the writes, whose timing is the app's own and not the measure's.
  *
  * @param now the clock spacing the writes, replaceable in tests.
