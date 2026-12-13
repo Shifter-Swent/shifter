@@ -341,7 +341,7 @@ class FirestoreMissionRepository(
                     NotificationData.Value.REMOVED,
                     removed,
                 )
-        notices.forEach { (inboxDocument, fields) -> batch.set(inboxDocument, fields) }
+        notices.forEach { (inboxDocument, fields) -> batch[inboxDocument] = fields }
       }
       Saved(Unit, pending = !batch.commit().confirmedWithin(deadline.remaining()))
     }
