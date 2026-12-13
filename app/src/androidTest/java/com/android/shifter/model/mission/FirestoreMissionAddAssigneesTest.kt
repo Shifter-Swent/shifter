@@ -70,6 +70,8 @@ class FirestoreMissionAddAssigneesTest {
           .await()
     }
     paths += event.path
+    // Only the event's participants may be added by the organizer (#1121).
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(alice.uid, bob.uid))
   }
 
   @After

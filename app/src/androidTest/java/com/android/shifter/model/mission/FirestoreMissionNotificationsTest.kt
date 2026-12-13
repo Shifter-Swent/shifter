@@ -75,6 +75,8 @@ class FirestoreMissionNotificationsTest {
         mapOf(EventSchema.ORGANIZER_ID to organizer.uid, EventSchema.TITLE to "Summer Festival"),
     )
     paths += event
+    // Only the event's participants may be added by the organizer (#1121).
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(alice.uid, bob.uid))
   }
 
   @After
