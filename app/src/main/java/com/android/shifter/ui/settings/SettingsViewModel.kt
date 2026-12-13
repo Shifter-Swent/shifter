@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import android.util.Log
@@ -20,6 +21,8 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.theme.ThemeChoice
+import com.swent.shifter.model.theme.ThemeRepository
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
@@ -90,12 +93,17 @@ data class SettingsUiState(
     val notificationsNotice: NotificationsNotice? = null,
     /** The kind [notificationsNotice] is about, shown under its switch; `null` for the section. */
     val notificationsNoticeKind: NotificationKind? = null,
+    /** The theme the app draws itself in, chosen on this phone. */
+    val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    /** True when the last theme chosen could not be kept on the phone, told under the choices. */
+    val themeSaveFailed: Boolean = false,
 )
 
 /**
  * Signs the user out, changes the mode saved on their profile from [mode] to the other one, turns
  * their consent to share their location with their teams on and off (#404), and each kind of
- * notification (#620). Sharing the position itself is not done here (#377).
+ * notification (#620), and chooses the theme the app draws itself in. Sharing the position itself
+ * is not done here (#377).
  */
 class SettingsViewModel(
     private val repository: AuthRepository,
@@ -110,16 +118,68 @@ class SettingsViewModel(
      * the publisher never reads.
      */
     private val localSharingConsent: LocalSharingConsent,
+    /**
+     * The theme chosen on this phone, the one state the application root follows too, so that a
+     * choice made here shows everywhere at once.
+     */
+    private val themeRepository: ThemeRepository,
 ) : ViewModel() {
-  private val _uiState = MutableStateFlow(SettingsUiState(mode = mode))
+  private val _uiState =
+      MutableStateFlow(SettingsUiState(mode = mode, theme = themeRepository.choice.value))
   val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
   /** The last save started for each kind of notification, used on the main thread only. */
   private val lastNotificationSaves = mutableMapOf<NotificationKind, Any>()
 
+  /**
+   * The theme asked for and not kept yet, which the next choice is compared against so that a tap
+   * is never lost; the choices still show only the theme kept. Main thread only.
+   */
+  private var themeAskedFor: ThemeChoice? = null
+
   init {
     loadLocationSharing()
     observeNotifications()
+    observeTheme()
+  }
+
+  /** Follows the theme kept on the phone, so the choices show the one the app really draws. */
+  private fun observeTheme() {
+    viewModelScope.launch {
+      themeRepository.choice.collect { theme -> _uiState.update { it.copy(theme = theme) } }
+    }
+  }
+
+  /**
+   * Chooses the theme the app draws itself in. The repository keeps it on the phone and applies it
+   * in one step, so the whole app follows as soon as it is kept, and a failure leaves it on the
+   * theme it was drawing and is told under the choices. Each choice reports its own outcome, and
+   * they are kept in the order they were asked for, so the last one has the last word.
+   *
+   * A theme already in use, or asked for and still being kept, is not asked for again: tapping it
+   * only takes back what the last failure said, which is about a theme no longer wanted.
+   */
+  fun setTheme(theme: ThemeChoice) {
+    _uiState.update { it.copy(themeSaveFailed = false) }
+    if (theme == (themeAskedFor ?: _uiState.value.theme)) return
+    themeAskedFor = theme
+    // Undispatched, as the change of mode is: the write is handed to the repository before
+    // Settings can leave and cancel viewModelScope, which would otherwise drop the choice.
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      val failed =
+          try {
+            themeRepository.choose(theme)
+            false
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            Log.w(TAG, "Could not save the theme", e)
+            true
+          }
+      // The theme drawn is the one shown again, so the same choice may be asked for once more.
+      if (themeAskedFor == theme) themeAskedFor = null
+      _uiState.update { it.copy(themeSaveFailed = failed) }
+    }
   }
 
   /**
@@ -429,6 +489,7 @@ class SettingsViewModel(
                 repositories.teamRepository,
                 mode,
                 repositories.localSharingConsent,
+                repositories.themeRepository,
             )
           }
         }

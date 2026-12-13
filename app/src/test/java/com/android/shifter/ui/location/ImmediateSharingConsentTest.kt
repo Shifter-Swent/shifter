@@ -20,6 +20,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.theme.FakeThemeRepository
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -83,7 +84,15 @@ class ImmediateSharingConsentTest {
   }
 
   private fun settings(teamRepository: TeamRepository = teams) =
-      SettingsViewModel(auth, users, requests, teamRepository, UserMode.VOLUNTEER, consent)
+      SettingsViewModel(
+          auth,
+          users,
+          requests,
+          teamRepository,
+          UserMode.VOLUNTEER,
+          consent,
+          FakeThemeRepository(),
+      )
 
   /** An accepted membership and a team the volunteer is in, so the off has a position to remove. */
   private fun memberOfATeam(): Team {

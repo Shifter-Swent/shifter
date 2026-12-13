@@ -147,6 +147,7 @@ class SettingsRouteTest {
             repositories.teamRepository,
             UserMode.VOLUNTEER,
             repositories.localSharingConsent,
+            repositories.themeRepository,
         )
     composeTestRule.setContent {
       ShifterTheme {
