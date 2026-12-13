@@ -91,7 +91,7 @@ fun VolunteerOverview(
       revealRequest = revealRequest,
       onMissionClick = { id -> expanded = if (expanded == id) null else id },
       onOpenMission = { mission ->
-        if (mission.isGeoTimed) onOpenOnMap(mission)
+        if (mission.hasPoint) onOpenOnMap(mission)
         else {
           expanded = mission.id
           revealRequest++

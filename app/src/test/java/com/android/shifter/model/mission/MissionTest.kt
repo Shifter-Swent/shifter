@@ -16,10 +16,17 @@ import org.junit.Test
 class MissionTest {
 
   @Test
-  fun isGeoTimed_followsThePointOfTheLocation() {
+  fun isGeoTimed_followsTheLocation() {
     assertTrue(geoTimed(10, 11).isGeoTimed)
+    assertTrue(addressOnly(10, 11).isGeoTimed)
     assertFalse(geoTimed(10, 11).copy(location = null).isGeoTimed)
-    assertFalse(addressOnly(10, 11).isGeoTimed)
+  }
+
+  @Test
+  fun hasPoint_followsThePointOfTheLocation() {
+    assertTrue(geoTimed(10, 11).hasPoint)
+    assertFalse(addressOnly(10, 11).hasPoint)
+    assertFalse(geoTimed(10, 11).copy(location = null).hasPoint)
   }
 
   @Test
@@ -68,10 +75,10 @@ class MissionTest {
   }
 
   @Test
-  fun conflictsWith_missionPlacedByItsAddressAlone_returnsFalse() {
-    // It is placed nowhere, so the schedules of the two cannot clash over a place.
-    assertConflict(false, geoTimed(10, 12), addressOnly(10, 12))
-    assertConflict(false, addressOnly(10, 12), addressOnly(10, 12))
+  fun conflictsWith_missionPlacedByItsAddressAlone_returnsTrue() {
+    // A team cannot be in two places at once, whether or not those places are on the map.
+    assertConflict(true, geoTimed(10, 12), addressOnly(10, 12))
+    assertConflict(true, addressOnly(10, 12), addressOnly(10, 12))
   }
 
   @Test

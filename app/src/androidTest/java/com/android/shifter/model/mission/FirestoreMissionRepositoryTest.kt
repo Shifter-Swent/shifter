@@ -755,6 +755,28 @@ class FirestoreMissionRepositoryTest {
   }
 
   @Test
+  fun createMission_refusesAMissionPlacedByItsAddressOverlappingOneOfTheSameTeam() = emulatorTest {
+    val eventId = newEvent()
+    val existing = create(geoTimed(eventId, startHour = 12, endHour = 14))
+
+    // Its place is not on the map, but it still takes the team's slot.
+    val failure = runCatching {
+      create(
+          geoTimed(eventId, startHour = 13, endHour = 15)
+              .copy(location = MissionLocation(LOCATION.address))
+      )
+    }
+        .exceptionOrNull()
+
+    assertTrue(
+        "an overlap must fail with MissionOverlapException, but was: $failure",
+        failure is MissionOverlapException,
+    )
+    assertEquals(existing, (failure as MissionOverlapException).conflictingMission)
+    assertEquals(listOf(existing), repository.getMissionsByEvent(eventId))
+  }
+
+  @Test
   fun createMission_acceptsMissionsThatDoNotConflict() = emulatorTest {
     val eventId = newEvent()
     val existing = create(geoTimed(eventId, startHour = 12, endHour = 14))

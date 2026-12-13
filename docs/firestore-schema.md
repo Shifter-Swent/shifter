@@ -610,18 +610,19 @@ them: their events offer no shift to pick, and only events whose shifts were ope
 | `teamId` | string \| null | `null` means "General": the mission belongs to no team |
 | `volunteersNeeded` | number | Whole number, at least 1 (checked by the app) |
 | `startAt`, `endAt` | timestamp | A mission has its own slot, with no `shiftId`: it may cover only part of a shift |
-| `location` | map \| null | `address` (non-blank string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null). Absent or null: no location. A mission whose location has a point is "GeoTimed" |
+| `location` | map \| null | `address` (non-blank string), `latitude` (-90 to 90) and `longitude` (-180 to 180) (number \| null, both set or both null). Absent or null: no location. A mission with one is "GeoTimed", whether or not it holds a point |
 | `assigneeIds` | list of string | Queried with `array-contains` across all events to list a volunteer's missions; a mission the app cannot read is left out of that list and logged, so it never hides the others (#625) |
 | `createdAt` | timestamp | |
 | `completed` | boolean | `true` once closed by hand before its end, which cannot be undone (checked by the rules). A mission past its `endAt` is completed whatever this says: that is computed, never written |
 
 A mission keeps its `location` without a point, as an event does: the place is picked on a map,
-which does not load offline and cannot be used with a screen reader. Such a mission is not
-GeoTimed: it is left off the map, it overlaps no other mission, and its volunteers are checked in
-by a manager. The mission form does not write one yet, so only the repository API does.
-**Only a build that reads a point-less location may be given one**: an older build takes it for a
-malformed document and fails loudly on its `location`, showing an error where it would show the
-mission.
+which does not load offline and cannot be used with a screen reader. Such a mission is still
+GeoTimed, so it takes its team's slot like any other (see below), but nothing says where it is on
+the map: it is left off the map and its volunteers are checked in by a manager, since the
+automatic check-in has no zone to watch. The mission form does not write one yet, so only the
+repository API does. **Only a build that reads a point-less location may be given one**: an older
+build takes it for a malformed document and fails loudly on its `location`, showing an error where
+it would show the mission.
 
 Two GeoTimed missions of the same team must not overlap; adjacent slots are allowed. The app checks
 this before writing (`FirestoreMissionRepository.createMission` and `updateMission`), not the

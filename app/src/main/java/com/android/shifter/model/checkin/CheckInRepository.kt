@@ -20,9 +20,9 @@ import kotlinx.coroutines.flow.Flow
  *   check-in.
  *
  * Whether a volunteer is close enough and on time to check in automatically is not decided here:
- * the zone is a circle around the mission's
- * [location][com.swent.shifter.model.mission.Mission.location] (a mission without one has no
- * automatic check-in).
+ * the zone is a circle around the point of the mission's
+ * [location][com.swent.shifter.model.mission.Mission.location] (a mission without one, or with a
+ * place kept by its address alone, has no automatic check-in).
  *
  * Every method throws, or every flow fails with, a [CheckInRepositoryException] when the operation
  * fails.
