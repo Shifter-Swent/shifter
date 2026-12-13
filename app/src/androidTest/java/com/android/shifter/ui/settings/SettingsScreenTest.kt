@@ -81,6 +81,11 @@ class SettingsScreenTest {
 
   private var deleteAccountClicks = 0
 
+  /** Whether Android shows no notification of Shifter, as the route reads it (#764). */
+  private var notificationsOff by mutableStateOf(false)
+
+  private var openNotificationSettingsClicks = 0
+
   private fun setScreen(initial: SettingsUiState = SettingsUiState()) {
     state = initial
     composeTestRule.setContent {
@@ -98,6 +103,8 @@ class SettingsScreenTest {
               onDeleteAccount = { deleteAccountClicks++ },
               deleting = deleting,
               onReplayTutorial = { replayTutorialClicks++ },
+              notificationsOff = notificationsOff,
+              onOpenNotificationSettings = { openNotificationSettingsClicks++ },
           )
         }
       }
@@ -209,6 +216,40 @@ class SettingsScreenTest {
         .assertTextEquals(context.getString(R.string.settings_theme_save_failed))
     // The row still shows the theme the app is drawing: nothing was kept.
     themeRow().assertTextContains(context.getString(R.string.settings_theme_system))
+  }
+
+  @Test
+  fun notificationsOff_showsTheBannerAboveTheSwitches() {
+    notificationsOff = true
+    setScreen()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.NOTIFICATIONS_OFF_BANNER)
+        .performScrollTo()
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText("Notifications are off for Shifter").assertIsDisplayed()
+  }
+
+  @Test
+  fun notificationsOn_hidesTheBanner() {
+    setScreen()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.NOTIFICATIONS_OFF_BANNER)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun openSettings_onTheBanner_opensTheNotificationSettings() {
+    notificationsOff = true
+    setScreen()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.OPEN_NOTIFICATION_SETTINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    assertEquals(1, openNotificationSettingsClicks)
   }
 
   @Test

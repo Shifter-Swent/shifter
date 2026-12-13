@@ -27,6 +27,10 @@
     <string name="settings_notifications_help">Saved on your account: your choices follow you to another phone.</string>
     <string name="settings_notifications_load_failed">Your notification choices could not be loaded.</string>
     <string name="settings_notifications_save_failed">The change could not be saved.</string>
+    <!-- Notifications refused or turned off for Shifter in Android (#764) -->
+    <string name="settings_notifications_off_title">Notifications are off for Shifter</string>
+    <string name="settings_notifications_off_text">Android won\'t show them, whatever the switches below say. Turn them on in the system settings.</string>
+    <string name="settings_notifications_off_open">Open settings</string>
 
     <!-- Privacy and safety: location sharing (#404) and the people blocked (#693) -->
     <string name="settings_privacy_section">Privacy and safety</string>
