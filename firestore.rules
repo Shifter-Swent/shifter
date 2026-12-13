@@ -1364,7 +1364,7 @@ service cloud.firestore {
         // passes even above the need, as long as nobody is left listed twice, so such a mission
         // can still be emptied and a volunteer moved to another team. Called with no previous
         // list when a mission is created, where everyone on it is added, so the need bounds them
-        // all and a mission is never written above it.
+        // all and a mission is never created above it.
         function organizerAssignees(previous) {
           let next = request.resource.data.get('assigneeIds', []);
           return next is list
