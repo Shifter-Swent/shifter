@@ -559,9 +559,17 @@ class LiveLocationRulesTest {
       signIn(user)
       assertDenied { locationRef(volunteer).delete().await() }
     }
-    // Nor the organizer, as long as the commit leaves the volunteer among the members.
+    // Nor the organizer, as long as the commit leaves the volunteer among the members, and not
+    // by taking another member out in the same commit: it is this uid the condition reads.
     signIn(organizer)
     assertDenied { locationRef(volunteer).delete().await() }
+    assertDenied {
+      db.batch()
+          .update(teamRef(TEAM_ID), "memberIds", FieldValue.arrayRemove(otherVolunteer.uid))
+          .delete(locationRef(volunteer))
+          .commit()
+          .await()
+    }
     signIn(manager)
     assertTrue(locationRef(volunteer).get(Source.SERVER).await().exists())
 
