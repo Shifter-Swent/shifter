@@ -10,7 +10,9 @@
         <item name="colorSecondaryVariant">@color/teal_700</item>
         <item name="colorOnSecondary">@color/black</item>
         <!-- Customize your theme here. -->
-        <!-- Behind the transparent bars until the app draws, instead of the template's white. -->
+        <!-- Behind the transparent bars until the app draws, instead of the template's white.
+             It follows the phone's mode, not the theme chosen in Settings, which only the app
+             itself can read: a start may show the phone's colour for a frame. -->
         <item name="android:windowBackground">@color/shifter_background</item>
     </style>
 </resources>

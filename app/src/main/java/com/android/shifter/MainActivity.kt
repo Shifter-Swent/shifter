@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,8 @@ class MainActivity : ComponentActivity() {
     // Firebase restores the previous session synchronously, so a returning user skips sign-in.
     val isSignedIn = repositories.authRepository.currentUser() != null
     setContent {
-      ShifterTheme {
+      val theme by repositories.themeRepository.choice.collectAsState()
+      ShifterTheme(theme) {
         // A surface container using the 'background' color from the theme
         Surface(
             modifier = Modifier.fillMaxSize().semantics { testTag = C.Tag.main_screen_container },

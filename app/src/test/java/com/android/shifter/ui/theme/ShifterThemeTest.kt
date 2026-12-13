@@ -1,12 +1,19 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.theme.ThemeChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,6 +91,61 @@ class ShifterThemeTest {
     compose.setContent { ShifterTheme { colors = MaterialTheme.shifterColors } }
 
     compose.runOnIdle { assertEquals(LightShifterColors, colors) }
+  }
+
+  @Test
+  @Config(qualifiers = "night")
+  fun shifterTheme_withThePhoneInDarkMode_isDarkUntilTheLightThemeIsChosen() {
+    // Each instance is only equal to itself, so one of them means the screen was kept across the
+    // change rather than built again.
+    val remembered = mutableSetOf<Any>()
+
+    assertFollows(ThemeChoice.SYSTEM, DarkShifterColors, ThemeChoice.LIGHT, LightShifterColors) {
+      remembered += remember { Any() }
+    }
+
+    assertEquals(1, remembered.size)
+  }
+
+  @Test
+  @Config(qualifiers = "notnight")
+  fun shifterTheme_withThePhoneInLightMode_isLightUntilTheDarkThemeIsChosen() {
+    assertFollows(ThemeChoice.SYSTEM, LightShifterColors, ThemeChoice.DARK, DarkShifterColors)
+  }
+
+  /**
+   * Draws [content] under [first], whose colors must be [firstColors], then under [then], whose
+   * colors must be [thenColors] without the theme being built again. [LocalDarkTheme] follows both,
+   * which is what carries the theme to what is not a color, such as the style of the map.
+   */
+  private fun assertFollows(
+      first: ThemeChoice,
+      firstColors: ShifterColors,
+      then: ThemeChoice,
+      thenColors: ShifterColors,
+      content: @Composable () -> Unit = {},
+  ) {
+    var choice by mutableStateOf(first)
+    var colors: ShifterColors? = null
+    var dark: Boolean? = null
+    compose.setContent {
+      ShifterTheme(choice) {
+        colors = MaterialTheme.shifterColors
+        dark = LocalDarkTheme.current
+        content()
+      }
+    }
+    compose.runOnIdle {
+      assertEquals(firstColors, colors)
+      assertEquals(firstColors == DarkShifterColors, dark)
+    }
+
+    compose.runOnUiThread { choice = then }
+
+    compose.runOnIdle {
+      assertEquals(thenColors, colors)
+      assertEquals(thenColors == DarkShifterColors, dark)
+    }
   }
 
   /**
