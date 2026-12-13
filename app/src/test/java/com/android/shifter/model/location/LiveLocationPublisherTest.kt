@@ -296,11 +296,37 @@ class LiveLocationPublisherTest {
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
         assertTrue("Expected the measure to be skipped, not written: $states", REFUSED !in states)
 
-        // And the session still shares: the next measure, newer than the stored one, goes out.
-        elapse(MIN_INTERVAL_SECONDS)
+        // And the session still shares, a second later and well inside the interval: nothing has
+        // been written since the access came back, so the next measure needs no waiting either.
+        elapse(1)
         measure(DOWN_THE_STREET)
 
-        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
+        val sharedAt = START.plusSeconds(1)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
+      }
+
+  /**
+   * A measure the gate skips is no attempt: the interval still counts from the last write, so the
+   * next measure is not held back for another [LiveLocationPublisher.MIN_INTERVAL].
+   */
+  @Test
+  fun publish_whenAMeasureIsSkipped_doesNotCountItAsAnAttempt() =
+      runTest(UnconfinedTestDispatcher()) {
+        startSession()
+        measure(GENEVA)
+
+        // Past the interval and far enough to be worth a write: only the measure's own time, older
+        // than the position shared, holds this one back.
+        elapse(MIN_INTERVAL_SECONDS)
+        provider.emit(accurate(DOWN_THE_STREET, clock.minusSeconds(60)))
+        assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
+
+        // A second later: shared, because the interval counts from the write of GENEVA. Were the
+        // measure skipped just now counted as an attempt, this would wait thirty seconds more.
+        elapse(1)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS + 1)
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
       }
 
