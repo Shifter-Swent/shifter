@@ -2,6 +2,8 @@
 package com.swent.shifter.ui.map
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /** The handle's touch target around its drawn bar, one node for a screen reader. */
@@ -54,6 +57,14 @@ private const val DISMISS_VELOCITY = 1_200f
 
 /** How much of the sheet's opacity a pull fades at most, so it never vanishes under the finger. */
 private const val MAX_FADE = 0.6f
+
+/**
+ * The stiffness of the card's fold and expand (#1130): of the spring that brings the card back to
+ * its place after a swipe that folds or expands it, and of the details that shrink or grow in it.
+ * One stiffness for both, so the card's top edge goes to its new place in one motion, rather than
+ * springing up fast and then sliding down while the details shrink.
+ */
+internal const val CARD_RESIZE_STIFFNESS = Spring.StiffnessMediumLow
 
 /** What letting the sheet go does, from where and how fast it was going. */
 private enum class Release {
@@ -83,6 +94,13 @@ private fun release(
     else -> Release.SPRING_BACK
   }
 }
+
+/**
+ * How the card goes back to its place after [outcome]: at the pace of its details when they fold or
+ * expand ([CARD_RESIZE_STIFFNESS]), else with the default spring.
+ */
+private fun returnSpec(outcome: Release): AnimationSpec<Float> =
+    if (outcome == Release.SPRING_BACK) spring() else spring(stiffness = CARD_RESIZE_STIFFNESS)
 
 /**
  * A card rising over the map, under a handle: pulled down past [DISMISS_DISTANCE], or flung down,
@@ -124,7 +142,9 @@ internal fun SwipeDownSheet(
   val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
   val drag = rememberDraggableState { delta ->
     dragged += delta
-    scope.launch { pull.snapTo(dragged.coerceAtLeast(0f)) }
+    // Undispatched, so the card moves in this frame rather than the next: nothing else animates the
+    // pull during a drag, so the snap never waits.
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { pull.snapTo(dragged.coerceAtLeast(0f)) }
   }
   Column(
       modifier =
@@ -154,7 +174,7 @@ internal fun SwipeDownSheet(
                     } else {
                       if (outcome != Release.SPRING_BACK) change?.invoke(outcome == Release.EXPAND)
                       // In the sheet's own scope, which outlives the gesture's.
-                      scope.launch { pull.animateTo(0f, spring()) }
+                      scope.launch { pull.animateTo(0f, returnSpec(outcome)) }
                     }
                   },
               ),

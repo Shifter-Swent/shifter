@@ -2,6 +2,12 @@
 package com.swent.shifter.ui.map
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +65,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -116,6 +123,24 @@ private const val MAX_DOTS = 7
 private val DOT = 6.dp
 private val CURRENT_DOT_WIDTH = 18.dp
 private const val END_DOT_SCALE = 0.66f
+
+/**
+ * How the card's details grow and shrink: in height only, from their top under the header, and at
+ * the pace the card goes back to its place after a swipe ([CARD_RESIZE_STIFFNESS]), so the two move
+ * the card's top edge as one (#1130).
+ */
+private val DETAILS_ENTER =
+    fadeIn(spring(stiffness = CARD_RESIZE_STIFFNESS)) +
+        expandVertically(detailsSizeSpring(), expandFrom = Alignment.Top)
+
+/** The way back of [DETAILS_ENTER]. */
+private val DETAILS_EXIT =
+    fadeOut(spring(stiffness = CARD_RESIZE_STIFFNESS)) +
+        shrinkVertically(detailsSizeSpring(), shrinkTowards = Alignment.Top)
+
+/** The spring of the details' height, at [CARD_RESIZE_STIFFNESS]. */
+private fun detailsSizeSpring() =
+    spring(stiffness = CARD_RESIZE_STIFFNESS, visibilityThreshold = IntSize.VisibilityThreshold)
 
 /**
  * The cards of the map's [missions], rising over the map in the now card's look, opened on
@@ -397,7 +422,7 @@ private fun MissionCard(
     }
     MissionTimeBar(state.pin, state.now, zone)
     // Grows under the same header, so nothing above it moves.
-    AnimatedVisibility(visible = state.expanded) {
+    AnimatedVisibility(visible = state.expanded, enter = DETAILS_ENTER, exit = DETAILS_EXIT) {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MissionDetails(state.pin, isShown)
         WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
