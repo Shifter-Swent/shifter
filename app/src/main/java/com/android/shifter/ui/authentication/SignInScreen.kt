@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 
 object SignInScreenTestTags {
   const val APP_NAME = "APP_NAME"
@@ -111,10 +111,7 @@ fun SignInScreen(
     Spacer(modifier = Modifier.height(32.dp))
 
     if (uiState.isLoading) {
-      CircularProgressIndicator(
-          modifier = Modifier.size(48.dp).testTag(SignInScreenTestTags.LOADING_INDICATOR),
-          color = colors.primary,
-      )
+      ShifterLoadingIndicator(modifier = Modifier.testTag(SignInScreenTestTags.LOADING_INDICATOR))
     } else {
       GoogleSignInButton(onSignIn = { authViewModel.signIn(context, credentialManager) })
     }

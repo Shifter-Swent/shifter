@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +69,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import com.swent.shifter.ui.components.RefreshableList
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.avatarInitials
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -151,10 +151,7 @@ fun ParticipantsList(
     ) {
       if (firstLoad) {
         item {
-          CircularProgressIndicator(
-              color = colors.primary,
-              modifier = Modifier.testTag(ParticipantsListTestTags.LOADING),
-          )
+          ShifterLoadingIndicator(modifier = Modifier.testTag(ParticipantsListTestTags.LOADING))
         }
       }
       state.error?.let { error ->

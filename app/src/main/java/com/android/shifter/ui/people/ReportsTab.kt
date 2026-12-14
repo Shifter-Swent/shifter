@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +57,7 @@ import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.Duration
 import java.time.Instant
@@ -141,7 +141,7 @@ fun ReportsTab(
     state.loadFailed -> LoadFailed(onRetry, modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     state.isLoading ->
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator(Modifier.testTag(ReportsTabTestTags.LOADING))
+          ShifterLoadingIndicator(modifier = Modifier.testTag(ReportsTabTestTags.LOADING))
         }
     else -> NoReports(eventTitle, modifier)
   }

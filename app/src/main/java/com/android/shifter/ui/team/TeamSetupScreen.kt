@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -55,6 +54,7 @@ import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.theme.shifterColors
 import kotlinx.coroutines.launch
@@ -302,7 +302,9 @@ fun TeamSetupContent(
       when {
         state.isLoading && state.teams.isEmpty() ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-              CircularProgressIndicator(Modifier.testTag(TeamSetupScreenTestTags.LOADING_INDICATOR))
+              ShifterLoadingIndicator(
+                  modifier = Modifier.testTag(TeamSetupScreenTestTags.LOADING_INDICATOR)
+              )
             }
         teamsUnknown -> LoadError(onRetry)
         else -> {

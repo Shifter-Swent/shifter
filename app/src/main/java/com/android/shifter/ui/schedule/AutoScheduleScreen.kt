@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +57,7 @@ import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.EventDayPicker
@@ -196,20 +196,22 @@ fun AutoScheduleContent(
     ) {
       when {
         state.missions.isEmpty() && state.isLoading ->
-            CircularProgressIndicator(
+            ShifterLoadingIndicator(
                 modifier =
                     Modifier.align(Alignment.CenterHorizontally)
-                        .size(24.dp)
-                        .testTag(AutoScheduleTestTags.LOADING),
-                strokeWidth = 2.dp,
+                        .testTag(AutoScheduleTestTags.LOADING)
             )
         state.missions.isEmpty() && state.loadFailed -> LoadError(actions.onRetry)
         state.nothingToPropose -> NothingToPropose(allStaffed = state.missions.isNotEmpty())
         else -> {
           // A reload, or one that failed, keeps the proposal already shown under it.
           if (state.isLoading) {
+            val reloading = stringResource(R.string.schedule_reloading)
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().testTag(AutoScheduleTestTags.RELOADING)
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .semantics { contentDescription = reloading }
+                        .testTag(AutoScheduleTestTags.RELOADING)
             )
           }
           if (state.loadFailed) LoadError(actions.onRetry)

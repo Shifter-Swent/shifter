@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +50,7 @@ import com.swent.shifter.ui.components.JoinCodeCardSize
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.JoinCodeUnavailableCard
 import com.swent.shifter.ui.components.QrCodeImage
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.rememberCopyJoinCode
 import com.swent.shifter.ui.event.EventCreatedError
 import com.swent.shifter.ui.event.EventCreatedUiState
@@ -244,7 +244,9 @@ private fun QrCodeSquare(state: EventCreatedUiState, ready: Boolean) {
               Modifier.fillMaxSize().testTag(SharingScreenTestTags.QR_CODE),
           )
       state.isLoading ->
-          CircularProgressIndicator(Modifier.testTag(SharingScreenTestTags.LOADING_INDICATOR))
+          ShifterLoadingIndicator(
+              modifier = Modifier.testTag(SharingScreenTestTags.LOADING_INDICATOR)
+          )
     }
   }
 }

@@ -9,12 +9,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInMethod
@@ -201,6 +206,11 @@ class EventOverviewScreenTest {
 
     compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
     compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertDoesNotExist()
+    // The wait of the whole screen sits in its middle, not in a corner.
+    val screen = compose.onRoot().getBoundsInRoot()
+    val indicator = compose.onNodeWithContentDescription("Loading").getBoundsInRoot()
+    assertEquals(screen.centerX.value, indicator.centerX.value, 1f)
+    assertEquals(screen.centerY.value, indicator.centerY.value, 1f)
   }
 
   @Test
@@ -436,3 +446,9 @@ class EventOverviewScreenTest {
         .value
   }
 }
+
+private val DpRect.centerX: Dp
+  get() = (left + right) / 2
+
+private val DpRect.centerY: Dp
+  get() = (top + bottom) / 2

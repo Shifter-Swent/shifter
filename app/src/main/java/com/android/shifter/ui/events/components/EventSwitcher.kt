@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.BackTarget
 import com.swent.shifter.ui.components.MenuScrim
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.ShifterTopBarSpace
 import com.swent.shifter.ui.components.TitleMenu
@@ -198,8 +199,9 @@ private fun EventMenu(switcher: EventSwitcher, visible: Boolean, onPick: (EventC
         when {
           switcher.events.isEmpty() && switcher.isLoading ->
               Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp).testTag(EventSwitcherTestTags.LOADING)
+                ShifterLoadingIndicator(
+                    modifier = Modifier.testTag(EventSwitcherTestTags.LOADING),
+                    size = ShifterLoadingIndicatorDefaults.SmallSize,
                 )
               }
           switcher.events.isEmpty() && switcher.loadFailed -> LoadError(onRetry = switcher.onRetry)
