@@ -19,6 +19,7 @@ import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -101,12 +102,29 @@ class MembershipRequestFirestoreMapperTest {
   }
 
   @Test
-  fun toMembershipRequest_failsLoudlyOnAnAbsentTeamId() = emulatorTest {
-    // A request applies to exactly one team, so one without a team cannot be decided.
-    val requestId =
-        writeRawRequest(richRequest().toFirestoreMap() - MembershipRequestSchema.TEAM_ID)
+  fun toMembershipRequest_withoutTeamId_readsNoTeam() = emulatorTest {
+    // A request may name no team (#1083): the volunteer joins the event in none.
+    val stored = richRequest().copy(teamId = null)
+    val requestId = writeRawRequest(stored.toFirestoreMap())
 
-    assertFailsOnField(requestId, MembershipRequestSchema.TEAM_ID)
+    assertEquals(stored.copy(id = requestId), read(requestId).toMembershipRequest())
+  }
+
+  @Test
+  fun toMembershipRequest_withANullTeamId_readsNoTeam() = emulatorTest {
+    // As the rules' get('teamId', null) does: an explicit null is no team, not a malformed field.
+    val requestId =
+        writeRawRequest(richRequest().toFirestoreMap() + (MembershipRequestSchema.TEAM_ID to null))
+
+    assertNull(read(requestId).toMembershipRequest().teamId)
+  }
+
+  @Test
+  fun toFirestoreMap_withoutTeam_leavesTheFieldOut() {
+    // Absent rather than null: the rules read it with get('teamId', null).
+    val body = richRequest().copy(teamId = null).toFirestoreMap()
+
+    assertFalse(MembershipRequestSchema.TEAM_ID in body)
   }
 
   @Test
@@ -118,9 +136,9 @@ class MembershipRequestFirestoreMapperTest {
   }
 
   @Test
-  fun membershipRequest_cannotBeConstructedWithoutATeam() {
+  fun membershipRequest_cannotBeConstructedWithABlankTeam() {
     assertThrows(
-        "a request with a blank team must be rejected",
+        "a blank team must be rejected: no team is null",
         IllegalArgumentException::class.java,
     ) {
       richRequest().copy(teamId = "")

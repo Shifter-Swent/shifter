@@ -41,9 +41,9 @@ interface MembershipRequestRepository {
    * Marks the request from [userId] for [eventId] as [MembershipRequestStatus.ACCEPTED] and adds
    * the user, without duplicates, to the event participants and to the members of the team they
    * applied to ([MembershipRequest.teamId]), atomically. Fails with
-   * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist.
-   * Security rules may instead deny the operation with
-   * [MembershipRequestRepositoryException.PermissionDenied].
+   * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist, or if
+   * the request names no team (#1083), which cannot be decided yet. Security rules may instead deny
+   * the operation with [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation drops an APPLICATION_DECIDED (ACCEPTED) in the volunteer's
    * inbox in the same write, unless the request was accepted already or the event has no title,
@@ -60,7 +60,8 @@ interface MembershipRequestRepository {
    * manager in the same write. Other participants are preserved; if the participants document is
    * absent, an empty list is created. A team deleted since the request was sent is left alone, so
    * the request can still be rejected. Fails with [MembershipRequestRepositoryException.Unknown] if
-   * the request does not exist. Security rules may instead deny the operation with
+   * the request does not exist or names no team (#1083), which cannot be decided yet. Security
+   * rules may instead deny the operation with
    * [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in
@@ -77,8 +78,8 @@ interface MembershipRequestRepository {
    * [MembershipRequestStatus.PENDING] again, as when it was sent, so the organizer can decide it
    * anew. The volunteer stays out of the participants and of their team until accepted.
    *
-   * Only the organizer can undo a rejection, while the event runs and the team of the request
-   * exists and is not being deleted: security rules deny it otherwise with
+   * Only the organizer can undo a rejection, while the event runs and the team of the request, if
+   * any (#1083), exists and is not being deleted: security rules deny it otherwise with
    * [MembershipRequestRepositoryException.PermissionDenied]. A request that is no longer rejected
    * fails with [MembershipRequestRepositoryException.Conflict] and a missing one with
    * [MembershipRequestRepositoryException.Unknown], writing nothing.
@@ -99,12 +100,12 @@ interface MembershipRequestRepository {
    * applying again.
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in
-   * the same transaction (#305). Only an accepted request names a team to leave: withdrawing a
-   * pending one has no team, and so no position, to take out. It also takes them out of their
-   * shifts, skipping those that are gone, read in the transaction as in [reject]. It also tells the
-   * manager of the team they really leave, unless [notifyManager] is false: an account being
-   * deleted withdraws from every event, and naming it in a manager's inbox would copy there what
-   * the deletion is removing. The in-memory fakes model none of this.
+   * the same transaction (#305). Only an accepted request of a team names one to leave: withdrawing
+   * a pending one, or one of no team (#1083), has no team, and so no position, to take out. It also
+   * takes them out of their shifts, skipping those that are gone, read in the transaction as in
+   * [reject]. It also tells the manager of the team they really leave, unless [notifyManager] is
+   * false: an account being deleted withdraws from every event, and naming it in a manager's inbox
+   * would copy there what the deletion is removing. The in-memory fakes model none of this.
    */
   suspend fun withdraw(eventId: String, userId: String, notifyManager: Boolean = true)
 

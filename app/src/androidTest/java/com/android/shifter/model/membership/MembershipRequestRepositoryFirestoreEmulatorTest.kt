@@ -294,6 +294,24 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun acceptAndReject_ofARequestWithoutTeam_failWithoutWriting() = emulatorTest {
+    // A request may name no team (#1083), which cannot be decided yet.
+    val eventId = event()
+    val pending = apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+
+    assertUnknown { repository.accept(eventId, volunteer.uid) }
+    assertUnknown { repository.reject(eventId, volunteer.uid) }
+
+    assertNull(participantIds(eventId))
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+    assertEquals(
+        pending,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+  }
+
+  @Test
   fun reject_requiresConsistentStatusAndParticipantRemoval() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer)
@@ -754,7 +772,9 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
             valid + ("availability" to emptyList<Any>()),
             valid + ("unexpected" to true),
             valid - "createdAt",
-            valid - "teamId",
+            // Without a team, the field is absent (#1083): never null nor blank.
+            valid + ("teamId" to null),
+            valid + ("teamId" to ""),
             valid + ("teamId" to "missing-team"),
             valid + ("teamId" to listOf(TEAM_ID)),
             valid + ("preferredTeamIds" to listOf(TEAM_ID)),
@@ -1196,6 +1216,138 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
         .await()
   }
 
+  // ── A request of no team (#1083) ──
+
+  @Test
+  fun apply_withoutTeam_leavesTheFieldOut() = emulatorTest {
+    val eventId = event()
+
+    val pending = apply(eventId, volunteer, teamId = null)
+
+    val stored = requestRef(eventId, volunteer).get(Source.SERVER).await()
+    assertFalse(stored.contains("teamId"))
+    assertEquals(pending, stored.toMembershipRequest())
+  }
+
+  @Test
+  fun decisions_onARequestWithoutTeam_checkTheParticipantsAlone() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+
+    // Accepted without joining the participants, which exist: denied, as with a team.
+    participants(eventId).set(mapOf("participantIds" to emptyList<String>())).await()
+    assertDenied { requestRef(eventId, volunteer).update("status", "ACCEPTED").await() }
+    setStatusWithParticipants(eventId, "ACCEPTED", listOf(volunteer.uid))
+    // Rejected while still a participant: denied, the participants being its only check.
+    assertDenied { requestRef(eventId, volunteer).update("status", "REJECTED").await() }
+    setStatusWithParticipants(eventId, "REJECTED", emptyList())
+    requestRef(eventId, volunteer).update("status", "PENDING").await()
+
+    assertEquals(
+        MembershipRequestStatus.PENDING,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest().status,
+    )
+    assertEquals(emptyList<String>(), participantIds(eventId))
+  }
+
+  @Test
+  fun move_ofAVolunteerWithoutTeam_intoATeam_isAllowed_butNotBackToNone() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+    setStatusWithParticipants(eventId, "ACCEPTED", listOf(volunteer.uid))
+
+    // Into a team without joining its members: denied.
+    assertDenied { requestRef(eventId, volunteer).update("teamId", TEAM_ID).await() }
+    placeInTeam(eventId)
+    assertDenied {
+      db.runBatch {
+            it.update(requestRef(eventId, volunteer), "teamId", FieldValue.delete())
+            it.update(team(eventId, TEAM_ID), "memberIds", FieldValue.arrayRemove(volunteer.uid))
+          }
+          .await()
+    }
+
+    assertEquals(TEAM_ID, requestRef(eventId, volunteer).get(Source.SERVER).await().get("teamId"))
+    assertEquals(listOf(volunteer.uid), memberIds(eventId, TEAM_ID))
+  }
+
+  @Test
+  fun volunteer_cannotPlaceThemselfInATeam_fromARequestWithoutTeam() = emulatorTest {
+    val eventId = event()
+    val pending = apply(eventId, volunteer, teamId = null)
+
+    assertDenied { requestRef(eventId, volunteer).update("teamId", TEAM_ID).await() }
+    // Nor by joining the team's members in the same batch, which the team's rules deny as well.
+    assertDenied { placeInTeam(eventId) }
+    // Nor does the organizer move one still pending: only an accepted volunteer is moved.
+    signIn(organizer)
+    assertDenied { placeInTeam(eventId) }
+
+    assertEquals(
+        pending,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+  }
+
+  @Test
+  fun volunteer_changesTheAvailabilityOfARequestWithoutTeam_andWithdrawsIt() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer, teamId = null)
+    val later = listOf(mapOf("startAt" to Timestamp(7200, 0), "endAt" to Timestamp(10800, 0)))
+
+    requestRef(eventId, volunteer).update("availability", later).await()
+    repository.withdraw(eventId, volunteer.uid)
+
+    assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun organizer_cannotDeleteAPendingRequestWithoutTeam() = emulatorTest {
+    // A pending request goes with its team (#398): one of no team has none to go with.
+    val eventId = event()
+    val pending = apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+
+    assertDenied { requestRef(eventId, volunteer).delete().await() }
+
+    assertEquals(
+        pending,
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+  }
+
+  /**
+   * Writes [status] on the volunteer's request with [participantIds] as the participants, in one
+   * batch, as the organizer, who must be signed in: what a decision commits, without the
+   * repository, which does not decide a request of no team yet.
+   */
+  private suspend fun setStatusWithParticipants(
+      eventId: String,
+      status: String,
+      participantIds: List<String>,
+  ) {
+    db.runBatch {
+          it.update(requestRef(eventId, volunteer), "status", status)
+          it.set(participants(eventId), mapOf("participantIds" to participantIds))
+        }
+        .await()
+  }
+
+  /**
+   * Writes the volunteer into [TEAM_ID] directly, without the repository: their request names it
+   * and they join its members, in one batch, as a move from no team commits it.
+   */
+  private suspend fun placeInTeam(eventId: String) {
+    db.runBatch {
+          it.update(requestRef(eventId, volunteer), "teamId", TEAM_ID)
+          it.update(team(eventId, TEAM_ID), "memberIds", FieldValue.arrayUnion(volunteer.uid))
+        }
+        .await()
+  }
+
   // ── An event that has ended (#409) ──
 
   /** Sets the end of [eventId], as its organizer, who must be signed in. */
@@ -1536,7 +1688,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private suspend fun apply(
       eventId: String,
       user: Account,
-      teamId: String = TEAM_ID,
+      teamId: String? = TEAM_ID,
   ): MembershipRequest {
     signIn(user)
     paths += requestRef(eventId, user).path
@@ -1628,7 +1780,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   private fun requestRef(eventId: String, user: Account) =
       db.collection("events").document(eventId).collection("membershipRequests").document(user.uid)
 
-  private fun request(user: Account, teamId: String = TEAM_ID) =
+  private fun request(user: Account, teamId: String? = TEAM_ID) =
       MembershipRequest(
           userId = user.uid,
           teamId = teamId,

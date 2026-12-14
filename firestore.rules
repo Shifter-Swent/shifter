@@ -415,10 +415,22 @@ service cloud.firestore {
           return existsAfter(participants) && uid in getAfter(participants).data.participantIds;
         }
 
+        // The team a request names, or null for none (#1083): the field is absent then. Every
+        // path built from it is behind a check against null, which would make it an error. A
+        // blank one, which create refuses, is not none: its path to no team denies.
+        function teamOf(data) {
+          return data.get('teamId', null);
+        }
+
         // Whether the volunteer is a member of the team they applied to once the current commit is
-        // applied. An absent memberIds field reads as an empty list, like in the app.
+        // applied. An absent memberIds field reads as an empty list, like in the app. A request of
+        // no team has no team to be a member of.
         function isTeamMemberAfter() {
-          let team = /databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId);
+          return teamOf(resource.data) != null && isMemberAfter(teamOf(resource.data));
+        }
+
+        function isMemberAfter(teamId) {
+          let team = /databases/$(database)/documents/events/$(eventId)/teams/$(teamId);
           return existsAfter(team) && uid in getAfter(team).data.get('memberIds', []);
         }
 
@@ -432,10 +444,12 @@ service cloud.firestore {
 
         // Whether the team teamId of the event exists and is not being deleted (#398): a pending
         // request goes with its team, so none may start pending while the deletion runs. get() of
-        // a missing team denies.
+        // a missing team denies. A request of no team (#1083), with a null teamId, has no team to
+        // wait for.
         function teamNotDeleting(teamId) {
-          return get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId))
-            .data.get('deleting', false) != true;
+          return teamId == null
+            || get(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId))
+                 .data.get('deleting', false) != true;
         }
 
         allow read: if isRequester() || isOrganizer(eventId);
@@ -449,11 +463,15 @@ service cloud.firestore {
                ['userId', 'teamId', 'availability', 'shiftIds', 'status', 'createdAt'])
           && request.resource.data.userId == uid
           && request.resource.data.status == 'PENDING'
-          // A volunteer applies to exactly one team, which must belong to the event.
-          && request.resource.data.teamId is string
+          // A volunteer applies to one team at most, which must belong to the event, or to none
+          // (#1083): the field is then absent, never null nor blank. That the event has no team
+          // at all is the app's to check, as a rule cannot list the teams.
+          && (!('teamId' in request.resource.data)
+              || (request.resource.data.teamId is string
+                  && request.resource.data.teamId.size() > 0))
           // Nor to a team being deleted (#398): an application sent after the deletion read the
           // pending ones would outlive the team.
-          && teamNotDeleting(request.resource.data.teamId)
+          && teamNotDeleting(teamOf(request.resource.data))
           && request.resource.data.availability is list
           && request.resource.data.availability.size() > 0
           // The shifts the volunteer chose, which the app puts them in within the same commit; the
@@ -467,7 +485,7 @@ service cloud.firestore {
           && !hasDeletionTombstone(request.auth.uid);
 
         // A pending volunteer changes the shifts they chose, and so their availability (#601),
-        // while the event runs and their team is not being deleted, as when they applied.
+        // while the event runs and their team, if any, is not being deleted, as when they applied.
         allow update: if isRequester()
           && isEventOpen(eventId)
           && resource.data.status == 'PENDING'
@@ -478,29 +496,33 @@ service cloud.firestore {
           && request.resource.data.availability is list
           && request.resource.data.availability.size() > 0
           && eventRunning()
-          && teamNotDeleting(resource.data.teamId);
+          && teamNotDeleting(teamOf(resource.data));
 
         // The organizer moves an accepted volunteer to another team of the event: in the
         // same commit, the volunteer joins the new team and is no longer in the old one, if any,
-        // neither as a member nor as its manager, who is never among the members.
+        // neither as a member nor as its manager, who is never among the members. A volunteer of
+        // no team (#1083) has no old one to leave. Nobody is moved back to no team.
         function isMove() {
-          let next = /databases/$(database)/documents/events/$(eventId)/teams/$(request.resource.data.teamId);
-          let previous = /databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId);
           return isOrganizer(eventId)
             && isEventOpen(eventId)
             && resource.data.status == 'ACCEPTED'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teamId'])
             && request.resource.data.teamId is string
-            && existsAfter(next)
-            && uid in getAfter(next).data.get('memberIds', [])
-            && (!existsAfter(previous)
-                || (!(uid in getAfter(previous).data.get('memberIds', []))
-                    && getAfter(previous).data.get('managerId', null) != uid));
+            && isMemberAfter(request.resource.data.teamId)
+            && (teamOf(resource.data) == null || hasLeft(teamOf(resource.data)));
+        }
+
+        function hasLeft(teamId) {
+          let previous = /databases/$(database)/documents/events/$(eventId)/teams/$(teamId);
+          return !existsAfter(previous)
+            || (!(uid in getAfter(previous).data.get('memberIds', []))
+                && getAfter(previous).data.get('managerId', null) != uid);
         }
 
         allow update: if isMove();
 
-        // Decisions must agree with participation and team membership after the same commit.
+        // Decisions must agree with participation and team membership after the same commit. A
+        // request of no team (#1083) is decided on the participants alone.
         allow update: if isOrganizer(eventId)
           && isEventOpen(eventId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
@@ -509,22 +531,22 @@ service cloud.firestore {
                 && eventRunning()
                 && uid in getAfter(/databases/$(database)/documents/eventParticipants/$(eventId))
                      .data.participantIds
-                && isTeamMemberAfter())
+                && (teamOf(resource.data) == null || isTeamMemberAfter()))
               || (request.resource.data.status == 'REJECTED'
                 && !(uid in getAfter(/databases/$(database)/documents/eventParticipants/$(eventId))
                        .data.participantIds)
                 && !isTeamMemberAfter()));
         // The organizer undoes a rejection (#200): the request is pending again, as when it was
-        // sent, so only while the event runs and its team is not being deleted. The volunteer
-        // stays out of the participants and the team, and a uid that gave up its identity is left
-        // rejected. An accepted request never goes back to pending.
+        // sent, so only while the event runs and its team, if any, is not being deleted. The
+        // volunteer stays out of the participants and the team, and a uid that gave up its
+        // identity is left rejected. An accepted request never goes back to pending.
         allow update: if isOrganizer(eventId)
           && isEventOpen(eventId)
           && resource.data.status == 'REJECTED'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
           && request.resource.data.status == 'PENDING'
           && eventRunning()
-          && teamNotDeleting(resource.data.teamId)
+          && teamNotDeleting(teamOf(resource.data))
           && !hasDeletionTombstone(uid);
         // A volunteer withdraws by deleting their own pending or accepted request, leaving the
         // participants and their team in the same commit. A rejected request stays, so the
@@ -545,12 +567,14 @@ service cloud.firestore {
         // A pending request goes with the team it applies to, which the organizer deletes in the
         // same commit (#398). An accepted or rejected one stays: the volunteer is still a
         // participant, or still may not apply again. A request already withdrawn is no longer
-        // there to check, and deleting it again changes nothing.
+        // there to check, and deleting it again changes nothing. A pending request of no team
+        // (#1083) has no team to go with: the organizer decides it instead.
         allow delete: if isOrganizer(eventId)
           && (resource == null
               || (resource.data.status == 'PENDING'
+                  && teamOf(resource.data) != null
                   && !existsAfter(
-                       /databases/$(database)/documents/events/$(eventId)/teams/$(resource.data.teamId))));
+                       /databases/$(database)/documents/events/$(eventId)/teams/$(teamOf(resource.data)))));
         // While the event is being deleted, every request goes with it, whatever its status: a
         // pending one left by a team deleted outside the repositories included.
         allow delete: if isOrganizer(eventId) && isEventBeingDeleted(eventId);

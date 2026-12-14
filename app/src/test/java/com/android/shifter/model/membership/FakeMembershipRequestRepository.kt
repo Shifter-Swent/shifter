@@ -55,12 +55,14 @@ class FakeMembershipRequestRepository(
   }
 
   override suspend fun accept(eventId: String, userId: String) {
+    refuseWithoutTeam(eventId, userId)
     val request = decide(eventId, userId, MembershipRequestStatus.ACCEPTED)
     participants.getOrPut(eventId) { mutableSetOf() } += userId
-    teams?.addMember(eventId, request.teamId, userId)
+    teams?.addMember(eventId, checkNotNull(request.teamId), userId)
   }
 
   override suspend fun reject(eventId: String, userId: String) {
+    refuseWithoutTeam(eventId, userId)
     val request = decide(eventId, userId, MembershipRequestStatus.REJECTED)
     participants.getOrPut(eventId) { mutableSetOf() } -= userId
     leaveTeam(eventId, request.teamId, userId)
@@ -123,7 +125,7 @@ class FakeMembershipRequestRepository(
       }
       return
     }
-    val previous = teams.getTeam(eventId, request.teamId)
+    val previous = request.teamId?.let { teams.getTeam(eventId, it) }
     if (previous?.managerId == userId) throw MembershipRequestRepositoryException.Unknown()
     if (previous != null) teams.removeMember(eventId, previous.id, userId)
     teams.addMember(eventId, teamId, userId)
@@ -148,8 +150,22 @@ class FakeMembershipRequestRepository(
     changed()
   }
 
-  /** Takes [userId] out of the team [teamId], and out of its management when they lead it. */
-  private suspend fun leaveTeam(eventId: String, teamId: String, userId: String) {
+  /**
+   * Like the backend, a request that names no team (#1083) cannot be decided yet. The injected
+   * [failure] comes first, as the backend's connection would fail before it reads the request.
+   */
+  private fun refuseWithoutTeam(eventId: String, userId: String) {
+    failure?.let { throw it }
+    val request = requests[eventId]?.get(userId) ?: return
+    if (request.teamId == null) throw MembershipRequestRepositoryException.Unknown()
+  }
+
+  /**
+   * Takes [userId] out of the team [teamId], and out of its management when they lead it; nothing
+   * when [teamId] is null, a request of no team (#1083).
+   */
+  private suspend fun leaveTeam(eventId: String, teamId: String?, userId: String) {
+    if (teamId == null) return
     val teams = teams ?: return
     // The interface only demotes a manager back into the members, whom they then leave as well.
     if (teams.getTeam(eventId, teamId)?.managerId == userId) {

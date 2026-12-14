@@ -101,12 +101,13 @@ class MembershipRequestRepositoryFirestoreTest {
     val teams = mockk<CollectionReference>()
     every { event.collection("membershipRequests") } returns requests
     every { event.collection("teams") } returns teams
-    every { teams.document(request.teamId) } returns team
+    val teamId = requireNotNull(request.teamId)
+    every { teams.document(teamId) } returns team
     val liveLocations = mockk<CollectionReference>()
     every { team.collection("liveLocations") } returns liveLocations
     every { liveLocations.document(request.userId) } returns location
     // The index of the event's managers, reached from the team as the repository does.
-    every { team.id } returns request.teamId
+    every { team.id } returns teamId
     every { team.parent } returns teams
     every { teams.parent } returns event
     val managers = mockk<CollectionReference>()
