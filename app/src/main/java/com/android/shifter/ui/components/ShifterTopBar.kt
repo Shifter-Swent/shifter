@@ -6,14 +6,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -92,7 +95,7 @@ fun ShifterTopBar(
   // The pill fits its title, so widening the room on both sides keeps a short title centered and
   // only cuts a long one before the indicator and the actions.
   val sideRoom = if (actions == null) SideRoom else SideRoom + BubbleHeight
-  Box(modifier = modifier.fillMaxWidth().barPadding().height(BubbleHeight)) {
+  Box(modifier = modifier.fillMaxWidth().barPadding(StatusBar).height(BubbleHeight)) {
     BackBubble(onBack = onBack, back = back, modifier = Modifier.align(Alignment.CenterStart))
     TitlePill(
         title = title,
@@ -166,7 +169,7 @@ private fun TitlePill(title: String, menu: TitleMenu?, modifier: Modifier) {
 /** The room the [ShifterTopBar] takes, for a screen that draws the bar over its own layers. */
 @Composable
 fun ShifterTopBarSpace(modifier: Modifier = Modifier) {
-  Spacer(modifier.fillMaxWidth().barPadding().height(BubbleHeight))
+  Spacer(modifier.fillMaxWidth().barPadding(StatusBar).height(BubbleHeight))
 }
 
 /**
@@ -199,9 +202,18 @@ private fun onBubbleColors(): IconButtonColors =
         contentColor = LocalContentColor.current,
     )
 
-/** The space around the bubbles of the bar, below the status bar. */
-private fun Modifier.barPadding(): Modifier =
-    statusBarsPadding().padding(horizontal = BarSide, vertical = BarVertical)
+/**
+ * The status bar the bar sits below, at its height even while it is hidden (#1129): while another
+ * app's window is on top, such as the share sheet, the system can report it as hidden to Shifter's
+ * window, and the bar, with the page under it, would move up until that window closes. No screen of
+ * the app hides the status bar itself.
+ */
+private val StatusBar: WindowInsets
+  @OptIn(ExperimentalLayoutApi::class) @Composable get() = WindowInsets.statusBarsIgnoringVisibility
+
+/** The space around the bubbles of the bar, below the [statusBar]. */
+private fun Modifier.barPadding(statusBar: WindowInsets): Modifier =
+    windowInsetsPadding(statusBar).padding(horizontal = BarSide, vertical = BarVertical)
 
 /**
  * A floating bubble of the bars: the surface, border and shadow of the navigation bar, edged in

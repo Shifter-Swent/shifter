@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -30,6 +32,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationTarget
@@ -120,6 +126,39 @@ class ShifterTopBarTest {
     setBar()
 
     composeTestRule.onNodeWithTag(BAR).assertHeightIsEqualTo(BAR_HEIGHT)
+  }
+
+  @Test
+  fun shifterTopBar_whenTheStatusBarIsHidden_keepsItsHeight() {
+    lateinit var view: View
+    composeTestRule.setContent {
+      view = LocalView.current
+      ShifterTheme { ShifterTopBar(title = "Title", onBack = {}, modifier = Modifier.testTag(BAR)) }
+    }
+    composeTestRule.runOnIdle {
+      ViewCompat.dispatchApplyWindowInsets(view, statusBar(visible = true))
+    }
+    val shown = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot().height
+
+    // As the system reports it to the app while another window, such as the share sheet, is on top.
+    composeTestRule.runOnIdle {
+      ViewCompat.dispatchApplyWindowInsets(view, statusBar(visible = false))
+    }
+
+    val hidden = composeTestRule.onNodeWithTag(BAR).getUnclippedBoundsInRoot().height
+    assertTrue("the status bar is taken into account, at $shown", shown > BAR_HEIGHT)
+    assertEquals(shown.value, hidden.value, 0.5f)
+  }
+
+  /** A status bar of [STATUS_BAR_PX], shown or hidden. */
+  private fun statusBar(visible: Boolean): WindowInsetsCompat {
+    val type = WindowInsetsCompat.Type.statusBars()
+    val height = Insets.of(0, STATUS_BAR_PX, 0, 0)
+    return WindowInsetsCompat.Builder()
+        .setInsets(type, if (visible) height else Insets.NONE)
+        .setInsetsIgnoringVisibility(type, height)
+        .setVisible(type, visible)
+        .build()
   }
 
   @Test
@@ -338,6 +377,7 @@ class ShifterTopBarTest {
 
   private companion object {
     const val BAR = "bar"
+    const val STATUS_BAR_PX = 48
     const val SPACE = "space"
     const val PLAIN_SPACE = "plainSpace"
     const val ACTION = "action"
