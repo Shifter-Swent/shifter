@@ -4,18 +4,18 @@ package com.swent.shifter.model.user
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.assertDenied
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -580,17 +580,8 @@ class AccountDeletionRulesTest {
 
   /** A new Firebase account, signed in, with no document of its own yet. */
   private suspend fun newAccount(): Account {
-    val email = "deletion-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val created =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(created.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
+    val account = createTestAccount("deletion")
+    return account.also { accounts += it }
   }
 
   /** An account whose public profile was never written, as one from before they existed. */
@@ -727,21 +718,6 @@ class AccountDeletionRulesTest {
         mapOf("teamIds" to listOf(TEAM)),
     )
   }
-
-  private suspend fun signIn(account: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(account.credential).await() }
-  }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "Expected permission denial, got $failure",
-        failure is FirebaseFirestoreException &&
-            failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   /** One of the three writes that start a deletion, so a test can leave some of them out. */
   private enum class Write {

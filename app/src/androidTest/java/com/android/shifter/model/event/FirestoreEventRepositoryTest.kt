@@ -5,10 +5,10 @@ package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
@@ -472,14 +472,9 @@ class FirestoreEventRepositoryTest {
   }
 
   private fun uniqueOrganizerId(): String = runBlocking {
-    val email = "organizer-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        auth
-            .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-            .user!!
-    organizerCredentials[user.uid] = EmailAuthProvider.getCredential(email, password)
-    user.uid
+    val account = createTestAccount("organizer")
+    organizerCredentials[account.uid] = account.credential
+    account.uid
   }
 
   /**

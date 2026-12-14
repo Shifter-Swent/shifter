@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.assertDenied
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
@@ -1034,15 +1035,6 @@ class UserRepositoryFirestoreEmulatorTest {
   private suspend fun signInAsAnotherUser() {
     auth.signOut()
     auth.signInForFirestore { auth.signInAnonymously().await() }
-  }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = step("denied call") { runCatching { block() }.exceptionOrNull() }
-    assertTrue(
-        "expected a permission denial, but was: $failure",
-        (failure as? FirebaseFirestoreException)?.code ==
-            FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
   }
 
   private companion object {

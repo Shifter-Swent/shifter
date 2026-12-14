@@ -6,9 +6,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.TestAccount
 import com.swent.shifter.firebase.assertDenied
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
@@ -33,9 +33,9 @@ class NotificationRulesTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
   private val paths = mutableSetOf<String>()
-  private lateinit var sender: TestAccount
-  private lateinit var recipient: TestAccount
-  private lateinit var outsider: TestAccount
+  private lateinit var sender: Account
+  private lateinit var recipient: Account
+  private lateinit var outsider: Account
 
   @Before
   fun setUp() = emulatorTest {
@@ -192,10 +192,10 @@ class NotificationRulesTest {
     return newNotification(recipient).also { it.set(notification()).await() }
   }
 
-  private fun inbox(user: TestAccount) =
+  private fun inbox(user: Account) =
       db.collection("users").document(user.uid).collection("notifications")
 
-  private fun newNotification(user: TestAccount): DocumentReference =
+  private fun newNotification(user: Account): DocumentReference =
       inbox(user).document().also { paths += it.path }
 
   private fun notification(

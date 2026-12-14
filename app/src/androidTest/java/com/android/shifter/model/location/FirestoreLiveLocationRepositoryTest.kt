@@ -4,21 +4,20 @@ package com.swent.shifter.model.location
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import java.time.Instant
-import java.util.UUID
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -516,22 +515,15 @@ class FirestoreLiveLocationRepositoryTest {
 
   /** A new account, signed in, with a profile that shares its location. */
   private suspend fun account(): Account {
-    val email = "live-location-repo-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    val profile = db.collection("users").document(user.uid)
+    val account = createTestAccount("live-location-repo")
+    val profile = db.collection("users").document(account.uid)
     paths += profile.path
     // The rules only let a profile start with the consent off, as the app's opt-in does.
     profile
         .set(
             mapOf(
                 "displayName" to "Volunteer",
-                "email" to email,
+                "email" to account.email,
                 "locationSharingEnabled" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "acceptedTermsVersion" to CURRENT_TERMS_VERSION,
@@ -540,11 +532,7 @@ class FirestoreLiveLocationRepositoryTest {
         )
         .await()
     profile.update("locationSharingEnabled", true).await()
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
+    return account
   }
 
   /** Receives until the flow behind this channel fails, and throws what it failed with. */
@@ -569,8 +557,6 @@ class FirestoreLiveLocationRepositoryTest {
     val failure = runCatching { block() }.exceptionOrNull()
     assertTrue("Expected ${T::class.simpleName}, got $failure", failure is T)
   }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private companion object {
     const val TEAM_ID = "team-bar"

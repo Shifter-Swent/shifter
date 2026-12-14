@@ -6,13 +6,13 @@ import com.google.firebase.firestore.DocumentReference
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.toFirestoreTimestamp
 import java.time.Instant
-import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
@@ -298,9 +298,8 @@ class FirestoreShiftRepositoryTest {
 
   /** Signs in with a new account, which is not the organizer of the event. */
   private suspend fun signInAsSomeoneElse() {
-    val email = "shift-repository-${UUID.randomUUID()}@example.test"
     // Creating the account signs it in, so Firestore switches to it too.
-    auth.signInForFirestore { auth.createUserWithEmailAndPassword(email, PASSWORD).await() }
+    createTestAccount("shift-repository")
   }
 
   /** Stores the shift of [slot] with [volunteerIds], as their applications would. */
@@ -335,8 +334,6 @@ class FirestoreShiftRepositoryTest {
   }
 
   private companion object {
-    const val PASSWORD = "test-password-123"
-
     // In the future, in UTC: the rules only accept a slot during the event.
     val EVENT_START: Instant = Instant.parse("2036-07-18T09:00:00Z")
     val EVENT_END: Instant = Instant.parse("2036-07-18T23:00:00Z")

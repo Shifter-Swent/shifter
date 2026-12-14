@@ -3,12 +3,12 @@
 package com.swent.shifter.model.block
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
@@ -302,23 +302,7 @@ class FirestoreBlockRepositoryTest {
     }
   }
 
-  private suspend fun account(): Account {
-    val email = "blocks-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
+  private suspend fun account() = createTestAccount("blocks")
 
   private companion object {
     val T0: Instant = Instant.parse("2026-11-29T09:00:00Z")

@@ -3,9 +3,9 @@ package com.swent.shifter.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.TestAccount
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signIn
@@ -46,18 +46,18 @@ class FirestoreAnnouncementNotificationsTest {
   private val paths = mutableListOf<String>()
 
   /** Every account this test created, deleted in [cleanUp]. */
-  private val accounts = mutableListOf<TestAccount>()
+  private val accounts = mutableListOf<Account>()
 
-  private lateinit var organizer: TestAccount
+  private lateinit var organizer: Account
   /** Manages the bar team, of [member]. */
-  private lateinit var manager: TestAccount
-  private lateinit var member: TestAccount
+  private lateinit var manager: Account
+  private lateinit var member: Account
   /** Manages the gate team, of nobody. */
-  private lateinit var otherManager: TestAccount
+  private lateinit var otherManager: Account
   /** Takes part in the event, in no team. */
-  private lateinit var participant: TestAccount
+  private lateinit var participant: Account
   /** Takes no part in the event. */
-  private lateinit var outsider: TestAccount
+  private lateinit var outsider: Account
   private lateinit var eventId: String
 
   @Before
@@ -244,7 +244,7 @@ class FirestoreAnnouncementNotificationsTest {
       failure: Result<*>,
       expected: KClass<out ChatRepositoryException> = ChatRepositoryException.Unknown::class,
       channel: String = GENERAL,
-      told: TestAccount = participant,
+      told: Account = participant,
   ) {
     assertTrue(
         "Expected ${expected.simpleName}, got ${failure.exceptionOrNull()}",
@@ -285,7 +285,7 @@ class FirestoreAnnouncementNotificationsTest {
   }
 
   /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
-  private suspend fun inboxOf(owner: TestAccount): List<InboxNotification> {
+  private suspend fun inboxOf(owner: Account): List<InboxNotification> {
     signIn(owner)
     val documents = InboxDocs.inbox(db, owner.uid).get(Source.SERVER).await().documents
     paths += documents.map { it.reference.path }

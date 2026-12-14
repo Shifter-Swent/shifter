@@ -1,18 +1,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.report
 
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
-import com.swent.shifter.firebase.FirestoreEmulator
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.model.chat.ChatChannelId
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.tasks.await
-
-/** A user the report tests sign in as, again and again. */
-internal data class ReportTestUser(val uid: String, val credential: AuthCredential)
 
 /**
  * An event with a message in each of its channels, for the report tests. It is stored with
@@ -28,11 +22,11 @@ internal data class ReportTestUser(val uid: String, val credential: AuthCredenti
  */
 internal class ReportScene
 private constructor(
-    val organizer: ReportTestUser,
-    val manager: ReportTestUser,
-    val member: ReportTestUser,
-    val otherTeamMember: ReportTestUser,
-    val outsider: ReportTestUser,
+    val organizer: Account,
+    val manager: Account,
+    val member: Account,
+    val otherTeamMember: Account,
+    val outsider: Account,
 ) {
   val eventId = "event-${UUID.randomUUID()}"
 
@@ -110,7 +104,7 @@ private constructor(
   private fun team(): Map<String, Any?> =
       mapOf("managerId" to manager.uid, "memberIds" to listOf(member.uid))
 
-  private fun message(channel: ChatChannelId, sender: ReportTestUser, text: String) =
+  private fun message(channel: ChatChannelId, sender: Account, text: String) =
       ReportSubject.Message(channel, "message-${UUID.randomUUID()}", sender.uid, text, SENT_AT)
 
   private fun pathOf(message: ReportSubject.Message): String {
@@ -137,24 +131,6 @@ private constructor(
     suspend fun create(): ReportScene =
         ReportScene(account(), account(), account(), account(), account()).also { it.store() }
 
-    suspend fun signIn(user: ReportTestUser) {
-      val auth = FirestoreEmulator.auth
-      auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-    }
-
-    private suspend fun account(): ReportTestUser {
-      val auth = FirestoreEmulator.auth
-      val email = "reports-${UUID.randomUUID()}@example.test"
-      val password = "test-password-123"
-      val user =
-          checkNotNull(
-              auth
-                  .signInForFirestore {
-                    auth.createUserWithEmailAndPassword(email, password).await()
-                  }
-                  .user
-          )
-      return ReportTestUser(user.uid, EmailAuthProvider.getCredential(email, password))
-    }
+    private suspend fun account() = createTestAccount("reports")
   }
 }

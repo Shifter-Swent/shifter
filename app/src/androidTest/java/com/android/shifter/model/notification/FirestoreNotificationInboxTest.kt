@@ -3,9 +3,9 @@
 package com.swent.shifter.model.notification
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.TestAccount
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signIn
@@ -38,8 +38,8 @@ class FirestoreNotificationInboxTest {
   private val db = FirestoreEmulator.firestore
   private val inbox = FirestoreNotificationInbox(db)
   private val paths = mutableSetOf<String>()
-  private lateinit var owner: TestAccount
-  private lateinit var other: TestAccount
+  private lateinit var owner: Account
+  private lateinit var other: Account
 
   @Before
   fun setUp() = emulatorTest {

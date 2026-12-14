@@ -9,12 +9,13 @@ import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertTrue
 
 /**
- * An account a test created on the Auth emulator: its [uid], and the [credential] that signs it
- * back in, so a test can switch between several people of the same event.
+ * An account a test created on the Auth emulator: its [uid], its [email] for a profile that needs
+ * it, and the [credential] that signs it back in, so a test can switch between several people of
+ * the same event.
  */
-data class TestAccount(val uid: String, val credential: AuthCredential)
+data class Account(val uid: String, val email: String, val credential: AuthCredential)
 
-/** The password of every [TestAccount]: the emulator holds nothing real. */
+/** The password of every [Account]: the emulator holds nothing real. */
 private const val PASSWORD = "test-password-123"
 
 /**
@@ -22,7 +23,7 @@ private const val PASSWORD = "test-password-123"
  * email (e.g. `team-chat-…@example.test`), so an account left in the emulator tells which test made
  * it.
  */
-suspend fun createTestAccount(emailPrefix: String): TestAccount {
+suspend fun createTestAccount(emailPrefix: String): Account {
   val auth = FirestoreEmulator.auth
   val email = "$emailPrefix-${UUID.randomUUID()}@example.test"
   val user =
@@ -31,20 +32,25 @@ suspend fun createTestAccount(emailPrefix: String): TestAccount {
               .signInForFirestore { auth.createUserWithEmailAndPassword(email, PASSWORD).await() }
               .user
       )
-  return TestAccount(user.uid, EmailAuthProvider.getCredential(email, PASSWORD))
+  return Account(user.uid, email, EmailAuthProvider.getCredential(email, PASSWORD))
 }
 
 /** Signs [account] back in, and returns once Firestore writes as it. */
-suspend fun signIn(account: TestAccount) {
+suspend fun signIn(account: Account) {
   val auth = FirestoreEmulator.auth
   auth.signInForFirestore { auth.signInWithCredential(account.credential).await() }
 }
 
-/** Fails unless [block] fails because `firestore.rules` refuse it. */
-suspend fun assertDenied(block: suspend () -> Unit) {
-  val failure = runCatching { block() }.exceptionOrNull()
+/**
+ * Fails unless [block] fails because `firestore.rules` refuse it. [case] names what was refused in
+ * the failure, for a test that checks several cases in a loop; the call runs as a [step], so an
+ * [emulatorTest] timeout names it.
+ */
+suspend fun assertDenied(case: String = "", block: suspend () -> Unit) {
+  val failure = step("denied call") { runCatching { block() }.exceptionOrNull() }
+  val prefix = if (case.isEmpty()) "" else "$case: "
   assertTrue(
-      "Expected permission denial, got $failure",
+      "${prefix}Expected permission denial, got $failure",
       failure is FirebaseFirestoreException &&
           failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
   )

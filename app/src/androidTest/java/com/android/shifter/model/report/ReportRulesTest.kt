@@ -5,13 +5,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
+import com.swent.shifter.firebase.assertDenied
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.report.ReportScene.Companion.SETUP_TIMEOUT_MILLIS
-import com.swent.shifter.model.report.ReportScene.Companion.signIn
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -312,7 +313,7 @@ class ReportRulesTest {
   }
 
   /** The report of [message] by [reporter], under the id the rules require. */
-  private fun reportRef(message: ReportSubject.Message, reporter: ReportTestUser) =
+  private fun reportRef(message: ReportSubject.Message, reporter: Account) =
       db.document(scene.reportPath("${message.messageId}_${reporter.uid}"))
 
   /** The organizer's list: every report of the event, as a handled one is deleted. */
@@ -320,7 +321,7 @@ class ReportRulesTest {
       db.collection("events").document(scene.eventId).collection(ReportSchema.COLLECTION)
 
   /** A new report of [message] by [reporter] as the rules require it, with no details. */
-  private fun report(message: ReportSubject.Message, reporter: ReportTestUser): Map<String, Any> =
+  private fun report(message: ReportSubject.Message, reporter: Account): Map<String, Any> =
       buildMap {
         put(ReportSchema.REPORTER_ID, reporter.uid)
         when (val channel = message.channel) {
@@ -341,13 +342,4 @@ class ReportRulesTest {
 
   private fun timestampOf(message: ReportSubject.Message, plusSeconds: Long = 0) =
       Timestamp(message.sentAt.epochSecond + plusSeconds, message.sentAt.nano)
-
-  private suspend fun assertDenied(case: String = "", action: suspend () -> Unit) {
-    val failure = runCatching { action() }.exceptionOrNull()
-    assertTrue(
-        "$case: expected a permission denial, got $failure",
-        failure is FirebaseFirestoreException &&
-            failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
 }

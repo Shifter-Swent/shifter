@@ -3,20 +3,21 @@ package com.swent.shifter.model.shift
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
+import com.swent.shifter.firebase.assertDenied
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.deleteShift
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicSlot
 import com.swent.shifter.firebase.setShift
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
@@ -372,24 +373,7 @@ class ShiftRulesTest {
 
   private fun document(slot: ShiftSlot): DocumentReference = db.document(shiftPath(slot.shiftId))
 
-  private suspend fun account(): Account {
-    val email = "shift-rules-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    // Creating the account signs it in, so Firestore switches to it too.
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
+  private suspend fun account() = createTestAccount("shift-rules").also { accounts += it }
 
   /**
    * Signs out and waits until Firestore knows it, which it learns asynchronously, as
@@ -409,17 +393,6 @@ class ShiftRulesTest {
       auth.removeIdTokenListener(listener)
     }
   }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "expected a permission denial, but was: $failure",
-        (failure as? FirebaseFirestoreException)?.code ==
-            FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private fun Instant.ts(): Timestamp = toFirestoreTimestamp()
 

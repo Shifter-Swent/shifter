@@ -4,9 +4,9 @@ package com.swent.shifter.model.notification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.TestAccount
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signIn
@@ -34,8 +34,8 @@ class InboxNotificationFirestoreMapperTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
   private val paths = mutableSetOf<String>()
-  private lateinit var sender: TestAccount
-  private lateinit var recipient: TestAccount
+  private lateinit var sender: Account
+  private lateinit var recipient: Account
 
   @Before
   fun setUp() = emulatorTest {

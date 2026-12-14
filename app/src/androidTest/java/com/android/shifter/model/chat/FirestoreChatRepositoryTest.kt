@@ -3,9 +3,9 @@ package com.swent.shifter.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
-import com.swent.shifter.firebase.TestAccount
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
@@ -42,10 +42,10 @@ class FirestoreChatRepositoryTest {
   private val db = FirestoreEmulator.firestore
   private val repository = FirestoreChatRepository(db, auth)
   private val paths = mutableSetOf<String>()
-  private lateinit var organizer: TestAccount
-  private lateinit var manager: TestAccount
-  private lateinit var member: TestAccount
-  private lateinit var outsider: TestAccount
+  private lateinit var organizer: Account
+  private lateinit var manager: Account
+  private lateinit var member: Account
+  private lateinit var outsider: Account
   private lateinit var eventId: String
 
   private val channel
@@ -512,7 +512,7 @@ class FirestoreChatRepositoryTest {
    */
   private suspend fun messageAsAdmin(
       id: String,
-      sender: TestAccount,
+      sender: Account,
       text: String,
       sentAt: Instant,
       channelPath: String = teamPath,

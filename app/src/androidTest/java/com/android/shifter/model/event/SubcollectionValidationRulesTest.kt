@@ -5,10 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
+import com.swent.shifter.firebase.assertDenied
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
@@ -16,7 +16,6 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import kotlinx.coroutines.tasks.await
 import org.junit.After
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,15 +127,6 @@ class SubcollectionValidationRulesTest {
   /** A new team, whose public card the rules require with it (#474), remembered for cleanup. */
   private fun newTeam(): DocumentReference =
       newDocument("teams").also { paths += it.publicCard().path }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "expected a permission denial, but was: $failure",
-        (failure as? FirebaseFirestoreException)?.code ==
-            FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
 
   private companion object {
     // In the future: a mission past its end counts as completed, and its details can no longer
