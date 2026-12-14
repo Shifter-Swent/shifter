@@ -28,8 +28,12 @@ import kotlinx.coroutines.launch
  * through the bar.
  *
  * @param requestedTab a tab asked for elsewhere, such as the Map by "View on map", or null: the
- *   pager opens on it, or moves to it, then calls [onRequestShown].
+ *   pager opens on it, or moves to it, then calls [onRequestShown] with it, even if a drag stopped
+ *   the move, so the request is not left to be shown again later.
  * @param onLeave leaves the event, from the back button of the top bar and the system Back.
+ * @param onlyTab the only tab left to the user, or null for all: the pager is kept on it, without
+ *   the floating bar nor swipes, as when only finishing the deletion of the event is left. A tab
+ *   requested meanwhile is not shown.
  * @param actions the actions on the right of the top bar while a tab is shown, or null for none.
  * @param page the content of a tab, which fills the screen, given the padding that keeps it clear
  *   of the bars.
@@ -40,23 +44,27 @@ fun EventTabs(
     eventTitle: String,
     switcher: EventSwitcher?,
     requestedTab: Tab?,
-    onRequestShown: () -> Unit,
+    onRequestShown: (Tab) -> Unit,
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
+    onlyTab: Tab? = null,
     actions: @Composable (Tab) -> (@Composable () -> Unit)? = { null },
     page: @Composable (Tab, PaddingValues) -> Unit,
 ) {
   val tabs = set.all
   // Opened on the tab asked for, so the Overview is not shown, nor loaded, on the way to it.
-  val pagerState = rememberPagerState(tabs.indexOf(requestedTab).coerceAtLeast(0)) { tabs.size }
+  val pagerState =
+      rememberPagerState(tabs.indexOf(onlyTab ?: requestedTab).coerceAtLeast(0)) { tabs.size }
   val scope = rememberCoroutineScope()
   val requestShown by rememberUpdatedState(onRequestShown)
-  LaunchedEffect(requestedTab) {
-    val index = tabs.indexOf(requestedTab)
-    if (index >= 0) {
+  LaunchedEffect(onlyTab, requestedTab) {
+    val index = tabs.indexOf(onlyTab ?: requestedTab)
+    try {
       // At once rather than animated, as a screen on top of the pager may be closing for it.
-      pagerState.scrollToPage(index)
-      requestShown()
+      if (index >= 0) pagerState.scrollToPage(index)
+    } finally {
+      // A tab of the other mode is left for its own pager.
+      requestedTab?.takeIf { it in tabs }?.let { requestShown(it) }
     }
   }
   BackHandler(onBack = onLeave)
@@ -73,13 +81,14 @@ fun EventTabs(
     Scaffold(
         topBar = topBar,
         bottomBar = {
-          ShifterNavigationBar(
-              tabs,
-              current,
-              onSelect = { tab ->
-                scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
-              },
-          )
+          if (onlyTab == null)
+              ShifterNavigationBar(
+                  tabs,
+                  current,
+                  onSelect = { tab ->
+                    scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
+                  },
+              )
         },
     ) { padding ->
       HorizontalPager(
@@ -87,7 +96,7 @@ fun EventTabs(
           modifier = Modifier.fillMaxSize().testTag(NavigationTestTags.EVENT_TABS),
           key = { tabs[it].testTag },
           // Read from the page settled on, so a swipe that ends on the map is not cut short.
-          userScrollEnabled = !tabs[pagerState.settledPage].takesHorizontalDrags,
+          userScrollEnabled = onlyTab == null && !tabs[pagerState.settledPage].takesHorizontalDrags,
       ) { index ->
         page(tabs[index], padding)
       }

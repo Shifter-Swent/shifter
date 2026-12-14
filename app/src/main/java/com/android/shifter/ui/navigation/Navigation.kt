@@ -533,8 +533,9 @@ open class NavigationActions(private val navController: NavHostController) {
       navController.popBackStack(host, inclusive = false)
     }
     // Asked of this event's pager alone, and not of one still fading out after leaving its event.
-    navController.getBackStackEntry(host).savedStateHandle[REQUESTED_TAB_KEY] =
-        tab.set.all.indexOf(tab)
+    // None once the event is left, e.g. by a tap on its Overview during the exit animation.
+    val entry = runCatching { navController.getBackStackEntry(host) }.getOrNull() ?: return
+    entry.savedStateHandle[REQUESTED_TAB_KEY] = tab.set.all.indexOf(tab)
   }
 
   /**

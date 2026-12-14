@@ -171,6 +171,16 @@ class NavigationActionsTest {
   }
 
   @Test
+  fun switchTab_onceTheEventIsLeft_doesNothing() {
+    every { navController.getBackStackEntry(OrganizerEventScreen.Tabs) } throws
+        IllegalArgumentException("No destination on the back stack")
+
+    nav.switchTab(OrganizerTabs.Map)
+
+    verify { navController.popBackStack(OrganizerEventScreen.Tabs, false) }
+  }
+
+  @Test
   fun openChannel_closesTheScreenOnTopThenOpensTheChannelOverTheChat() {
     val pager = pagerState(VolunteerEventScreen.Tabs)
     val channel = VolunteerEventScreen.Channel(ChannelKind.TEAM, "team", name = null)

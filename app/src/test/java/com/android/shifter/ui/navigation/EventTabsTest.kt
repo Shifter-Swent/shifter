@@ -37,6 +37,7 @@ class EventTabsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   private var requested by mutableStateOf<Tab?>(null)
+  private var only by mutableStateOf<Tab?>(null)
   private var leaves = 0
 
   /** Shows the tabs of [set], each page its label, the Overview with an action in the top bar. */
@@ -51,6 +52,7 @@ class EventTabsTest {
             requestedTab = requested,
             onRequestShown = { requested = null },
             onLeave = { leaves++ },
+            onlyTab = only,
             actions = { tab ->
               if (tab.label == R.string.navigation_tab_overview)
                   ({ Text("Menu", Modifier.testTag(ACTION)) })
@@ -164,6 +166,41 @@ class EventTabsTest {
 
     assertShown(OrganizerTabs.Overview)
     assertEquals(VolunteerTabs.Chat, requested)
+  }
+
+  @Test
+  fun onlyTab_keepsThePagerOnItWithoutTheBar() {
+    show(requestedTab = OrganizerTabs.People)
+    assertShown(OrganizerTabs.People)
+
+    only = OrganizerTabs.Overview
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(page(OrganizerTabs.Overview)).assertIsDisplayed()
+    compose.onNodeWithTag(OrganizerTabs.People.testTag).assertDoesNotExist()
+  }
+
+  @Test
+  fun onlyTab_aSwipeDoesNotChangeTheTab() {
+    only = OrganizerTabs.Overview
+    show()
+
+    swipe(left = true)
+
+    compose.onNodeWithTag(page(OrganizerTabs.Overview)).assertIsDisplayed()
+    compose.onNodeWithTag(page(OrganizerTabs.People)).assertDoesNotExist()
+  }
+
+  @Test
+  fun onlyTab_aRequestedTabIsClearedWithoutBeingShown() {
+    only = OrganizerTabs.Overview
+    show()
+
+    requested = OrganizerTabs.Map
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(page(OrganizerTabs.Overview)).assertIsDisplayed()
+    assertNull(requested)
   }
 
   @Test
