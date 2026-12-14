@@ -126,11 +126,14 @@ class CommunicationEndToEndTest {
     app.signInAs(author)
     app.click(MyEventsTestTags.eventCard(eventId))
     openChannel(ChatChannelsTestTags.channel(teamId))
-    // Only the organizer announces in the general channel, and only a manager in a team's.
-    composeTestRule.onNodeWithTag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
     app.sendChatMessage(MESSAGE)
     val message = messageOf(team) { it.text == MESSAGE }
     app.createdPaths.add(0, "events/$eventId/teams/$teamId/messages/${message.id}")
+    // Only the organizer announces in the general channel, and only a manager in a team's. Checked
+    // once the server has the message: the screen reads the team as it opens, so by then it knows
+    // who manages it, and a toggle it would show for a manager is there. The title is no sign of
+    // it, as the channel's row already gives the team's name.
+    composeTestRule.onNodeWithTag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
     assertEquals(authorId, message.senderId)
     assertFalse(message.announcement)
     app.backTo(MyEventsTestTags.STAFF_SCREEN)
@@ -202,8 +205,14 @@ class CommunicationEndToEndTest {
     app.waitForNode(ReportsTabTestTags.EMPTY)
 
     // The message stays in the channel, removed and without its text, and its report is handled.
-    val removed = messageOf(team) { it.id == message.id && it.removed }
-    assertEquals("", removed.text)
+    // The text is checked on the server's document: the app reads a removed message with an empty
+    // text whatever the document holds.
+    messageOf(team) { it.id == message.id && it.removed }
+    val stored = runBlocking {
+      FirestoreEmulatorAdmin.fieldNames("events/$eventId/teams/$teamId/messages/${message.id}")
+    }
+    assertTrue("the removed message is kept, as $stored", stored != null && "removed" in stored)
+    assertFalse("the removed message's text is deleted, as $stored", "text" in stored.orEmpty())
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       !runBlocking { FirestoreEmulatorAdmin.documentExists(report) }
     }
@@ -260,18 +269,18 @@ class CommunicationEndToEndTest {
   }
 
   /**
-   * The first message of [channel] that matches [predicate], once the signed-in user's Firestore
-   * has it, as they may read it.
+   * The first message of [channel] that matches [predicate], once the server has it, as the
+   * signed-in user may read it: not a copy only this phone holds.
    */
   private fun messageOf(channel: ChatChannelId, predicate: (ChatMessage) -> Boolean): ChatMessage =
       runBlocking {
         withTimeout(TIMEOUT_MILLIS) {
           repositories.chatRepository.messages(channel).first { messages ->
-            messages.any(predicate)
+            messages.any { !it.pending && predicate(it) }
           }
         }
       }
-      .first(predicate)
+      .first { !it.pending && predicate(it) }
 
   private companion object {
     const val ANNOUNCEMENT = "Gates open at 18:00"
