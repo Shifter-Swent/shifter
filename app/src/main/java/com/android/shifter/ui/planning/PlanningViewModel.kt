@@ -266,10 +266,11 @@ class PlanningViewModel(
             }
             // Before distinctUntilChanged, so the same list read again still clears the notices.
             .onEach { read ->
-              syncTracker.onRead(read.fromCache)
               _uiState.update { it.copy(missionsOutdated = false) }
               offlineNotice?.cancel()
               offlineNotice = noticeIfCached(read.fromCache)
+              // After the notice, so it follows the lists while the time is being saved.
+              syncTracker.onRead(read.fromCache)
             }
             .map { it.value }
             .distinctUntilChanged()

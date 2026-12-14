@@ -58,9 +58,10 @@ internal suspend fun followEventLists(
         combine(teams(), missions(), ::Pair).collect { (teamsRead, missionsRead) ->
           val fromCache = teamsRead.fromCache || missionsRead.fromCache
           show(teamsRead, missionsRead)
-          onRead(fromCache)
           offlineNotice?.cancel()
           offlineNotice = noticeIfCached(fromCache, sayOffline)
+          // After the notice, so it follows the lists while the time is being saved.
+          onRead(fromCache)
         }
       }
       // Lists that end, which a listener never does, stay as they were last shown.

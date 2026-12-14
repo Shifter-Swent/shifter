@@ -790,6 +790,25 @@ class PlanningViewModelTest {
   }
 
   @Test
+  fun backOnline_whileTheSyncTimeIsSaved_clearsTheNoticeAtOnce() = runTest {
+    // A slow write of the time must not let the grace of the read from the cache say offline.
+    create("Hand out water")
+    missions.fromCache = true
+    val viewModel = viewModel()
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS - 500)
+    val write = CompletableDeferred<Unit>()
+    syncTimes.writeGate = write
+
+    missions.fromCache = false
+    advanceTimeBy(PlanningViewModel.OFFLINE_GRACE_MILLIS)
+
+    assertFalse(viewModel.uiState.value.offline)
+    write.complete(Unit)
+    runCurrent()
+    assertEquals(clock.now(), storedSyncTime())
+  }
+
+  @Test
   fun missions_whenTheyFailAfterAList_keepTheListAndSaySo() = runTest {
     val mission = create("Hand out water")
     val viewModel = viewModel()

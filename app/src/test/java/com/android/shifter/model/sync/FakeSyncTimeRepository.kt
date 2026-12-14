@@ -2,6 +2,7 @@
 package com.swent.shifter.model.sync
 
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -20,10 +21,14 @@ class FakeSyncTimeRepository(
 
   private val state = MutableStateFlow(times)
 
+  /** While set, [markSynced] waits for it to complete before saving, as a slow disk would. */
+  var writeGate: CompletableDeferred<Unit>? = null
+
   override fun lastSynced(userId: String, scope: SyncScope): Flow<Instant?> =
       state.map { it[userId to scope] }.distinctUntilChanged()
 
   override suspend fun markSynced(userId: String, scope: SyncScope, at: Instant) {
+    writeGate?.await()
     state.update { times -> times + ((userId to scope) to at) }
   }
 

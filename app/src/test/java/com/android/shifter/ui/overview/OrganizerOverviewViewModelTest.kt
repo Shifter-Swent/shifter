@@ -1692,6 +1692,25 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun backOnline_whileTheSyncTimeIsSaved_clearsTheNoticeAtOnce() = runTest {
+    // A slow write of the time must not let the grace of the read from the cache say offline.
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+    create()
+    advanceTimeBy(OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS - 500)
+    val write = CompletableDeferred<Unit>()
+    syncTimes.writeGate = write
+
+    missions.eventMissionsFromCache = false
+    advanceTimeBy(OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS)
+
+    assertFalse(viewModel.uiState.value.offline)
+    write.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(clock, storedSyncTime())
+  }
+
+  @Test
   fun missionAddedElsewhere_showsWithoutReload() = runTest {
     open()
 
