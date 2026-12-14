@@ -2,7 +2,6 @@
 package com.swent.shifter.ui.scan
 
 import android.Manifest
-import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,11 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.model.scan.ScanError
 import com.swent.shifter.ui.permission.hasPermission
 import com.swent.shifter.ui.permission.openAppSettings
+import com.swent.shifter.ui.permission.shouldShowRationale
 
 /**
  * Shows [camera] once the camera can be used, and a [ScanFallback] that leads to the typed code
@@ -52,10 +51,13 @@ fun CameraGate(
   var granted by remember { mutableStateOf(context.hasPermission(Manifest.permission.CAMERA)) }
   // Kept in a state, read with the permission: a refusal for good only turns the rationale off,
   // which nothing else would recompose the gate for (#868).
-  var rationale by remember(activity) { mutableStateOf(activity.cameraRationale()) }
+  var rationale by
+      remember(activity) {
+        mutableStateOf(activity.shouldShowRationale(Manifest.permission.CAMERA))
+      }
   fun readPermission() {
     granted = context.hasPermission(Manifest.permission.CAMERA)
-    rationale = activity.cameraRationale()
+    rationale = activity.shouldShowRationale(Manifest.permission.CAMERA)
   }
   var requested by rememberSaveable { mutableStateOf(false) }
   val launcher =
@@ -99,11 +101,3 @@ fun CameraGate(
     overlay(cameraShown)
   }
 }
-
-/**
- * Whether Android would still show the camera's permission dialog with a rationale; false without
- * an activity.
- */
-private fun Activity?.cameraRationale() =
-    this != null &&
-        ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA)
