@@ -44,9 +44,9 @@ class SharedPreferencesThemeRepository(
    * `commit` rather than `apply`, since a failure has to be told. It answers `false` instead of
    * throwing, and leaves what it could not write in the preferences' own memory, which is why the
    * file is read once in [stored] and never again: the next start reads it and finds the theme that
-   * really was kept.
+   * really was kept. The KTX `edit` is left alone for the same reason: it throws away what `commit`
+   * answers, which is the very failure to be told of.
    */
-  // The KTX `edit` throws away what `commit` answers, which is the very failure to be told of.
   @Suppress("UseKtx")
   override suspend fun choose(theme: ThemeChoice) =
       withContext(NonCancellable) {
