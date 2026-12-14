@@ -529,6 +529,18 @@ open class NavigationActions(private val navController: NavHostController) {
     }
   }
 
+  /**
+   * Opens [event] in place of the one open, on the root of its [tab], as the switcher in the title
+   * of the bar does (#1133): the user compares two events on the same tab rather than starting from
+   * the Overview again. [tab] belongs to the mode of [event]; the screens opened on top of it are
+   * the previous event's, so they are not kept.
+   */
+  open fun switchEvent(event: EventMode, tab: Tab) {
+    enterEvent(event)
+    // The event just entered opens on its home tab: switching to it again would change nothing.
+    if (tab != event.tabs.home) switchTab(tab)
+  }
+
   open fun exitEvent(event: EventMode) {
     navController.popBackStack(event.list, inclusive = false)
   }

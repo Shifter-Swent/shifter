@@ -1058,7 +1058,12 @@ private fun ShifterNavGraph(
                 onMoveToTeam = participants::moveToTeam,
                 eventTitle = event.eventTitle,
                 onBack = { nav.leaveEvent(OrganizerTabs) },
-                switcher = switching.switcherOf<OrganizerEvent>(navController, entry),
+                switcher =
+                    switching.switcherOf<OrganizerEvent>(
+                        navController,
+                        entry,
+                        OrganizerTabs.People,
+                    ),
                 onNavigate = nav::switchTab,
                 onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
                 reports = reports.uiState.collectAsState().value,
@@ -1157,7 +1162,7 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
           tab,
           nav,
           event.eventTitle,
-          host.switching.switcherOf<E>(navController, entry),
+          host.switching.switcherOf<E>(navController, entry, tab),
           actions = topBarActions(entry, event, tabsHidden),
           showsTabs = !tabsHidden,
       ) { padding ->
@@ -1236,8 +1241,12 @@ private inline fun <reified T : Tab, reified S : Destination, reified E : EventM
           handle[OPEN_MISSION_KEY] = null
         }
       }
-      TabPage(tab, nav, event.eventTitle, host.switching.switcherOf<E>(navController, entry)) {
-          padding ->
+      TabPage(
+          tab,
+          nav,
+          event.eventTitle,
+          host.switching.switcherOf<E>(navController, entry, tab),
+      ) { padding ->
         MapScreen(viewModel = viewModel, contentPadding = padding)
       }
     }
@@ -1565,7 +1574,7 @@ private class EventTabsHost(
 /**
  * Lets the title of an event's tabs switch to another of the user's events (#895): they are the
  * upcoming ones of the events list the event was opened from, read by its loader, and the one
- * picked is entered in the same mode.
+ * picked is entered in the same mode, on the tab the user was on (#1133).
  */
 private class EventSwitching(
     private val repositories: RepositoryProvider,
@@ -1574,21 +1583,22 @@ private class EventSwitching(
 ) {
 
   /**
-   * The switcher of the event open in the graph [E], shown on [entry]. Its events are read once per
-   * visit of the event, in the graph's entry, which its tabs share.
+   * The switcher of the event open in the graph [E], shown on [entry], the root of its [tab]. Its
+   * events are read once per visit of the event, in the graph's entry, which its tabs share.
    */
   @Composable
   inline fun <reified E : EventMode> switcherOf(
       navController: NavHostController,
       entry: NavBackStackEntry,
+      tab: Tab,
   ): EventSwitcher {
     val graph = remember(navController, entry) { navController.getBackStackEntry<E>() }
-    return switcherOf(eventRoute<E>(navController, entry), graph)
+    return switcherOf(eventRoute<E>(navController, entry), tab, graph)
   }
 
-  /** The switcher of [event], whose events are kept in [owner]. */
+  /** The switcher of [event], shown on its [tab], whose events are kept in [owner]. */
   @Composable
-  fun switcherOf(event: EventMode, owner: ViewModelStoreOwner): EventSwitcher {
+  fun switcherOf(event: EventMode, tab: Tab, owner: ViewModelStoreOwner): EventSwitcher {
     val events: MyEventsViewModel =
         viewModel(
             viewModelStoreOwner = owner,
@@ -1599,7 +1609,7 @@ private class EventSwitching(
     return EventSwitcher(
         events = state.switchable(event.eventId),
         currentId = event.eventId,
-        onSelect = { card -> nav.enterEvent(event.another(card)) },
+        onSelect = { card -> nav.switchEvent(event.another(card), tab) },
         isLoading = state.isLoading,
         loadFailed = state.loadFailed,
         onRetry = events::refresh,

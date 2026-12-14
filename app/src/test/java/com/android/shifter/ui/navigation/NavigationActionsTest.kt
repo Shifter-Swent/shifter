@@ -86,6 +86,47 @@ class NavigationActionsTest {
   }
 
   @Test
+  fun switchEvent_onAnotherTab_opensTheEventThenThatTab() {
+    val event = VolunteerEvent("b", "Concert")
+
+    nav.switchEvent(event, VolunteerTabs.Map)
+
+    verifyOrder {
+      navController.clearBackStack(VolunteerTabs.Map::class)
+      navController.navigate(event, any<NavOptionsBuilder.() -> Unit>())
+      navController.navigate(VolunteerTabs.Map, any<NavOptionsBuilder.() -> Unit>())
+    }
+    assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
+    assertEquals(VolunteerEventScreen.Overview, optionsOf(VolunteerTabs.Map).popUpToRouteObject)
+  }
+
+  @Test
+  fun switchEvent_organizer_opensTheSameTab() {
+    val event = OrganizerEvent("b", "Concert")
+
+    nav.switchEvent(event, OrganizerTabs.People)
+
+    assertEquals(Organizer.Events, optionsOf(event).popUpToRouteObject)
+    assertEquals(
+        OrganizerEventScreen.Overview,
+        optionsOf(OrganizerTabs.People).popUpToRouteObject,
+    )
+  }
+
+  @Test
+  fun switchEvent_onTheHomeTab_staysOnItsOverview() {
+    val event = VolunteerEvent("b", "Concert")
+
+    nav.switchEvent(event, VolunteerTabs.Overview)
+
+    assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
+    verify(exactly = 0) {
+      navController.navigate(VolunteerTabs.Overview, any<NavOptionsBuilder.() -> Unit>())
+    }
+    verify(exactly = 0) { navController.popBackStack(any<Any>(), any()) }
+  }
+
+  @Test
   fun exitEvent_returnsToTheEventsList() {
     nav.exitEvent(VolunteerEvent("a", "Festival"))
 
