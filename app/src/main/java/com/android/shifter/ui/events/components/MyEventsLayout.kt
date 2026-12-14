@@ -46,7 +46,8 @@ import com.swent.shifter.ui.events.MyEventsUiState
  * @param cardOpen what tapping each card does, or null for a card that cannot be opened.
  * @param cardChangeShifts what the Change my shifts button of each card does, or null to hide it.
  * @param onRefresh reloads the cards when the list, or its message, is pulled down.
- * @param snackbarHost shown above the floating buttons, e.g. to confirm a request just sent.
+ * @param snackbarHost shown above the floating buttons, e.g. to confirm a request just sent or to
+ *   say that a withdrawal failed.
  */
 @Composable
 fun MyEventsLayout(
@@ -79,9 +80,6 @@ fun MyEventsLayout(
           subtitle = subtitle,
       )
       EventTabs(selected = state.selectedTab, onSelect = onTabSelected)
-      if (state.withdrawFailed) {
-        ErrorBanner(R.string.my_events_withdraw_error, MyEventsTestTags.WITHDRAW_ERROR)
-      }
       // The same failure as the centred message, said above the cards a failed reload keeps.
       if (state.loadFailed && state.visibleEvents.isNotEmpty()) {
         ErrorBanner(R.string.my_events_load_error, MyEventsTestTags.ERROR)

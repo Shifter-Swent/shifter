@@ -4,6 +4,7 @@ package com.swent.shifter.ui.events
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +17,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +51,18 @@ class StaffEventsViewModelTest {
 
   private fun viewModel() = StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer, noCovers)
 
+  /** A ViewModel following [cards], as it follows the backend's changes. */
+  private fun followingViewModel(cards: MutableSharedFlow<List<EventCardUi>>) =
+      StaffEventsViewModel(
+          object : MyEventsLoader {
+            override suspend fun load() = cards.first()
+
+            override fun cards() = cards.map { Synced(it) }
+          },
+          withdrawer,
+          noCovers,
+      )
+
   @Test
   fun withdraw_removesTheCardOnceTheBackendConfirmed() = runTest {
     val viewModel = viewModel()
@@ -61,27 +77,154 @@ class StaffEventsViewModelTest {
         viewModel.uiState.value.upcoming.map { it.id },
     )
     assertEquals(past, viewModel.uiState.value.past)
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
   }
 
   @Test
   fun withdrawFailure_keepsTheCardAndReportsIt() = runTest {
     val viewModel = viewModel()
     advanceUntilIdle()
-    failure = IllegalStateException("offline")
+    failure = MembershipRequestRepositoryException.Unavailable()
 
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.withdrawFailed)
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
     assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun withdraw_whenTheBackendIsUnreachable_canBeRetried() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.failedWithdrawal?.retryable == true)
+  }
+
+  @Test
+  fun withdraw_whenTheRulesRefuseIt_cannotBeRetried() = runTest {
+    // E.g. the organizer rejected the user while the card was still shown.
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.PermissionDenied()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
+    assertFalse(viewModel.uiState.value.failedWithdrawal?.retryable ?: true)
+  }
+
+  @Test
+  fun reload_makingTheEventUnwithdrawable_forgetsTheFailedWithdrawal() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = followingViewModel(cards)
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    // The organizer rejected the user meanwhile: Withdraw is gone, so is its Retry.
+    cards.emit(
+        SampleMyEvents.staff.map {
+          if (it.id == "city-marathon") it.copy(badge = EventBadge.REJECTED) else it
+        }
+    )
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+  }
+
+  @Test
+  fun reload_removingTheEvent_forgetsTheFailedWithdrawal() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = followingViewModel(cards)
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    cards.emit(SampleMyEvents.staff.filterNot { it.id == "city-marathon" })
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+  }
+
+  @Test
+  fun reload_keepingTheEventWithdrawable_keepsTheFailedWithdrawal() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = followingViewModel(cards)
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    val failed = viewModel.uiState.value.failedWithdrawal
+
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+
+    assertSame(failed, viewModel.uiState.value.failedWithdrawal)
+  }
+
+  @Test
+  fun withdraw_failingAgain_reportsANewFailure() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    val first = viewModel.uiState.value.failedWithdrawal
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    // A new instance, so that the screen says the second failure too.
+    assertNotSame(first, viewModel.uiState.value.failedWithdrawal)
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailedWithdrawal() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    viewModel.onErrorShown()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+    assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun withdraw_ofAnotherEventAfterAFailure_forgetsTheFirstOne() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    failure = null
+    viewModel.withdraw("tech-summit")
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+    assertEquals(listOf("tech-summit"), withdrawn)
   }
 
   @Test
   fun withdraw_afterAFailure_canBeRetried() = runTest {
     val viewModel = viewModel()
     advanceUntilIdle()
-    failure = IllegalStateException("offline")
+    failure = MembershipRequestRepositoryException.Unavailable()
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
@@ -90,7 +233,7 @@ class StaffEventsViewModelTest {
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
     assertEquals(listOf("city-marathon"), withdrawn)
   }
 
@@ -109,7 +252,7 @@ class StaffEventsViewModelTest {
 
     assertEquals(listOf("city-marathon"), requests)
     assertFalse(viewModel.uiState.value.upcoming.any { it.id == "city-marathon" })
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
   }
 
   @Test
@@ -169,16 +312,7 @@ class StaffEventsViewModelTest {
   @Test
   fun withdraw_thenAppliedAgainWhileFollowed_showsTheCardBack() = runTest {
     val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
-    val viewModel =
-        StaffEventsViewModel(
-            object : MyEventsLoader {
-              override suspend fun load() = cards.first()
-
-              override fun cards() = cards.map { Synced(it) }
-            },
-            withdrawer,
-            noCovers,
-        )
+    val viewModel = followingViewModel(cards)
     val withoutIt = SampleMyEvents.staff.filterNot { it.id == "city-marathon" }
     cards.emit(SampleMyEvents.staff)
     advanceUntilIdle()

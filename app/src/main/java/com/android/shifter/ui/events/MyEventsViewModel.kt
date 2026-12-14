@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -146,6 +147,10 @@ open class MyEventsViewModel(
           isLoading = false,
           loadFailed = false,
           covers = it.covers.filterKeys { id -> id in shownIds },
+          failedWithdrawal =
+              it.failedWithdrawal?.takeIf { failed ->
+                (upcoming + past).any { card -> card.id == failed.target && card.canWithdraw }
+              },
       )
     }
     for (card in upcoming + past) {
@@ -196,15 +201,6 @@ open class MyEventsViewModel(
     /** How long the cards shown wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
 
-    /** Whether this failure may clear by itself: a backend error, not a refusal of the rules. */
-    private fun Throwable.mayClear(): Boolean =
-        when (this) {
-          is MembershipRequestRepositoryException ->
-              this !is MembershipRequestRepositoryException.PermissionDenied
-          is EventRepositoryException -> this !is EventRepositoryException.PermissionDenied
-          else -> false
-        }
-
     fun factory(loader: MyEventsLoader, covers: EventCoverReader): ViewModelProvider.Factory =
         viewModelFactory {
           initializer { MyEventsViewModel(loader, covers) }
@@ -231,7 +227,7 @@ class StaffEventsViewModel(
    */
   fun withdraw(eventId: String) {
     if (!pendingWithdrawals.add(eventId)) return
-    mutableUiState.update { it.copy(withdrawFailed = false) }
+    mutableUiState.update { it.copy(failedWithdrawal = null) }
     viewModelScope.launch {
       try {
         withdrawer.withdraw(eventId)
@@ -240,11 +236,17 @@ class StaffEventsViewModel(
         throw e
       } catch (e: Exception) {
         Log.e(TAG, "Could not withdraw from $eventId", e)
-        mutableUiState.update { it.copy(withdrawFailed = true) }
+        val failed = ActionFailure(eventId, retryable = e.mayClear())
+        mutableUiState.update { it.copy(failedWithdrawal = failed) }
       } finally {
         pendingWithdrawals.remove(eventId)
       }
     }
+  }
+
+  /** Forgets the failed withdrawal once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    mutableUiState.update { it.copy(failedWithdrawal = null) }
   }
 
   companion object {
@@ -259,3 +261,12 @@ class StaffEventsViewModel(
     }
   }
 }
+
+/** Whether this failure may clear by itself: a backend error, not a refusal of the rules. */
+private fun Throwable.mayClear(): Boolean =
+    when (this) {
+      is MembershipRequestRepositoryException ->
+          this !is MembershipRequestRepositoryException.PermissionDenied
+      is EventRepositoryException -> this !is EventRepositoryException.PermissionDenied
+      else -> false
+    }
