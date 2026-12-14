@@ -1733,6 +1733,43 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun open_withAnEventThatCouldNotBeRead_readsItAgainOnceTheBackendAnswers() = runTest {
+    // #1074: a notification opened another tab offline, so the first reading failed.
+    eventReads.markDeleting(eventId)
+    eventReads.readFailure = IllegalStateException("offline")
+    teams.fromCache = true
+    missions.eventMissionsFromCache = true
+
+    open()
+
+    assertEquals(EventDeletion.NONE, deletion)
+
+    eventReads.readFailure = null
+    teams.fromCache = false
+    missions.eventMissionsFromCache = false
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+  }
+
+  @Test
+  fun backendAnswers_afterTheEventWasRead_doNotReadItAgain() = runTest {
+    teams.fromCache = true
+    missions.eventMissionsFromCache = true
+    open()
+    // A deletion stopped from another device after the reading is not looked for again.
+    eventReads.markDeleting(eventId)
+
+    teams.fromCache = false
+    missions.eventMissionsFromCache = false
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.NONE, deletion)
+  }
+
+  @Test
   fun askToDelete_asksToConfirm() = runTest {
     open()
 

@@ -68,7 +68,8 @@ object DeleteEventDialogTestTags {
 
 /**
  * Whether the deletion did not finish, so that only finishing it is left to the organizer: the
- * Overview gives way to the page that finishes it, and the top bar drops its menu.
+ * Overview gives way to the page that finishes it, the top bar drops its menu, and the bottom bar
+ * goes, so that no other tab of the event can be opened.
  */
 val EventDeletion.isUnfinished: Boolean
   get() =
