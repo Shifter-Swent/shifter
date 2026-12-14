@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.mission.MissionOverlapException
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 
 /** Test tags of [AssignDialog], the same on every screen that shows it. */
 object AssignDialogTestTags {
@@ -27,6 +29,7 @@ object AssignDialogTestTags {
   const val ERROR = "AssignDialogError"
   const val OVER_LIMIT = "AssignDialogOverLimit"
   const val OUTSIDE_SHIFTS = "AssignDialogOutsideShifts"
+  const val SAVING = "AssignDialogSaving"
 }
 
 /**
@@ -91,7 +94,8 @@ data class AssignState(
  * Stateless: it shows [assigning] and reports each tap on a candidate through [onToggle], with the
  * candidate's id, a retry of the candidates through [onRetry], Save through [onSave], and Cancel,
  * Back or a tap outside through [onDismiss]. While it saves, none of these closes it and no
- * candidate can be tapped.
+ * candidate can be tapped, and Save shows a loading indicator in place of its label, so the tap is
+ * seen to be acted on (#1077).
  */
 @Composable
 internal fun AssignDialog(
@@ -163,7 +167,17 @@ internal fun AssignDialog(
                     !assigning.overLimit,
             modifier = Modifier.testTag(AssignDialogTestTags.SAVE),
         ) {
-          Text(stringResource(R.string.assign_dialog_save))
+          // The theme's primary rather than the button's content color, which is faded while it is
+          // disabled.
+          if (assigning.isSaving) {
+            ShifterLoadingIndicator(
+                modifier = Modifier.testTag(AssignDialogTestTags.SAVING),
+                contentDescription = stringResource(R.string.assign_dialog_saving),
+                size = ShifterLoadingIndicatorDefaults.SmallSize,
+            )
+          } else {
+            Text(stringResource(R.string.assign_dialog_save))
+          }
         }
       },
       dismissButton = {

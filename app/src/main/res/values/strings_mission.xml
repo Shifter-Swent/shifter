@@ -80,6 +80,8 @@
 
     <!-- The dialog that picks people for an existing mission (AssignDialog) -->
     <string name="assign_dialog_save">Save</string>
+    <!-- What screen readers say for the indicator shown in Save while the people picked are saved -->
+    <string name="assign_dialog_saving">Saving</string>
     <string name="assign_dialog_cancel">Cancel</string>
     <string name="assign_dialog_failed">Could not save who is assigned. Try again.</string>
     <string name="assign_dialog_outside_shifts">The shifts of someone you picked don\'t cover this mission any more. Unpick them to save.</string>
