@@ -149,7 +149,7 @@ fun VolunteerOverviewContent(
     }
     // Called from here only, whether the card is shown or not, so the gate keeps its state (a
     // permission already asked) when the card comes or goes.
-    AutoCheckInNotices(checkIn, onRefreshLocation, onRetryCheckIn)
+    AutoCheckInNotices(checkIn, onRefreshLocation, onRetryCheckIn, compactGate = false)
     PlanningContent(
         state = planning,
         // Follows the clock: a Planning left open moves on to the next day at 04:00.

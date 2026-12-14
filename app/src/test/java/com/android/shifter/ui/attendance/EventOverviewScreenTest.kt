@@ -115,11 +115,11 @@ class EventOverviewScreenTest {
         EventOverviewScreen(
             viewModel = viewModel,
             volunteerOverview = { Text("Volunteer planning") },
+            managerAutoCheckIn = { Text(OWN_CHECK_IN) },
             clock = clock,
             onViewOnMap = onViewOnMap,
             onAddMission = onAddMission,
             onEditMission = onEditMission,
-            managerAutoCheckIn = { Text(OWN_CHECK_IN) },
         )
       }
     }
@@ -218,6 +218,7 @@ class EventOverviewScreenTest {
         EventOverviewScreen(
             viewModel = viewModel,
             volunteerOverview = { Text("Volunteer planning") },
+            managerAutoCheckIn = {},
             clock = clock,
         )
       }
@@ -265,6 +266,7 @@ class EventOverviewScreenTest {
         EventOverviewScreen(
             viewModel = viewModel,
             volunteerOverview = { Text("Volunteer planning") },
+            managerAutoCheckIn = {},
             clock = clock,
             onViewOnMap = {},
             onAddMission = {},
@@ -295,7 +297,13 @@ class EventOverviewScreenTest {
         AttendanceViewModel("event-1", "manager", events, missions, teams, users, checkIns)
     compose.setContent {
       ShifterTheme {
-        if (shown) EventOverviewScreen(viewModel = viewModel, volunteerOverview = {}, clock = clock)
+        if (shown)
+            EventOverviewScreen(
+                viewModel = viewModel,
+                volunteerOverview = {},
+                managerAutoCheckIn = {},
+                clock = clock,
+            )
       }
     }
     scrollTo(ManagerOverviewTestTags.missionHeader(mission.id)).performClick()

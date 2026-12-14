@@ -37,6 +37,8 @@ import com.swent.shifter.ui.components.time.rememberNow
  *
  * @param volunteerOverview what someone who manages no team of the event sees instead. It is the
  *   stand-in until #204 puts the volunteer's planning there, and the only place to change for it.
+ * @param managerAutoCheckIn drawn above a manager's attendance: their own automatic check-in, since
+ *   a manager can be assigned to missions too (#319). [volunteerOverview] shows a volunteer's.
  * @param clock moves the attendance on each minute, so a check-in window opens on its own without
  *   an arrival to announce it.
  * @param onViewOnMap shows the team on the map, the now card's one action.
@@ -47,13 +49,12 @@ import com.swent.shifter.ui.components.time.rememberNow
  *   notification about that team asks; all of them when null. A volunteer's has no team filter.
  * @param revealMissionId a mission a manager's Overview shows at first, as a notification about it
  *   asks, on its day with its card expanded. A volunteer's ignores it.
- * @param managerAutoCheckIn drawn above a manager's attendance: their own automatic check-in, since
- *   a manager can be assigned to missions too (#319). [volunteerOverview] shows a volunteer's.
  */
 @Composable
 fun EventOverviewScreen(
     viewModel: AttendanceViewModel,
     volunteerOverview: @Composable () -> Unit,
+    managerAutoCheckIn: @Composable () -> Unit,
     clock: MinuteClock,
     modifier: Modifier = Modifier,
     onViewOnMap: () -> Unit = {},
@@ -61,7 +62,6 @@ fun EventOverviewScreen(
     onEditMission: ((String) -> Unit)? = null,
     initialTeamId: String? = null,
     revealMissionId: String? = null,
-    managerAutoCheckIn: @Composable () -> Unit = {},
 ) {
   val state by viewModel.uiState.collectAsState()
   // A check-in still in its undo window is sent when the screen is left or the app goes to the

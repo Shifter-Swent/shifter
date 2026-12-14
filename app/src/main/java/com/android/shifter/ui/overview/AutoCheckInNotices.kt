@@ -68,7 +68,7 @@ fun AutoCheckInNotices(
     checkIn: AutoCheckInUiState,
     onRefreshLocation: () -> Unit,
     onRetryCheckIn: () -> Unit,
-    compactGate: Boolean = false,
+    compactGate: Boolean,
 ) {
   if (checkIn.locationStatus != LocationStatus.GRANTED) {
     LocationPermissionGate(
