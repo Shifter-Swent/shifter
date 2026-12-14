@@ -1670,10 +1670,9 @@ service cloud.firestore {
             || (request.resource.data.participantIds.size() == 1
                 && hasStatus(request.resource.data.participantIds[0], 'ACCEPTED')));
       // An event with no participants document yet, which an account deletion still has to take
-      // itself out of: an organizer creating a mission may assign anyone, and one assigned before
-      // #1121 may not have joined, so the uid can be reached through one without ever having
-      // joined. It may only write the empty list, under an event
-      // that exists, which says what was already true.
+      // itself out of: a mission assigned before the rules checked the participants (#1121) may
+      // list a uid that never joined, so the account can be reached through one. It may only
+      // write the empty list, under an event that exists, which says what was already true.
       allow create: if signedIn()
         && isEventOpen(eventId)
         && request.resource.data.keys().hasOnly(['participantIds'])

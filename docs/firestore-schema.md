@@ -738,8 +738,9 @@ event by once no mission of it is assigned, and a team may only be left after th
 The five hundred writes a commit holds are the bound: with the 490 shifts the rules allow there is
 room for three teams of one event, and beyond that the commit is refused and nothing is written.
 The participants are written with a merging `arrayRemove`, so an event with no such document, which
-an organizer creating a mission with someone who never joined leaves (and one assigned before #1121), gets the empty list instead of a refusal;
-that write is skipped for a request still `PENDING`, the one state with no participation to take.
+a mission assigned before the rules checked the participants (#1121) can leave, gets the empty list
+instead of a refusal; that write is skipped for a request still `PENDING`, the one state with no
+participation to take.
 An event being deleted refuses the commit outright, so it is swept once the event is gone (see
 "Deleting an event").
 
@@ -874,11 +875,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **Some bounds on a mission's assignees are only checked by the app.** The rules check the
   organizer's assignees as a manager's: nobody listed twice, and never above `volunteersNeeded`
   when a mission is created or someone is added to one, and only participants of the event, or
-  the organizer themself, added (#1121). Nobody is added to a mission completed by
-  hand or past its `endAt` by the server's clock either, whoever writes it, but only on an update:
-  a mission created already completed keeps the assignees it was written with, which #1122 is to
-  settle for the app and the rules together. The organizer's bound does not apply when nobody is
-  added, though: lowering `volunteersNeeded` below the assignees already listed, without touching
+  the organizer themself, added (#1121). Nobody is added to a mission completed by hand or past
+  its `endAt` by the server's clock either, whoever writes it, but only on an update: a mission
+  created already completed keeps the assignees it was written with, which #1122 is to settle for
+  the app and the rules together. The organizer's bound does not apply when nobody is added,
+  though: lowering `volunteersNeeded` below the assignees already listed, without touching
   `assigneeIds`, is only refused by the app (`VolunteersBelowAssigneesException`), as for a manager
   the rules check the size on every write. Nor do the rules check that a volunteer is free at
   that time: they cannot query their other missions.
