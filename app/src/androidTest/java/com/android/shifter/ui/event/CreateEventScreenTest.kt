@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -43,6 +45,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,7 +58,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.PhotoPicker
-import com.swent.shifter.ui.map.LocationPickerTestTags
+import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.ByteArrayOutputStream
@@ -913,80 +916,46 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun locationSection_showsNoCoordinateField() {
+  fun locationSection_showsTheMapInlineWithNoCoordinateField() {
     setContent(CreateEventUiState())
 
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON)
-        .performScrollTo()
-        .assertTextEquals(text(R.string.map_choose_on_map))
+    node(CreateEventScreenTestTags.LOCATION_MAP).performScrollTo().assertIsDisplayed()
+    // Until a point is picked, a line on the map says what to do; its words depend on whether the
+    // real map loaded, which it may not do on the test device.
+    node(CenterPinPickerTestTags.HINT).assertIsDisplayed()
     node(CreateEventScreenTestTags.LOCATION_RULE).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.LOCATION_SUMMARY).assertDoesNotExist()
-    // The place is chosen on the map, never typed as numbers (#747).
+    node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).assertDoesNotExist()
+    // The place is picked on the map, never typed as numbers (#747).
     composeTestRule.onAllNodesWithText("Latitude").assertCountEquals(0)
     composeTestRule.onAllNodesWithText("Longitude").assertCountEquals(0)
   }
 
   @Test
-  fun locationSection_withAPlace_showsItByItsAddress() {
+  fun locationSection_saysThePinIsTheEvents() {
     setContent(CreateEventUiState(address = "Nyon", position = OUCHY))
 
-    node(CreateEventScreenTestTags.LOCATION_SUMMARY).performScrollTo().assertTextEquals("Nyon")
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON)
-        .performScrollTo()
-        .assertTextEquals(text(R.string.map_change_on_map))
+    node(CreateEventScreenTestTags.LOCATION_MAP).performScrollTo()
+    node(CenterPinPickerTestTags.PIN).assertTextEquals(text(R.string.map_pin_event_location))
   }
 
   @Test
-  fun pickOnMap_opensThePicker() {
-    var opened = false
-    setContent(CreateEventUiState(), CreateEventActions(onPickLocation = { opened = true }))
+  fun dragOnTheMap_doesNotScrollThePage() {
+    setContent(CreateEventUiState())
+    node(CreateEventScreenTestTags.LOCATION_MAP).performScrollTo()
+    val before = node(CreateEventScreenTestTags.LOCATION_RULE).getUnclippedBoundsInRoot().top
 
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().performClick()
+    // Down first, so the form holds its scroll before the finger moves, as on a phone.
+    node(CreateEventScreenTestTags.LOCATION_MAP).performTouchInput { down(center) }
+    node(CreateEventScreenTestTags.LOCATION_MAP).performTouchInput {
+      moveBy(Offset(0f, -height / 3f))
+      up()
+    }
 
-    assertTrue(opened)
-  }
-
-  @Test
-  fun picking_withAPoint_saysItIsChosenWithoutNumbers() {
-    setContent(CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY))
-
-    node(CreateEventScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    // Its end depends on whether the real map loaded, which it may not do on the test device.
-    node(LocationPickerTestTags.SELECTED).assert(hasText("Place chosen.", substring = true))
-  }
-
-  @Test
-  fun confirmingThePicker_withAPoint_usesIt() {
-    var confirmed = false
-    setContent(
-        CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY),
-        CreateEventActions(onConfirmLocation = { confirmed = true }),
+    // The drag was the map's: the page around it stayed put.
+    assertEquals(
+        before,
+        node(CreateEventScreenTestTags.LOCATION_RULE).getUnclippedBoundsInRoot().top,
     )
-
-    node(CreateEventScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsEnabled().performClick()
-
-    assertTrue(confirmed)
-  }
-
-  @Test
-  fun picking_withoutAPoint_cannotBeConfirmed() {
-    setContent(CreateEventUiState(isPickingLocation = true))
-
-    node(LocationPickerTestTags.HINT).assertIsDisplayed()
-    node(CreateEventScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsNotEnabled()
-  }
-
-  @Test
-  fun closingThePicker_cancelsIt() {
-    var cancelled = false
-    setContent(
-        CreateEventUiState(isPickingLocation = true, locationDraft = OUCHY),
-        CreateEventActions(onCancelLocationPicker = { cancelled = true }),
-    )
-
-    node(CreateEventScreenTestTags.LOCATION_PICKER_CLOSE).performClick()
-
-    assertTrue(cancelled)
   }
 
   @Test
@@ -1007,7 +976,6 @@ class CreateEventScreenTest {
 
     hasPlace = false
     node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).assertDoesNotExist()
-    node(CreateEventScreenTestTags.LOCATION_SUMMARY).assertDoesNotExist()
   }
 
   /** The string [id] as the app words it. */
@@ -1019,7 +987,6 @@ class CreateEventScreenTest {
     // With a place, so Remove is shown and its own disabled state is checked too.
     setContent(CreateEventUiState(address = "Nyon", position = OUCHY, isSaving = true))
 
-    node(CreateEventScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().assertIsNotEnabled()
     node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON)
         .performScrollTo()
         .assertIsDisplayed()

@@ -95,7 +95,6 @@ import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
-import com.swent.shifter.ui.map.LocationPickerDialog
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -118,13 +117,9 @@ object CreateEventScreenTestTags {
   const val TITLE_FIELD = "CreateEventTitleField"
   const val DESCRIPTION_FIELD = "CreateEventDescriptionField"
   const val ADDRESS_FIELD = "CreateEventAddressField"
-  const val LOCATION_SUMMARY = "CreateEventLocationSummary"
   const val LOCATION_RULE = "CreateEventLocationRule"
-  const val PICK_ON_MAP_BUTTON = "CreateEventPickOnMapButton"
+  const val LOCATION_MAP = "CreateEventLocationMap"
   const val CLEAR_LOCATION_BUTTON = "CreateEventClearLocationButton"
-  const val LOCATION_PICKER_DIALOG = "CreateEventLocationPickerDialog"
-  const val LOCATION_PICKER_CLOSE = "CreateEventLocationPickerClose"
-  const val LOCATION_PICKER_CONFIRM = "CreateEventLocationPickerConfirm"
   const val START_FIELD = "CreateEventStartField"
   const val END_FIELD = "CreateEventEndField"
   const val SUBMIT_BUTTON = "CreateEventSubmitButton"
@@ -180,10 +175,7 @@ fun CreateEventScreen(
               onDescriptionChange = viewModel::onDescriptionChange,
               onTypeChange = viewModel::onTypeChange,
               onAddressChange = viewModel::onAddressChange,
-              onPickLocation = viewModel::onPickLocation,
-              onLocationDraftChange = viewModel::onLocationDraftChange,
-              onConfirmLocation = viewModel::onConfirmLocation,
-              onCancelLocationPicker = viewModel::onCancelLocationPicker,
+              onLocationPicked = viewModel::onLocationPicked,
               onClearLocation = viewModel::onClearLocation,
               onStartAtChange = viewModel::onStartAtChange,
               onEndAtChange = viewModel::onEndAtChange,
@@ -201,10 +193,7 @@ data class CreateEventActions(
     val onDescriptionChange: (String) -> Unit = {},
     val onTypeChange: (EventType) -> Unit = {},
     val onAddressChange: (String) -> Unit = {},
-    val onPickLocation: () -> Unit = {},
-    val onLocationDraftChange: (GeoPosition) -> Unit = {},
-    val onConfirmLocation: () -> Unit = {},
-    val onCancelLocationPicker: () -> Unit = {},
+    val onLocationPicked: (GeoPosition) -> Unit = {},
     val onClearLocation: () -> Unit = {},
     val onStartAtChange: (String) -> Unit = {},
     val onEndAtChange: (String) -> Unit = {},
@@ -229,6 +218,8 @@ fun CreateEventContent(
         )
       }
   ) { padding ->
+    // Held while a finger is on the map, so the page does not take the drags meant for it.
+    var mapTouched by remember { mutableStateOf(false) }
     Column(
         modifier =
             Modifier.fillMaxSize()
@@ -237,7 +228,7 @@ fun CreateEventContent(
                 // it.
                 .consumeWindowInsets(padding)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), enabled = !mapTouched)
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -282,7 +273,7 @@ fun CreateEventContent(
           state = state,
           testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
       )
-      LocationSection(state, actions)
+      LocationSection(state, actions, onMapTouchChange = { mapTouched = it })
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       ActivityPeriod(state, actions.onStartAtChange, actions.onEndAtChange)
 
@@ -352,34 +343,29 @@ fun CreateEventContent(
       )
     }
   }
-  if (state.isPickingLocation) {
-    LocationPickerDialog(
-        draft = state.locationDraft,
-        onDraftChange = actions.onLocationDraftChange,
-        onConfirm = actions.onConfirmLocation,
-        onCancel = actions.onCancelLocationPicker,
-        dialogTestTag = CreateEventScreenTestTags.LOCATION_PICKER_DIALOG,
-        closeTestTag = CreateEventScreenTestTags.LOCATION_PICKER_CLOSE,
-        confirmTestTag = CreateEventScreenTestTags.LOCATION_PICKER_CONFIRM,
-    )
-  }
 }
 
 /**
- * The optional point of the event, chosen on the map, never typed as numbers (#747). The address
+ * The optional point of the event, picked on the map, never typed as numbers (#747). The address
  * above stays mandatory, unlike a mission's, and removing the point keeps it. The map is the
- * [LocationPickerDialog] the mission form uses, and the section the [PlaceOnMap] it shows too.
+ * [PlaceOnMap] the mission form shows too.
  */
 @Composable
-private fun LocationSection(state: CreateEventUiState, actions: CreateEventActions) {
+private fun LocationSection(
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    onMapTouchChange: (Boolean) -> Unit,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     PlaceOnMap(
-        hasPlace = state.position != null,
-        address = state.address,
-        onPick = actions.onPickLocation,
+        position = state.position,
+        onPick = actions.onLocationPicked,
         onRemove = actions.onClearLocation,
+        pinLabel = stringResource(R.string.map_pin_event_location),
         tags = PLACE_ON_MAP_TAGS,
+        modifier = Modifier.fillMaxWidth().height(PLACE_MAP_HEIGHT),
         enabled = !state.isSaving,
+        onTouchChange = onMapTouchChange,
     )
     Text(
         text = stringResource(R.string.create_event_location_rule),
@@ -392,10 +378,12 @@ private fun LocationSection(state: CreateEventUiState, actions: CreateEventActio
 
 private val PLACE_ON_MAP_TAGS =
     PlaceOnMapTestTags(
-        summary = CreateEventScreenTestTags.LOCATION_SUMMARY,
-        pick = CreateEventScreenTestTags.PICK_ON_MAP_BUTTON,
+        map = CreateEventScreenTestTags.LOCATION_MAP,
         remove = CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON,
     )
+
+/** The map's height in the scrolling form: room to aim, with the fields around it still in view. */
+private val PLACE_MAP_HEIGHT = 240.dp
 
 /**
  * The cover the event will get: the photo the organizer chose (#921), with "Change" and a bin on

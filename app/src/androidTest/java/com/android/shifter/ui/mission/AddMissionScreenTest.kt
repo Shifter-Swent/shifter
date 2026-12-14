@@ -4,6 +4,7 @@ package com.swent.shifter.ui.mission
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
@@ -34,7 +37,7 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
-import com.swent.shifter.ui.map.LocationPickerTestTags
+import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
@@ -341,15 +344,11 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun aPlace_isShownByItsAddress() {
+  fun aPlace_isShownUnderTheMissionsPin() {
     setContent(loaded.copy(address = "Grand Place, Lille", position = LILLE))
 
-    node(AddMissionScreenTestTags.LOCATION_SUMMARY)
-        .performScrollTo()
-        .assertTextEquals("Grand Place, Lille")
-    node(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON)
-        .performScrollTo()
-        .assertTextEquals("Change on the map")
+    node(AddMissionScreenTestTags.LOCATION_MAP).performScrollTo().assertIsDisplayed()
+    node(CenterPinPickerTestTags.PIN).assertTextEquals("Mission location")
   }
 
   @Test
@@ -385,63 +384,45 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun pickOnMap_opensThePicker() {
-    var opened = false
-    setContent(loaded, AddMissionActions(onPickLocation = { opened = true }))
+  fun theMap_withoutAPoint_saysWhatToDo() {
+    setContent(loaded)
 
-    node(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().performClick()
-
-    assertEquals(true, opened)
+    node(AddMissionScreenTestTags.LOCATION_MAP).performScrollTo()
+    // Its words depend on whether the real map loaded, which it may not do on the test device.
+    node(CenterPinPickerTestTags.HINT).assertIsDisplayed()
   }
 
   @Test
-  fun pickOnMap_beforeTheEventIsKnown_isDisabled() {
+  fun theMap_beforeTheEventIsKnown_isNotShown() {
     // The map would open far from the event, whose place is not known: neither while it loads nor
     // after it failed to.
     var state by mutableStateOf(AddMissionUiState())
     composeTestRule.setContent { ShifterTheme { AddMissionContent(state, AddMissionActions()) } }
 
-    node(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().assertIsNotEnabled()
+    node(AddMissionScreenTestTags.LOCATION_MAP).assertDoesNotExist()
 
     state = AddMissionUiState(isLoadingEvent = false, loadFailed = true)
-    node(AddMissionScreenTestTags.PICK_ON_MAP_BUTTON).performScrollTo().assertIsNotEnabled()
+    node(AddMissionScreenTestTags.LOCATION_MAP).assertDoesNotExist()
   }
 
   @Test
-  fun picking_withAPoint_showsItAndUsesIt() {
-    var confirmed = false
-    setContent(
-        loaded.copy(isPickingLocation = true, locationDraft = GeoPosition(46.5069, 6.6266)),
-        AddMissionActions(onConfirmLocation = { confirmed = true }),
+  fun dragOnTheMap_doesNotScrollThePage() {
+    setContent(loaded)
+    node(AddMissionScreenTestTags.LOCATION_MAP).performScrollTo()
+    val before = node(AddMissionScreenTestTags.ADDRESS_FIELD).getUnclippedBoundsInRoot().top
+
+    // Down first, so the form holds its scroll before the finger moves, as on a phone.
+    node(AddMissionScreenTestTags.LOCATION_MAP).performTouchInput { down(center) }
+    node(AddMissionScreenTestTags.LOCATION_MAP).performTouchInput {
+      moveBy(Offset(0f, -height / 3f))
+      up()
+    }
+
+    // The drag was the map's: the page around it stayed put.
+    assertEquals(
+        before,
+        node(AddMissionScreenTestTags.ADDRESS_FIELD).getUnclippedBoundsInRoot().top,
     )
-
-    node(AddMissionScreenTestTags.LOCATION_PICKER_DIALOG).assertIsDisplayed()
-    // Its end depends on whether the real map loaded, which it may not do on the test device.
-    node(LocationPickerTestTags.SELECTED).assertTextContains("Place chosen.", substring = true)
-    node(AddMissionScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsEnabled().performClick()
-
-    assertEquals(true, confirmed)
-  }
-
-  @Test
-  fun picking_withoutAPoint_cannotBeConfirmed() {
-    setContent(loaded.copy(isPickingLocation = true))
-
-    node(LocationPickerTestTags.HINT).assertIsDisplayed()
-    node(AddMissionScreenTestTags.LOCATION_PICKER_CONFIRM).assertIsNotEnabled()
-  }
-
-  @Test
-  fun closingThePicker_cancelsIt() {
-    var cancelled = false
-    setContent(
-        loaded.copy(isPickingLocation = true, locationDraft = GeoPosition(46.5069, 6.6266)),
-        AddMissionActions(onCancelLocationPicker = { cancelled = true }),
-    )
-
-    node(AddMissionScreenTestTags.LOCATION_PICKER_CLOSE).performClick()
-
-    assertEquals(true, cancelled)
   }
 
   @Test

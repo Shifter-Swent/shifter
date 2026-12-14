@@ -223,7 +223,7 @@ internal fun missionPinDescription(pin: MissionPin, hidden: Int = 0): String {
 
 /** The pointer under a pin's bubble, its tip on the place; it tucks under the bubble's edge. */
 @Composable
-private fun Pointer(color: Color) {
+internal fun Pointer(color: Color) {
   Canvas(Modifier.size(width = 14.dp, height = 8.dp)) {
     // Starts a little above the canvas, under the bubble, so no seam shows between them; the tip
     // stays at the bottom, where the map anchors the pin.
@@ -246,7 +246,7 @@ private fun Pointer(color: Color) {
  * A rectangle with squircle corners: each corner a quarter of a superellipse of [radius], which
  * meets the straight sides more smoothly than a circle's arc.
  */
-private class SquircleShape(private val radius: Dp) : Shape {
+internal class SquircleShape(private val radius: Dp) : Shape {
   override fun createOutline(
       size: Size,
       layoutDirection: LayoutDirection,

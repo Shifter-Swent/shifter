@@ -82,7 +82,6 @@ import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
-import com.swent.shifter.ui.map.LocationPickerDialog
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -116,12 +115,8 @@ object AddMissionScreenTestTags {
   const val CONFLICT_ERROR = "AddMissionConflictError"
   const val ADDRESS_FIELD = "AddMissionAddressField"
   const val ADDRESS_RULE = "AddMissionAddressRule"
-  const val LOCATION_SUMMARY = "AddMissionLocationSummary"
-  const val PICK_ON_MAP_BUTTON = "AddMissionPickOnMapButton"
+  const val LOCATION_MAP = "AddMissionLocationMap"
   const val CLEAR_LOCATION_BUTTON = "AddMissionClearLocationButton"
-  const val LOCATION_PICKER_DIALOG = "AddMissionLocationPickerDialog"
-  const val LOCATION_PICKER_CLOSE = "AddMissionLocationPickerClose"
-  const val LOCATION_PICKER_CONFIRM = "AddMissionLocationPickerConfirm"
   const val ASSIGNED_COUNT = "AddMissionAssignedCount"
   const val BELOW_ASSIGNEES = "AddMissionBelowAssignees"
   const val NOT_FOUND = "AddMissionNotFound"
@@ -185,10 +180,7 @@ fun AddMissionScreen(
               onStartTimeChange = viewModel::onStartTimeChange,
               onEndTimeChange = viewModel::onEndTimeChange,
               onAddressChange = viewModel::onAddressChange,
-              onPickLocation = viewModel::onPickLocation,
-              onLocationDraftChange = viewModel::onLocationDraftChange,
-              onConfirmLocation = viewModel::onConfirmLocation,
-              onCancelLocationPicker = viewModel::onCancelLocationPicker,
+              onLocationPicked = viewModel::onLocationPicked,
               onClearLocation = viewModel::onClearLocation,
               onSubmit = viewModel::save,
               onRetryLoad = viewModel::loadEvent,
@@ -210,10 +202,7 @@ data class AddMissionActions(
     val onStartTimeChange: (LocalTime) -> Unit = {},
     val onEndTimeChange: (LocalTime) -> Unit = {},
     val onAddressChange: (String) -> Unit = {},
-    val onPickLocation: () -> Unit = {},
-    val onLocationDraftChange: (GeoPosition) -> Unit = {},
-    val onConfirmLocation: () -> Unit = {},
-    val onCancelLocationPicker: () -> Unit = {},
+    val onLocationPicked: (GeoPosition) -> Unit = {},
     val onClearLocation: () -> Unit = {},
     val onSubmit: () -> Unit = {},
     val onRetryLoad: () -> Unit = {},
@@ -237,6 +226,8 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
         )
       }
   ) { padding ->
+    // Held while a finger is on the map, so the page does not take the drags meant for it.
+    var mapTouched by remember { mutableStateOf(false) }
     Column(
         modifier =
             Modifier.fillMaxSize()
@@ -245,7 +236,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
                 // it.
                 .consumeWindowInsets(padding)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), enabled = !mapTouched)
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -344,7 +335,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
         )
       }
       Schedule(state, editable, actions)
-      Location(state, editable, actions)
+      Location(state, editable, actions, onMapTouchChange = { mapTouched = it })
 
       // By the save, like the conflict: it comes from the picker and the schedule together.
       FieldError(state.errorFor(MissionFormField.ASSIGNEES))
@@ -368,18 +359,6 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
       }
       FormActions(state, actions)
     }
-  }
-  if (state.isPickingLocation) {
-    LocationPickerDialog(
-        draft = state.locationDraft,
-        onDraftChange = actions.onLocationDraftChange,
-        onConfirm = actions.onConfirmLocation,
-        onCancel = actions.onCancelLocationPicker,
-        dialogTestTag = AddMissionScreenTestTags.LOCATION_PICKER_DIALOG,
-        closeTestTag = AddMissionScreenTestTags.LOCATION_PICKER_CLOSE,
-        confirmTestTag = AddMissionScreenTestTags.LOCATION_PICKER_CONFIRM,
-        initialCenter = state.eventPosition,
-    )
   }
 }
 
@@ -698,7 +677,12 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
  * is refused, and removing the point keeps the address.
  */
 @Composable
-private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMissionActions) {
+private fun Location(
+    state: AddMissionUiState,
+    enabled: Boolean,
+    actions: AddMissionActions,
+    onMapTouchChange: (Boolean) -> Unit,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     MissionTextField(
         value = state.address,
@@ -713,27 +697,33 @@ private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMis
         R.string.add_mission_address_rule,
         modifier = Modifier.testTag(AddMissionScreenTestTags.ADDRESS_RULE),
     )
-    PlaceOnMap(
-        hasPlace = state.position != null,
-        address = state.address,
-        onPick = actions.onPickLocation,
-        onRemove = actions.onClearLocation,
-        tags = PLACE_ON_MAP_TAGS,
-        // The map opens where the event is, which is only known once it has loaded, not while it
-        // loads nor after it failed to.
-        canPick = state.event != null,
-        enabled = enabled,
-    )
+    // The map opens where the event is, which is only known once it has loaded, not while it loads
+    // nor after it failed to.
+    if (state.event != null) {
+      PlaceOnMap(
+          position = state.position,
+          onPick = actions.onLocationPicked,
+          onRemove = actions.onClearLocation,
+          pinLabel = stringResource(R.string.map_pin_mission_location),
+          tags = PLACE_ON_MAP_TAGS,
+          modifier = Modifier.fillMaxWidth().height(PLACE_MAP_HEIGHT),
+          initialCenter = state.eventPosition,
+          enabled = enabled,
+          onTouchChange = onMapTouchChange,
+      )
+    }
     Hint(R.string.add_mission_location_hint)
   }
 }
 
 private val PLACE_ON_MAP_TAGS =
     PlaceOnMapTestTags(
-        summary = AddMissionScreenTestTags.LOCATION_SUMMARY,
-        pick = AddMissionScreenTestTags.PICK_ON_MAP_BUTTON,
+        map = AddMissionScreenTestTags.LOCATION_MAP,
         remove = AddMissionScreenTestTags.CLEAR_LOCATION_BUTTON,
     )
+
+/** The map's height in the scrolling form: room to aim, with the fields around it still in view. */
+private val PLACE_MAP_HEIGHT = 240.dp
 
 /** A read-only field that opens a picker when tapped. */
 @Composable

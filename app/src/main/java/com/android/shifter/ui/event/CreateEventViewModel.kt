@@ -18,8 +18,6 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
-import com.swent.shifter.ui.map.LocationPicking
-import com.swent.shifter.ui.map.LocationPickingForm
 import java.time.Clock
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -83,10 +81,8 @@ class ChosenCover(val jpeg: ByteArray)
  * @property createdEvent the persisted event once creation succeeded, null before.
  * @property createdEventHandled whether the screen already reacted to [createdEvent], e.g. by
  *   opening it, so it does not react again after a recomposition or configuration change.
- * @property position the optional point of the event, chosen on the map, never typed as numbers
+ * @property position the optional point of the event, picked on the map, never typed as numbers
  *   (#747). The address stays mandatory on its own.
- * @property isPickingLocation whether the map to pick the point on is open.
- * @property locationDraft the point picked on the open map, not used until it is confirmed.
  * @property cover the photo chosen as the cover, null for the default cover drawn from the type.
  * @property isPreparingCover whether a photo just chosen is still being read and compressed: the
  *   event is not created meanwhile, so it does not go without it.
@@ -100,9 +96,7 @@ data class CreateEventUiState(
     val description: String = "",
     val type: EventType? = null,
     val address: String = "",
-    override val position: GeoPosition? = null,
-    override val isPickingLocation: Boolean = false,
-    override val locationDraft: GeoPosition? = null,
+    val position: GeoPosition? = null,
     val startAt: String = "",
     val endAt: String = "",
     val errors: Set<EventFormError> = emptySet(),
@@ -117,14 +111,9 @@ data class CreateEventUiState(
     val isPreparingCover: Boolean = false,
     val coverUnreadable: Boolean = false,
     val coverUploadFailed: Boolean = false,
-) : LocationPickingForm<CreateEventUiState> {
+) {
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: EventFormField): EventFormError? = errors.firstOrNull { it.field == field }
-
-  override fun withPicker(isPickingLocation: Boolean, locationDraft: GeoPosition?) =
-      copy(isPickingLocation = isPickingLocation, locationDraft = locationDraft)
-
-  override fun withPosition(position: GeoPosition?) = copy(position = position)
 }
 
 /**
@@ -182,9 +171,6 @@ class CreateEventViewModel(
    */
   private var uploaded: ChosenCover? = null
 
-  /** The map picker's lifecycle, shared with the mission form (see [LocationPicking]). */
-  private val picking = LocationPicking(_uiState)
-
   init {
     // The photo chosen before Android stopped the app is read again, so the cover comes back with
     // the form. It no longer opening is not an error: the cover is then the default one.
@@ -199,20 +185,8 @@ class CreateEventViewModel(
 
   fun onAddressChange(address: String) = edit { it.copy(address = address) }
 
-  /** Opens the map on the event's point, or on the app's default place when it has none. */
-  fun onPickLocation() = picking.open()
-
-  /** Moves the point picked on the open map, without touching the form yet. */
-  fun onLocationDraftChange(position: GeoPosition) = picking.moveTo(position)
-
-  /** Closes the map and keeps the point picked, if any, as the event's. */
-  fun onConfirmLocation() {
-    val confirm = picking.confirmed() ?: return picking.close()
-    edit(confirm)
-  }
-
-  /** Closes the map and leaves the point as it was. */
-  fun onCancelLocationPicker() = picking.close()
+  /** Makes [position], the point a drag of the map came to rest on, the event's. */
+  fun onLocationPicked(position: GeoPosition) = edit { it.copy(position = position) }
 
   /** Removes the point, keeping the address: the event is then saved with no point. */
   fun onClearLocation() = edit { it.copy(position = null) }
