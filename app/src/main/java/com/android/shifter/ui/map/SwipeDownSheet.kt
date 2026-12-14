@@ -2,9 +2,7 @@
 package com.swent.shifter.ui.map
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,12 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -52,79 +50,109 @@ private val HANDLE_TARGET = 48.dp
 /** How far the sheet is pulled down before letting go closes it. */
 private val DISMISS_DISTANCE = 96.dp
 
-/** How fast a fling down closes the sheet, whatever its distance, in pixels per second. */
-private const val DISMISS_VELOCITY = 1_200f
-
 /** How much of the sheet's opacity a pull fades at most, so it never vanishes under the finger. */
 private const val MAX_FADE = 0.6f
 
-/**
- * The stiffness of the card's fold and expand (#1130): of the spring that brings the card back to
- * its place after a swipe that folds or expands it, and of the details that shrink or grow in it.
- * One stiffness for both, so the card's top edge goes to its new place in one motion, rather than
- * springing up fast and then sliding down while the details shrink.
- */
-internal const val CARD_RESIZE_STIFFNESS = Spring.StiffnessMediumLow
+/** How far a rubber band ever draws the sheet past a bound: up from expanded, or down. */
+private val RUBBER_DIMENSION = 120.dp
 
-/**
- * How much of a swipe up a folded card follows before it expands (#1130): it moves with the finger,
- * but held back, so the swipe feels connected to the card without lifting it off its place.
- */
-private const val RISE_RESISTANCE = 0.4f
+/** About how long, in seconds, the details take to settle open or folded after a release. */
+private const val SETTLE_RESPONSE = 0.35f
 
-/** The most a folded card rises under the finger, whatever the length of the swipe up. */
-private val MAX_RISE = 48.dp
+/** About how long, in seconds, the sheet takes to spring back to its place. */
+private const val SPRING_BACK_RESPONSE = 0.3f
 
-/**
- * Where the card is drawn for a drag of [dragged] pixels (down positive): under the finger going
- * down; going up, held back by [RISE_RESISTANCE] up to [maxRise] pixels when it [canRise], else at
- * its place.
- */
-private fun pullFor(dragged: Float, canRise: Boolean, maxRise: Float): Float =
-    when {
-      dragged >= 0f -> dragged
-      canRise -> (dragged * RISE_RESISTANCE).coerceAtLeast(-maxRise)
-      else -> 0f
-    }
-
-/** The drag that draws the card at [pull], so a drag caught mid-spring goes on from there. */
-private fun draggedFor(pull: Float): Float = if (pull >= 0f) pull else pull / RISE_RESISTANCE
-
-/** What letting the sheet go does, from where and how fast it was going. */
+/** What letting the sheet go does, from where its drag was going. */
 private enum class Release {
   DISMISS,
   FOLD,
   EXPAND,
-  SPRING_BACK,
 }
 
 /**
- * What letting the sheet go does after a drag of [dragged] pixels (down positive) ending at
- * [velocity]: past [distance] or flung down, an [expanded] sheet folds and a folded one closes;
- * past it or flung up, a folded sheet that can [expand] expands. Otherwise it springs back.
+ * The drag of a [SwipeDownSheet] (#1130): the finger's [position], down positive from the folded
+ * card, drawn at each delta through [poseFor] on the sheet's [pull] and [expansion], so the card
+ * follows the finger one to one, its details growing or shrinking with it. On release, it settles
+ * where the gesture was going ([projection]), carrying the finger's speed into its springs.
+ *
+ * @param pull how far the card is drawn below its place, above it when negative.
+ * @param scope the sheet's own scope, which outlives the gesture's, for the springs.
+ * @param fallbackRange how far a swipe expands a sheet whose details report no height.
+ * @param rubberDimension how far a rubber band ever draws the sheet.
  */
-private fun release(
-    dragged: Float,
-    velocity: Float,
-    distance: Float,
-    expanded: Boolean,
-    expand: Boolean,
-): Release {
-  val down = dragged > distance || velocity > DISMISS_VELOCITY
-  val up = dragged < -distance || velocity < -DISMISS_VELOCITY
-  return when {
-    down -> if (expand && expanded) Release.FOLD else Release.DISMISS
-    up && expand && !expanded -> Release.EXPAND
-    else -> Release.SPRING_BACK
+private class SheetDrag(
+    private val pull: Animatable<Float, AnimationVector1D>,
+    private val expansion: SheetExpansion,
+    private val scope: CoroutineScope,
+    private val fallbackRange: Float,
+    private val rubberDimension: Float,
+) {
+  private var position = 0f
+  private var foldable = false
+  private var canPull = true
+
+  /** How far the finger goes up to expand the card fully: its details' height. */
+  private fun range(): Float =
+      when {
+        !foldable -> 0f
+        expansion.detailsHeight > 0f -> expansion.detailsHeight
+        else -> fallbackRange
+      }
+
+  /**
+   * Begins a drag on a sheet that is [foldable] and [expanded] or not. Caught mid-motion, the sheet
+   * stops where it is drawn and the drag goes on from there. Begun expanded, the drag cannot pull
+   * the card down to close it: only a second swipe does.
+   */
+  suspend fun start(foldable: Boolean, expanded: Boolean) {
+    this.foldable = foldable
+    canPull = !(foldable && expanded)
+    pull.stop()
+    expansion.animatable.stop()
+    position =
+        positionOf(SheetPose(pull.value, expansion.fraction), range(), canPull, rubberDimension)
+  }
+
+  /** Moves the sheet by [delta] pixels, in the frame of the finger's event rather than the next. */
+  fun drag(delta: Float) {
+    position += delta
+    val pose = poseFor(position, range(), canPull, rubberDimension)
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { pull.snapTo(pose.pull) }
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { expansion.animatable.snapTo(pose.fraction) }
+  }
+
+  /**
+   * Lets the sheet go at [velocity] pixels per second (down positive), and says what it does: it
+   * closes when it was pulled and the gesture was going past [dismissDistance]; otherwise it folds
+   * or expands, whichever is nearer where the gesture was going, and its springs start there.
+   */
+  fun release(velocity: Float, dismissDistance: Float): Release {
+    val projected = position + projection(velocity)
+    val range = range()
+    if (canPull && pull.value > 0f && projected > dismissDistance) return Release.DISMISS
+    val expand = foldable && projected < -range / 2
+    settle(target = if (expand) 1f else 0f, velocity = velocity, range = range)
+    return if (expand) Release.EXPAND else Release.FOLD
+  }
+
+  /**
+   * Springs the details to [target] and the card back to its place, each starting at the finger's
+   * [velocity] when the finger was moving it, so the hand-off shows no seam.
+   */
+  private fun settle(target: Float, velocity: Float, range: Float) {
+    val fraction = expansion.fraction
+    val growing = range > 0f && fraction > 0f && fraction < 1f
+    val fractionVelocity = if (growing) -velocity / range else 0f
+    // Undispatched, so its target is set before the screen hears of the new state.
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      expansion.animatable.animateTo(target, settleSpring(SETTLE_RESPONSE), fractionVelocity)
+    }
+    val pullVelocity = if (pull.value != 0f) velocity else 0f
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      pull.animateTo(0f, settleSpring(SPRING_BACK_RESPONSE), pullVelocity)
+    }
   }
 }
-
-/**
- * How the card goes back to its place after [outcome]: at the pace of its details when they fold or
- * expand ([CARD_RESIZE_STIFFNESS]), else with the default spring.
- */
-private fun returnSpec(outcome: Release): AnimationSpec<Float> =
-    if (outcome == Release.SPRING_BACK) spring() else spring(stiffness = CARD_RESIZE_STIFFNESS)
 
 /**
  * A card rising over the map, under a handle: pulled down past [DISMISS_DISTANCE], or flung down,
@@ -133,17 +161,19 @@ private fun returnSpec(outcome: Release): AnimationSpec<Float> =
  * sheets do. Shared by the cards of the map.
  *
  * With [onExpandedChange], the card also folds (#880): folded, a tap on it or on its handle, or a
- * swipe up past the same distance, expands it, the card rising a little under the finger meanwhile
- * ([RISE_RESISTANCE]); expanded, a tap on the handle or a swipe down folds it, and only a second
- * swipe closes it. The handle then says what a tap on it does and whether the card is [expanded],
- * and gives a screen reader the action to expand or collapse it, besides dismiss; a click on it
- * does the same. Without it, the card never expands, and a click on the handle closes it.
+ * swipe up, expands it; expanded, a tap on the handle or a swipe down folds it, and only a second
+ * swipe closes it. During a swipe, the details given the [SheetExpansion] ([revealedBy]) grow and
+ * shrink with the finger, and settle where the gesture was going (#1130). The handle then says what
+ * a tap on it does and whether the card is [expanded], and gives a screen reader the action to
+ * expand or collapse it, besides dismiss; a click on it does the same. Without it, the card never
+ * expands, and a click on the handle closes it.
  *
  * @param handleTag the test tag of the handle, the card's own.
  * @param expanded whether the card shows its details, kept by the caller; read only with
  *   [onExpandedChange].
  * @param onExpandedChange asked to expand (true) or fold (false) the card; null for a card that
  *   never expands.
+ * @param content the card, given how far it is expanded, for the details it reveals.
  */
 @Composable
 internal fun SwipeDownSheet(
@@ -152,27 +182,27 @@ internal fun SwipeDownSheet(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
     onExpandedChange: ((Boolean) -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(SheetExpansion) -> Unit,
 ) {
-  val dismissPx = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
-  val maxRisePx = with(LocalDensity.current) { MAX_RISE.toPx() }
-  // How far the card is drawn below its place (above it when negative), animated back on release.
+  val density = LocalDensity.current
+  val dismissPx = with(density) { DISMISS_DISTANCE.toPx() }
+  val rubberPx = with(density) { RUBBER_DIMENSION.toPx() }
   val pull = remember { Animatable(0f) }
+  val expansion = remember { SheetExpansion(expanded) }
   val scope = rememberCoroutineScope()
-  // How far the finger went in this drag, down positive, even above the card's place.
-  var dragged by remember { mutableFloatStateOf(0f) }
+  val drag =
+      remember(dismissPx, rubberPx) { SheetDrag(pull, expansion, scope, dismissPx, rubberPx) }
   // Read at the time of the gesture, not of the composition that made the drag state.
   val currentOnDismiss by rememberUpdatedState(onDismiss)
   val currentExpanded by rememberUpdatedState(expanded)
   val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
-  val drag = rememberDraggableState { delta ->
-    dragged += delta
-    // Only a folded card rises: a swipe up expands it, and an expanded one has nowhere to go.
-    val canRise = currentOnExpandedChange != null && !currentExpanded
-    val target = pullFor(dragged, canRise, maxRisePx)
-    // Undispatched, so the card moves in this frame rather than the next: nothing else animates the
-    // pull during a drag, so the snap never waits.
-    scope.launch(start = CoroutineStart.UNDISPATCHED) { pull.snapTo(target) }
+  // Expanded or folded by a tap or a screen reader, the details settle there too. After a swipe,
+  // they are already on their way.
+  LaunchedEffect(expanded) {
+    val target = if (expanded) 1f else 0f
+    if (expansion.animatable.targetValue != target) {
+      expansion.animatable.animateTo(target, settleSpring(SETTLE_RESPONSE))
+    }
   }
   Column(
       modifier =
@@ -184,25 +214,18 @@ internal fun SwipeDownSheet(
                 currentOnExpandedChange?.invoke(true)
               }
               .draggable(
-                  state = drag,
+                  state = rememberDraggableState { delta -> drag.drag(delta) },
                   orientation = Orientation.Vertical,
-                  onDragStarted = {
-                    // Caught while it springs back: the spring stops, and the drag goes on from
-                    // where the card is rather than from its place.
-                    pull.stop()
-                    dragged = draggedFor(pull.value)
-                  },
+                  onDragStarted = { drag.start(currentOnExpandedChange != null, currentExpanded) },
                   onDragStopped = { velocity ->
                     val change = currentOnExpandedChange
-                    val outcome =
-                        release(dragged, velocity, dismissPx, currentExpanded, change != null)
-                    if (outcome == Release.DISMISS) {
+                    when (val outcome = drag.release(velocity, dismissPx)) {
                       // Left where it is: it slides away from there.
-                      currentOnDismiss()
-                    } else {
-                      if (outcome != Release.SPRING_BACK) change?.invoke(outcome == Release.EXPAND)
-                      // In the sheet's own scope, which outlives the gesture's.
-                      scope.launch { pull.animateTo(0f, returnSpec(outcome)) }
+                      Release.DISMISS -> currentOnDismiss()
+                      else -> {
+                        val expand = outcome == Release.EXPAND
+                        if (change != null && expand != currentExpanded) change(expand)
+                      }
                     }
                   },
               ),
@@ -246,7 +269,7 @@ internal fun SwipeDownSheet(
                   .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
       )
     }
-    content()
+    content(expansion)
   }
 }
 
