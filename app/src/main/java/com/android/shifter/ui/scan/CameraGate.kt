@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.scan
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,14 +50,21 @@ fun CameraGate(
   val context = LocalContext.current
   val activity = LocalActivity.current
   var granted by remember { mutableStateOf(context.hasPermission(Manifest.permission.CAMERA)) }
+  // Kept in a state, read with the permission: a refusal for good only turns the rationale off,
+  // which nothing else would recompose the gate for (#868).
+  var rationale by remember(activity) { mutableStateOf(activity.cameraRationale()) }
+  fun readPermission() {
+    granted = context.hasPermission(Manifest.permission.CAMERA)
+    rationale = activity.cameraRationale()
+  }
   var requested by rememberSaveable { mutableStateOf(false) }
   val launcher =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         requested = true
-        granted = context.hasPermission(Manifest.permission.CAMERA)
+        readPermission()
       }
   LifecycleResumeEffect(Unit) {
-    granted = context.hasPermission(Manifest.permission.CAMERA)
+    readPermission()
     onPauseOrDispose {}
   }
   LaunchedEffect(Unit) { if (!granted && !requested) launcher.launch(Manifest.permission.CAMERA) }
@@ -64,16 +72,7 @@ fun CameraGate(
   var cameraFailed by remember { mutableStateOf(false) }
   LaunchedEffect(error) { if (error != null) cameraFailed = true }
   val access =
-      cameraAccess(
-          granted = granted,
-          requested = requested,
-          shouldShowRationale =
-              activity != null &&
-                  ActivityCompat.shouldShowRequestPermissionRationale(
-                      activity,
-                      Manifest.permission.CAMERA,
-                  ),
-      )
+      cameraAccess(granted = granted, requested = requested, shouldShowRationale = rationale)
   val cameraShown = access == CameraAccess.GRANTED && !cameraFailed && error == null
   Box(modifier.fillMaxSize()) {
     when {
@@ -100,3 +99,11 @@ fun CameraGate(
     overlay(cameraShown)
   }
 }
+
+/**
+ * Whether Android would still show the camera's permission dialog with a rationale; false without
+ * an activity.
+ */
+private fun Activity?.cameraRationale() =
+    this != null &&
+        ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA)
