@@ -10,6 +10,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -54,9 +55,8 @@ class FirestoreLiveLocationRepositoryErrorTest {
    * A write Firestore has already confirmed answers `null`, since its task carries no value, which
    * is exactly what a `withTimeoutOrNull` would read as "never answered". Both calls here are given
    * a task that is already complete, so nothing suspends and the bound of
-   * [FirestoreLiveLocationRepository.OPERATION_TIMEOUT_MILLIS] cannot have expired: a confirmed
-   * operation has to come back as a success and not as
-   * [LiveLocationRepositoryException.Unavailable].
+   * [WRITE_CONFIRMATION_TIMEOUT] cannot have expired: a confirmed operation has to come back as a
+   * success and not as [LiveLocationRepositoryException.Unavailable].
    */
   @Test
   fun writes_confirmedWithANullResult_succeedRatherThanLookLikeATimeout() = runTest {
@@ -146,7 +146,7 @@ class FirestoreLiveLocationRepositoryErrorTest {
     /**
      * Shorter than the repository's own bound, so the caller's deadline is the one that expires.
      */
-    val CALLER_TIMEOUT_MILLIS = FirestoreLiveLocationRepository.OPERATION_TIMEOUT_MILLIS / 2
+    val CALLER_TIMEOUT_MILLIS = WRITE_CONFIRMATION_TIMEOUT.inWholeMilliseconds / 2
     val GENEVA = GeoPosition(46.2044, 6.1432)
   }
 }
