@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
@@ -45,6 +48,8 @@ import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
+import com.swent.shifter.ui.chat.MessageActionsTestTags
+import com.swent.shifter.ui.chat.TeamChatTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
@@ -53,11 +58,14 @@ import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
+import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.mission.AssignDialogTestTags
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
+import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.navigation.ShifterNavHost
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
+import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.schedule.AutoScheduleTestTags
 import com.swent.shifter.ui.settings.DeleteAccountDialogTestTags
 import com.swent.shifter.ui.settings.SettingsScreenTestTags
@@ -364,6 +372,57 @@ class EndToEndDriver(
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule.onAllNodesWithText(confirmation).fetchSemanticsNodes().isNotEmpty()
     }
+  }
+
+  /**
+   * From the organizer's event, opens People → Requests and accepts the requests of [volunteerIds],
+   * each once the screen shows it accepted.
+   */
+  fun acceptRequests(vararg volunteerIds: String) {
+    click(OrganizerTabs.People.testTag)
+    click(PeopleScreenTestTags.REQUESTS_TAB)
+    val accepted = context.getString(R.string.membership_requests_status_accepted)
+    volunteerIds.forEach { id ->
+      click(MembershipRequestsTestTags.acceptButton(id))
+      composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+        textOrNull(MembershipRequestsTestTags.status(id), useUnmergedTree = true) == accepted
+      }
+    }
+  }
+
+  /**
+   * Writes [text] in the open channel and sends it, as an announcement when [announcement], which
+   * only those who may announce there are offered. Waits until the field is empty again, as it is
+   * once the message is sent.
+   */
+  fun sendChatMessage(text: String, announcement: Boolean = false) {
+    if (announcement) click(TeamChatTestTags.ANNOUNCEMENT_TOGGLE)
+    waitForNode(TeamChatTestTags.INPUT)
+    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput(text)
+    click(TeamChatTestTags.SEND_BUTTON)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onNodeWithTag(TeamChatTestTags.INPUT)
+          .fetchSemanticsNode()
+          .config
+          .getOrElseNullable(SemanticsProperties.EditableText) { null }
+          ?.text
+          .isNullOrEmpty()
+    }
+  }
+
+  /**
+   * Opens the actions of the message [messageId] of the open channel once it shows, through its
+   * long-press action, the one TalkBack's double-tap and hold also runs.
+   */
+  fun openMessageActions(messageId: String) {
+    val message = TeamChatTestTags.message(messageId)
+    waitForNode(message)
+    composeTestRule
+        .onNodeWithTag(TeamChatTestTags.MESSAGES)
+        .performScrollToNode(hasTestTag(message))
+    composeTestRule.onNodeWithTag(message).performSemanticsAction(SemanticsActions.OnLongClick)
+    waitForNode(MessageActionsTestTags.SHEET)
   }
 
   /**
