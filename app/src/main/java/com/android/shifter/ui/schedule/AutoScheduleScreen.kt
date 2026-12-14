@@ -52,8 +52,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FormPrimaryButton
-import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
@@ -549,12 +549,11 @@ private fun NothingToPropose(allStaffed: Boolean) {
 /** Why the proposal could not be prepared, with Retry. */
 @Composable
 private fun LoadError(onRetry: () -> Unit) {
-  LoadErrorRow(
+  ErrorMessage(
       message = stringResource(R.string.schedule_load_failed),
-      retryLabel = stringResource(R.string.schedule_retry),
       onRetry = onRetry,
-      messageTag = AutoScheduleTestTags.LOAD_ERROR,
-      retryTag = AutoScheduleTestTags.RETRY,
+      testTag = AutoScheduleTestTags.LOAD_ERROR,
+      retryTestTag = AutoScheduleTestTags.RETRY,
   )
 }
 

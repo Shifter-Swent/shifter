@@ -49,7 +49,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.time.formatDayOfWeek
 import com.swent.shifter.model.time.formatTime
-import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
@@ -233,7 +233,7 @@ private val ShiftsError.message: Int
  */
 @Composable
 private fun PeriodErrorRow(error: PeriodError, retrying: Boolean, onRetry: () -> Unit) {
-  LoadErrorRow(
+  ErrorMessage(
       message =
           stringResource(
               when (error) {
@@ -242,10 +242,9 @@ private fun PeriodErrorRow(error: PeriodError, retrying: Boolean, onRetry: () ->
                 PeriodError.NOT_FOUND -> R.string.shifts_period_not_found
               }
           ),
-      retryLabel = stringResource(R.string.shifts_retry),
       onRetry = onRetry,
-      messageTag = ShiftsScreenTestTags.PERIOD_ERROR,
-      retryTag = ShiftsScreenTestTags.PERIOD_RETRY,
+      testTag = ShiftsScreenTestTags.PERIOD_ERROR,
+      retryTestTag = ShiftsScreenTestTags.PERIOD_RETRY,
       retrying = retrying,
   )
 }

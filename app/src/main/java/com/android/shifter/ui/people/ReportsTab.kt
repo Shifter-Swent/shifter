@@ -53,7 +53,7 @@ import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatTime
-import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import com.swent.shifter.ui.components.RoundedCard
@@ -211,12 +211,11 @@ private fun RemoveMemberDialog(
 /** Why the reports could not be read, with Retry. */
 @Composable
 private fun LoadFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
-  LoadErrorRow(
+  ErrorMessage(
       message = stringResource(R.string.reports_load_failed),
-      retryLabel = stringResource(R.string.reports_retry),
       onRetry = onRetry,
-      messageTag = ReportsTabTestTags.LOAD_FAILED,
-      retryTag = ReportsTabTestTags.RETRY,
+      testTag = ReportsTabTestTags.LOAD_FAILED,
+      retryTestTag = ReportsTabTestTags.RETRY,
       modifier = modifier,
   )
 }

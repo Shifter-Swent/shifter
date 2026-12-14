@@ -58,8 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.checkin.CheckInRules
 import com.swent.shifter.model.time.eventDay
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FormPrimaryButton
-import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
@@ -642,12 +642,11 @@ private fun EmptyMessage(text: Int) {
 
 @Composable
 private fun LoadError(onRetry: () -> Unit) =
-    LoadErrorRow(
+    ErrorMessage(
         message = stringResource(R.string.attendance_load_failed),
-        retryLabel = stringResource(R.string.attendance_retry),
         onRetry = onRetry,
-        messageTag = ManagerOverviewTestTags.LOAD_ERROR,
-        retryTag = ManagerOverviewTestTags.RETRY,
+        testTag = ManagerOverviewTestTags.LOAD_ERROR,
+        retryTestTag = ManagerOverviewTestTags.RETRY,
     )
 
 /**
