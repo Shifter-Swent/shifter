@@ -185,11 +185,20 @@ class CreateEventViewModel(
 
   fun onAddressChange(address: String) = edit { it.copy(address = address) }
 
-  /** Makes [position], the point a drag of the map came to rest on, the event's. */
-  fun onLocationPicked(position: GeoPosition) = edit { it.copy(position = position) }
+  /**
+   * Makes [position], the point a drag of the map came to rest on, the event's. Ignored while the
+   * event saves: a drag still settling as the save starts must not change the point it saves.
+   */
+  fun onLocationPicked(position: GeoPosition) {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = position) }
+  }
 
   /** Removes the point, keeping the address: the event is then saved with no point. */
-  fun onClearLocation() = edit { it.copy(position = null) }
+  fun onClearLocation() {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = null) }
+  }
 
   fun onStartAtChange(startAt: String) = edit { it.copy(startAt = startAt) }
 

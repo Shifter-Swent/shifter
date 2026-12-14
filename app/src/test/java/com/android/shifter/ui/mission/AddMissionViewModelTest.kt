@@ -1064,6 +1064,23 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun locationPicked_whileSaving_isIgnored() = runTest {
+    openForm()
+    fillValidForm()
+    fillLocation("Grand Place, Lille", LILLE)
+    viewModel.save()
+    assertTrue(state.isSaving)
+
+    // A drag still settling as the save starts, then Remove tapped before the map is disabled.
+    pick(OUCHY)
+    viewModel.onClearLocation()
+    advanceUntilIdle()
+
+    assertEquals(LILLE, state.position)
+    assertEquals(MissionLocation("Grand Place, Lille", LILLE), missions.created.single().location)
+  }
+
+  @Test
   fun clearLocation_removesThePointAndKeepsTheAddress() = runTest {
     openForm()
     fillValidForm()

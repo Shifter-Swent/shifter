@@ -617,6 +617,22 @@ class CreateEventViewModelTest {
     assertEquals(ouchy, repository.events.single().location.position)
   }
 
+  @Test
+  fun locationPicked_whileSaving_isIgnored() = runTest {
+    fillValidForm()
+    pick(ouchy)
+    viewModel.createEvent()
+    assertTrue(state.isSaving)
+
+    // A drag still settling as the save starts, then Remove tapped before the map is disabled.
+    pick(lausanne)
+    viewModel.onClearLocation()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(ouchy, state.position)
+    assertEquals(ouchy, repository.events.single().location.position)
+  }
+
   /** Picks [uri] and lets the photo be prepared. */
   private fun pickPhoto(uri: String = "content://photo/1") {
     viewModel.onCoverPhotoPicked(uri)

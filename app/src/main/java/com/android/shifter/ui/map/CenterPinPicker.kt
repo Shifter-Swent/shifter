@@ -82,6 +82,11 @@ internal typealias CenterPinMap =
  * passes back as [selected]; the camera moving on its own, as the map opens, picks nothing. It
  * knows nothing about events or missions, and keeps no selection of its own.
  *
+ * A drag that comes to rest while the picker cannot pick (the map not drawn yet, or [enabled]
+ * turned false as the form saves) is dropped, and the camera goes back to [selected], so the pin
+ * never shows a point other than the one kept. A drag during which [selected] is removed is dropped
+ * too, and the removal stands.
+ *
  * The map opens on [selected], or else on [initialCenter], or else on the app's default place, and
  * is not moved by a later change of [selected]: show it once the initial value is known. Until a
  * point is picked, a line on the map says what to do, unless [enabled] is false: the caller then
@@ -114,7 +119,14 @@ fun CenterPinPicker(
         onMapLoaded = onMapLoaded,
         centerOnMarkerClick = false,
     )
-    ReportDrags(cameraPositionState, onDragStart, onDragEnd)
+    ReportDrags(
+        dragged = {
+          isGestureMove(cameraPositionState.isMoving, cameraPositionState.cameraMoveStartedReason)
+        },
+        center = { cameraPositionState.position.target.toGeoPosition() },
+        onDragStart = onDragStart,
+        onDragEnd = onDragEnd,
+    )
   }
 }
 
@@ -130,6 +142,8 @@ internal fun CenterPinPicker(
     map: CenterPinMap,
 ) {
   val currentOnSelect by rememberUpdatedState(onSelect)
+  val currentSelected by rememberUpdatedState(selected)
+  val currentEnabled by rememberUpdatedState(enabled)
   val cameraPositionState = rememberCameraPositionState {
     val center = selected ?: initialCenter
     position =
@@ -138,6 +152,8 @@ internal fun CenterPinPicker(
   }
   var isMapLoaded by remember { mutableStateOf(false) }
   var dragging by remember { mutableStateOf(false) }
+  // The selection as the drag started, to tell a removal made while the camera still moved.
+  var selectedAtDragStart by remember { mutableStateOf<GeoPosition?>(null) }
   val description = stringResource(R.string.map_center_pin_description)
   Box(
       modifier =
@@ -145,11 +161,19 @@ internal fun CenterPinPicker(
             contentDescription = description
           }
   ) {
-    map(cameraPositionState, { isMapLoaded = true }, { dragging = true }) { center ->
+    val onDragStart = {
+      dragging = true
+      selectedAtDragStart = currentSelected
+    }
+    map(cameraPositionState, { isMapLoaded = true }, onDragStart) { center ->
       // Only the end of a drag picks, never a rest the camera reached on its own.
       if (dragging) {
         dragging = false
-        if (isMapLoaded) currentOnSelect(center)
+        when {
+          currentSelected != selectedAtDragStart -> Unit // Removed meanwhile: the removal stands.
+          isMapLoaded && currentEnabled -> currentOnSelect(center)
+          else -> currentSelected?.let { cameraPositionState.moveTo(it) }
+        }
       }
     }
     CenterPin(moving = dragging, label = pinLabel, modifier = Modifier.align(Alignment.Center))
@@ -159,26 +183,36 @@ internal fun CenterPinPicker(
   }
 }
 
+/** Puts [point] back under the pin, at the zoom the camera has, without animating. */
+private fun CameraPositionState.moveTo(point: GeoPosition) {
+  position = CameraPosition.fromLatLngZoom(point.toLatLng(), position.zoom)
+}
+
 /**
- * Reports to [onDragStart] and [onDragEnd] the moves of [camera] a finger starts, the end with the
- * point at the centre of the map. A rest reached otherwise is reported too, and the picker drops it
- * unless a drag started.
+ * Whether the camera is moving because of a finger: [isMoving] and started by a [reason] gesture.
+ */
+internal fun isGestureMove(isMoving: Boolean, reason: CameraMoveStartedReason): Boolean =
+    isMoving && reason == CameraMoveStartedReason.GESTURE
+
+/**
+ * Reports to [onDragStart] when [dragged] turns true, and to [onDragEnd] with the [center] of the
+ * map when it turns false. Its first value, false, is reported too, as a rest the picker drops
+ * since no drag started. Both are read as snapshot state, so the real map passes its camera's and a
+ * test passes its own.
  */
 @Composable
-private fun ReportDrags(
-    camera: CameraPositionState,
+internal fun ReportDrags(
+    dragged: () -> Boolean,
+    center: () -> GeoPosition,
     onDragStart: () -> Unit,
     onDragEnd: (GeoPosition) -> Unit,
 ) {
   val start by rememberUpdatedState(onDragStart)
   val end by rememberUpdatedState(onDragEnd)
-  LaunchedEffect(camera) {
-    snapshotFlow {
-      camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE
-    }
-        .collect { dragged ->
-          if (dragged) start() else end(camera.position.target.toGeoPosition())
-        }
+  val isDragged by rememberUpdatedState(dragged)
+  val currentCenter by rememberUpdatedState(center)
+  LaunchedEffect(Unit) {
+    snapshotFlow { isDragged() }.collect { if (it) start() else end(currentCenter()) }
   }
 }
 

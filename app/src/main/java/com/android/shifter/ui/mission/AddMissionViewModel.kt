@@ -463,11 +463,20 @@ class AddMissionViewModel(
 
   fun onAddressChange(address: String) = edit { it.copy(address = address) }
 
-  /** Makes [position], the point a drag of the map came to rest on, the mission's. */
-  fun onLocationPicked(position: GeoPosition) = edit { it.copy(position = position) }
+  /**
+   * Makes [position], the point a drag of the map came to rest on, the mission's. Ignored while the
+   * mission saves: a drag still settling as the save starts must not change the point it saves.
+   */
+  fun onLocationPicked(position: GeoPosition) {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = position) }
+  }
 
   /** Removes the point, keeping the address: the mission is then placed by its address alone. */
-  fun onClearLocation() = edit { it.copy(position = null) }
+  fun onClearLocation() {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = null) }
+  }
 
   /**
    * Validates the form and, when it is valid, creates the mission, or saves the changes of the one
