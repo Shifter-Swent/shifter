@@ -10,7 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.swent.shifter.model.theme.ThemeChoice
 import com.swent.shifter.model.theme.isDark
@@ -110,15 +110,20 @@ fun ShifterTheme(content: @Composable () -> Unit) {
  * reaches follows a new choice at once, the colors, [LocalDarkTheme] and the system bars alike,
  * without the activity being recreated, so no screen loses what it holds.
  *
- * The bars are set from a [SideEffect] since they belong to the window rather than to the
- * composition, and are set again whenever [choice] or the phone's mode moves. Outside an activity,
- * as in a `@Preview`, only the colors change.
+ * The bars belong to the window rather than to the composition, so they are set from an effect
+ * keyed on the theme and the activity: once the composition is applied, before the frame is drawn,
+ * and again only when [choice] or the phone's mode moves. There is nothing to undo when it leaves,
+ * since the next activity sets them for itself. Outside an activity, as in a `@Preview`, only the
+ * colors change.
  */
 @Composable
 fun ShifterTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
   val darkTheme = choice.isDark(isSystemInDarkTheme())
   val activity = LocalActivity.current as? ComponentActivity
-  SideEffect { activity?.enableShifterEdgeToEdge(darkTheme) }
+  DisposableEffect(activity, darkTheme) {
+    activity?.enableShifterEdgeToEdge(darkTheme)
+    onDispose {}
+  }
   ShifterTheme(darkTheme = darkTheme, content = content)
 }
 
