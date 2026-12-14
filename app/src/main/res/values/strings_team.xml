@@ -25,7 +25,7 @@
     <string name="create_team_error_name_empty">Enter a name</string>
     <string name="create_team_error_icon_missing">Choose an icon</string>
     <string name="create_team_error_description_empty">Enter a description</string>
-    <string name="create_team_error_save_failed">Could not create the team. Try again.</string>
+    <string name="create_team_error_save_failed">Could not create the team</string>
     <!-- Team setup, the step of the event creation flow the teams are created in. The header
          reuses the back label and the title of the event creation screen it follows. -->
     <string name="team_setup_section_title">Team creation</string>

@@ -46,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +87,7 @@ import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.EventCover
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
@@ -126,7 +129,6 @@ object CreateEventScreenTestTags {
   const val END_FIELD = "CreateEventEndField"
   const val SUBMIT_BUTTON = "CreateEventSubmitButton"
   const val SAVING_INDICATOR = "CreateEventSavingIndicator"
-  const val SAVE_ERROR = "CreateEventSaveError"
   const val NOT_SIGNED_IN_ERROR = "CreateEventNotSignedInError"
   const val OFFLINE_ERROR = "CreateEventOfflineError"
   const val SAVE_UNCONFIRMED = "CreateEventSaveUnconfirmed"
@@ -184,6 +186,7 @@ fun CreateEventScreen(
               onChoosePhoto = picker::pick,
               onRemovePhoto = viewModel::onRemoveCoverPhoto,
               onSubmit = viewModel::createEvent,
+              onErrorShown = viewModel::onErrorShown,
               onBack = onBack,
           ),
   )
@@ -203,25 +206,41 @@ data class CreateEventActions(
     val onChoosePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
     val onSubmit: () -> Unit = {},
+    /** Reports the failed save said, once its Snackbar is gone. */
+    val onErrorShown: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
-/** Stateless form of [CreateEventScreen]: renders [state] and reports every interaction. */
+/**
+ * Stateless form of [CreateEventScreen]: renders [state] and reports every interaction.
+ *
+ * A failed save is said in a Snackbar of [snackbarHostState], whose Retry submits the form again,
+ * as typed.
+ */
 @Composable
 fun CreateEventContent(
     state: CreateEventUiState,
     actions: CreateEventActions,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   // The keyboard's Next goes from one text field to the next, over the type buttons between them.
   val descriptionFocus = remember { FocusRequester() }
   val addressFocus = remember { FocusRequester() }
+  FailureSnackbar(
+      failure = state.saveFailure,
+      message = stringResource(R.string.create_event_error_save_failed),
+      hostState = snackbarHostState,
+      onShown = actions.onErrorShown,
+      onRetry = { actions.onSubmit() },
+  )
   Scaffold(
+      snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
         ShifterTopBar(
             title = stringResource(R.string.create_event_title),
             onBack = actions.onBack,
         )
-      }
+      },
   ) { padding ->
     // Held while a finger is on the map, so the page does not take the drags meant for it.
     var mapTouched by remember { mutableStateOf(false) }
@@ -294,15 +313,6 @@ fun CreateEventContent(
         ErrorText(
             text = R.string.create_event_error_cover_upload,
             testTag = CreateEventScreenTestTags.COVER_UPLOAD_ERROR,
-        )
-      }
-
-      if (state.saveFailed) {
-        Text(
-            text = stringResource(R.string.create_event_error_save_failed),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag(CreateEventScreenTestTags.SAVE_ERROR),
         )
       }
 

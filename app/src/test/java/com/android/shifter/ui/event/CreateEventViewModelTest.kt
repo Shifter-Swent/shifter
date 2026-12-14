@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -409,6 +410,18 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun createEvent_whenRefused_reportsAFailureWithoutRetry() = runTest {
+    fillValidForm()
+    repository.failure = EventRepositoryException.PermissionDenied()
+
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(checkNotNull(state.saveFailure).retryable)
+    assertNull(state.createdEvent)
+  }
+
+  @Test
   fun createEvent_whenRepositoryFails_reportsFailureAndAllowsRetry() = runTest {
     fillValidForm()
     repository.failure = IllegalStateException("offline")
@@ -416,7 +429,7 @@ class CreateEventViewModelTest {
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
 
-    assertTrue(state.saveFailed)
+    assertTrue(checkNotNull(state.saveFailure).retryable)
     assertFalse(state.saveUnconfirmed)
     assertFalse(state.isSaving)
     assertNull(state.createdEvent)
@@ -425,7 +438,7 @@ class CreateEventViewModelTest {
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
 
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertEquals(repository.events.single(), state.createdEvent)
   }
 
@@ -439,7 +452,7 @@ class CreateEventViewModelTest {
 
     // Nothing is queued: creating an event needs the server, which reserves its join code.
     assertTrue(state.offline)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.saveUnconfirmed)
     assertFalse(state.isSaving)
     assertNull(state.createdEvent)
@@ -460,7 +473,7 @@ class CreateEventViewModelTest {
 
     assertFalse(state.isSaving)
     assertTrue(state.saveUnconfirmed)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertNull(state.createdEvent)
   }
 
@@ -507,7 +520,7 @@ class CreateEventViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     assertTrue(state.notSignedIn)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.isSaving)
     assertTrue(repository.events.isEmpty())
 
@@ -542,15 +555,56 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun editingAfterAFailedSave_clearsTheFailure() = runTest {
+  fun editingAfterAFailedSave_keepsTheFailureUntilShown() = runTest {
     fillValidForm()
     repository.failure = IllegalStateException("offline")
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
+    val failure = state.saveFailure
 
     viewModel.onTitleChange("Paléo")
 
-    assertFalse(state.saveFailed)
+    // Its Snackbar stays while the organizer types.
+    assertSame(failure, state.saveFailure)
+    assertEquals("Paléo", state.title)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailureAndKeepsWhatWasTyped() = runTest {
+    fillValidForm()
+    val typed = state
+    repository.failure = IllegalStateException("offline")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.onErrorShown()
+
+    assertNull(state.saveFailure)
+    assertEquals(typed.title, state.title)
+    assertEquals(typed.description, state.description)
+    assertEquals(typed.type, state.type)
+    assertEquals(typed.address, state.address)
+    assertEquals(typed.startAt, state.startAt)
+    assertEquals(typed.endAt, state.endAt)
+    assertFalse(state.isSaving)
+  }
+
+  @Test
+  fun createEvent_failingAgainAfterRetry_reportsANewFailure() = runTest {
+    fillValidForm()
+    repository.failure = IllegalStateException("offline")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    val first = state.saveFailure
+
+    // Retry, as the Snackbar does once it is gone.
+    viewModel.onErrorShown()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertNotNull(state.saveFailure)
+    assertNotSame(first, state.saveFailure)
+    assertTrue(repository.events.isEmpty())
   }
 
   @Test
@@ -891,7 +945,7 @@ class CreateEventViewModelTest {
     repository.failure = IllegalStateException("refused")
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
-    assertTrue(state.saveFailed)
+    assertNotNull(state.saveFailure)
 
     viewModel = restoredFrom(savedState)
 

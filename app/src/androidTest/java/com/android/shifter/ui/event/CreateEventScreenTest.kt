@@ -40,7 +40,6 @@ import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -656,10 +655,7 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
 
     composeTestRule.waitUntil {
-      composeTestRule
-          .onAllNodesWithTag(CreateEventScreenTestTags.SAVE_ERROR)
-          .fetchSemanticsNodes()
-          .isNotEmpty()
+      composeTestRule.onAllNodesWithText(SAVE_FAILED).fetchSemanticsNodes().isNotEmpty()
     }
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsEnabled()
     assertNull(reported)
@@ -722,20 +718,6 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun saveFailure_isShown() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        CreateEventContent(
-            state = CreateEventUiState(saveFailed = true),
-            actions = CreateEventActions(),
-        )
-      }
-    }
-
-    node(CreateEventScreenTestTags.SAVE_ERROR).performScrollTo().assertIsDisplayed()
-  }
-
-  @Test
   fun offline_showsTheOfflineError() {
     composeTestRule.setContent {
       ShifterTheme {
@@ -747,7 +729,7 @@ class CreateEventScreenTest {
     }
 
     node(CreateEventScreenTestTags.OFFLINE_ERROR).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
   }
 
   @Test
@@ -762,7 +744,7 @@ class CreateEventScreenTest {
     }
 
     node(CreateEventScreenTestTags.NOT_SIGNED_IN_ERROR).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
   }
 
   @Test
@@ -779,7 +761,7 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.SAVE_UNCONFIRMED).performScrollTo().assertIsDisplayed()
     // Shown as a warning rather than as a muted line, so it is not missed.
     node(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON).assertIsDisplayed()
-    node(CreateEventScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
   }
 
   @Test
@@ -1063,6 +1045,9 @@ class CreateEventScreenTest {
 
     /** What `captureToImage` throws when PixelCopy does not answer in time (ui-test 1.12). */
     const val PIXEL_COPY_TIMEOUT = "Failed waiting for PixelCopy!"
+
+    /** The Snackbar of a failed save (#355). */
+    const val SAVE_FAILED = "Could not create the event"
   }
 }
 
