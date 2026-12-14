@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -272,6 +273,9 @@ private fun RefusedWritesMessage(
       modifier =
           modifier
               .navigationBarsPadding()
+              // Edge to edge, the window is not resized for the keyboard: above it, a refusal
+              // arriving while a form is typed in is seen. The bars' insets are already consumed.
+              .imePadding()
               .padding(bottom = if (aboveTabs) ShifterNavigationBarHeight else 0.dp),
   )
 }
