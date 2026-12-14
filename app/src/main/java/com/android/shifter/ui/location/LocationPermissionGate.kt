@@ -2,7 +2,6 @@
 package com.swent.shifter.ui.location
 
 import android.Manifest
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -19,11 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.permission.hasPermission
 import com.swent.shifter.ui.permission.openAppSettings
+import com.swent.shifter.ui.permission.shouldShowRationale
 
 /**
  * Asks for the precise location permission and shows a [LocationPermissionCard] until [status] is
@@ -51,10 +50,13 @@ fun LocationPermissionGate(
   // settings leaves the status denied, and refusing for good only turns the rationale off, so
   // nothing else would show the change (#750).
   var approximateGranted by remember { mutableStateOf(context.hasApproximateLocation()) }
-  var rationale by remember(activity) { mutableStateOf(activity.preciseRationale()) }
+  var rationale by
+      remember(activity) {
+        mutableStateOf(activity.shouldShowRationale(Manifest.permission.ACCESS_FINE_LOCATION))
+      }
   fun readPermissions() {
     approximateGranted = context.hasApproximateLocation()
-    rationale = activity.preciseRationale()
+    rationale = activity.shouldShowRationale(Manifest.permission.ACCESS_FINE_LOCATION)
     currentOnRefreshStatus()
   }
   // Whether the dialog was shown with only the approximate location granted: the card tries it
@@ -115,11 +117,3 @@ internal fun Context.hasApproximateLocation() =
 /** Whether the approximate location is granted but not the precise one (#850). */
 internal fun Context.hasOnlyApproximateLocation() =
     hasApproximateLocation() && !hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-
-/** Whether Android would still show the dialog for the precise location; false without activity. */
-private fun Activity?.preciseRationale() =
-    this != null &&
-        ActivityCompat.shouldShowRequestPermissionRationale(
-            this,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        )
