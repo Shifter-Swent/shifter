@@ -100,7 +100,10 @@ fun CameraGate(
   }
 }
 
-/** Whether Android would still show the camera's permission dialog with a rationale. */
+/**
+ * Whether Android would still show the camera's permission dialog with a rationale; false without
+ * an activity.
+ */
 private fun Activity?.cameraRationale() =
     this != null &&
         ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA)

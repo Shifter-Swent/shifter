@@ -121,6 +121,10 @@ class ScanFallbackTest {
 
   private fun tag(tag: String) = compose.onNodeWithTag(tag)
 
+  /**
+   * Sets what `shouldShowRequestPermissionRationale(CAMERA)` answers, which Robolectric reads from
+   * the shadow of the package manager.
+   */
   private fun setRationale(show: Boolean) =
       shadowOf(compose.activity.packageManager)
           .setShouldShowRequestPermissionRationale(Manifest.permission.CAMERA, show)
