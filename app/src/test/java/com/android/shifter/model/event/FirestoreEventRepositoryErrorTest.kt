@@ -158,8 +158,9 @@ class FirestoreEventRepositoryErrorTest {
 
   /**
    * A Firestore holding the event [EVENT_ID], which marking succeeds on, with the team [TEAM_ID].
-   * Every read of the event after the first answers [afterwards] when it is set, such as the event
-   * deleted by a deletion running at the same time.
+   * The first two reads of the event, before the mark and for the notices, find it; every later one
+   * answers [afterwards] when it is set, such as the event deleted by a deletion running at the
+   * same time.
    */
   private fun eventWithOneTeam(afterwards: Task<DocumentSnapshot>? = null): FirebaseFirestore {
     val event = mockk<DocumentReference>()
@@ -170,7 +171,7 @@ class FirestoreEventRepositoryErrorTest {
     every { stored.id } returns EVENT_ID
     every { stored.get(any<String>()) } returns null
     val found = Tasks.forResult(stored)
-    every { event.get(Source.SERVER) } returnsMany listOf(found, afterwards ?: found)
+    every { event.get(Source.SERVER) } returnsMany listOf(found, found, afterwards ?: found)
     every { event.update(EventSchema.DELETING, true) } returns Tasks.forResult(null)
     val team = mockk<QueryDocumentSnapshot>()
     every { team.id } returns TEAM_ID

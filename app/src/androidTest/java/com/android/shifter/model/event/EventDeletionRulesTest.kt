@@ -52,6 +52,10 @@ class EventDeletionRulesTest {
   /** Paths deleted in [cleanUp] through the emulator's admin API, whatever the rules allow. */
   private val paths = mutableSetOf<String>()
 
+  // The event's dates, taken once: a notice must carry exactly these.
+  private val eventStart = minutesFromNow(-60)
+  private val eventEnd = minutesFromNow(60)
+
   /** Auth accounts deleted in [cleanUp], so the emulator does not keep them between tests. */
   private val accounts = mutableListOf<Account>()
 
@@ -309,6 +313,9 @@ class EventDeletionRulesTest {
         // The title is the event's: the organizer writes nothing else in someone's space.
         assertDenied { ref.set(notice() + ("title" to "Win a prize")).await() }
         assertDenied { ref.set(notice() + ("startAt" to "soon")).await() }
+        // The dates too: the end decides when the notice stops showing.
+        assertDenied { ref.set(notice() + ("startAt" to minutesFromNow(-120))).await() }
+        assertDenied { ref.set(notice() + ("endAt" to minutesFromNow(60 * 24 * 365))).await() }
       }
 
   @Test
@@ -668,8 +675,8 @@ class EventDeletionRulesTest {
               mapOf(
                   "organizerId" to organizer.uid,
                   "title" to "Summer fair",
-                  "startAt" to minutesFromNow(-60),
-                  "endAt" to minutesFromNow(60),
+                  "startAt" to eventStart,
+                  "endAt" to eventEnd,
                   "joinCode" to joinCode,
               )
           )
@@ -828,8 +835,8 @@ class EventDeletionRulesTest {
   private fun notice(): Map<String, Any> =
       mapOf(
           "title" to "Summer fair",
-          "startAt" to minutesFromNow(-60),
-          "endAt" to minutesFromNow(60),
+          "startAt" to eventStart,
+          "endAt" to eventEnd,
       )
 
   private fun minutesFromNow(minutes: Long) = Timestamp(Instant.now().epochSecond + minutes * 60, 0)

@@ -175,15 +175,22 @@ service cloud.firestore {
       // the event, for someone who still has a request in it; the user reads it and removes it.
       // It is keyed by the event's id so writing it again, as a retried deletion does, lands on
       // the same document, which the rules see as an update. Not an update from the user.
+      // What it says is the event's own, read once: nothing else is written in someone's space, and
+      // the end date is the one that decides when the notice is no longer shown.
+      function isNoticeOfEvent(eventId) {
+        let event = get(/databases/$(database)/documents/events/$(eventId)).data;
+        return request.resource.data.keys().hasOnly(['title', 'startAt', 'endAt'])
+          && request.resource.data.title == event.title
+          && request.resource.data.startAt == event.startAt
+          && request.resource.data.endAt == event.endAt;
+      }
+
       match /deletedEvents/{eventId} {
         allow read, delete: if isOwner();
         allow create, update: if isOrganizer(eventId)
           && isEventBeingDeleted(eventId)
           && exists(/databases/$(database)/documents/events/$(eventId)/membershipRequests/$(uid))
-          && request.resource.data.keys().hasOnly(['title', 'startAt', 'endAt'])
-          && request.resource.data.title == get(/databases/$(database)/documents/events/$(eventId)).data.title
-          && request.resource.data.startAt is timestamp
-          && request.resource.data.endAt is timestamp;
+          && isNoticeOfEvent(eventId);
       }
     }
 

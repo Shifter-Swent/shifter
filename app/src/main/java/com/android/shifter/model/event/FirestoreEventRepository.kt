@@ -4,7 +4,6 @@
 package com.swent.shifter.model.event
 
 import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
@@ -194,22 +193,26 @@ class FirestoreEventRepository(
   /**
    * Leaves a notice to each accepted volunteer and pending applicant of [event], whose requests the
    * deletion is about to remove, unless it is over: nobody needs to be told about an event that
-   * already ended, nor about one too malformed to say what it was. Each notice is keyed by the
+   * already ended, nor about one too malformed to say what it was. The event is read again, now
+   * that it is marked and no longer changes: the rules compare each notice to it, so one read
+   * before the mark could be refused after an edit from another device. Each notice is keyed by the
    * event's id, so writing it again lands on the same document, and goes by a few per batch, since
    * the rules of each read its request.
    */
-  private suspend fun leaveDeletedEventNotices(event: DocumentReference, found: DocumentSnapshot) {
-    val notice = found.toNoticeOrNull() ?: return
+  private suspend fun leaveDeletedEventNotices(event: DocumentReference) {
+    val notice = event.get(Source.SERVER).await().toNoticeOrNull() ?: return
     if (!notice.endAt.isAfter(Instant.now())) return
     val fields = notice.toFirestoreMap()
-    val kept = setOf(MembershipRequestStatus.ACCEPTED.name, MembershipRequestStatus.PENDING.name)
     val members =
         event
             .collection(MembershipRequestSchema.COLLECTION)
+            .whereIn(
+                MembershipRequestSchema.STATUS,
+                listOf(MembershipRequestStatus.ACCEPTED.name, MembershipRequestStatus.PENDING.name),
+            )
             .get(Source.SERVER)
             .await()
             .documents
-            .filter { it.getString(MembershipRequestSchema.STATUS) in kept }
     for (chunk in members.chunked(NOTICES_PER_BATCH)) {
       val batch = firestore.batch()
       chunk.forEach { batch.set(noticesOf(it.id).document(event.id), fields) }
@@ -221,7 +224,7 @@ class FirestoreEventRepository(
     val found = event.get(Source.SERVER).await()
     if (!found.exists()) return
     event.update(EventSchema.DELETING, true).await()
-    leaveDeletedEventNotices(event, found)
+    leaveDeletedEventNotices(event)
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
     // as deleteAllOnServer does for the collections it empties.
