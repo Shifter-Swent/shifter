@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -100,6 +101,7 @@ import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.DeleteEventDialogTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
+import com.swent.shifter.ui.overview.VolunteerOverviewTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
@@ -1685,6 +1687,66 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ManagerOverviewTestTags.ADD_MISSION_BUTTON).assertIsDisplayed()
     // The tabs of the event are still the navigation's, under the screen.
     composeTestRule.onNodeWithTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU).assertIsDisplayed()
+  }
+
+  /**
+   * A manager can be assigned to missions too, and is checked in to them like a volunteer (#319).
+   */
+  @Test
+  fun volunteerEvent_asAManagerAssignedToAMission_asksForTheLocationAboveTheAttendance() {
+    val organizerAccount = googleCredential("Olga")
+    val managerAccount = googleCredential("Vera")
+    val event = acceptedEvent(asManager = true, organizerAccount, managerAccount, running = true)
+    val manager = signIn(managerAccount)
+    signIn(organizerAccount)
+    val startAt = Instant.now().minus(Duration.ofMinutes(10))
+    val mission = runBlocking {
+      repositories.missionRepository
+          .createMission(
+              Mission(
+                  eventId = event.id,
+                  title = "Welcome desk",
+                  description = "",
+                  teamId = teamIds.getValue(event.id),
+                  volunteersNeeded = 1,
+                  startAt = startAt,
+                  endAt = startAt.plus(Duration.ofHours(1)),
+                  location = MissionLocation("Beach", GENEVA),
+                  assigneeIds = listOf(manager.uid),
+                  createdAt = Instant.now(),
+              )
+          )
+          .value
+    }
+    // Deleted before its event, as Firestore does not cascade the deletion.
+    createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
+    signIn(managerAccount)
+    saveMode(manager.uid, UserMode.VOLUNTEER)
+    composeTestRule.setContent {
+      ShifterTheme {
+        ShifterNavHost(
+            isSignedIn = true,
+            repositories = repositories,
+            tutorialProgress = tutorialProgress,
+            locationProvider = FakeLocationProvider(LocationStatus.DENIED),
+        )
+      }
+    }
+
+    openEvent(event)
+
+    waitForNode(VolunteerOverviewTestTags.LOCATION_GATE)
+    val gate =
+        composeTestRule
+            .onNodeWithTag(VolunteerOverviewTestTags.LOCATION_GATE)
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+    val attendance =
+        composeTestRule
+            .onNodeWithTag(ManagerOverviewTestTags.SCREEN)
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+    assertTrue(gate.bottom <= attendance.top)
   }
 
   @Test

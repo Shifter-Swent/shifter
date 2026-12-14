@@ -1,47 +1,34 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.swent.shifter.R
-import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
-import com.swent.shifter.ui.checkin.CheckInPause
 import com.swent.shifter.ui.checkin.whyNotCheckedIn
 import com.swent.shifter.ui.components.nowcard.NowCard
 import com.swent.shifter.ui.components.nowcard.NowState
 import com.swent.shifter.ui.components.time.rememberNow
-import com.swent.shifter.ui.location.LocationPermissionGate
 import com.swent.shifter.ui.planning.PlanningContent
 import com.swent.shifter.ui.planning.PlanningMission
 import com.swent.shifter.ui.planning.PlanningUiState
 import com.swent.shifter.ui.planning.PlanningViewModel
-import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -162,14 +149,7 @@ fun VolunteerOverviewContent(
     }
     // Called from here only, whether the card is shown or not, so the gate keeps its state (a
     // permission already asked) when the card comes or goes.
-    if (checkIn.locationStatus != LocationStatus.GRANTED) {
-      LocationPermissionGate(
-          status = checkIn.locationStatus,
-          onRefreshStatus = onRefreshLocation,
-          modifier = Modifier.padding(top = 12.dp).testTag(VolunteerOverviewTestTags.LOCATION_GATE),
-      )
-    }
-    checkIn.paused?.let { CheckInStopped(it, onRetryCheckIn) }
+    AutoCheckInNotices(checkIn, onRefreshLocation, onRetryCheckIn, compactGate = false)
     PlanningContent(
         state = planning,
         // Follows the clock: a Planning left open moves on to the next day at 04:00.
@@ -180,38 +160,6 @@ fun VolunteerOverviewContent(
         revealRequest = revealRequest,
         initialDay = initialDay,
     )
-  }
-}
-
-/**
- * The automatic check-in no longer follows the missions, for the reason [pause]: it follows them
- * again on its own, or at once on [onRetry].
- */
-@Composable
-private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
-  Row(
-      modifier = Modifier.padding(top = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text(
-        text =
-            stringResource(
-                when (pause) {
-                  CheckInPause.OFFLINE -> R.string.auto_check_in_paused_offline
-                  CheckInPause.STOPPED -> R.string.auto_check_in_paused
-                }
-            ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.shifterColors.mutedText,
-        modifier = Modifier.weight(1f).testTag(VolunteerOverviewTestTags.CHECK_IN_STOPPED),
-    )
-    TextButton(
-        onClick = onRetry,
-        modifier = Modifier.testTag(VolunteerOverviewTestTags.CHECK_IN_RETRY),
-    ) {
-      Text(stringResource(R.string.auto_check_in_retry), fontWeight = FontWeight.SemiBold)
-    }
   }
 }
 

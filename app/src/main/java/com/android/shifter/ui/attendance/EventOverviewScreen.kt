@@ -37,6 +37,8 @@ import com.swent.shifter.ui.components.time.rememberNow
  *
  * @param volunteerOverview what someone who manages no team of the event sees instead. It is the
  *   stand-in until #204 puts the volunteer's planning there, and the only place to change for it.
+ * @param managerAutoCheckIn drawn above a manager's attendance: their own automatic check-in, since
+ *   a manager can be assigned to missions too (#319). [volunteerOverview] shows a volunteer's.
  * @param clock moves the attendance on each minute, so a check-in window opens on its own without
  *   an arrival to announce it.
  * @param onViewOnMap shows the team on the map, the now card's one action.
@@ -52,6 +54,7 @@ import com.swent.shifter.ui.components.time.rememberNow
 fun EventOverviewScreen(
     viewModel: AttendanceViewModel,
     volunteerOverview: @Composable () -> Unit,
+    managerAutoCheckIn: @Composable () -> Unit,
     clock: MinuteClock,
     modifier: Modifier = Modifier,
     onViewOnMap: () -> Unit = {},
@@ -72,23 +75,26 @@ fun EventOverviewScreen(
   DisposableEffect(viewModel) { onDispose { sendUnlessRotating() } }
   when (state.canViewAttendance) {
     true ->
-        ManagerOverviewContent(
-            state = state,
-            now = rememberNow(clock),
-            onRetry = viewModel::refresh,
-            modifier = modifier,
-            onCheckIn = viewModel::checkIn,
-            onViewOnMap = onViewOnMap,
-            onUndoCheckIn = viewModel::undoCheckIn,
-            onUndoWindowOver = viewModel::sendUndoableCheckIn,
-            onCheckInErrorShown = viewModel::onCheckInErrorShown,
-            onMarkCompleted = viewModel::markCompleted,
-            onCompletionFailureShown = viewModel::onCompletionFailureShown,
-            onAddMission = onAddMission,
-            onEditMission = onEditMission,
-            initialTeamId = initialTeamId,
-            revealMissionId = revealMissionId,
-        )
+        Column(modifier.fillMaxSize()) {
+          managerAutoCheckIn()
+          ManagerOverviewContent(
+              state = state,
+              now = rememberNow(clock),
+              onRetry = viewModel::refresh,
+              modifier = Modifier.weight(1f),
+              onCheckIn = viewModel::checkIn,
+              onViewOnMap = onViewOnMap,
+              onUndoCheckIn = viewModel::undoCheckIn,
+              onUndoWindowOver = viewModel::sendUndoableCheckIn,
+              onCheckInErrorShown = viewModel::onCheckInErrorShown,
+              onMarkCompleted = viewModel::markCompleted,
+              onCompletionFailureShown = viewModel::onCompletionFailureShown,
+              onAddMission = onAddMission,
+              onEditMission = onEditMission,
+              initialTeamId = initialTeamId,
+              revealMissionId = revealMissionId,
+          )
+        }
     false -> volunteerOverview()
     // Not known yet, which a first load that failed also leaves it at: neither screen is shown,
     // since the attendance is not offered to someone whose part in the event is unknown.

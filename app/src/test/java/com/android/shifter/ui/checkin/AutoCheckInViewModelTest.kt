@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -571,6 +572,45 @@ class AutoCheckInViewModelTest {
     runCurrent()
 
     assertEquals(1, location.activeCollectors)
+  }
+
+  @Test
+  fun hasOpenMission_followsTheMissionsTheUserCanStillBeCheckedInTo() = runTest {
+    addMission("Anywhere", at = null)
+    open()
+    assertFalse(state.hasOpenMission)
+
+    val mission = addMission()
+    runCurrent()
+    assertTrue(state.hasOpenMission)
+
+    missions.markCompleted(EVENT, mission.id)
+    runCurrent()
+    assertFalse(state.hasOpenMission)
+  }
+
+  @Test
+  fun hasOpenMission_endsWithTheLastWindow() = runTest {
+    val windowEnd = addMission(endsIn = Duration.ofMinutes(30)).checkInWindow().endInclusive
+    open()
+    assertTrue(state.hasOpenMission)
+
+    clock = windowEnd.plusSeconds(1)
+    advanceTimeBy(Duration.between(NOW, windowEnd).toMillis() + 2)
+
+    assertFalse(state.hasOpenMission)
+  }
+
+  @Test
+  fun hasOpenMission_staysThroughAPause() = runTest {
+    addMission()
+    open()
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+
+    assertEquals(CheckInPause.OFFLINE, state.paused)
+    assertTrue(state.hasOpenMission)
   }
 
   @Test
