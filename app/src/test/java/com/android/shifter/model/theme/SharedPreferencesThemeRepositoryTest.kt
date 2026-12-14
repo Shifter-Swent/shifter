@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
@@ -17,7 +18,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,7 +69,7 @@ class SharedPreferencesThemeRepositoryTest {
 
     val thrown = runCatching { repository.choose(ThemeChoice.DARK) }.exceptionOrNull()
 
-    assertNotNull(thrown)
+    assertTrue("$thrown", thrown is IOException)
     assertEquals(ThemeChoice.SYSTEM, repository.choice.value)
     // A refused write leaves what it could not keep in the preferences' own memory: read again,
     // they would hand back a theme the file does not hold, so they are read once and no more.
