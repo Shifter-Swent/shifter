@@ -98,7 +98,7 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 - **All new code comes with tests:**
   - Unit tests for ViewModels and logic helpers (`test/`), including edge cases and failures (repository error, offline). Never test a fake on its own: what the code relies on in a fake is tested through the ViewModels that use it, and a fake has no test file (#347).
   - Compose UI tests for screens and navigation flows (`androidTest/`), using their `TestTags`.
-  - Instrumented repository tests running against Firebase/Firestore emulators, including what the security rules allow and refuse.
+  - Instrumented repository tests running against Firebase/Firestore emulators, including what the security rules allow and refuse. They create and sign in their accounts with `createTestAccount` and `signIn`, and check a refusal with `assertDenied`, from `androidTest/.../firebase/TestAccounts.kt`, instead of their own copy (#311).
   - End-to-end tests (`androidTest/e2e/`): at least one per epic. A PR that completes a main flow extends or adds one.
   - A test checks what a class does through its public API, without widening it. Only when a test really needs direct access is it given `internal` rather than public, and never `internal` instead of `private` just for a test (#645).
   - No `Thread.sleep`: use `MainDispatcherRule`, test dispatchers and `waitUntil`.
