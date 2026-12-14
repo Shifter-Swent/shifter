@@ -200,8 +200,8 @@ private fun sameMinute(a: ChatMessageItem, b: ChatMessageItem, zone: ZoneId): Bo
  * @param readUpTo how far the user had read the channel when they opened it.
  * @param unreadCount how many messages were unread then.
  * @param onLongPress called with the id of someone else's message long-pressed.
- * @param onBottomVisibleChange called with whether the bottom of the list is visible, once shown
- *   and then each time it changes.
+ * @param onBottomVisibleChange called with whether the latest message is visible, once shown, each
+ *   time it changes, and again once the list has moved up to the divider.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -230,10 +230,12 @@ internal fun ChatMessageList(
   // Read from the message followed rather than from the end of the list, which a new message moves
   // down for a moment before it is followed. The latest one counts too, for the moment the followed
   // one leaves the list without a new message: confirmed under another id, or its sender blocked.
+  // Before the first one is followed, the list is at the bottom, unless it opens on the divider.
   val latestId by rememberUpdatedState(latest.id)
+  val opensOnUnread by rememberUpdatedState(unreadIndex >= 0)
   val bottomVisible by remember {
     derivedStateOf {
-      followedId == null ||
+      (followedId == null && !opensOnUnread) ||
           listState.layoutInfo.visibleItemsInfo.any { it.key == followedId || it.key == latestId }
     }
   }
@@ -248,7 +250,6 @@ internal fun ChatMessageList(
   var openedOnUnread by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(unreadIndex >= 0) {
     if (unreadIndex < 0 || openedOnUnread) return@LaunchedEffect
-    openedOnUnread = true
     // A third of the way down, so neither the chip pinned at the top nor the latest announcement
     // pinned over it covers the divider, and a few messages already read show above it. Near the
     // bottom of the list, the divider is already lower than that.
@@ -257,6 +258,8 @@ internal fun ChatMessageList(
     val offset = layout.visibleItemsInfo.firstOrNull { it.index == unreadIndex }?.offset ?: 0
     val missing = layout.viewportSize.height / 3f - offset
     if (missing > 0) listState.scrollBy(-missing)
+    // After the move, so the bottom is reported again from the divider's place.
+    openedOnUnread = true
   }
   // Whether it is open, not its height, so the animation of the keyboard does not restart this.
   val keyboardOpen = WindowInsets.isImeVisible
@@ -266,8 +269,9 @@ internal fun ChatMessageList(
   // The ids listed when the bottom was hidden, null while it is visible.
   var listedWhenHidden by remember { mutableStateOf<Set<String>?>(null) }
   LaunchedEffect(Unit) {
-    snapshotFlow { bottomVisible }
-        .collect { visible ->
+    // Again once the list has moved up to the divider, so the bottom is reported from there.
+    snapshotFlow { bottomVisible to openedOnUnread }
+        .collect { (visible, _) ->
           listedWhenHidden = if (visible) null else currentMessages.mapTo(HashSet()) { it.id }
           currentOnChange(visible)
         }

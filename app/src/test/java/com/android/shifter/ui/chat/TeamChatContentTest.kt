@@ -396,6 +396,24 @@ class TeamChatContentTest {
     tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
     tag(TeamChatTestTags.message("10")).assertIsDisplayed()
     tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+    assertEquals(false, bottomChanges.last())
+  }
+
+  @Test
+  fun scrollToTheBottom_afterOpeningOnTheDivider_saysTheBottomIsVisible() {
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = withUnread(10),
+            readUpTo = READ_UP_TO,
+            unreadOnOpen = 40,
+        )
+    )
+
+    tag(TeamChatTestTags.MESSAGES).performScrollToNode(hasTestTag(TeamChatTestTags.message("49")))
+
+    composeTestRule.waitForIdle()
+    assertEquals(true, bottomChanges.last())
   }
 
   @Test
@@ -403,10 +421,13 @@ class TeamChatContentTest {
     setContent(TeamChatUiState(isLoading = false, messages = withUnread(10)))
     tag(TeamChatTestTags.message("49")).assertIsDisplayed()
 
+    assertEquals(true, bottomChanges.last())
+
     state.value = state.value.copy(readUpTo = READ_UP_TO, unreadOnOpen = 40)
 
     tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed()
     tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+    assertEquals(false, bottomChanges.last())
   }
 
   @Test
@@ -440,6 +461,7 @@ class TeamChatContentTest {
 
     tag(TeamChatTestTags.UNREAD_DIVIDER).assertDoesNotExist()
     tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+    assertEquals(true, bottomChanges.last())
   }
 
   @Test

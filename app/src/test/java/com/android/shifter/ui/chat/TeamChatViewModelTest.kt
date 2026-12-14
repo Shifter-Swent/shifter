@@ -1165,7 +1165,8 @@ class TeamChatViewModelTest {
   fun readUpTo_isTheMarkerReadBeforeTheChannelIsMarkedRead() = runTest {
     readMarkers.markRead(ME, CHANNEL, EARLIER)
     readMarkers.readGate = CompletableDeferred()
-    receive("1", OTHER, "Hello")
+    // The user's own, so nothing is unread and the chat opens at the bottom.
+    receive("1", ME, "Hello")
 
     val viewModel = viewModel()
 
@@ -1186,9 +1187,47 @@ class TeamChatViewModelTest {
     val viewModel = viewModel()
 
     receive("2", OTHER, "Anyone at gate B?", sentAt = LATER)
+    viewModel.onBottomVisibleChange(true)
 
     assertEquals(EARLIER, viewModel.uiState.value.readUpTo)
     assertEquals(LATER, storedMarker())
+  }
+
+  @Test
+  fun markRead_whenTheChatOpensOnTheDivider_waitsForTheBottomToBeVisible() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+    assertEquals(EARLIER, storedMarker())
+
+    viewModel.onBottomVisibleChange(false)
+
+    assertEquals(EARLIER, storedMarker())
+
+    viewModel.onBottomVisibleChange(true)
+
+    assertEquals(SENT_AT, storedMarker())
+  }
+
+  @Test
+  fun markRead_withTheBottomSaidVisibleBeforeTheDivider_waitsForTheListToSayItAgain() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    readMarkers.readGate = CompletableDeferred()
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    // Said at the bottom, before the marker shows that the list moves up to the divider.
+    viewModel.onBottomVisibleChange(true)
+    readMarkers.readGate?.complete(Unit)
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+    assertEquals(EARLIER, storedMarker())
+
+    viewModel.onBottomVisibleChange(true)
+
+    assertEquals(SENT_AT, storedMarker())
   }
 
   @Test

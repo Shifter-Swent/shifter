@@ -266,8 +266,11 @@ class TeamChatViewModel(
 
   private var loading: Job? = null
 
-  /** Whether the bottom of the list is visible, as the screen says; until it does, it is. */
-  private var bottomVisible = true
+  /**
+   * Whether the bottom of the list is visible, as the screen says; null until it does, and again
+   * once messages are found unread, since the list then moves up to the divider above them.
+   */
+  private var bottomVisible: Boolean? = null
 
   /** Whether the chat is on screen, as the screen says; until it does, it is. */
   private var shown = true
@@ -359,7 +362,10 @@ class TeamChatViewModel(
     val upTo = _uiState.value.readUpTo ?: return
     val me = currentUserId() ?: return
     val beforeOpening = received.filterNot { it.sentAt.isAfter(openedAt) }
-    _uiState.update { it.copy(unreadOnOpen = countUnread(beforeOpening, me, upTo, blocked)) }
+    val count = countUnread(beforeOpening, me, upTo, blocked)
+    // What the screen said before is from before the move to the divider: it says it again after.
+    if (count > 0 && _uiState.value.unreadOnOpen == 0) bottomVisible = null
+    _uiState.update { it.copy(unreadOnOpen = count) }
   }
 
   /**
@@ -383,15 +389,18 @@ class TeamChatViewModel(
 
   /**
    * Marks the channel as read up to its latest confirmed message, while the chat is shown and the
-   * bottom of the list is visible. A failure is ignored: the chat goes on, and the next call moves
-   * the marker.
+   * bottom of the list is visible. Until the screen says whether it is, it is taken as visible,
+   * unless messages were unread: the chat then opens on the divider above them, and the user has
+   * not read them yet. A failure is ignored: the chat goes on, and the next call moves the marker.
    */
   private fun markRead() {
     val me = currentUserId() ?: return
     val upTo = received.filterNot { it.pending }.maxOfOrNull { it.sentAt } ?: return
-    if (!shown || !bottomVisible || upTo == marked) return
+    if (!shown || bottomVisible == false || upTo == marked) return
     viewModelScope.launch {
+      // The unread messages are counted once the marker is read.
       markerRead.join()
+      if (!(bottomVisible ?: (_uiState.value.unreadOnOpen == 0))) return@launch
       try {
         readMarkerRepository.markRead(me, channel, upTo)
         marked = upTo
