@@ -95,7 +95,7 @@ fun ShifterTopBar(
   // The pill fits its title, so widening the room on both sides keeps a short title centered and
   // only cuts a long one before the indicator and the actions.
   val sideRoom = if (actions == null) SideRoom else SideRoom + BubbleHeight
-  Box(modifier = modifier.fillMaxWidth().barPadding(StatusBar).height(BubbleHeight)) {
+  Box(modifier = modifier.fillMaxWidth().barPadding(statusBarInsets).height(BubbleHeight)) {
     BackBubble(onBack = onBack, back = back, modifier = Modifier.align(Alignment.CenterStart))
     TitlePill(
         title = title,
@@ -169,7 +169,7 @@ private fun TitlePill(title: String, menu: TitleMenu?, modifier: Modifier) {
 /** The room the [ShifterTopBar] takes, for a screen that draws the bar over its own layers. */
 @Composable
 fun ShifterTopBarSpace(modifier: Modifier = Modifier) {
-  Spacer(modifier.fillMaxWidth().barPadding(StatusBar).height(BubbleHeight))
+  Spacer(modifier.fillMaxWidth().barPadding(statusBarInsets).height(BubbleHeight))
 }
 
 /**
@@ -208,7 +208,7 @@ private fun onBubbleColors(): IconButtonColors =
  * window, and the bar, with the page under it, would move up until that window closes. No screen of
  * the app hides the status bar itself.
  */
-private val StatusBar: WindowInsets
+private val statusBarInsets: WindowInsets
   @OptIn(ExperimentalLayoutApi::class) @Composable get() = WindowInsets.statusBarsIgnoringVisibility
 
 /** The space around the bubbles of the bar, below the [statusBar]. */
