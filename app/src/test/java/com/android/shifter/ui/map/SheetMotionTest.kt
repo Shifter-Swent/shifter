@@ -30,6 +30,21 @@ class SheetMotionTest {
   }
 
   @Test
+  fun rubberBandSlope_isTheRubberBandsRateOfChange() {
+    assertEquals(0.55f, rubberBandSlope(0f, DIMENSION), 0.0001f)
+    for (overshoot in listOf(-300f, -20f, 20f, 300f)) {
+      val step = 0.5f
+      val numeric =
+          (rubberBand(overshoot + step, DIMENSION) - rubberBand(overshoot - step, DIMENSION)) /
+              (2 * step)
+      assertEquals(numeric, rubberBandSlope(overshoot, DIMENSION), 0.001f)
+    }
+    // The same on both sides, and smaller the further it is held.
+    assertEquals(rubberBandSlope(300f, DIMENSION), rubberBandSlope(-300f, DIMENSION), 0f)
+    assertTrue(rubberBandSlope(300f, DIMENSION) < rubberBandSlope(20f, DIMENSION))
+  }
+
+  @Test
   fun rubberBandOvershoot_undoesTheRubberBand() {
     for (overshoot in listOf(-300f, -20f, 0f, 20f, 300f)) {
       val shown = rubberBand(overshoot, DIMENSION)

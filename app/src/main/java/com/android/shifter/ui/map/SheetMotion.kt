@@ -40,6 +40,15 @@ internal fun projection(velocity: Float): Float =
 internal fun rubberBand(overshoot: Float, dimension: Float): Float =
     overshoot * dimension * RUBBER_BAND / (dimension + RUBBER_BAND * abs(overshoot))
 
+/**
+ * How fast [rubberBand] moves the sheet for each pixel of the finger at [overshoot]: [RUBBER_BAND]
+ * at the bound, less and less after. The finger's speed times this is the sheet's.
+ */
+internal fun rubberBandSlope(overshoot: Float, dimension: Float): Float {
+  val denominator = dimension + RUBBER_BAND * abs(overshoot)
+  return dimension * dimension * RUBBER_BAND / (denominator * denominator)
+}
+
 /** The overshoot [rubberBand] draws at [shown] pixels, so a sheet caught there resumes from it. */
 internal fun rubberBandOvershoot(shown: Float, dimension: Float): Float {
   val held = shown.coerceIn(-dimension * 0.99f, dimension * 0.99f)

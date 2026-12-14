@@ -136,8 +136,8 @@ private class SheetDrag(
   }
 
   /**
-   * Springs the details to [target] and the card back to its place, each starting at the finger's
-   * [velocity] when the finger was moving it, so the hand-off shows no seam.
+   * Springs the details to [target] and the card back to its place, each starting at the speed the
+   * finger's [velocity] gave it, so the hand-off shows no seam.
    */
   private fun settle(target: Float, velocity: Float, range: Float) {
     val fraction = expansion.fraction
@@ -147,9 +147,24 @@ private class SheetDrag(
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
       expansion.animatable.animateTo(target, settleSpring(SETTLE_RESPONSE), fractionVelocity)
     }
-    val pullVelocity = if (pull.value != 0f) velocity else 0f
+    val pullVelocity = pullVelocity(velocity)
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
       pull.animateTo(0f, settleSpring(SPRING_BACK_RESPONSE), pullVelocity)
+    }
+  }
+
+  /**
+   * How fast the card moves at the finger's [velocity]: as fast when the finger pulls it, slower
+   * when a rubber band holds it back, by the band's slope where it is, so the spring does not throw
+   * it past where the band held it; still when it is in its place.
+   */
+  private fun pullVelocity(velocity: Float): Float {
+    val shown = pull.value
+    return when {
+      shown == 0f -> 0f
+      canPull && shown > 0f -> velocity
+      else ->
+          velocity * rubberBandSlope(rubberBandOvershoot(shown, rubberDimension), rubberDimension)
     }
   }
 }
