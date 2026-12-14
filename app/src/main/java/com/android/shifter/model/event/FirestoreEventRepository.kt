@@ -203,7 +203,7 @@ class FirestoreEventRepository(
     val notice = event.get(Source.SERVER).await().toNoticeOrNull() ?: return
     if (!notice.endAt.isAfter(Instant.now())) return
     val fields = notice.toFirestoreMap()
-    val members =
+    val memberIds =
         event
             .collection(MembershipRequestSchema.COLLECTION)
             .whereIn(
@@ -213,9 +213,10 @@ class FirestoreEventRepository(
             .get(Source.SERVER)
             .await()
             .documents
-    for (chunk in members.chunked(NOTICES_PER_BATCH)) {
+            .map { it.id }
+    for (chunk in memberIds.chunked(NOTICES_PER_BATCH)) {
       val batch = firestore.batch()
-      chunk.forEach { batch.set(noticesOf(it.id).document(event.id), fields) }
+      chunk.forEach { batch.set(noticesOf(it).document(event.id), fields) }
       batch.commit().await()
     }
   }
