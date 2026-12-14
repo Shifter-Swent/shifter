@@ -2145,6 +2145,32 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun chat_withASecondChannelTappedBeforeTheFirstOpens_opensOnlyTheFirst() {
+    val event = acceptedEvent(asManager = false)
+    showApp()
+    openEvent(event)
+    waitForNode(NavigationTestTags.CHAT_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    waitForNode(ChatChannelsTestTags.GENERAL)
+    val team = ChatChannelsTestTags.channel(teamIds.getValue(event.id))
+
+    // The clock is held, so the list is still shown, and tappable, while General opens.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
+    composeTestRule.onNodeWithTag(team).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+    waitForNode(TeamChatTestTags.INPUT)
+
+    // Before the fix, the bar named the team while the message still went to General.
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("General")
+    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Hello everyone")
+    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      texts(ChatChannelId.General(event.id)) == listOf("Hello everyone")
+    }
+  }
+
+  @Test
   fun managerChat_opensTheAdminChannel() {
     val event = acceptedEvent(asManager = true)
     showApp()
