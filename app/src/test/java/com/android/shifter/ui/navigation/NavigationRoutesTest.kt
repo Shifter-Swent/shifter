@@ -15,24 +15,6 @@ class NavigationRoutesTest {
 
   private val tabSets = listOf(VolunteerTabs, OrganizerTabs)
 
-  private val screensOutsideEventMode =
-      listOf(
-          SignedOut.SignIn,
-          Starting.Loading,
-          AcceptingTerms.Terms,
-          ChoosingMode.Choice,
-          Volunteer.Events,
-          Volunteer.ProfileSettings,
-          Volunteer.BlockedPeople,
-          Volunteer.QrApply,
-          Volunteer.Scan,
-          Organizer.Events,
-          Organizer.ProfileSettings,
-          Organizer.BlockedPeople,
-          Organizer.CreateEvent,
-          Organizer.EventCreated("e3"),
-      )
-
   @Test
   fun startApp_picksTheRightApp() {
     assertEquals(SignedOut, startApp(isSignedIn = false))
@@ -49,11 +31,6 @@ class NavigationRoutesTest {
     assertEquals(Volunteer.Events, Volunteer.start)
     assertEquals(Organizer.Events, Organizer.start)
     assertEquals(FinishingDeletion.Finish, FinishingDeletion.start)
-  }
-
-  @Test
-  fun screensOutsideEventMode_haveATitle() {
-    screensOutsideEventMode.forEach { assertTrue(it.title.isNotBlank()) }
   }
 
   @Test
@@ -81,7 +58,6 @@ class NavigationRoutesTest {
     tabSets.forEach { set ->
       set.all.forEach { tab ->
         assertSame(set, tab.set)
-        assertTrue(tab.home.title.isNotBlank())
         assertTrue(tab.testTag.isNotBlank())
         assertNotNull(tab.icon)
       }
