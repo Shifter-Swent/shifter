@@ -93,6 +93,7 @@ import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventDateTime
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.components.EventSwitcherTestTags
+import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
@@ -1661,6 +1662,7 @@ class ShifterNavHostTest {
 
     waitForNode(MyEventsTestTags.eventCard(event.id))
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(event.id)).performClick()
+    composeTestRule.onNodeWithTag(WithdrawDialogTestTags.CONFIRM_BUTTON).performClick()
 
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule

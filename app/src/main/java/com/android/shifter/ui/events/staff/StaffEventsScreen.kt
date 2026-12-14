@@ -11,9 +11,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -86,11 +90,14 @@ fun StaffEventsScreen(
 /**
  * The events the user takes part in as a volunteer (Figma "My-Events", VM-00).
  *
- * Stateless: the Scan QR button and the avatar only report the click, navigating is left to the
- * caller. So does the Change my shifts button of a pending card, with its event's id.
+ * The Scan QR button and the avatar only report the click, navigating is left to the caller. So
+ * does the Change my shifts button of a pending card, with its event's id. Withdraw first asks the
+ * user to confirm, saying what withdrawing does (#796): the only state kept here is which event the
+ * question is about, and [onWithdraw] is called once they confirm.
  *
  * A failed withdrawal is said in a Snackbar of [snackbarHostState], whose Retry withdraws again
- * through [onWithdraw]; [onErrorShown] reports it said.
+ * through [onWithdraw], with no new question since it was confirmed; [onErrorShown] reports it
+ * said.
  */
 @Composable
 fun StaffEventsContent(
@@ -113,6 +120,16 @@ fun StaffEventsContent(
       onShown = onErrorShown,
       onRetry = onWithdraw,
   )
+  // The event whose withdrawal waits for the user to confirm it. By id, so the question survives a
+  // configuration change.
+  var toWithdraw by rememberSaveable { mutableStateOf<String?>(null) }
+  // The card as it is now: the dialog follows it, so an application accepted meanwhile says what
+  // leaving does, and one rejected meanwhile, which can no longer be withdrawn, closes it.
+  val card = state.upcoming.find { it.id == toWithdraw }
+  val consequence = card?.withdrawConsequence
+  // A card gone or no longer withdrawable, e.g. after a reload, is forgotten at once, so its dialog
+  // never comes back by itself. Not while a load runs, which may not list it yet.
+  SideEffect { if (consequence == null && !state.isLoading) toWithdraw = null }
   MyEventsLayout(
       state = state,
       avatarInitial = avatarInitial,
@@ -121,8 +138,9 @@ fun StaffEventsContent(
       emptyHint = EmptyEventsHint.VOLUNTEER,
       onRefresh = onRefresh,
       cardAction = { card ->
-        if (card.canWithdraw) EventCardAction(EventCardActionType.WITHDRAW) { onWithdraw(card.id) }
-        else null
+        card.withdrawConsequence?.let {
+          EventCardAction(EventCardActionType.WITHDRAW) { toWithdraw = card.id }
+        }
       },
       // An event opens once the application to it has been accepted, past ones included.
       cardOpen = { card -> if (card.opens) ({ onOpenEvent(card) }) else null },
@@ -136,6 +154,17 @@ fun StaffEventsContent(
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) {
     ScanQrButton(onScanQrClick)
+  }
+  if (card != null && consequence != null) {
+    WithdrawDialog(
+        eventTitle = card.title,
+        consequence = consequence,
+        onConfirm = {
+          toWithdraw = null
+          onWithdraw(card.id)
+        },
+        onDismiss = { toWithdraw = null },
+    )
   }
 }
 

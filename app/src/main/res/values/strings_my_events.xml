@@ -30,6 +30,12 @@
     <string name="my_events_scan_invitation">Scan an event invitation</string>
     <string name="my_events_create_event">Create my event</string>
     <string name="my_events_load_error">Could not load your events</string>
+    <!-- Withdraw confirmation (#796): %1$s is the name of the event. -->
+    <string name="my_events_withdraw_dialog_title">Withdraw from %1$s?</string>
+    <string name="my_events_withdraw_dialog_pending">Your application is cancelled and any shifts you picked are freed. You can apply again later.</string>
+    <string name="my_events_withdraw_dialog_accepted">You leave the event and your team, and you are taken out of any shifts you have. Your shared location, if any, is deleted. To come back, you must apply again and be accepted.</string>
+    <!-- Shown under my_events_withdraw_dialog_accepted when the volunteer manages a team. -->
+    <string name="my_events_withdraw_dialog_manager_note">Your team is left without a manager.</string>
     <string name="my_events_withdraw_error">Could not withdraw from the event</string>
     <!-- Event switcher, in the title of an event's tabs (#895) -->
     <string name="event_switcher_title">Your events</string>
