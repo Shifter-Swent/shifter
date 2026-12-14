@@ -93,13 +93,15 @@ object SettingsScreenTestTags {
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
   const val DELETE_ACCOUNT = "SettingsDeleteAccount"
   const val REPLAY_TUTORIAL = "SettingsReplayTutorial"
-  const val THEME_NOTICE = "SettingsThemeNotice"
 
-  /** The row showing the theme in use, which opens the menu of them all. */
+  /** The row naming the theme in use, which opens the menu of them all. */
   const val THEME = "SettingsTheme"
 
-  /** An entry of the theme menu. */
+  /** An entry of the theme menu, one per theme offered. */
   fun theme(choice: ThemeChoice) = "SettingsTheme_${choice.name}"
+
+  /** What the Appearance section says when a theme could not be kept on the phone. */
+  const val THEME_NOTICE = "SettingsThemeNotice"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
