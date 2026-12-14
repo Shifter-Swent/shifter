@@ -102,6 +102,11 @@ private class NowCardFrames : PreviewParameterProvider<Frame> {
               START.plusSeconds(6 * 60),
               notCheckedIn = NotCheckedIn.IMPRECISE_POSITION,
           ),
+          Frame(
+              NowState.Late(sample(teamId = null), null),
+              START.plusSeconds(6 * 60),
+              notCheckedIn = NotCheckedIn.IMPRECISE_POSITION,
+          ),
       )
 }
 

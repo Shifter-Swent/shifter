@@ -245,7 +245,7 @@ class AutoCheckInViewModel(
         // Without positions, the last one says nothing about where the volunteer is now.
         val notCheckedIn =
             if (status == LocationStatus.GRANTED) it.notCheckedIn
-            else it.notCheckedIn.filterValues { reason -> reason !in FROM_THE_POSITION }
+            else it.notCheckedIn.filterValues { reason -> reason !in REASONS_FROM_POSITION }
         it.copy(locationStatus = status, notCheckedIn = notCheckedIn)
       }
     }
@@ -394,12 +394,12 @@ class AutoCheckInViewModel(
     val result = eligibility(mission, time, position)
     if (result == CheckInEligibility.Eligible) {
       // A failure of the last try stays until this one answers.
-      if (_uiState.value.whyNotCheckedIn(mission) in FROM_THE_POSITION) report(mission, null)
+      if (_uiState.value.whyNotCheckedIn(mission) in REASONS_FROM_POSITION) report(mission, null)
       tried += mission.key
       launch { checkIn(mission, userId, known, occurredAt = time) }
     } else {
       val granted = _uiState.value.locationStatus == LocationStatus.GRANTED
-      report(mission, if (granted) result.fromThePosition else null)
+      report(mission, if (granted) result.notCheckedInReason else null)
     }
   }
 
@@ -495,7 +495,7 @@ class AutoCheckInViewModel(
   }
 
   /** What this result says about the volunteer's position, or null when it says nothing. */
-  private val CheckInEligibility.fromThePosition: NotCheckedIn?
+  private val CheckInEligibility.notCheckedInReason: NotCheckedIn?
     get() =
         when ((this as? CheckInEligibility.Ineligible)?.reason) {
           CheckInEligibility.Reason.TOO_FAR -> NotCheckedIn.OUTSIDE_ZONE
@@ -514,7 +514,7 @@ class AutoCheckInViewModel(
 
   companion object {
     /** The reasons read from the last position, which says nothing once positions stop. */
-    private val FROM_THE_POSITION =
+    private val REASONS_FROM_POSITION =
         setOf(NotCheckedIn.OUTSIDE_ZONE, NotCheckedIn.IMPRECISE_POSITION)
 
     /** Keeps the positions coming across a configuration change, not in the background. */
