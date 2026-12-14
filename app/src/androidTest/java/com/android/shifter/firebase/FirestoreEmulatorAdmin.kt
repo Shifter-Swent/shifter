@@ -52,6 +52,20 @@ object FirestoreEmulatorAdmin {
   }
 
   /**
+   * The names of the fields of the document at [path], whatever `firestore.rules` say, so a test
+   * can check what the server holds rather than what a mapper reads from it; null when the document
+   * is absent.
+   */
+  suspend fun fieldNames(path: String): Set<String>? {
+    var document: JSONObject? = null
+    request("GET", "/$path", onBody = { document = JSONObject(it) }) { status ->
+      check(status == 200 || status == 404) { "Emulator read failed for $path: $status" }
+    }
+    val fields = document?.optJSONObject("fields") ?: return document?.let { emptySet() }
+    return fields.keys().asSequence().toSet()
+  }
+
+  /**
    * The paths of the documents of the collection at [path], whatever `firestore.rules` say, so a
    * test can check what landed in a collection its signed-in user may not read, such as someone
    * else's inbox. At most 300, which no test reaches.
