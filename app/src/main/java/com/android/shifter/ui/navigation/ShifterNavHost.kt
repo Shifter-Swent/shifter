@@ -73,10 +73,12 @@ import com.swent.shifter.ui.chat.ChatChannelsViewModel
 import com.swent.shifter.ui.chat.TeamChatScreen
 import com.swent.shifter.ui.chat.TeamChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
+import com.swent.shifter.ui.components.BackStackSnackbar
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.RefusedWriteSnackbar
 import com.swent.shifter.ui.components.ShifterNavigationBarHeight
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.putMessage
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.event.CreateEventFlowScreen
 import com.swent.shifter.ui.event.CreateEventFlowViewModel
@@ -85,8 +87,7 @@ import com.swent.shifter.ui.event.EventCreatedScreen
 import com.swent.shifter.ui.event.EventCreatedViewModel
 import com.swent.shifter.ui.event.JoinEventScreen
 import com.swent.shifter.ui.event.JoinEventViewModel
-import com.swent.shifter.ui.event.RequestSentSnackbar
-import com.swent.shifter.ui.event.putRequestSent
+import com.swent.shifter.ui.event.RequestSent
 import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.MembershipEventWithdrawer
 import com.swent.shifter.ui.events.MyEventsLoader
@@ -495,7 +496,7 @@ private fun ShifterNavGraph(
             )
         RefreshOnReturn(viewModel)
         val snackbarHostState = remember { SnackbarHostState() }
-        RequestSentSnackbar(entry.savedStateHandle, snackbarHostState)
+        BackStackSnackbar(entry.savedStateHandle, RequestSent, snackbarHostState)
         StaffEventsScreen(
             viewModel = viewModel,
             changeShiftsViewModel = changeShiftsViewModel,
@@ -546,7 +547,7 @@ private fun ShifterNavGraph(
               navController
                   .getBackStackEntry<Volunteer.Events>()
                   .savedStateHandle
-                  .putRequestSent(eventTitle)
+                  .putMessage(RequestSent, eventTitle)
               nav.backTo(Volunteer.Events)
             },
         )
