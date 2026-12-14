@@ -11,10 +11,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -38,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -85,6 +90,15 @@ internal sealed interface ChatRow {
   ) : ChatRow {
     override val key = message.id
   }
+
+  /**
+   * The divider above the first unread message, saying how many messages were unread when the chat
+   * opened. A channel has one at most, so its key stays the same while the screen is open.
+   */
+  data class Unread(val count: Int) : ChatRow {
+    // Not a message id: a Firestore id has no colon.
+    override val key = "unread:"
+  }
 }
 
 /**
@@ -97,11 +111,23 @@ internal sealed interface ChatRow {
  * A message is never placed on a day before the one of the message above it: one dated by the
  * device clock, behind the server's after midnight, would otherwise bring an earlier day back below
  * a later one, and that day would get a second chip.
+ *
+ * When [unreadCount] messages were unread when the chat opened, a [ChatRow.Unread] divider goes
+ * before the first message from someone else sent after [readUpTo], and ends the run above it, as a
+ * day does; the chip of a new day comes before it. There is none when [readUpTo] is null, the
+ * channel never read on this phone, nor when nothing was unread. It is placed again on each list:
+ * should all the messages counted be removed or their senders blocked, it moves down to the next
+ * message from someone else, with the same count.
+ *
+ * @param readUpTo how far the user had read the channel when they opened it.
+ * @param unreadCount how many messages were unread then: it does not grow while the user reads.
  */
 internal fun chatRows(
     messages: List<ChatMessageItem>,
     zone: ZoneId,
     today: LocalDate,
+    readUpTo: Instant? = null,
+    unreadCount: Int = 0,
 ): List<ChatRow> {
   val days =
       messages
@@ -109,11 +135,13 @@ internal fun chatRows(
             maxOf(previous, message.sentAt?.atZone(zone)?.toLocalDate() ?: today)
           }
           .drop(1)
+  val firstUnread = firstUnreadIndex(messages, readUpTo, unreadCount)
 
   fun sameGroup(a: Int, b: Int): Boolean {
     val first = messages.getOrNull(a) ?: return false
     val second = messages.getOrNull(b) ?: return false
-    return !first.isAnnouncement &&
+    return b != firstUnread &&
+        !first.isAnnouncement &&
         !second.isAnnouncement &&
         first.isMine == second.isMine &&
         first.senderId == second.senderId &&
@@ -124,6 +152,7 @@ internal fun chatRows(
   val rows = mutableListOf<ChatRow>()
   messages.forEachIndexed { index, message ->
     if (index == 0 || days[index - 1] != days[index]) rows += ChatRow.Day(days[index])
+    if (index == firstUnread) rows += ChatRow.Unread(unreadCount)
     rows +=
         ChatRow.Message(
             message,
@@ -132,6 +161,22 @@ internal fun chatRows(
         )
   }
   return rows
+}
+
+/**
+ * The index in [messages] of the first one the user had not read when the chat opened: from someone
+ * else, sent after [readUpTo] and not removed, as [com.swent.shifter.model.chat.countUnread] counts
+ * them. -1 when [readUpTo] is null or nothing was unread, so no divider is shown.
+ */
+private fun firstUnreadIndex(
+    messages: List<ChatMessageItem>,
+    readUpTo: Instant?,
+    unreadCount: Int,
+): Int {
+  if (readUpTo == null || unreadCount <= 0) return -1
+  return messages.indexOfFirst {
+    !it.isMine && !it.isRemoved && it.sentAt?.isAfter(readUpTo) == true
+  }
 }
 
 /**
@@ -146,11 +191,14 @@ private fun sameMinute(a: ChatMessageItem, b: ChatMessageItem, zone: ZoneId): Bo
 }
 
 /**
- * The [messages] by day and by run, following the latest one.
+ * The [messages] by day and by run, following the latest one. With messages unread when the chat
+ * opened, it opens on the divider above the first of them rather than at the bottom.
  *
  * While the bottom of the list is hidden, a round button above the field brings the user back down
  * to it, with the number of messages from others that arrived since it was hidden.
  *
+ * @param readUpTo how far the user had read the channel when they opened it.
+ * @param unreadCount how many messages were unread then.
  * @param onLongPress called with the id of someone else's message long-pressed.
  * @param onBottomVisibleChange called with whether the bottom of the list is visible, once shown
  *   and then each time it changes.
@@ -161,16 +209,24 @@ internal fun ChatMessageList(
     messages: List<ChatMessageItem>,
     zone: ZoneId,
     today: LocalDate,
+    readUpTo: Instant? = null,
+    unreadCount: Int = 0,
     onLongPress: (messageId: String) -> Unit = {},
     onBottomVisibleChange: (visible: Boolean) -> Unit = {},
 ) {
-  val rows = remember(messages, zone, today) { chatRows(messages, zone, today) }
+  val rows =
+      remember(messages, zone, today, readUpTo, unreadCount) {
+        chatRows(messages, zone, today, readUpTo, unreadCount)
+      }
   val listState = rememberLazyListState()
   val latest = messages.last()
+  val unreadIndex = rows.indexOfFirst { it is ChatRow.Unread }
   // Keyed on the latest message rather than the count, which stays at the cap of the channel. It is
   // followed only from the bottom, or when it is the user's own, so reading older ones is not
-  // interrupted; the latest one already followed tells whether the list was at the bottom.
-  var followedId by remember { mutableStateOf<String?>(null) }
+  // interrupted; the latest one already followed tells whether the list was at the bottom. The
+  // list opens at the bottom, unless it opens on the divider.
+  // Saved, like the position of the list, so turning the phone keeps the place the user reads.
+  var followedId by rememberSaveable { mutableStateOf<String?>(null) }
   // Read from the message followed rather than from the end of the list, which a new message moves
   // down for a moment before it is followed. The latest one counts too, for the moment the followed
   // one leaves the list without a new message: confirmed under another id, or its sender blocked.
@@ -182,8 +238,25 @@ internal fun ChatMessageList(
     }
   }
   LaunchedEffect(latest.id) {
-    if (bottomVisible || latest.isMine) listState.scrollToItem(rows.lastIndex)
+    val follow = if (followedId == null) unreadIndex < 0 else bottomVisible || latest.isMine
+    if (follow) listState.scrollToItem(rows.lastIndex)
     followedId = latest.id
+  }
+  // Once only, so a divider that comes back later never pulls the user up. It may show after the
+  // messages, when the marker is read after them or the first list came from the cache: the list
+  // then moves up to it.
+  var openedOnUnread by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(unreadIndex >= 0) {
+    if (unreadIndex < 0 || openedOnUnread) return@LaunchedEffect
+    openedOnUnread = true
+    // A third of the way down, so neither the chip pinned at the top nor the latest announcement
+    // pinned over it covers the divider, and a few messages already read show above it. Near the
+    // bottom of the list, the divider is already lower than that.
+    listState.scrollToItem(unreadIndex)
+    val layout = listState.layoutInfo
+    val offset = layout.visibleItemsInfo.firstOrNull { it.index == unreadIndex }?.offset ?: 0
+    val missing = layout.viewportSize.height / 3f - offset
+    if (missing > 0) listState.scrollBy(-missing)
   }
   // Whether it is open, not its height, so the animation of the keyboard does not restart this.
   val keyboardOpen = WindowInsets.isImeVisible
@@ -214,6 +287,7 @@ internal fun ChatMessageList(
           // one.
           is ChatRow.Day -> stickyHeader(key = row.key) { DayChip(row.day, today) }
           is ChatRow.Message -> item(key = row.key) { MessageRow(row, zone, onLongPress) }
+          is ChatRow.Unread -> item(key = row.key) { UnreadDivider(row.count) }
         }
       }
     }
@@ -403,6 +477,31 @@ private fun DayChip(
                 .padding(horizontal = 10.dp, vertical = 3.dp)
                 .then(labelModifier),
     )
+  }
+}
+
+/**
+ * The full-width line above the first unread message, with "[count] unread messages" in its middle.
+ * A heading, so TalkBack can jump to it as to a day.
+ */
+@Composable
+private fun UnreadDivider(count: Int) {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .padding(vertical = 8.dp)
+              .semantics(mergeDescendants = true) { heading() }
+              .testTag(TeamChatTestTags.UNREAD_DIVIDER),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.shifterColors.divider)
+    Text(
+        pluralStringResource(R.plurals.chat_unread_divider, count, count),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
+    HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.shifterColors.divider)
   }
 }
 

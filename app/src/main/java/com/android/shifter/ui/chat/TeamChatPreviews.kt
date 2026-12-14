@@ -154,3 +154,17 @@ private fun TeamChatAnnouncementRefusedPreview() {
       )
   )
 }
+
+@Preview(name = "Unread, dark", uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 640)
+@Preview(name = "Unread, light", uiMode = Configuration.UI_MODE_NIGHT_NO, heightDp = 640)
+@Composable
+private fun TeamChatUnreadPreview() {
+  PreviewHost(
+      TeamChatUiState(
+          isLoading = false,
+          messages = MESSAGES,
+          readUpTo = at("07:50"),
+          unreadOnOpen = 2,
+      )
+  )
+}

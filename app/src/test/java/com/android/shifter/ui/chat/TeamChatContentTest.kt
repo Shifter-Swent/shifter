@@ -363,6 +363,85 @@ class TeamChatContentTest {
     tag(TeamChatTestTags.message("mine")).assertIsDisplayed()
   }
 
+  /** 50 messages from Alice, the first [read] of them sent before [READ_UP_TO]. */
+  private fun withUnread(read: Int) =
+      numbered(0 until read).map { it.copy(sentAt = READ_UP_TO.minusSeconds(60)) } +
+          numbered(read until 50)
+
+  @Test
+  fun unreadDivider_showsTheCountOfUnreadMessages() {
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = withUnread(47),
+            readUpTo = READ_UP_TO,
+            unreadOnOpen = 3,
+        )
+    )
+
+    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("3 unread messages"))
+  }
+
+  @Test
+  fun open_onALongListWithUnreadMessages_showsTheDividerRatherThanTheBottom() {
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = withUnread(10),
+            readUpTo = READ_UP_TO,
+            unreadOnOpen = 40,
+        )
+    )
+
+    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
+    tag(TeamChatTestTags.message("10")).assertIsDisplayed()
+    tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+  }
+
+  @Test
+  fun open_withTheMarkerReadAfterTheMessages_movesUpToTheDivider() {
+    setContent(TeamChatUiState(isLoading = false, messages = withUnread(10)))
+    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+
+    state.value = state.value.copy(readUpTo = READ_UP_TO, unreadOnOpen = 40)
+
+    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed()
+    tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+  }
+
+  @Test
+  fun newMessage_belowTheDivider_leavesItInPlace() {
+    val messages = withUnread(10)
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = messages,
+            readUpTo = READ_UP_TO,
+            unreadOnOpen = 40,
+        )
+    )
+
+    state.value = state.value.copy(messages = messages + numbered(50..50))
+
+    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
+    tag(TeamChatTestTags.message("50")).assertIsNotDisplayed()
+  }
+
+  @Test
+  fun open_withNothingUnread_showsNoDividerAndTheBottom() {
+    setContent(
+        TeamChatUiState(
+            isLoading = false,
+            messages = withUnread(50),
+            readUpTo = READ_UP_TO,
+            unreadOnOpen = 0,
+        )
+    )
+
+    tag(TeamChatTestTags.UNREAD_DIVIDER).assertDoesNotExist()
+    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+  }
+
   @Test
   fun scrollToBottom_atTheBottom_isHidden() {
     setContent(TeamChatUiState(isLoading = false, messages = numbered(0 until 50)))
@@ -821,6 +900,7 @@ class TeamChatContentTest {
   private companion object {
     val AT: Instant = Instant.parse("2027-06-20T09:30:00Z")
     val TODAY: LocalDate = LocalDate.of(2027, 6, 20)
+    val READ_UP_TO: Instant = AT.minusSeconds(3600)
     val FROM_ALICE =
         ChatMessageItem("1", "Hello", senderId = "alice", senderName = "Alice", AT, isMine = false)
     val UNNAMED =

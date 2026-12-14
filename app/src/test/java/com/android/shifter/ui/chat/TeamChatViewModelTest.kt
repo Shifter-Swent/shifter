@@ -65,7 +65,17 @@ class TeamChatViewModelTest {
   private val readMarkers = FailingReadMarkerRepository(storedMarkers)
 
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
-      TeamChatViewModel(channel, asOrganizer, chat, profiles, teams, blocks, reports, readMarkers) {
+      TeamChatViewModel(
+          channel,
+          asOrganizer,
+          chat,
+          profiles,
+          teams,
+          blocks,
+          reports,
+          readMarkers,
+          clock = { OPENED_AT },
+      ) {
         ME
       }
 
@@ -1205,6 +1215,89 @@ class TeamChatViewModelTest {
   }
 
   @Test
+  fun unreadOnOpen_countsTheMessagesFromOthersAfterTheMarker() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Read already", sentAt = EARLIER.minusSeconds(60))
+    receive("2", OTHER, "Hello")
+    receive("3", ME, "Hi")
+    receive("4", NAMELESS, "Anyone at gate B?", sentAt = SENT_AT.plusSeconds(30))
+
+    val viewModel = viewModel()
+
+    assertEquals(2, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_withAMessageSentBeforeOpeningListedLate_countsIt() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    // As the server lists it after the phone's cache.
+    receive("2", NAMELESS, "Anyone at gate B?", sentAt = SENT_AT.plusSeconds(30))
+
+    assertEquals(2, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_withTheMarkerReadAfterTheMessages_isCountedThen() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    readMarkers.readGate = CompletableDeferred()
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    assertEquals(0, viewModel.uiState.value.unreadOnOpen)
+
+    readMarkers.readGate?.complete(Unit)
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_staysTheSame_afterANewMessage() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+
+    receive("2", OTHER, "Anyone at gate B?", sentAt = LATER)
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_leavesOutTheMessagesOfPeopleBlocked() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    blocks.block(ME, NAMELESS)
+    receive("1", OTHER, "Hello")
+    receive("2", NAMELESS, "Spam")
+
+    val viewModel = viewModel()
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_withAChannelNeverRead_isZero() = runTest {
+    receive("1", OTHER, "Hello")
+
+    val viewModel = viewModel()
+
+    assertEquals(0, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
+  fun unreadOnOpen_afterARetry_leavesOutTheMessagesSentSinceOpening() = runTest {
+    readMarkers.markRead(ME, CHANNEL, EARLIER)
+    receive("1", OTHER, "Hello")
+    val viewModel = viewModel()
+    receive("2", OTHER, "Anyone at gate B?", sentAt = LATER)
+
+    viewModel.load()
+
+    assertEquals(1, viewModel.uiState.value.unreadOnOpen)
+  }
+
+  @Test
   fun newMessage_whileTheBottomIsHidden_isMarkedReadOnceItIsVisibleAgain() = runTest {
     receive("1", OTHER, "Hello")
     val viewModel = viewModel()
@@ -1353,5 +1446,8 @@ class TeamChatViewModelTest {
     val SENT_AT: Instant = Instant.parse("2027-06-20T09:30:00Z")
     val EARLIER: Instant = SENT_AT.minusSeconds(3600)
     val LATER: Instant = SENT_AT.plusSeconds(300)
+
+    /** When the channels are opened: between [SENT_AT] and [LATER]. */
+    val OPENED_AT: Instant = SENT_AT.plusSeconds(60)
   }
 }
