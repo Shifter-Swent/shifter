@@ -777,7 +777,7 @@ every access to it is denied.
 | `teams` | The event's organizer and participants, the team's manager (`managerId`) and its members (`memberIds`), so a manager or a member who is no participant still queries the teams by those fields. A candidate reads `publicTeams` instead (#474) | The organizer only, with valid fields (see below), never with `managerId` among the `memberIds`, except a volunteer leaving their team when they withdraw (see below). Nothing is written under an event that does not exist. `deleting` is one of its fields (see below), so the organizer sets it like any other. Created only with its public card, equal to it after the same commit, and deleted only once the card is gone after the same commit. A change of `name`, `description` or `icon` needs the team's public card equal to it after the same commit; the other fields change without it. While the event is `deleting`, the organizer only sets `deleting` to `true` and changes nothing else, whatever the rest of the team holds |
 | `cover/image` | Any signed-in user, one document at a time (`get`), like the event. `list`: only the user in `organizerId`, across all events (see below) | Create by the signed-in user as `organizerId`, unless their account is being deleted, update by the user already in `organizerId`, with only `jpeg` (bytes, 1 byte to 700 KB), `organizerId` and `updatedAt` equal to the request time, and no other document of `cover`. Once the event exists, only by its organizer and not while it is `deleting`. Delete by the user in `organizerId`, even while the event is `deleting` or once it is gone, or once the cover is gone, so deleting it again succeeds |
 | `publicTeams` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a team that exists after the same commit, with only `name`, `description` and `icon`, each equal to the team's after the same commit. Delete by the organizer only, once the team is gone after the same commit, so with the team or after it |
-| `shifts` | The event's organizer and participants (`participantIds`), and a volunteer the shifts whose `volunteerIds` list them, so they can query their own with `array-contains`. A candidate reads `publicShifts` instead (#474) | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time, and with its public slot, equal to it after the same commit. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, in any order, or adding one at the end before the slot's `startAt`, whose request goes from `REJECTED` to `PENDING` or `ACCEPTED` in the same commit and lists the shift (#200). Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds, and only once its public slot is gone after the same commit. Nothing is written under an event that does not exist |
+| `shifts` | The event's organizer and participants (`participantIds`), and a volunteer the shifts whose `volunteerIds` list them, so they can query their own with `array-contains`. A candidate reads `publicShifts` instead (#474) | Create by the organizer only, with all four fields and no other: the id equal to `startAt` in milliseconds, `startAt` on a quarter of an hour (every time zone's whole hours are), a length of 1 to 3 whole hours, a slot that runs during the event at least in part (`endAt` after the event's `startAt`, `startAt` before its `endAt`), an empty `volunteerIds` and `createdAt` equal to the request time, and with its public slot, equal to it after the same commit. Update of `volunteerIds` only, never listing anyone twice: by a volunteer adding themself at the end, before the slot's `startAt`, while their request is `PENDING` and lists the shift after the same commit, or removing themself once it no longer lists it or is withdrawn, the others staying in their order; by the organizer removing volunteers, in any order, whether or not that changes anything, or adding one at the end before the slot's `startAt`, whose request goes from `REJECTED` to `PENDING` or `ACCEPTED` in the same commit and lists the shift (#200). A write that leaves `volunteerIds` as it is passes for anyone the shift lists, whatever the time and their request, and for anyone else only where their request named the shift before the commit or they are a participant of the event, and no longer names it after. Delete by the organizer while `volunteerIds` is empty, or once the shift is gone, so closing again succeeds, and only once its public slot is gone after the same commit. Nothing is written under an event that does not exist |
 | `publicShifts` | Any signed-in user | Create and update by the organizer only, while the event is not `deleting`, for a shift that exists after the same commit, with only `startAt` and `endAt`, each equal to the shift's after the same commit. Delete by the organizer only, once the shift is gone after the same commit, so with the shift or after it |
 | `missions` | The organizer and the event's participants | The organizer, or the manager of the mission's team (`teamId`), for the missions of that team only, before and after the write. A manager only adds members of the team to `assigneeIds`, each once, and never more than `volunteersNeeded`; assignees already on the mission may stay. The organizer's updates of `assigneeIds` list nobody twice and, when someone is added, stay within `volunteersNeeded` (#753); taking someone off is allowed, as long as nobody is left listed twice. Only the organizer writes a mission of no team. Once completed (`completed` is `true` or `endAt` has passed, by the server's clock), its `title`, `description`, `volunteersNeeded`, `startAt`, `endAt`, `location` and `teamId` no longer change, and nobody is added to its `assigneeIds` by anyone, also not by the write that completes it; its assignees may still be taken off and its volunteers may still be checked in. No mission is created in, or moved to, a team that is `deleting`. Always with valid fields (see below). A volunteer whose account is being deleted may take only themself out of `assigneeIds`, leaving the others in their order and nothing else changed, and only on a mission that is not completed, has an `endAt` still to come (one already under way included, one with no end never) and holds no check-in of theirs after the same commit, while the event is not `deleting`. A uid already out is refused, so the caller skips a mission it has left. Nothing is allowed under an event that does not exist |
 | `managers/{uid}` | The event's organizer, and the user themself | Create and update by the organizer, or by the user only to take a team out, as when they withdraw, and only under an event that exists. At most one team added or removed per write, which must agree with the team after the same commit: a team added has `managerId` equal to the uid, a team removed no longer has. Delete by the organizer, or by the user themself while their account is being deleted |
@@ -910,23 +910,53 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   may remove any volunteer from a shift, since a rule cannot check several removed at once, which
   deleting a team needs; they may reject anyone anyway.
 - **A write that changes nothing tells who chose a shift.** A volunteer's write of a shift that
-  leaves `volunteerIds` as it is passes, so a withdrawal still commits when the organizer already
-  took them out of one of its shifts. Anyone signed in can use it without reading the shift: an
-  `arrayUnion` of someone else's uid passes when that uid is already in it, and is refused
-  otherwise. #1022 is to limit that write to those whose request names the shift.
+  leaves `volunteerIds` as it is passes, so a withdrawal, a change of shifts or an account deletion
+  still commits when the organizer already took them out of a shift their request names, which the
+  app takes them out of again without reading it.
+
+  **Closed.** It passes for one of the shift's own volunteers, who read it anyway. For anyone else
+  it needs both that their request named the shift or they are a participant of the event, who reads
+  every shift of it, and that the commit leaves their request not naming it, which is what those
+  three workflows do. Someone signed in who may not read the shift, and whose request does not name
+  it, is refused and learns nothing.
+
+  **Left.** An `arrayUnion` of someone else's uid changes nothing exactly when that uid is already
+  in the shift, and an `arrayRemove` of it exactly when it is not, so the commit that takes the
+  shift out of the writer's own `shiftIds` answers whether a given uid is in it. Anyone who can open
+  the event can get there while it recruits: applying is enough, `shiftIds` is never checked against
+  the event's shifts (see above), so it may name any of them, and it may name the shift again
+  afterwards. Nor is an answer dear: one commit may drop a whole group of shifts and write every one
+  of them, and it passes only if every one of those writes changes nothing, which answers for the
+  group at once, as a conjunction that a few more commits narrow to the shift. For a shift that has
+  not started the answer tells them no more than joining it would, which the gap above leaves them;
+  for one that has started, which they may no longer join, it tells them more.
+
+  **Why it stays.** Refusing it on a shift that has started would stop a volunteer withdrawing from
+  an event in progress, and no rule can tell the app's cleanup from a probe: both leave
+  `volunteerIds` exactly as it was. Closing it needs the shifts to record a volunteer one document
+  at a time rather than in a list, where leaving is a delete of one's own document and addresses
+  nobody else, which these rules do not change.
 - **Leaving a shift can fail once if the organizer takes the volunteer out meanwhile.** Leaving
   shifts finds those that list the volunteer with an `array-contains` query, which a transaction
   cannot run, then reads them in the transaction. If the organizer takes a pending volunteer out
   of one of them in between, that read is refused, since the shift no longer lists them, and the
-  withdrawal or the change of shifts fails. Trying again works: the query no longer finds it.
+  withdrawal or the change of shifts fails. Trying again works: the query no longer finds it. An
+  accepted volunteer is a participant of the event, so that read passes, and so does the write that
+  takes them out of a shift they are already out of, which is why a participant may make one.
 - **The organizer can close a slot volunteers chose, in two writes.** They may take every
   volunteer out of it, then close it once empty. In the app they only do so by rejecting those
   volunteers, but a pending request could then list a shift that no longer exists: the app skips
   the shifts that are gone when a volunteer withdraws or changes their shifts.
 - **A request chooses at most 490 shifts.** A product bound, more than 40 days of 2 h slots, every
   one chosen: applying, changing them and leaving them all each write the request and those shifts
-  in one commit, so the bound keeps those commits small. Every shift write reads the request again
-  in the rules, which the emulator counts once; production is to be checked once deployed.
+  in one commit, so the bound keeps those commits small. Every shift write reads the event, to see
+  who organizes it or that it is not being deleted. One that puts the writer in a shift or takes
+  them out reads their request again in the rules; one that changes nothing, by someone the shift
+  does not list, reads it once before the commit instead, and the event's participants when that
+  leaves it undecided; one that changes nothing by a volunteer the shift lists reads neither. The
+  emulator does not stop such a commit, which shows nothing about the limits: it enforces none. The
+  limits count the reads of one document once only where it is cached, which the official wording
+  says may happen rather than promising it, so production is to be checked once deployed.
 - **The rules do not check that a slot starts on an even hour.** That depends on the time zone,
   which only the app knows (`slotOf`): the rules accept any start on a quarter of an hour.
 - **`displayName` is in both `users/{uid}` and `publicProfiles/{uid}`.** The rules keep them equal,
