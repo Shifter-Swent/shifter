@@ -16,8 +16,10 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
+import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserMode
@@ -27,9 +29,11 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,8 +41,9 @@ import org.junit.Test
 /**
  * Covers, through [MissedCheckIn.run], who is missing (the 10 min after the start, checked in or
  * not, the mission over), whose missions count (the teams managed, the events accepted to), what is
- * shown (each volunteer once, their name or not), the next runs asked of the scheduler, and nothing
- * marked when a read or a text fails.
+ * shown (each volunteer once, their name or not), the next runs asked of the scheduler, nothing
+ * marked when a text fails, and the parts that cannot be read skipped without stopping the others
+ * (#1087).
  */
 class MissedCheckInTest {
 
@@ -76,12 +81,14 @@ class MissedCheckInTest {
   private fun check(
       checkIns: CheckInRepository = checkInRepository,
       notificationTexts: NotificationTexts = texts,
+      teams: TeamRepository = teamRepository,
+      missions: MissionRepository = missionRepository,
   ) =
       MissedCheckIn(
           requestRepository,
           eventRepository,
-          teamRepository,
-          missionRepository,
+          teams,
+          missions,
           checkIns,
           userRepository,
           notificationTexts,
@@ -178,6 +185,21 @@ class MissedCheckInTest {
       )
 
   private suspend fun run() = check().run(MANAGER, now, seen)
+
+  /** A second event the manager was accepted to, with a team they manage. */
+  private suspend fun otherEvent(): Pair<Event, Team> {
+    val other = createEvent()
+    val otherTeam = createTeam(other.id, managerId = MANAGER)
+    accept(other.id)
+    return other to otherTeam
+  }
+
+  /** Runs [check], which must skip a part it cannot read, and returns what it reported. */
+  private suspend fun partialRun(check: MissedCheckIn): PartialCheckException {
+    val thrown = runCatching { check.run(MANAGER, now, seen) }.exceptionOrNull()
+    assertTrue("expected a partial run, got $thrown", thrown is PartialCheckException)
+    return thrown as PartialCheckException
+  }
 
   @Test
   fun run_nineMinutesAfterTheStart_staysSilent() = runTest {
@@ -321,7 +343,121 @@ class MissedCheckInTest {
   }
 
   @Test
-  fun run_whenACheckInReadFails_marksNothing() = runTest {
+  fun run_whenAMissionsCheckInsFail_notifiesTheOtherMissionsAndForgetsNobody() = runTest {
+    val first = createMission()
+    val second = createMission(startAt = now - Duration.ofMinutes(30), title = "Clean the tables")
+    seen.markShown("${second.id}:bob")
+    val failure = IOException("offline")
+    val failing =
+        object : CheckInRepository by checkInRepository {
+          override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> =
+              if (missionId == second.id) throw failure
+              else checkInRepository.getCheckIns(eventId, missionId)
+        }
+
+    val partial = partialRun(check(checkIns = failing))
+
+    assertSame(failure, partial.cause)
+    assertEquals(listOf("${first.id}:bob"), partial.notifications.map { it.key })
+    assertTrue(seen.wasShown("${first.id}:bob"))
+    // Its check-ins unread, nobody is known to have checked in, so nobody is forgotten.
+    assertTrue(seen.wasShown("${second.id}:bob"))
+  }
+
+  @Test
+  fun run_whenOneEventsMissionsFail_notifiesTheOtherEvents() = runTest {
+    val other = otherEvent()
+    val readable = createMission(eventId = other.first.id, teamId = other.second.id)
+    createMission()
+    val failure = IllegalStateException("missing or invalid 'completed' field")
+    val failing =
+        object : MissionRepository by missionRepository {
+          override suspend fun getMissionsByTeams(
+              eventId: String,
+              teamIds: Set<String>,
+          ): List<Mission> =
+              if (eventId == event.id) throw failure
+              else missionRepository.getMissionsByTeams(eventId, teamIds)
+        }
+
+    val partial = partialRun(check(missions = failing))
+
+    assertSame(failure, partial.cause)
+    assertEquals(listOf("${readable.id}:bob"), partial.notifications.map { it.key })
+    assertTrue(seen.wasShown("${readable.id}:bob"))
+  }
+
+  @Test
+  fun run_whenOneEventsTeamsFail_notifiesTheOtherEvents() = runTest {
+    val other = otherEvent()
+    val readable = createMission(eventId = other.first.id, teamId = other.second.id)
+    createMission()
+    val failure = IOException("offline")
+    val failing =
+        object : TeamRepository by teamRepository {
+          override suspend fun getTeamsManagedBy(eventId: String, userId: String): List<Team> =
+              if (eventId == event.id) throw failure
+              else teamRepository.getTeamsManagedBy(eventId, userId)
+        }
+
+    val partial = partialRun(check(teams = failing))
+
+    assertSame(failure, partial.cause)
+    assertEquals(listOf("${readable.id}:bob"), partial.notifications.map { it.key })
+  }
+
+  @Test
+  fun run_whenSeveralPartsFail_reportsEveryFailure() = runTest {
+    val other = otherEvent()
+    createMission()
+    val checkInsFailing = createMission(eventId = other.first.id, teamId = other.second.id)
+    val missionsFailure = IllegalStateException("missing or invalid 'startAt' field")
+    val checkInsFailure = IOException("offline")
+    val missions =
+        object : MissionRepository by missionRepository {
+          override suspend fun getMissionsByTeams(
+              eventId: String,
+              teamIds: Set<String>,
+          ): List<Mission> =
+              if (eventId == event.id) throw missionsFailure
+              else missionRepository.getMissionsByTeams(eventId, teamIds)
+        }
+    val checkIns =
+        object : CheckInRepository by checkInRepository {
+          override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> =
+              if (missionId == checkInsFailing.id) throw checkInsFailure
+              else checkInRepository.getCheckIns(eventId, missionId)
+        }
+
+    val partial = partialRun(check(checkIns = checkIns, missions = missions))
+
+    assertSame(missionsFailure, partial.cause)
+    assertEquals(listOf<Throwable>(checkInsFailure), partial.cause.suppressed.toList())
+    assertEquals(emptyList<AppNotification>(), partial.notifications)
+  }
+
+  @Test
+  fun run_whenCancelledWhileReadingCheckIns_stopsAtOnce() = runTest {
+    createMission()
+    createMission(startAt = now - Duration.ofMinutes(30), title = "Clean the tables")
+    var reads = 0
+    val cancelled =
+        object : CheckInRepository by checkInRepository {
+          override suspend fun getCheckIns(eventId: String, missionId: String): List<CheckIn> {
+            reads++
+            throw CancellationException("stopped")
+          }
+        }
+
+    val thrown = runCatching { check(checkIns = cancelled).run(MANAGER, now, seen) }
+
+    assertTrue(thrown.exceptionOrNull() is CancellationException)
+    // The second mission is never read: the cancellation is not caught like a failure.
+    assertEquals(1, reads)
+  }
+
+  @Test
+  fun run_afterAPartialFailure_doesNotShowTheSameNotificationAgain() = runTest {
     val first = createMission()
     val second = createMission(startAt = now - Duration.ofMinutes(30), title = "Clean the tables")
     val failing =
@@ -331,10 +467,11 @@ class MissedCheckInTest {
               else checkInRepository.getCheckIns(eventId, missionId)
         }
 
-    val result = runCatching { check(checkIns = failing).run(MANAGER, now, seen) }
-
-    assertTrue(result.exceptionOrNull() is IOException)
-    assertFalse(seen.wasShown("${first.id}:bob"))
+    assertEquals(
+        listOf("${first.id}:bob"),
+        partialRun(check(checkIns = failing)).notifications.map { it.key },
+    )
+    assertEquals(emptyList<AppNotification>(), partialRun(check(checkIns = failing)).notifications)
   }
 
   @Test
