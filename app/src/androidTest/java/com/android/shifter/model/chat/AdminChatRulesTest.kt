@@ -3,18 +3,17 @@ package com.swent.shifter.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.TestAccount
+import com.swent.shifter.firebase.assertDenied
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
-import java.util.UUID
+import com.swent.shifter.firebase.signIn
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,11 +37,11 @@ class AdminChatRulesTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
   private val paths = mutableSetOf<String>()
-  private lateinit var organizer: Account
-  private lateinit var manager: Account
-  private lateinit var member: Account
-  private lateinit var applicant: Account
-  private lateinit var outsider: Account
+  private lateinit var organizer: TestAccount
+  private lateinit var manager: TestAccount
+  private lateinit var member: TestAccount
+  private lateinit var applicant: TestAccount
+  private lateinit var outsider: TestAccount
   private lateinit var eventId: String
   private lateinit var otherEventId: String
 
@@ -252,7 +251,7 @@ class AdminChatRulesTest {
    * Appoints [newManager] as the app does, as the organizer: the team's manager and members, and
    * the team moved from the previous manager's entry to theirs, in one commit.
    */
-  private suspend fun appoint(newManager: Account) {
+  private suspend fun appoint(newManager: TestAccount) {
     signIn(organizer)
     db.batch()
         .update(
@@ -272,7 +271,7 @@ class AdminChatRulesTest {
   }
 
   /** [user] can read [sent], list its channel and send to it. */
-  private suspend fun assertAccess(user: Account, sent: DocumentReference) {
+  private suspend fun assertAccess(user: TestAccount, sent: DocumentReference) {
     signIn(user)
     assertTrue(sent.get(Source.SERVER).await().exists())
     channelQuery().get(Source.SERVER).await()
@@ -280,7 +279,7 @@ class AdminChatRulesTest {
   }
 
   /** [user] can neither read [sent], list its channel nor send to it. */
-  private suspend fun assertNoAccess(user: Account, sent: DocumentReference) {
+  private suspend fun assertNoAccess(user: TestAccount, sent: DocumentReference) {
     signIn(user)
     assertDenied { sent.get(Source.SERVER).await() }
     assertDenied { channelQuery().get(Source.SERVER).await() }
@@ -288,7 +287,7 @@ class AdminChatRulesTest {
   }
 
   /** Creates an event of [organizer], with [participants] accepted, and returns its id. */
-  private suspend fun event(participants: List<Account>): String {
+  private suspend fun event(participants: List<TestAccount>): String {
     signIn(organizer)
     val ref = db.collection("events").document()
     paths += ref.path
@@ -298,13 +297,13 @@ class AdminChatRulesTest {
   }
 
   /** Replaces the participants of the event with [participants]. */
-  private suspend fun setParticipantsAsAdmin(participants: List<Account>) {
+  private suspend fun setParticipantsAsAdmin(participants: List<TestAccount>) {
     FirestoreEmulatorAdmin.deleteDocument(participantsRef().path)
     FirestoreEmulatorAdmin.createParticipants(eventId, participants.map { it.uid })
   }
 
   /** Stores the membership request of [user] to [TEAM_ID] in [eventId], with [status]. */
-  private suspend fun request(eventId: String, user: Account, status: String) {
+  private suspend fun request(eventId: String, user: TestAccount, status: String) {
     createAsAdmin(
         requestRef(eventId, user).path,
         mapOf("userId" to user.uid, "teamId" to TEAM_ID, "status" to status),
@@ -323,12 +322,12 @@ class AdminChatRulesTest {
       db.collection("events").document(eventId).collection("teams").document(TEAM_ID)
 
   /** The entry of [user] in the managers index of [eventId], remembered for cleanup. */
-  private fun entryRef(user: Account, eventId: String = this.eventId): DocumentReference =
+  private fun entryRef(user: TestAccount, eventId: String = this.eventId): DocumentReference =
       db.collection("events").document(eventId).collection("managers").document(user.uid).also {
         paths += it.path
       }
 
-  private fun requestRef(eventId: String, user: Account) =
+  private fun requestRef(eventId: String, user: TestAccount) =
       db.collection("events").document(eventId).collection("membershipRequests").document(user.uid)
 
   private fun channelRef(eventId: String = this.eventId) =
@@ -344,39 +343,14 @@ class AdminChatRulesTest {
   private fun newMessage(eventId: String = this.eventId): DocumentReference =
       channelRef(eventId).collection(MESSAGES).document().also { paths += it.path }
 
-  private fun message(sender: Account, text: String): Map<String, Any> =
+  private fun message(sender: TestAccount, text: String): Map<String, Any> =
       mapOf("senderId" to sender.uid, "text" to text, "sentAt" to FieldValue.serverTimestamp())
 
   private fun adding(teamId: String) = mapOf("teamIds" to FieldValue.arrayUnion(teamId))
 
   private fun removing(teamId: String) = mapOf("teamIds" to FieldValue.arrayRemove(teamId))
 
-  private suspend fun account(): Account {
-    val email = "admin-chat-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "Expected permission denial, got $failure",
-        failure is FirebaseFirestoreException &&
-            failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
+  private suspend fun account() = createTestAccount("admin-chat")
 
   private companion object {
     const val MESSAGES = "messages"

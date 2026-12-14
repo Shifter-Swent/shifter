@@ -2,13 +2,13 @@
 package com.swent.shifter.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.TestAccount
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.chat.ChatRepositoryException.NotAllowed
 import com.swent.shifter.model.notification.InboxDocs
@@ -46,18 +46,18 @@ class FirestoreAnnouncementNotificationsTest {
   private val paths = mutableListOf<String>()
 
   /** Every account this test created, deleted in [cleanUp]. */
-  private val accounts = mutableListOf<Account>()
+  private val accounts = mutableListOf<TestAccount>()
 
-  private lateinit var organizer: Account
+  private lateinit var organizer: TestAccount
   /** Manages the bar team, of [member]. */
-  private lateinit var manager: Account
-  private lateinit var member: Account
+  private lateinit var manager: TestAccount
+  private lateinit var member: TestAccount
   /** Manages the gate team, of nobody. */
-  private lateinit var otherManager: Account
+  private lateinit var otherManager: TestAccount
   /** Takes part in the event, in no team. */
-  private lateinit var participant: Account
+  private lateinit var participant: TestAccount
   /** Takes no part in the event. */
-  private lateinit var outsider: Account
+  private lateinit var outsider: TestAccount
   private lateinit var eventId: String
 
   @Before
@@ -244,7 +244,7 @@ class FirestoreAnnouncementNotificationsTest {
       failure: Result<*>,
       expected: KClass<out ChatRepositoryException> = ChatRepositoryException.Unknown::class,
       channel: String = GENERAL,
-      told: Account = participant,
+      told: TestAccount = participant,
   ) {
     assertTrue(
         "Expected ${expected.simpleName}, got ${failure.exceptionOrNull()}",
@@ -285,32 +285,15 @@ class FirestoreAnnouncementNotificationsTest {
   }
 
   /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
-  private suspend fun inboxOf(owner: Account): List<InboxNotification> {
+  private suspend fun inboxOf(owner: TestAccount): List<InboxNotification> {
     signIn(owner)
     val documents = InboxDocs.inbox(db, owner.uid).get(Source.SERVER).await().documents
     paths += documents.map { it.reference.path }
     return documents.mapNotNull { it.toInboxNotification() }
   }
 
-  private suspend fun account(): Account {
-    val email = "announcement-notifications-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
+  private suspend fun account() =
+      createTestAccount("announcement-notifications").also { accounts += it }
 
   private companion object {
     const val EVENT_TITLE = "Summer Festival"
