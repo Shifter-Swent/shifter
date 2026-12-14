@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import android.Manifest
@@ -7,6 +8,7 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationAvailability
@@ -23,6 +25,8 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -39,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * Checks [FusedLocationProvider] without Google Play services: the fused client is mocked, and
@@ -60,6 +65,10 @@ class FusedLocationProviderUnitTest {
       client.requestLocationUpdates(any<LocationRequest>(), capture(callback), any<Looper>())
     } returns Tasks.forResult(null)
     shadowOf(locationManager).setLocationEnabled(true)
+    // Robolectric boots its elapsed realtime clock at a few milliseconds, so a fix measured
+    // [FIX_AGE] ago would be dated before the boot. Past it, every age a test gives is a real one,
+    // and the clock stays put from here: it only moves when a test moves it.
+    ShadowSystemClock.advanceBy(FIX_AGE)
   }
 
   @After
@@ -124,9 +133,40 @@ class FusedLocationProviderUnitTest {
     callback.captured.onLocationResult(LocationResult.create(emptyList()))
     callback.captured.onLocationResult(LocationResult.create(listOf(location(GENEVA, 120f))))
 
+    // The time of each is checked by positions_carryTheTimeTheDeviceMeasuredThem, which can bound
+    // it rather than compare it: it is read off the device's clock as the position is delivered.
     assertEquals(
-        listOf(MeasuredPosition(LAUSANNE, 8.0), MeasuredPosition(GENEVA, 120.0)),
-        received,
+        listOf(LAUSANNE to 8.0, GENEVA to 120.0),
+        received.map { it.position to it.accuracyMeters },
+    )
+    job.cancel()
+  }
+
+  /**
+   * Each position carries the time the device measured it, the device's time now less the age of
+   * the fix, and not the time it was delivered: the fused provider may answer from its cache with a
+   * fix made a while before, and a reader of a shared position has to be able to tell how old it
+   * really is.
+   */
+  @Test
+  fun positions_carryTheTimeTheDeviceMeasuredThem() = runTest {
+    grantFinePermission()
+    val provider = FusedLocationProvider(application)
+    val received = mutableListOf<MeasuredPosition>()
+    val job =
+        launch(UnconfinedTestDispatcher(testScheduler)) { provider.positions().toList(received) }
+
+    // Bounded on the clock the provider maps the age onto, so this holds whatever that clock reads.
+    val before = Instant.now() - FIX_AGE
+    callback.captured.onLocationResult(
+        LocationResult.create(listOf(location(LAUSANNE, 8f, FIX_AGE)))
+    )
+    val after = Instant.now() - FIX_AGE
+
+    val measuredAt = received.single().measuredAt
+    assertTrue(
+        "Expected a measure $FIX_AGE old, between $before and $after, got $measuredAt",
+        measuredAt >= before && measuredAt <= after,
     )
     job.cancel()
   }
@@ -141,7 +181,10 @@ class FusedLocationProviderUnitTest {
 
     callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, null))))
 
-    assertEquals(listOf(MeasuredPosition(LAUSANNE, Double.POSITIVE_INFINITY)), received)
+    assertEquals(
+        listOf(LAUSANNE to Double.POSITIVE_INFINITY),
+        received.map { it.position to it.accuracyMeters },
+    )
     job.cancel()
   }
 
@@ -299,7 +342,7 @@ class FusedLocationProviderUnitTest {
       client.requestLocationUpdates(any<LocationRequest>(), any<LocationCallback>(), any<Looper>())
     }
     callback.captured.onLocationResult(LocationResult.create(listOf(location(LAUSANNE, 8f))))
-    assertEquals(listOf(MeasuredPosition(LAUSANNE, 8.0)), received)
+    assertEquals(listOf(LAUSANNE to 8.0), received.map { it.position to it.accuracyMeters })
     job.cancel()
   }
 
@@ -343,18 +386,29 @@ class FusedLocationProviderUnitTest {
     shadowOf(application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
   }
 
-  /** A location at [position], with no accuracy when [accuracyMeters] is null. */
-  private fun location(position: GeoPosition, accuracyMeters: Float?) =
+  /**
+   * A location at [position], measured [age] ago, with no accuracy when [accuracyMeters] is null.
+   * Only its elapsed realtime is set: the provider reads the age of a fix off that clock alone.
+   */
+  private fun location(
+      position: GeoPosition,
+      accuracyMeters: Float?,
+      age: Duration = Duration.ZERO,
+  ) =
       Location(LocationManager.GPS_PROVIDER).apply {
         latitude = position.latitude
         longitude = position.longitude
         accuracyMeters?.let { accuracy = it }
+        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() - age.toNanos()
       }
 
   private fun availability(isAvailable: Boolean) =
       mockk<LocationAvailability> { every { isLocationAvailable } returns isAvailable }
 
   private companion object {
+    /** How long before it is delivered the fix of a test that cares was measured. */
+    val FIX_AGE: Duration = Duration.ofSeconds(45)
+
     val LAUSANNE = GeoPosition(46.5197, 6.6323)
     val GENEVA = GeoPosition(46.2044, 6.1432)
     val BERN = GeoPosition(46.9480, 7.4474)

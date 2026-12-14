@@ -467,22 +467,35 @@ deliberately separate:
 | `measuredAt` | timestamp | When the GPS measured `position`, **not** when the write reached the server. At most 5 min after `request.time`, and never older than the measure it replaces |
 
 `measuredAt` is the device's time on purpose: a position measured offline keeps the time it was
-measured at when it is finally sent, so a reader can tell how old it is. The past is therefore
-open, and how old a position may be before it is ignored is the reader's call. The rules bound the
-field on two sides all the same, because the reader's call is made on this very field:
+measured at when it is finally sent, so a reader can tell how old it is. `LiveLocationPublisher`
+writes the measure's own time (`MeasuredPosition.measuredAt`), not the time the app collected
+the position, which would make one answered from the provider's cache look newer than it is. The
+provider works that time out as the device's time now less the age of the fix, read off the elapsed
+realtime clock, the only one Android guarantees to be monotonic: `Location.time` is set from the
+satellites' clock or the device's depending on the fix, and Android documents that it must not be
+used to order or compare fixes. The age is therefore exact, but the time it is mapped onto is the
+writer's clock, right or wrong: a phone running late dates every position of its own late with it,
+so a volunteer whose clock is ten minutes behind is greyed out on the map
+(`MapViewModel.STALE_AFTER`) and one more than an hour behind is not shown at all (`HIDDEN_AFTER`),
+although their position is fresh and the rules accept it. The past is therefore open, and how old a
+position may be before it is ignored is the reader's call. The rules bound the field on two sides
+all the same, because the reader's call is made on this very field:
 
 - **Not in the future**, beyond 5 min of tolerance for a device clock that runs ahead. A measure
   dated 2099 would otherwise be considered fresh for ever, pinning the volunteer at a wrong place
   with no time limit, and a wrong clock is enough for that.
 - **Not older than the measure it replaces.** With two devices, a replayed write or offline writes
   sent out of order, the position the manager sees would otherwise jump back to where the volunteer
-  was earlier. The same measure sent twice is still accepted, so a retry is not an error.
+  was earlier. The same measure sent twice is still accepted, so a retry is not an error. The
+  publisher skips a measure older than the one it shared instead of having it refused, and shares
+  the next one that passes its own gates as usual.
 
 Both are refused as a permission denial, which the backend does not tell apart from a revoked
 consent. The two bounds can also work against each other: a clock 4 min fast is within the 5 min
 tolerance, so it stores a position dated in the future, and once the clock is corrected the
-device's own later measures look older than the stored one and are refused until it is caught up
-with. A rejected write means the attempted measurement was not stored, but does not necessarily
+device's own later measures look older than the stored one until it is caught up with: the
+publisher skips the ones it would send in the same session, and the rules refuse the others. A
+rejected write means the attempted measurement was not stored, but does not necessarily
 indicate revoked consent. A publisher must not delete an existing position solely because of such
 a denial; see `LiveLocationRepositoryException.PermissionDenied`.
 

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,8 @@ interface LocationProvider {
    * either: it is made again.
    *
    * Each position comes with its accuracy, so a consumer can tell a reliable measure from a noisy
-   * one.
+   * one, and with the time it was measured at, which may be before it is emitted when the provider
+   * answers from its cache.
    */
   fun positions(): Flow<MeasuredPosition>
 }

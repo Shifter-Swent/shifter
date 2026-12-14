@@ -31,7 +31,8 @@ import org.junit.Test
  * dispatcher so a position emitted after the session started reaches it right away.
  *
  * The clock is moved by hand ([elapse]), so the interval between two writes is decided by the test
- * and not by how long it takes to run.
+ * and not by how long it takes to run. [measure] gives a position measured at that same clock, as a
+ * device that answers with the fix it has just made.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveLocationPublisherTest {
@@ -46,7 +47,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         startSession()
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
       }
@@ -61,7 +62,7 @@ class LiveLocationPublisherTest {
 
         startSession(MutableStateFlow(false))
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(emptyList<LiveLocation>(), shared())
         // And the GPS is not even read while the consent is off.
@@ -85,7 +86,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val sharing = MutableStateFlow(true)
         startSession(sharing)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         sharing.value = false
 
@@ -100,11 +101,11 @@ class LiveLocationPublisherTest {
         startSession(sharing)
 
         // Off at the start: the GPS is not even read.
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(emptyList<LiveLocation>(), shared())
 
         sharing.value = true
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
 
         sharing.value = false
@@ -115,7 +116,7 @@ class LiveLocationPublisherTest {
         // start over with it, so the first position of the new session needs no waiting.
         sharing.value = true
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
 
         val resumedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, resumedAt)), shared())
@@ -127,12 +128,12 @@ class LiveLocationPublisherTest {
         provider.setStatus(LocationStatus.DENIED)
         startSession()
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(emptyList<LiveLocation>(), shared())
 
         // The provider resumes on its own once the permission is back, and so does the sharing.
         provider.setStatus(LocationStatus.GRANTED)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
       }
@@ -144,15 +145,15 @@ class LiveLocationPublisherTest {
         // here instead of moving this test with it.
         assertEquals(Duration.ofSeconds(30), LiveLocationPublisher.MIN_INTERVAL)
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         elapse(29)
-        provider.emit(accurate(LAUSANNE))
+        measure(LAUSANNE)
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
 
         // The thirtieth second is enough, so the bound is where it says it is.
         elapse(1)
-        provider.emit(accurate(LAUSANNE))
+        measure(LAUSANNE)
         assertEquals(listOf(LiveLocation(VOLUNTEER, LAUSANNE, START.plusSeconds(30))), shared())
       }
 
@@ -160,12 +161,12 @@ class LiveLocationPublisherTest {
   fun publish_afterTheIntervalWithoutMoving_skipsThePosition() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         // Six metres is below the threshold: a volunteer standing still costs no write until the
         // refresh falls due, so their position is left as it was.
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(A_FEW_METRES_AWAY))
+        measure(A_FEW_METRES_AWAY)
 
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
       }
@@ -174,12 +175,12 @@ class LiveLocationPublisherTest {
   fun publish_whenStandingStillPastTheRefresh_sharesThePositionAgain() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         // Still six metres, so the distance gate still refuses, but a volunteer who is there and
         // sharing must not look stale to their manager for want of having moved.
         elapse(REFRESH_SECONDS)
-        provider.emit(accurate(A_FEW_METRES_AWAY))
+        measure(A_FEW_METRES_AWAY)
 
         val refreshedAt = START.plusSeconds(REFRESH_SECONDS)
         assertEquals(
@@ -192,10 +193,10 @@ class LiveLocationPublisherTest {
   fun publish_afterTheIntervalAndAMove_sharesTheNewPosition() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
 
         val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
@@ -205,14 +206,14 @@ class LiveLocationPublisherTest {
   fun publish_whenCancelled_stopsTheGpsAndSharesNothingMore() =
       runTest(UnconfinedTestDispatcher()) {
         val session = startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         session.cancel()
 
         assertEquals(0, provider.activeCollectors)
         // The position shared before stays: a session ending is not the volunteer withdrawing.
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
       }
 
@@ -220,20 +221,20 @@ class LiveLocationPublisherTest {
   fun publish_whenAWriteIsRefused_keepsThePositionAndGoesOn() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         // A refusal does not necessarily mean consent was revoked: an older measurement
         // can also be rejected. Never delete the stored position based on a refusal alone.
         repository.failure = LiveLocationRepositoryException.PermissionDenied()
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
         repository.failure = null
 
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
 
         // And the session is still running: the next position that passes the gates goes through.
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
         val sharedAt = START.plusSeconds(2 * MIN_INTERVAL_SECONDS)
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
       }
@@ -245,39 +246,112 @@ class LiveLocationPublisherTest {
         // waiting for one would leave the manager with no position at all.
         repository.failure = LiveLocationRepositoryException.Unavailable()
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         repository.failure = null
 
         assertEquals(emptyList<LiveLocation>(), shared())
 
         // Six metres, below the distance gate, and shared all the same.
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(A_FEW_METRES_AWAY))
+        measure(A_FEW_METRES_AWAY)
 
         val retriedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
         assertEquals(listOf(LiveLocation(VOLUNTEER, A_FEW_METRES_AWAY, retriedAt)), shared())
       }
 
+  /**
+   * The position carries the time the device measured it, and that is what is stored, so a fix the
+   * provider answered from its cache does not look newer to the manager than it really is.
+   */
   @Test
-  fun publish_withoutAClockOfItsOwn_stampsThePositionWithTheTimeItWasCollected() =
+  fun publish_sharesThePositionWithTheTimeTheDeviceMeasuredIt() =
       runTest(UnconfinedTestDispatcher()) {
-        // The clock the other tests replace is what production leaves out, so the default has to
-        // be the real one rather than any fixed instant.
-        val withTheDefaultClock = LiveLocationPublisher(provider, repository)
-        backgroundScope.launch {
-          withTheDefaultClock.publish(EVENT, TEAM, MutableStateFlow(true)) {}
-        }
+        startSession()
 
-        val before = Instant.now()
-        provider.emit(accurate(GENEVA))
-        val after = Instant.now()
+        // Measured twenty seconds before the app collected it, as a cached fix is.
+        val measuredAt = clock.minusSeconds(20)
+        provider.emit(accurate(GENEVA, measuredAt))
 
-        val shared = shared().single()
-        assertEquals(GENEVA, shared.position)
-        assertTrue(
-            "Expected a measure between $before and $after, got ${shared.measuredAt}",
-            shared.measuredAt >= before && shared.measuredAt <= after,
-        )
+        assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, measuredAt)), shared())
+      }
+
+  /**
+   * The first position of an access that comes back goes out whatever came before, so that is where
+   * an out-of-order measure would reach the backend and be refused. It is skipped instead, and the
+   * session goes on sharing.
+   */
+  @Test
+  fun publish_withAMeasureOlderThanTheOneShared_skipsItAndSharesTheNextOne() =
+      runTest(UnconfinedTestDispatcher()) {
+        startSession()
+        measure(GENEVA)
+
+        provider.setStatus(LocationStatus.LOCATION_OFF)
+        provider.setStatus(LocationStatus.GRANTED)
+
+        // Measured before the position already shared: the rules refuse such a write, and so does
+        // the fake repository, so attempting it would report REFUSED below.
+        provider.emit(accurate(DOWN_THE_STREET, clock.minusSeconds(60)))
+
+        assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
+        assertTrue("Expected the measure to be skipped, not written: $states", REFUSED !in states)
+
+        // And the session still shares, a second later and well inside the interval: nothing has
+        // been written since the access came back, so the next measure needs no waiting either.
+        elapse(1)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(1)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
+      }
+
+  /**
+   * A measure the gate skips is no attempt: the interval still counts from the last write, so the
+   * next measure is not held back for another [LiveLocationPublisher.MIN_INTERVAL].
+   */
+  @Test
+  fun publish_whenAMeasureIsSkipped_doesNotCountItAsAnAttempt() =
+      runTest(UnconfinedTestDispatcher()) {
+        startSession()
+        measure(GENEVA)
+
+        // Past the interval and far enough to be worth a write: only the measure's own time, older
+        // than the position shared, holds this one back.
+        elapse(MIN_INTERVAL_SECONDS)
+        provider.emit(accurate(DOWN_THE_STREET, clock.minusSeconds(60)))
+        assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, START)), shared())
+
+        // A second later: shared, because the interval counts from the write of GENEVA. Were the
+        // measure skipped just now counted as an attempt, this would wait thirty seconds more.
+        elapse(1)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS + 1)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
+      }
+
+  /**
+   * What an out-of-order measure comes to when it is the first of a session: nothing shared yet
+   * tells this session that it is older than the stored position, so it goes out and the rules
+   * refuse it. That must cost the session nothing but this write.
+   */
+  @Test
+  fun publish_whenTheFirstWriteOfASessionIsRefused_sharesTheNextPosition() =
+      runTest(UnconfinedTestDispatcher()) {
+        repository.failure = LiveLocationRepositoryException.PermissionDenied()
+        startSession()
+        measure(GENEVA)
+        repository.failure = null
+
+        assertEquals(emptyList<LiveLocation>(), shared())
+        assertEquals(listOf(WAITING, REFUSED), states)
+
+        // Neither the session nor the next measure is held back by the refusal.
+        elapse(MIN_INTERVAL_SECONDS)
+        measure(DOWN_THE_STREET)
+
+        val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
+        assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
       }
 
   @Test
@@ -289,7 +363,7 @@ class LiveLocationPublisherTest {
         val session = backgroundScope.launch {
           thrown = runCatching { publisher.publish(EVENT, TEAM, sharing) {} }.exceptionOrNull()
         }
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         repository.failure = LiveLocationRepositoryException.Unavailable()
         sharing.value = false
@@ -311,7 +385,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val sharing = MutableStateFlow(true)
         startSession(sharing)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         repository.failure = LiveLocationRepositoryException.Unavailable()
         sharing.value = false
@@ -324,7 +398,7 @@ class LiveLocationPublisherTest {
 
         // Sharing again replaces the position, so the retries have nothing left to do.
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(DOWN_THE_STREET))
+        measure(DOWN_THE_STREET)
         val sharedAt = START.plusSeconds(MIN_INTERVAL_SECONDS)
         assertEquals(listOf(LiveLocation(VOLUNTEER, DOWN_THE_STREET, sharedAt)), shared())
 
@@ -338,7 +412,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val sharing = MutableStateFlow(true)
         val session = startSession(sharing)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         repository.failure = LiveLocationRepositoryException.Unavailable()
         sharing.value = false
@@ -367,7 +441,7 @@ class LiveLocationPublisherTest {
         val sharing = MutableStateFlow(true)
         val session = backgroundScope.launch { publisher.publish(EVENT, TEAM, sharing) {} }
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(1, unanswering.writes)
         assertEquals(0, unanswering.removals)
 
@@ -400,7 +474,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val sharing = MutableStateFlow(true)
         startSession(sharing)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         repository.failure = LiveLocationRepositoryException.Unavailable()
         sharing.value = false
@@ -414,7 +488,7 @@ class LiveLocationPublisherTest {
         startSession()
         assertEquals(listOf(WAITING), states)
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(listOf(WAITING, SHARED), states)
       }
@@ -429,7 +503,7 @@ class LiveLocationPublisherTest {
         provider.setStatus(LocationStatus.GRANTED)
         assertEquals(listOf(NO_LOCATION_ACCESS, WAITING), states)
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(listOf(NO_LOCATION_ACCESS, WAITING, SHARED), states)
       }
 
@@ -441,7 +515,7 @@ class LiveLocationPublisherTest {
   fun publish_whenTheAccessIsLostAfterSharing_reportsItInsteadOfShared() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         provider.setStatus(LocationStatus.LOCATION_OFF)
         assertEquals(listOf(WAITING, SHARED, NO_LOCATION_ACCESS), states)
@@ -459,14 +533,14 @@ class LiveLocationPublisherTest {
   fun publish_whenTheAccessComesBack_sharesTheNextPositionAtOnce() =
       runTest(UnconfinedTestDispatcher()) {
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         provider.setStatus(LocationStatus.LOCATION_OFF)
         provider.setStatus(LocationStatus.GRANTED)
 
         // Past the minimum interval but not the refresh one, and not moved: a write the gates
         // would hold back if the attempt before the loss still counted.
         elapse(MIN_INTERVAL_SECONDS * 3)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         val sharedAt = clock
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, sharedAt)), shared())
@@ -474,7 +548,7 @@ class LiveLocationPublisherTest {
 
         // Only that one: the next position waits for the minimum interval again, however far.
         elapse(MIN_INTERVAL_SECONDS - 1)
-        provider.emit(accurate(LAUSANNE))
+        measure(LAUSANNE)
         assertEquals(listOf(LiveLocation(VOLUNTEER, GENEVA, sharedAt)), shared())
       }
 
@@ -504,7 +578,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val answer = CompletableDeferred<Unit>()
         startSessionAnsweringWhen(answer)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         provider.setStatus(LocationStatus.DENIED)
         answer.complete(Unit)
@@ -525,14 +599,14 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val answer = CompletableDeferred<Unit>()
         startSessionAnsweringWhen(answer)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         provider.setStatus(LocationStatus.DENIED)
         provider.setStatus(LocationStatus.GRANTED)
         answer.complete(Unit)
         assertEquals(listOf(WAITING, NO_LOCATION_ACCESS, WAITING), states)
 
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(listOf(WAITING, NO_LOCATION_ACCESS, WAITING, SHARED), states)
       }
 
@@ -541,12 +615,12 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         repository.failure = LiveLocationRepositoryException.PermissionDenied()
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(listOf(WAITING, REFUSED), states)
 
         repository.failure = null
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(listOf(WAITING, REFUSED, SHARED), states)
       }
@@ -557,12 +631,12 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         repository.failure = LiveLocationRepositoryException.Unavailable()
         startSession()
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
         assertEquals(listOf(WAITING), states)
 
         repository.failure = null
         elapse(MIN_INTERVAL_SECONDS)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         assertEquals(listOf(WAITING, SHARED), states)
       }
@@ -572,7 +646,7 @@ class LiveLocationPublisherTest {
       runTest(UnconfinedTestDispatcher()) {
         val sharing = MutableStateFlow(true)
         startSession(sharing)
-        provider.emit(accurate(GENEVA))
+        measure(GENEVA)
 
         sharing.value = false
         // Off means the GPS is not used: losing access to it changes nothing for the volunteer.
@@ -603,9 +677,9 @@ class LiveLocationPublisherTest {
           .publish(EVENT, TEAM, MutableStateFlow(true), states::add)
     }
 
-    provider.emit(accurate(GENEVA))
+    measure(GENEVA)
     elapse(MIN_INTERVAL_SECONDS - 1)
-    provider.emit(accurate(LAUSANNE))
+    measure(LAUSANNE)
 
     assertEquals(1, attempts)
   }
@@ -642,6 +716,12 @@ class LiveLocationPublisherTest {
   private fun elapse(seconds: Long) {
     clock = clock.plusSeconds(seconds)
   }
+
+  /**
+   * Emits [position], measured at the clock's current time, as a device that gives a fix the moment
+   * it measures it. A test about the measure's own time passes it instead.
+   */
+  private suspend fun measure(position: GeoPosition) = provider.emit(accurate(position, clock))
 
   private suspend fun shared(): List<LiveLocation> =
       repository.followTeamLocations(EVENT, TEAM).first().value

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
 import android.Manifest
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -19,6 +21,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -114,11 +117,29 @@ class FusedLocationProvider(
     awaitClose { client.removeLocationUpdates(callback) }
   }
 
-  /** A location without an accuracy can be anywhere, so it is given an infinite one. */
+  /**
+   * A location without an accuracy can be anywhere, so it is given an infinite one. Its time is the
+   * device's time now less the age of the fix, which [Location.elapsedRealtimeNanos] against
+   * [SystemClock.elapsedRealtimeNanos] gives: a fix answered from the cache keeps the age it really
+   * has, which is what a reader of a shared position needs.
+   *
+   * **[Location.time] is deliberately not read.** Android sets it from the clock of the satellites
+   * for a GNSS fix and from any clock, usually the device's, for the others, and documents that it
+   * must not be used to order or compare fixes, the device's clock being free to jump either way.
+   * Two fixes whose clocks disagree would look out of order, which the gates of
+   * [LiveLocationPublisher] read as a measure to skip. Elapsed realtime is the clock Android
+   * guarantees to be monotonic, and the platform sets it on every location it generates, so there
+   * is nothing to fall back on.
+   *
+   * **The age is monotonic, the time this gives is not.** It maps the age onto the device's clock
+   * as it reads at this moment, so a clock corrected between two fixes still moves the second one's
+   * time with it; `docs/firestore-schema.md` says what the rules and the publisher make of that.
+   */
   private fun Location.toMeasuredPosition() =
       MeasuredPosition(
           GeoPosition(latitude, longitude),
           if (hasAccuracy()) accuracy.toDouble() else Double.POSITIVE_INFINITY,
+          Instant.now().minusNanos(SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos),
       )
 
   private fun readStatus(): LocationStatus {
