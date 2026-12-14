@@ -60,6 +60,7 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 - A transaction needs connectivity: a write that must work offline uses `set`, `update` or a `WriteBatch`. Keep a transaction where atomicity matters more than offline support, as in `MembershipRequestRepositoryFirestore`.
 - A write that must be idempotent keys its document by a natural id (e.g. `checkIns/{uid}`) and updates fields or uses `arrayUnion`/`arrayRemove`, so a replayed write lands in the same place. Other documents, such as inbox notifications, may use generated ids.
 - Show writes that haven't synced as pending, from `metadata.hasPendingWrites()`. Every screen defines what it shows offline: never an endless spinner or an unexplained error.
+- "Offline writes and conflicts" in `docs/firestore-schema.md` lists, for each write a user can make, whether it is queued or needs a connection, what happens when two people change the same data, and what the user sees. A change to a write updates its row.
 
 ## Robustness and security
 
