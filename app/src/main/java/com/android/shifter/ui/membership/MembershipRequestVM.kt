@@ -224,15 +224,22 @@ class MembershipRequestVM(
         .catch {
           // Not lifted by following again: the requests stay without their team.
         }
-        .collect { teams -> showTeams(teams.value.map { RequestTeam(it.id, it.name) }) }
+        .collect { teams ->
+          showTeams(teams.value.map { RequestTeam(it.id, it.name) }, teams.fromCache)
+        }
   }
 
-  /** Offers [teams] to the filter, which shows all of them again if its team is gone. */
-  private fun showTeams(teams: List<RequestTeam>) {
+  /**
+   * Offers [teams] to the filter, which shows all of them again if its team is gone. Teams
+   * [fromCache] may not list it yet, as after the app was in the background, so they keep it until
+   * the backend's answer says whether it is gone (#1140).
+   */
+  private fun showTeams(teams: List<RequestTeam>, fromCache: Boolean) {
     _uiState.update { state ->
       state.copy(
           teams = teams,
-          selectedTeamId = state.selectedTeamId?.takeIf { id -> teams.any { it.id == id } },
+          selectedTeamId =
+              state.selectedTeamId?.takeIf { id -> fromCache || teams.any { it.id == id } },
           requests =
               state.requests.map { item ->
                 item.copy(teamName = teams.firstOrNull { it.id == item.request.teamId }?.name)
