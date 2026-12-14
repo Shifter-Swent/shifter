@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,8 +75,25 @@ class StaffEventsViewModelTest {
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
-    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal)
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
     assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun withdraw_failingAgain_reportsANewFailure() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = IllegalStateException("offline")
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    val first = viewModel.uiState.value.failedWithdrawal
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    // A new instance, so that the screen says the second failure too.
+    assertNotSame(first, viewModel.uiState.value.failedWithdrawal)
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
   }
 
   @Test

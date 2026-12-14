@@ -27,7 +27,7 @@ class FailureSnackbarTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   private val hostState = SnackbarHostState()
-  private var failure by mutableStateOf<String?>(null)
+  private var failure by mutableStateOf<ActionFailure<String>?>(null)
   private var shown = 0
   private val retried = mutableListOf<String>()
 
@@ -37,7 +37,7 @@ class FailureSnackbarTest {
       ShifterTheme {
         FailureSnackbar(
             failure = failure,
-            message = "Could not save $failure",
+            message = "Could not save ${failure?.target}",
             hostState = hostState,
             onShown = {
               shown++
@@ -64,7 +64,7 @@ class FailureSnackbarTest {
   fun failure_showsTheMessageWithRetry() {
     setContent()
 
-    failure = "a"
+    failure = ActionFailure("a")
 
     composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
     composeTestRule.onNodeWithText(RETRY).assertIsDisplayed()
@@ -74,7 +74,7 @@ class FailureSnackbarTest {
   @Test
   fun retry_reportsItShownThenRunsTheActionWithTheFailure() {
     setContent()
-    failure = "a"
+    failure = ActionFailure("a")
 
     composeTestRule.onNodeWithText(RETRY).performClick()
 
@@ -88,7 +88,7 @@ class FailureSnackbarTest {
   @Test
   fun dismissed_reportsItShownWithoutRetrying() {
     setContent()
-    failure = "a"
+    failure = ActionFailure("a")
     composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
 
     composeTestRule.runOnIdle { hostState.currentSnackbarData?.dismiss() }
@@ -103,7 +103,7 @@ class FailureSnackbarTest {
   fun withoutRetry_showsNoAction() {
     setContent(withRetry = false)
 
-    failure = "a"
+    failure = ActionFailure("a")
 
     composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
     composeTestRule.onAllNodesWithText(RETRY).assertCountEquals(0)
@@ -112,10 +112,10 @@ class FailureSnackbarTest {
   @Test
   fun newFailure_replacesTheSnackbarShown() {
     setContent()
-    failure = "a"
+    failure = ActionFailure("a")
     composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
 
-    failure = "b"
+    failure = ActionFailure("b")
 
     composeTestRule.onNodeWithText("Could not save b").assertIsDisplayed()
     composeTestRule.onAllNodesWithText("Could not save a").assertCountEquals(0)
@@ -124,16 +124,65 @@ class FailureSnackbarTest {
   @Test
   fun sameFailureAgain_afterItWasShown_isShownAgain() {
     setContent()
-    failure = "a"
+    failure = ActionFailure("a")
     composeTestRule.onNodeWithText(RETRY).performClick()
     composeTestRule.runOnIdle { assertEquals(1, shown) }
 
-    failure = "a"
+    failure = ActionFailure("a")
 
     composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
   }
 
+  @Test
+  fun retry_failingAgainAtOnce_showsTheSnackbarAgain() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        FailureSnackbar(
+            failure = failure,
+            message = "Could not save ${failure?.target}",
+            hostState = hostState,
+            onShown = {
+              shown++
+              failure = null
+            },
+            // The action fails again before the next frame, so the screen never sees the null.
+            onRetry = {
+              retried += it
+              failure = ActionFailure(it)
+            },
+        )
+        SnackbarHost(hostState)
+      }
+    }
+    failure = ActionFailure("a")
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
+
+    composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertEquals(1, shown)
+      assertEquals(listOf("a"), retried)
+    }
+  }
+
+  @Test
+  fun timeout_reportsItShownWithoutRetrying() {
+    setContent(withRetry = false)
+    failure = ActionFailure("a")
+    composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
+
+    composeTestRule.mainClock.advanceTimeBy(SHORT_DURATION_MILLIS)
+
+    composeTestRule.onNodeWithText("Could not save a").assertDoesNotExist()
+    composeTestRule.runOnIdle {
+      assertEquals(1, shown)
+      assertTrue(retried.isEmpty())
+    }
+  }
+
   private companion object {
     const val RETRY = "Retry"
+    /** More than a short Snackbar's 4 seconds, its exit animation included. */
+    const val SHORT_DURATION_MILLIS = 5_000L
   }
 }

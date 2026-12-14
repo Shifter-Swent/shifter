@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -240,7 +241,7 @@ class StaffEventsViewModel(
         throw e
       } catch (e: Exception) {
         Log.e(TAG, "Could not withdraw from $eventId", e)
-        mutableUiState.update { it.copy(failedWithdrawal = eventId) }
+        mutableUiState.update { it.copy(failedWithdrawal = ActionFailure(eventId)) }
       } finally {
         pendingWithdrawals.remove(eventId)
       }

@@ -28,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.membership.FakeMembershipRequestRepository
 import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.components.isIndeterminateSpinner
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsContent
@@ -81,7 +82,9 @@ class StaffEventsContentTest {
 
   @Test
   fun withdraw_whenItFails_showsTheSnackbar() {
-    setContent(MyEventsUiState(upcoming = upcoming, failedWithdrawal = "city-marathon"))
+    setContent(
+        MyEventsUiState(upcoming = upcoming, failedWithdrawal = ActionFailure("city-marathon"))
+    )
 
     composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
     composeTestRule.onNodeWithText(RETRY).assertIsDisplayed()
@@ -91,7 +94,9 @@ class StaffEventsContentTest {
 
   @Test
   fun retry_runsTheWithdrawAgain() {
-    setContent(MyEventsUiState(upcoming = upcoming, failedWithdrawal = "city-marathon"))
+    setContent(
+        MyEventsUiState(upcoming = upcoming, failedWithdrawal = ActionFailure("city-marathon"))
+    )
 
     composeTestRule.onNodeWithText(RETRY).performClick()
 
@@ -165,6 +170,50 @@ class StaffEventsContentTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.runOnIdle { assertEquals(2, loads) }
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h720dp")
+  fun retry_whenTheWithdrawFailsAgain_showsTheSnackbarAgain() {
+    val leaving = upcoming.first { it.badge != EventBadge.REJECTED }
+    val requests = mutableListOf<String>()
+    // Fails at once, without suspending, as an offline backend may.
+    val viewModel =
+        StaffEventsViewModel(
+            loader = { upcoming },
+            withdrawer = {
+              requests += it
+              throw IllegalStateException("offline")
+            },
+            covers = { null },
+        )
+    val changeShifts =
+        ChangeShiftsViewModel(
+            FakeEventRepository(),
+            FakeMembershipRequestRepository(),
+            FakeShiftRepository(),
+            { "volunteer" },
+        )
+    composeTestRule.setContent {
+      ShifterTheme {
+        StaffEventsScreen(
+            viewModel = viewModel,
+            changeShiftsViewModel = changeShifts,
+            avatarInitial = "J",
+            onOpenEvent = {},
+            onScanQrClick = {},
+            onAvatarClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(leaving.id)).performClick()
+    composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).performClick()
+
+    composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
+    composeTestRule.runOnIdle { assertEquals(listOf(leaving.id, leaving.id), requests) }
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(leaving.id)).assertExists()
   }
 
   @Test
