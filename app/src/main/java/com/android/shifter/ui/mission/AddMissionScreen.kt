@@ -693,9 +693,9 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
 }
 
 /**
- * The optional place of the mission: an address, with its point chosen on the map, never typed as
- * numbers (#747). Leaving both empty adds a mission with no location; once either is given, both
- * are required, so removing the place empties the address too.
+ * The optional place of the mission: an address, with an optional point chosen on the map, never
+ * typed as numbers (#747). An address alone is a whole place, as an event's is; a point without one
+ * is refused, and removing the point keeps the address.
  */
 @Composable
 private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMissionActions) {
@@ -722,10 +722,8 @@ private fun Location(state: AddMissionUiState, enabled: Boolean, actions: AddMis
         // The map opens where the event is, which is only known once it has loaded, not while it
         // loads nor after it failed to.
         canPick = state.event != null,
-        canRemove = state.hasLocation,
         enabled = enabled,
     )
-    FieldError(state.errorFor(MissionFormField.POSITION))
     Hint(R.string.add_mission_location_hint)
   }
 }
@@ -973,7 +971,6 @@ private val MissionFormError.message: Int
         MissionFormError.END_NOT_AFTER_START -> R.string.add_mission_error_end_not_after_start
         MissionFormError.OUTSIDE_EVENT -> R.string.add_mission_error_outside_event
         MissionFormError.ADDRESS_MISSING -> R.string.add_mission_error_address_missing
-        MissionFormError.POSITION_MISSING -> R.string.add_mission_error_position_missing
       }
 
 @Preview(showBackground = true)

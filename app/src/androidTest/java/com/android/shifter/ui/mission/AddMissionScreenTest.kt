@@ -352,19 +352,12 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun locationErrors_areShownUnderTheirFields() {
-    setContent(
-        loaded.copy(
-            errors = setOf(MissionFormError.ADDRESS_MISSING, MissionFormError.POSITION_MISSING)
-        )
-    )
+  fun theAddressError_isShownUnderItsField() {
+    setContent(loaded.copy(errors = setOf(MissionFormError.ADDRESS_MISSING)))
 
     node(AddMissionScreenTestTags.error(MissionFormField.ADDRESS))
         .performScrollTo()
         .assertTextEquals("Enter the address")
-    node(AddMissionScreenTestTags.error(MissionFormField.POSITION))
-        .performScrollTo()
-        .assertTextEquals("Choose the place on the map")
   }
 
   @Test
@@ -374,8 +367,8 @@ class AddMissionScreenTest {
     node(AddMissionScreenTestTags.ADDRESS_RULE)
         .performScrollTo()
         .assertTextEquals(
-            "Required once the place is chosen on the map. Leave both empty for a mission with " +
-                "no location."
+            "Required once the place is chosen on the map. Leave it empty for a mission with no " +
+                "place."
         )
   }
 
@@ -451,13 +444,13 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun clearLocation_isOfferedOnlyWithALocation() {
-    var hasLocation by mutableStateOf(true)
+  fun clearLocation_isOfferedOnlyWithAPoint() {
+    var hasPoint by mutableStateOf(true)
     var cleared = false
     composeTestRule.setContent {
       ShifterTheme {
         AddMissionContent(
-            if (hasLocation) loaded.copy(address = "Grand Place") else loaded,
+            loaded.copy(address = "Grand Place", position = LILLE.takeIf { hasPoint }),
             AddMissionActions(onClearLocation = { cleared = true }),
         )
       }
@@ -466,7 +459,8 @@ class AddMissionScreenTest {
     node(AddMissionScreenTestTags.CLEAR_LOCATION_BUTTON).performScrollTo().performClick()
     assertEquals(true, cleared)
 
-    hasLocation = false
+    // The address alone has no point to remove, and is emptied in its field instead.
+    hasPoint = false
     node(AddMissionScreenTestTags.CLEAR_LOCATION_BUTTON).assertDoesNotExist()
   }
 
