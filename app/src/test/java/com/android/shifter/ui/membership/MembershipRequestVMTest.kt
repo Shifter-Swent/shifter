@@ -63,6 +63,9 @@ class MembershipRequestVMTest {
   /** What the listener of the event's teams emits, as [listener] does for the requests. */
   private val teamsListener = MutableStateFlow(Result.success(emptyList<Team>()))
 
+  /** Whether the teams [teamsListener] emits next come from the cache. */
+  private var teamsFromCache = false
+
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
@@ -75,7 +78,7 @@ class MembershipRequestVMTest {
         listener.map { it.getOrThrow() }
     coEvery { eventRepository.getEvent("event") } returns null
     every { teamRepository.observeTeamsByEvent("event") } returns
-        teamsListener.map { Synced(it.getOrThrow()) }
+        teamsListener.map { Synced(it.getOrThrow(), fromCache = teamsFromCache) }
     coEvery { repository.accept("event", any()) } returns Unit
     coEvery { repository.reject("event", any()) } returns Unit
   }
@@ -717,6 +720,48 @@ class MembershipRequestVMTest {
         vm.selectTeam("desk")
 
         teamsListener.value = Result.success(listOf(BAR))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.selectedTeamId)
+      }
+
+  @Test
+  fun teams_fromTheCacheWithoutThePickedTeam_keepItUntilTheBackendAnswers() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam("desk")
+
+        // As after the app was in the background: the cache does not list the team yet.
+        teamsFromCache = true
+        teamsListener.value = Result.success(listOf(BAR))
+        advanceUntilIdle()
+        assertEquals("desk", vm.uiState.value.selectedTeamId)
+
+        teamsFromCache = false
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        advanceUntilIdle()
+        assertEquals("desk", vm.uiState.value.selectedTeamId)
+        assertEquals(listOf("bob"), vm.uiState.value.toReview.map { it.request.userId })
+      }
+
+  @Test
+  fun teams_fromTheBackendWithoutThePickedTeam_showEveryTeamAgain() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam("desk")
+        teamsFromCache = true
+        teamsListener.value = Result.success(listOf(BAR))
+        advanceUntilIdle()
+
+        // The backend confirms it is gone.
+        teamsFromCache = false
+        teamsListener.value =
+            Result.success(listOf(BAR, BAR.copy(id = "kitchen", name = "Kitchen")))
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.selectedTeamId)
