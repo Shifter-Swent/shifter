@@ -415,20 +415,26 @@ private fun MissionCard(
     // One item of the card with the time bar, so the gap above the details grows with them.
     Column {
       MissionTimeBar(state.pin, state.now, zone)
-      // Grows under the same header, so nothing above it moves.
-      if (detailsShown) {
-        Column(
-            modifier =
-                Modifier.revealedBy(expansion, measures = isShown).padding(top = DETAILS_GAP),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          MissionDetails(state.pin, isShown)
-          WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
-        }
+      // Grows under the same header, so nothing above it moves. Composed even folded, at no
+      // height, so their height is known before the first swipe up and a swipe grows them over
+      // it from its first frame; hidden then from a screen reader and the tests.
+      Column(
+          modifier =
+              Modifier.revealedBy(expansion, measures = isShown)
+                  .hiddenUnless(detailsShown)
+                  .padding(top = DETAILS_GAP),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        MissionDetails(state.pin, isShown)
+        WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
       }
     }
   }
 }
+
+/** Hides the content from the semantics, so from a screen reader and the tests, unless [shown]. */
+private fun Modifier.hiddenUnless(shown: Boolean): Modifier =
+    if (shown) this else clearAndSetSemantics {}
 
 /**
  * Gives the disc of the title row the height it takes in the row as far as the card is folded

@@ -429,6 +429,28 @@ class MissionSheetTest {
   }
 
   @Test
+  fun swipeUp_held_onAFoldedCard_growsItEvenlyFromTheFirstMove() {
+    show(DETAILED)
+    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
+    val height = { sheet.getUnclippedBoundsInRoot().height.value }
+
+    // Past the touch slop: the details grow from this first move, over their real height.
+    sheet.performTouchInput {
+      down(center)
+      moveBy(Offset(0f, -40f))
+    }
+    val first = height()
+    sheet.performTouchInput { moveBy(Offset(0f, -10f)) }
+    val second = height()
+    sheet.performTouchInput { moveBy(Offset(0f, -10f)) }
+    val third = height()
+
+    // Measured over a fallback height at first, the details would jump back once laid out.
+    assertTrue("the card grows with the finger, from $first to $second", second > first)
+    assertEquals(third - second, second - first, 0.5f)
+  }
+
+  @Test
   fun swipeDown_held_onAnExpandedCard_onlyShortensIt() {
     expanded = true
     show(DETAILED)
