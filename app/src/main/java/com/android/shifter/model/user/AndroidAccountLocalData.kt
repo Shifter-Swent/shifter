@@ -63,11 +63,13 @@ class AndroidAccountLocalData(
     check(cleared == true) { "The phone still holds something of $uid" }
   }
 
-  // The unsynced mark first: the deletion stays owed while the phone still holds it.
   @Synchronized
   override fun endDeletion(uid: String): Boolean =
-      forgetUnsynced(uid) &&
-          (uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) })
+      uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) }
+
+  // The unsynced mark first: the deletion stays owed while the phone still holds it.
+  @Synchronized
+  override fun finishDeletion(uid: String): Boolean = forgetUnsynced(uid) && endDeletion(uid)
 
   @Synchronized override fun unsyncedAccounts(): Set<String> = unsynced.all.keys.toSet()
 

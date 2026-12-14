@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import android.content.Context
@@ -327,14 +328,17 @@ class AccountDeletionViewModel(
       Log.w(TAG, "The authentication account could not be deleted", it)
       return AccountDeletionState.MustFinish(it is RecentLoginRequiredException)
     }
-    forget(uid) // Last of all: until the account is gone, a launch must find the deletion.
+    // Last of all: until the account is gone, a launch must find the deletion. Its unsynced mark
+    // goes with it, as nobody can sign in again to send those writes.
+    if (!localData.finishDeletion(uid)) Log.w(TAG, "The deletion is still marked on the phone")
     // Deleting the account already ended its session; another account's must never be ended.
     if (auth.currentUser()?.uid == uid) signOut()
     return AccountDeletionState.Finished
   }
 
   /**
-   * Forgets the deletion of [uid]. A phone that refuses is only logged: the caller reports the
+   * Forgets the deletion of [uid], given up while its authentication account still exists, so the
+   * account's unsynced mark stays. A phone that refuses is only logged: the caller reports the
    * account's state on the server, and a mark left behind is found at the next launch.
    */
   private fun forget(uid: String) {

@@ -159,24 +159,35 @@ class AndroidAccountLocalDataTest {
   }
 
   @Test
-  fun endDeletion_forgetsTheUnsyncedMarkOfThatAccountAlone() {
+  fun endDeletion_keepsTheUnsyncedMark() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+
+    assertTrue(localData.endDeletion(UID))
+
+    assertEquals("the account can still send it", setOf(UID), fresh().unsyncedAccounts())
+    assertTrue(fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_forgetsTheUnsyncedMarkOfThatAccountAlone() {
     localData.startDeletion(UID)
     localData.markUnsynced(UID)
     localData.markUnsynced(OTHER)
 
-    assertTrue(localData.endDeletion(UID))
+    assertTrue(localData.finishDeletion(UID))
 
     assertEquals("nobody can send what it left", setOf(OTHER), fresh().unsyncedAccounts())
     assertTrue(fresh().pendingDeletions().isEmpty())
   }
 
   @Test
-  fun endDeletion_whenThePhoneRefusesToForgetTheMark_keepsTheDeletionOwed() {
+  fun finishDeletion_whenThePhoneRefusesToForgetTheMark_keepsTheDeletionOwed() {
     localData.startDeletion(UID)
     localData.markUnsynced(UID)
     context.refuse = true
 
-    assertFalse(localData.endDeletion(UID))
+    assertFalse(localData.finishDeletion(UID))
 
     context.refuse = false
     assertEquals(setOf(UID), fresh().unsyncedAccounts())

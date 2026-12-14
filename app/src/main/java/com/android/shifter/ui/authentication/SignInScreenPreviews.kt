@@ -75,6 +75,8 @@ private object PreviewAccountLocalData : AccountLocalData {
 
   override fun endDeletion(uid: String) = true
 
+  override fun finishDeletion(uid: String) = true
+
   override fun unsyncedAccounts(): Set<String> = emptySet()
 
   override fun markUnsynced(uid: String) = uid

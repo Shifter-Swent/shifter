@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import android.content.Context
@@ -75,6 +76,7 @@ class AccountDeletionViewModelTest {
   fun resume_deletesTheDataThenThePhoneThenTheAccount() {
     // No mark to begin with, so the one seen below can only have been written by the deletion.
     val unmarked = FakeAccountLocalData()
+    unmarked.markUnsynced(UID)
     val model = viewModelWith(localData = unmarked)
     // Read as the first irreversible write runs, and asserted outside: an assertion thrown in
     // there would be caught as a failed deletion instead of failing this test.
@@ -96,6 +98,7 @@ class AccountDeletionViewModelTest {
     // Deleting the account ended its session, so no other account can be signed out instead.
     assertEquals(0, auth.signOutCalls)
     assertTrue("the deletion is no longer owed", unmarked.pendingDeletions().isEmpty())
+    assertTrue("nobody can send what it left", unmarked.unsyncedAccounts().isEmpty())
   }
 
   @Test
@@ -127,12 +130,14 @@ class AccountDeletionViewModelTest {
     val whole = FakeUserRepository(listOf(PROFILE))
     val model = viewModelWith(users = whole)
     coEvery { accountDeletion.delete(any()) } returns Unit
+    localData.markUnsynced(UID)
 
     resume(model)
 
     assertEquals(AccountDeletionState.Failed, model.state.value)
     coVerify(exactly = 0) { accountDeletion.delete(any()) }
     assertEquals(ACCOUNT, auth.currentUser())
+    assertEquals("the account can still send it", setOf(UID), localData.unsyncedAccounts())
     assertTrue("the mark the server contradicts is dropped", localData.pendingDeletions().isEmpty())
   }
 
@@ -163,11 +168,13 @@ class AccountDeletionViewModelTest {
   fun resume_whenTheAccountStillOwnsEventsAndNothingIsWritten_saysSoAndKeepsIt() {
     coEvery { accountDeletion.delete(UID) } throws
         UserRepositoryException.OwnsEvents(listOf("e1", "e2"), alreadyStarted = false)
+    localData.markUnsynced(UID)
 
     resume()
 
     assertEquals(AccountDeletionState.OwnsEvents(2, mustFinish = false), viewModel.state.value)
     assertTrue(localData.pendingDeletions().isEmpty())
+    assertEquals("the account can still send it", setOf(UID), localData.unsyncedAccounts())
   }
 
   @Test
@@ -277,11 +284,13 @@ class AccountDeletionViewModelTest {
     val server = mockk<UserRepository>()
     coEvery { server.hasDeletionTombstone(UID) } returnsMany listOf(true, false)
     val model = viewModelWith(users = server)
+    localData.markUnsynced(UID)
 
     resume(model)
 
     assertEquals(AccountDeletionState.Failed, model.state.value)
     assertTrue("the mark the server contradicts is dropped", localData.pendingDeletions().isEmpty())
+    assertEquals("the account can still send it", setOf(UID), localData.unsyncedAccounts())
   }
 
   @Test

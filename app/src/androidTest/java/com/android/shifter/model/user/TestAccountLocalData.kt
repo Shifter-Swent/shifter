@@ -24,8 +24,13 @@ class TestAccountLocalData : AccountLocalData {
   @Synchronized
   override fun endDeletion(uid: String): Boolean {
     owed -= uid
-    unsynced -= uid
     return true
+  }
+
+  @Synchronized
+  override fun finishDeletion(uid: String): Boolean {
+    unsynced -= uid
+    return endDeletion(uid)
   }
 
   @Synchronized override fun unsyncedAccounts(): Set<String> = unsynced.keys.toSet()

@@ -31,11 +31,18 @@ interface AccountLocalData {
   suspend fun clear(uid: String)
 
   /**
+   * Forgets the deletion of [uid], and answers whether the phone kept that. Used when the deletion
+   * is given up while the authentication account still exists, so its [unsynced][markUnsynced] mark
+   * stays: the account can still sign in to send what it left.
+   */
+  fun endDeletion(uid: String): Boolean
+
+  /**
    * Forgets the deletion of [uid] once [clear] finished and its authentication account is gone, and
    * answers whether the phone kept it. Its [unsynced][markUnsynced] mark goes with it: nobody can
    * sign in as the account again to send what it left, so the mark would otherwise stay for ever.
    */
-  fun endDeletion(uid: String): Boolean
+  fun finishDeletion(uid: String): Boolean
 
   /**
    * The accounts that signed out of this phone while Firestore may still hold writes of theirs it
