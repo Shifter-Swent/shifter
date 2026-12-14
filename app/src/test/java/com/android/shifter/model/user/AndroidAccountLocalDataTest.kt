@@ -3,6 +3,8 @@
 package com.swent.shifter.model.user
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.swent.shifter.model.chat.ChatChannelId
@@ -30,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class AndroidAccountLocalDataTest {
 
-  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val context = RefusingContext(ApplicationProvider.getApplicationContext())
   private val readMarkers = FakeReadMarkerRepository()
   private val syncTimes = FakeSyncTimeRepository()
   private val localData = fresh()
@@ -132,6 +134,30 @@ class AndroidAccountLocalDataTest {
     assertEquals("a deletion is another file", emptySet<String>(), fresh().pendingDeletions())
   }
 
+  @Test
+  fun markUnsynced_whenThePhoneRefusesTheWrite_keepsTheEarlierMark() {
+    val earlier = localData.markUnsynced(UID)!! // Kept: the phone still accepts writes.
+    context.refuse = true
+
+    assertNull(localData.markUnsynced(UID))
+
+    context.refuse = false
+    // Only the earlier mark is stored, so its confirmation forgets the account.
+    assertTrue(localData.markSynced(UID, earlier))
+    assertTrue(fresh().unsyncedAccounts().isEmpty())
+  }
+
+  @Test
+  fun markSynced_whenThePhoneRefusesTheWrite_keepsTheAccountOwed() {
+    val mark = localData.markUnsynced(UID)!! // Kept: the phone still accepts writes.
+    context.refuse = true
+
+    assertFalse(localData.markSynced(UID, mark))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+  }
+
   /** A store over the same files, as a later launch builds. */
   private fun fresh() =
       AndroidAccountLocalData(context, readMarkers, syncTimes) { _, cleanup -> cleanup() }
@@ -141,6 +167,26 @@ class AndroidAccountLocalDataTest {
 
   private fun prefsFile(file: String, uid: String) =
       File(context.dataDir, "shared_prefs/${file}_$uid.xml")
+
+  /**
+   * A context whose preferences report every `commit` refused while [refuse] is set, after making
+   * the change, as Android does when the disk write fails after the change in memory.
+   */
+  private class RefusingContext(base: Context) : ContextWrapper(base) {
+    var refuse = false
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+      val prefs = super.getSharedPreferences(name, mode)
+      return object : SharedPreferences by prefs {
+        override fun edit(): SharedPreferences.Editor {
+          val editor = prefs.edit()
+          return object : SharedPreferences.Editor by editor {
+            override fun commit(): Boolean = editor.commit() && !refuse
+          }
+        }
+      }
+    }
+  }
 
   private companion object {
     /** The files kept per account, which the cleanup deletes: notifications and tutorials. */
