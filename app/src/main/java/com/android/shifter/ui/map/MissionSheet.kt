@@ -406,7 +406,7 @@ private fun MissionCard(
         DirectionsButton(
             state.pin.marker.title,
             isShown,
-            Modifier.graphicsLayer { alpha = 1f - expansion.fraction },
+            Modifier.foldedShareOf(expansion),
         ) {
           onDirections(state.pin)
         }
@@ -429,6 +429,21 @@ private fun MissionCard(
     }
   }
 }
+
+/**
+ * Gives the disc of the title row the height it takes in the row as far as the card is folded
+ * ([expansion]): all of it folded, none expanded, and a share that follows the finger in between,
+ * so the row neither grows at once when a fold begins nor shrinks at once when an expand ends: the
+ * card's top edge stays under the finger (#1130). The disc keeps its size, centred on that space,
+ * and fades with it.
+ */
+private fun Modifier.foldedShareOf(expansion: SheetExpansion): Modifier =
+    layout { measurable, constraints ->
+      val placeable = measurable.measure(constraints.copy(minHeight = 0))
+      val height = (placeable.height * (1f - expansion.fraction)).roundToInt()
+      layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
+    }
+    .graphicsLayer { alpha = 1f - expansion.fraction }
 
 /**
  * The bar of [pin]'s hours: a countdown in the minutes before the user's next mission, else the

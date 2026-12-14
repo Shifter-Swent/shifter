@@ -29,6 +29,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -425,6 +426,24 @@ class MissionSheetTest {
 
     compose.onNodeWithTag(MissionSheetTestTags.DETAILS).assertIsDisplayed()
     assertEquals(0, dismissals)
+  }
+
+  @Test
+  fun swipeDown_held_onAnExpandedCard_onlyShortensIt() {
+    expanded = true
+    show(DETAILED)
+    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
+    val open = sheet.getUnclippedBoundsInRoot().height
+
+    // The disc of the title row comes back as the card folds: it must not make the row, and the
+    // card, taller at once.
+    sheet.performTouchInput {
+      down(center)
+      repeat(6) { moveBy(Offset(0f, 8f)) }
+    }
+
+    val folding = sheet.getUnclippedBoundsInRoot().height
+    assertTrue("the card shortens as it folds, from $open to $folding", folding < open)
   }
 
   @Test
