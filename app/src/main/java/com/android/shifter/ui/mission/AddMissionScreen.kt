@@ -75,6 +75,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
@@ -407,24 +408,16 @@ private fun EventContext(state: AddMissionUiState, onRetryLoad: () -> Unit) {
               size = ShifterLoadingIndicatorDefaults.SmallSize,
           )
       state.loadFailed ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text =
-                    stringResource(
-                        if (state.isEditing) R.string.edit_mission_load_failed
-                        else R.string.add_mission_load_failed
-                    ),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f).testTag(AddMissionScreenTestTags.LOAD_ERROR),
-            )
-            TextButton(
-                onClick = onRetryLoad,
-                modifier = Modifier.testTag(AddMissionScreenTestTags.RETRY_BUTTON),
-            ) {
-              Text(stringResource(R.string.retry))
-            }
-          }
+          ErrorMessage(
+              message =
+                  stringResource(
+                      if (state.isEditing) R.string.edit_mission_load_failed
+                      else R.string.add_mission_load_failed
+                  ),
+              testTag = AddMissionScreenTestTags.LOAD_ERROR,
+              onRetry = onRetryLoad,
+              retryTestTag = AddMissionScreenTestTags.RETRY_BUTTON,
+          )
     }
     Text(
         text = stringResource(R.string.add_mission_intro),

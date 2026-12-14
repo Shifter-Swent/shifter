@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -260,12 +261,14 @@ class EventOverviewScreenTest {
     show("manager")
 
     // Nothing is assumed about someone whose part in the event is unknown.
-    compose.onNodeWithText("Could not load the missions.").assertIsDisplayed()
+    compose
+        .onNodeWithTag(EventOverviewScreenTestTags.ROLE_LOAD_ERROR)
+        .assertTextEquals("Could not load the missions.")
     compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertDoesNotExist()
     compose.onNodeWithText("Volunteer planning").assertDoesNotExist()
 
     events.failure = null
-    compose.onNodeWithText("Retry").performClick()
+    compose.onNodeWithTag(EventOverviewScreenTestTags.ROLE_RETRY).performClick()
 
     compose.onNodeWithTag(ManagerOverviewTestTags.SCREEN).assertIsDisplayed()
   }

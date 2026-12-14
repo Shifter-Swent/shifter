@@ -3,14 +3,11 @@
 package com.swent.shifter.ui.attendance
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -23,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.time.rememberNow
 
@@ -112,15 +110,20 @@ private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modi
     }
     return
   }
-  Column(
-      modifier = modifier.fillMaxSize().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text(
-        text = stringResource(R.string.attendance_load_failed),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-    )
-    TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-  }
+  ErrorMessage(
+      message = stringResource(R.string.attendance_load_failed),
+      testTag = EventOverviewScreenTestTags.ROLE_LOAD_ERROR,
+      modifier = modifier.fillMaxWidth().padding(16.dp),
+      onRetry = onRetry,
+      retryTestTag = EventOverviewScreenTestTags.ROLE_RETRY,
+  )
+}
+
+/** Tags of the Overview of an event while the user's role in it is not known. */
+object EventOverviewScreenTestTags {
+  /** Why the user's role could not be read, in place of the Overview. */
+  const val ROLE_LOAD_ERROR = "EventOverviewRoleLoadError"
+
+  /** The Retry next to [ROLE_LOAD_ERROR]. */
+  const val ROLE_RETRY = "EventOverviewRoleRetry"
 }

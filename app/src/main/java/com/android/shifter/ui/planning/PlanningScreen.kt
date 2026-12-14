@@ -1,22 +1,19 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.planning
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.theme.shifterColors
@@ -99,27 +96,16 @@ fun PlanningContent(
 
 @Composable
 private fun LoadError(error: PlanningError, onRetry: () -> Unit) {
-  Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text(
-        text =
-            stringResource(
-                when (error) {
-                  PlanningError.OFFLINE -> R.string.planning_error_offline
-                  PlanningError.UNEXPECTED -> R.string.planning_error_unexpected
-                }
-            ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.shifterColors.mutedText,
-        modifier = Modifier.weight(1f).testTag(PlanningScreenTestTags.ERROR),
-    )
-    TextButton(
-        onClick = onRetry,
-        modifier = Modifier.testTag(PlanningScreenTestTags.RETRY_BUTTON),
-    ) {
-      Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
-    }
-  }
+  ErrorMessage(
+      message =
+          stringResource(
+              when (error) {
+                PlanningError.OFFLINE -> R.string.planning_error_offline
+                PlanningError.UNEXPECTED -> R.string.planning_error_unexpected
+              }
+          ),
+      testTag = PlanningScreenTestTags.ERROR,
+      onRetry = onRetry,
+      retryTestTag = PlanningScreenTestTags.RETRY_BUTTON,
+  )
 }

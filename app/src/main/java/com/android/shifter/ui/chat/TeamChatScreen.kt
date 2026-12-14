@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -224,17 +225,15 @@ private fun NoticeEffect(
 
 /** The error in place of the messages, when there are none to show. */
 @Composable
-private fun LoadError(error: ChatError, onRetry: () -> Unit) {
-  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(
-        text = stringResource(error.messageRes),
-        color = MaterialTheme.shifterColors.mutedText,
-        modifier = Modifier.padding(horizontal = 24.dp).testTag(TeamChatTestTags.ERROR),
+private fun LoadError(error: ChatError, onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(error.messageRes),
+        testTag = TeamChatTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        // Retrying does not give access back: only a change of team does.
+        onRetry = onRetry.takeIf { error != ChatError.NOT_ALLOWED },
+        retryTestTag = TeamChatTestTags.RETRY_BUTTON,
     )
-    // Retrying does not give access back: only a change of team does.
-    if (error != ChatError.NOT_ALLOWED) RetryButton(onRetry)
-  }
-}
 
 /** The error above the field, when the messages already shown are kept. */
 @Composable

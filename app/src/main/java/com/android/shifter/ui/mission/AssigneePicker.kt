@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
@@ -72,24 +72,16 @@ fun AssigneePicker(
               size = ShifterLoadingIndicatorDefaults.SmallSize,
           )
       selection.loadFailed ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text =
-                    stringResource(
-                        if (selection.needsConnection) R.string.assignee_picker_needs_connection
-                        else R.string.assignee_picker_load_failed
-                    ),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f).testTag(AssigneePickerTestTags.LOAD_ERROR),
-            )
-            TextButton(
-                onClick = onRetry,
-                modifier = Modifier.testTag(AssigneePickerTestTags.RETRY),
-            ) {
-              Text(stringResource(R.string.retry))
-            }
-          }
+          ErrorMessage(
+              message =
+                  stringResource(
+                      if (selection.needsConnection) R.string.assignee_picker_needs_connection
+                      else R.string.assignee_picker_load_failed
+                  ),
+              testTag = AssigneePickerTestTags.LOAD_ERROR,
+              onRetry = onRetry,
+              retryTestTag = AssigneePickerTestTags.RETRY,
+          )
       selection.candidates.isEmpty() ->
           Text(
               text = stringResource(R.string.assignee_picker_empty),

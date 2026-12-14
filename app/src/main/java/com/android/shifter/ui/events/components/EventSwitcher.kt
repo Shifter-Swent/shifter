@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.ui.components.BackTarget
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.MenuScrim
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
@@ -230,22 +230,14 @@ private fun EventMenu(switcher: EventSwitcher, visible: Boolean, onPick: (EventC
 
 /** The events could not be read: says so, with a button calling [onRetry] to read them again. */
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
-  Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-  ) {
-    Text(
-        text = stringResource(R.string.my_events_load_error),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.weight(1f).testTag(EventSwitcherTestTags.ERROR),
+private fun LoadError(onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(R.string.my_events_load_error),
+        testTag = EventSwitcherTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+        onRetry = onRetry,
+        retryTestTag = EventSwitcherTestTags.RETRY,
     )
-    TextButton(onClick = onRetry, modifier = Modifier.testTag(EventSwitcherTestTags.RETRY)) {
-      Text(stringResource(R.string.retry))
-    }
-  }
-}
 
 /** A row of the menu: the [event]'s title, date and the user's role, ticked when [current]. */
 @Composable

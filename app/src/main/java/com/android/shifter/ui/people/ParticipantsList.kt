@@ -40,7 +40,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import com.swent.shifter.ui.components.RefreshableList
@@ -155,7 +155,7 @@ fun ParticipantsList(
         }
       }
       state.error?.let { error ->
-        item { ErrorMessage(error, enabled = !state.isLoading, onRetry = onRetry) }
+        item { LoadError(error, enabled = !state.isLoading, onRetry = onRetry) }
       }
       if (!firstLoad && state.error == null && state.groups.isEmpty()) {
         item {
@@ -219,27 +219,15 @@ fun ParticipantsList(
  * manager is reported by the screen instead, in a Snackbar.
  */
 @Composable
-private fun ErrorMessage(error: ParticipantsError, enabled: Boolean, onRetry: () -> Unit) {
-  val colors = MaterialTheme.colorScheme
-  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(
-        text = stringResource(error.message),
-        color = colors.error,
-        fontSize = 14.sp,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.testTag(ParticipantsListTestTags.ERROR),
+private fun LoadError(error: ParticipantsError, enabled: Boolean, onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(error.message),
+        testTag = ParticipantsListTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth(),
+        onRetry = onRetry.takeIf { error != ParticipantsError.MOVE_FAILED },
+        retryTestTag = ParticipantsListTestTags.RETRY_BUTTON,
+        retryEnabled = enabled,
     )
-    if (error != ParticipantsError.MOVE_FAILED) {
-      TextButton(
-          onClick = onRetry,
-          enabled = enabled,
-          modifier = Modifier.testTag(ParticipantsListTestTags.RETRY_BUTTON),
-      ) {
-        Text(text = stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
-      }
-    }
-  }
-}
 
 /** A thin bar with the team's name and participant count set on it. */
 @Composable
