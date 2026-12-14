@@ -1,7 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -133,11 +136,15 @@ data class CreateEventUiState(
  * event never says it has a cover it does not have.
  *
  * @param covers where the cover photo is uploaded.
- * @param coverPhotos reads and compresses the photo the organizer picks.
+ * @param coverPhotos reads and compresses the photo the organizer picks, and keeps the right to
+ *   read it again once the app was stopped.
  * @param currentUserId returns the signed-in user's id, who becomes the organizer of the event, or
  *   null when nobody is signed in.
  * @param clock source of the current time, used to reject events starting in the past and to stamp
  *   [Event.createdAt]; inject a fixed clock in tests.
+ * @param savedState where the form is kept while Android stops the app to free memory, e.g. while
+ *   the photo picker is open: the destination's own handle, so the fields and the event's id come
+ *   back with the screen. Required, since a handle of its own would be restored from nothing.
  */
 class CreateEventViewModel(
     private val repository: EventRepository,
@@ -145,9 +152,10 @@ class CreateEventViewModel(
     private val coverPhotos: CoverPhotoCompressor,
     private val currentUserId: () -> String?,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(CreateEventUiState())
+  private val _uiState = MutableStateFlow(savedState.savedForm())
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
   /** Becomes true on the first submit, after which errors follow every edit. */
@@ -157,8 +165,13 @@ class CreateEventViewModel(
    * Id of the event this form creates, kept across retries: a save that timed out may still reach
    * the backend later, so a retry must overwrite that event instead of creating a duplicate. Its
    * cover is uploaded under it before the event exists.
+   *
+   * Saved with the form, so a retry after Android stopped the app writes that same event too,
+   * rather than a second one with a second join code.
    */
-  private val eventId = repository.newEventId()
+  private val eventId =
+      savedState.get<String>(EVENT_ID_KEY)
+          ?: repository.newEventId().also { savedState[EVENT_ID_KEY] = it }
 
   /** The photo being read and compressed, cancelled when another one is chosen or it is removed. */
   private var preparingCover: Job? = null
@@ -171,6 +184,12 @@ class CreateEventViewModel(
 
   /** The map picker's lifecycle, shared with the mission form (see [LocationPicking]). */
   private val picking = LocationPicking(_uiState)
+
+  init {
+    // The photo chosen before Android stopped the app is read again, so the cover comes back with
+    // the form. It no longer opening is not an error: the cover is then the default one.
+    savedState.get<String>(COVER_PHOTO_KEY)?.let { prepareCover(it, reportFailure = false) }
+  }
 
   fun onTitleChange(title: String) = edit { it.copy(title = title) }
 
@@ -209,6 +228,15 @@ class CreateEventViewModel(
    */
   fun onCoverPhotoPicked(photoUri: String) {
     if (_uiState.value.isSaving) return
+    prepareCover(photoUri, reportFailure = true)
+  }
+
+  /**
+   * The work behind choosing a photo, shared with reading back the one restored with the form.
+   * [reportFailure] tells whether a photo that cannot be read is reported next to the cover, as one
+   * just chosen is, or only forgotten, as a restored one is.
+   */
+  private fun prepareCover(photoUri: String, reportFailure: Boolean) {
     preparingCover?.cancel()
     edit { it.copy(isPreparingCover = true, coverUnreadable = false) }
     preparingCover = viewModelScope.launch {
@@ -218,11 +246,55 @@ class CreateEventViewModel(
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
-            _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = true) }
+            giveUpOnPhoto(photoUri, reportFailure)
             return@launch
           }
+      keepOnly(photoUri)
       edit { it.copy(cover = ChosenCover(jpeg), isPreparingCover = false) }
     }
+  }
+
+  /**
+   * Makes [photoUri] the one photo the form keeps the right to read, letting go of the one it kept
+   * before. Taken once the photo is read rather than as it is chosen, so what the form keeps is
+   * always the photo it shows: the picker's own grant holds until the app is stopped, which is well
+   * past the moment the photo is compressed.
+   */
+  private fun keepOnly(photoUri: String) {
+    coverPhotos.keep(photoUri)
+    savedState
+        .get<String>(COVER_PHOTO_KEY)
+        ?.takeIf { it != photoUri }
+        ?.let { coverPhotos.release(it) }
+    savedState[COVER_PHOTO_KEY] = photoUri
+  }
+
+  /**
+   * Gives up on [photoUri], keeping the cover as it was. One just chosen is [reported] as
+   * unreadable, so the organizer knows why nothing changed; one restored with the form is only
+   * forgotten, since the organizer did nothing and the default cover answers for it. [reported] is
+   * written rather than merged, since [prepareCover] clears it before every attempt.
+   *
+   * The photo is forgotten only while none is on the form: one that failed to be read *again* is
+   * still the cover shown, which it can only stay by being kept, in case the app is stopped before
+   * the organizer picks another one. By the same rule, a photo chosen while a restored one is still
+   * being read leaves that restored one kept when it fails: the form shows the default cover, the
+   * restored photo never having been decoded, but that photo is still the one the form comes back
+   * to, rather than one a failed replacement threw away.
+   */
+  private fun giveUpOnPhoto(photoUri: String, reported: Boolean) {
+    val showsNoPhoto = _uiState.value.cover == null
+    if (showsNoPhoto && savedState.get<String>(COVER_PHOTO_KEY) == photoUri) forgetPhoto()
+    _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = reported) }
+  }
+
+  /**
+   * Lets go of the right to read the photo the form keeps, if any, and forgets it: it was removed,
+   * stored with the event, or can no longer be read.
+   */
+  private fun forgetPhoto() {
+    savedState.get<String>(COVER_PHOTO_KEY)?.let { coverPhotos.release(it) }
+    savedState[COVER_PHOTO_KEY] = null
   }
 
   /**
@@ -231,6 +303,7 @@ class CreateEventViewModel(
   fun onRemoveCoverPhoto() {
     if (_uiState.value.isSaving) return
     preparingCover?.cancel()
+    forgetPhoto()
     edit { it.copy(cover = null, isPreparingCover = false, coverUnreadable = false) }
   }
 
@@ -303,6 +376,9 @@ class CreateEventViewModel(
             withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
               repository.createEvent(event.copy(hasCover = cover != null))
             }
+        // Stored with the event: reading the photo it was made from is no longer needed. An
+        // unconfirmed save keeps it, since submitting again may have to upload it once more.
+        if (created != null) forgetPhoto()
         _uiState.update {
           it.copy(isSaving = false, saveUnconfirmed = created == null, createdEvent = created)
         }
@@ -353,17 +429,19 @@ class CreateEventViewModel(
   }
 
   private fun edit(change: (CreateEventUiState) -> CreateEventUiState) {
-    _uiState.update { state ->
-      val edited =
-          change(state)
-              .copy(
-                  saveFailed = false,
-                  notSignedIn = false,
-                  offline = false,
-                  coverUploadFailed = false,
-              )
-      if (submitAttempted) edited.copy(errors = validate(edited)) else edited
-    }
+    savedState.putForm(
+        _uiState.updateAndGet { state ->
+          val edited =
+              change(state)
+                  .copy(
+                      saveFailed = false,
+                      notSignedIn = false,
+                      offline = false,
+                      coverUploadFailed = false,
+                  )
+          if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+        }
+    )
   }
 
   private fun validate(form: CreateEventUiState): Set<EventFormError> = buildSet {
@@ -421,8 +499,78 @@ class CreateEventViewModel(
         coverPhotos: CoverPhotoCompressor,
         currentUserId: () -> String?,
         clock: Clock = Clock.systemDefaultZone(),
+        savedState: SavedStateHandle,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock) }
+      initializer {
+        CreateEventViewModel(repository, covers, coverPhotos, currentUserId, clock, savedState)
+      }
     }
   }
+}
+
+// What the form keeps in its SavedStateHandle. The handle is the destination's own, shared
+// with the keys the navigation puts there, so each one says which form it belongs to.
+private const val EVENT_ID_KEY = "createEvent.eventId"
+private const val TITLE_KEY = "createEvent.title"
+private const val DESCRIPTION_KEY = "createEvent.description"
+private const val TYPE_KEY = "createEvent.type"
+private const val ADDRESS_KEY = "createEvent.address"
+private const val LATITUDE_KEY = "createEvent.latitude"
+private const val LONGITUDE_KEY = "createEvent.longitude"
+private const val START_AT_KEY = "createEvent.startAt"
+private const val END_AT_KEY = "createEvent.endAt"
+
+/**
+ * The photo chosen as the cover, kept apart from the fields: it is written as it is chosen rather
+ * than on every edit, and only as the URI it was read from, since its JPEG of up to several hundred
+ * kilobytes is far too heavy for a saved state.
+ */
+private const val COVER_PHOTO_KEY = "createEvent.coverPhoto"
+
+/**
+ * Keeps the fields of [form] in this handle, so Android stopping the app does not lose them.
+ *
+ * Only the fields, the event's id and the cover photo being kept under their own keys: the errors
+ * come back on the next submit, which is also what first shows them, and what this leaves out
+ * belongs to an attempt that did not outlive the process it was made in — what was being saved,
+ * what failed, the map left open, the event created.
+ *
+ * The point goes in as its two degrees, since [GeoPosition] is plain Kotlin, neither `Parcelable`
+ * nor `Serializable`.
+ */
+private fun SavedStateHandle.putForm(form: CreateEventUiState) {
+  this[TITLE_KEY] = form.title
+  this[DESCRIPTION_KEY] = form.description
+  this[TYPE_KEY] = form.type?.name
+  this[ADDRESS_KEY] = form.address
+  this[LATITUDE_KEY] = form.position?.latitude
+  this[LONGITUDE_KEY] = form.position?.longitude
+  this[START_AT_KEY] = form.startAt
+  this[END_AT_KEY] = form.endAt
+}
+
+/**
+ * The form [putForm] kept in this handle, or an empty one when it holds none. A type the app no
+ * longer has, which an update that renamed one would leave behind, is read as no type rather than
+ * thrown on.
+ */
+private fun SavedStateHandle.savedForm() =
+    CreateEventUiState(
+        title = get<String>(TITLE_KEY) ?: "",
+        description = get<String>(DESCRIPTION_KEY) ?: "",
+        type =
+            get<String>(TYPE_KEY)?.let { saved ->
+              EventType.entries.firstOrNull { it.name == saved }
+            },
+        address = get<String>(ADDRESS_KEY) ?: "",
+        position = savedPosition(),
+        startAt = get<String>(START_AT_KEY) ?: "",
+        endAt = get<String>(END_AT_KEY) ?: "",
+    )
+
+/** The point [putForm] kept in this handle, or null when it kept none. */
+private fun SavedStateHandle.savedPosition(): GeoPosition? {
+  val latitude = get<Double>(LATITUDE_KEY) ?: return null
+  val longitude = get<Double>(LONGITUDE_KEY) ?: return null
+  return GeoPosition(latitude, longitude)
 }

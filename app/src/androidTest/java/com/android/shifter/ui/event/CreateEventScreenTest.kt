@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
 import android.content.res.Configuration
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -140,19 +142,35 @@ class CreateEventScreenTest {
   private var compressing: CompletableDeferred<Unit>? = null
 
   /** Compresses the two photos the fake picker knows; any other cannot be read. */
-  private val coverPhotos = CoverPhotoCompressor { uri ->
-    compressing?.await()
-    when (uri) {
-      "content://photo/blue" -> jpegOf(android.graphics.Color.BLUE)
-      "content://photo/red" -> jpegOf(android.graphics.Color.RED)
-      else -> throw IOException("unreadable $uri")
-    }
-  }
+  private val coverPhotos =
+      object : CoverPhotoCompressor {
+        override suspend fun compress(photoUri: String): ByteArray {
+          compressing?.await()
+          return when (photoUri) {
+            "content://photo/blue" -> jpegOf(android.graphics.Color.BLUE)
+            "content://photo/red" -> jpegOf(android.graphics.Color.RED)
+            else -> throw IOException("unreadable $photoUri")
+          }
+        }
+
+        // The screen's tests never stop the app, so what is kept does not matter to them.
+        override fun keep(photoUri: String) = Unit
+
+        override fun release(photoUri: String) = Unit
+      }
 
   private fun newViewModel(
       repository: EventRepository,
       covers: EventCoverRepository = RecordingCovers(),
-  ) = CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock)
+  ) =
+      CreateEventViewModel(
+          repository,
+          covers,
+          coverPhotos,
+          { "organizer-1" },
+          clock,
+          SavedStateHandle(),
+      )
 
   private fun setScreen(
       repository: EventRepository,

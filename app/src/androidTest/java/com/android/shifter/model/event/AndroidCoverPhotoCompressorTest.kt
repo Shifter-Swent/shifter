@@ -1,9 +1,12 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -12,13 +15,15 @@ import kotlin.random.Random
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * Checks [AndroidCoverPhotoCompressor] on the device's own decoder, with photos written as files,
- * which the content resolver reads like the URIs of the photo picker.
+ * which the content resolver reads like the URIs of the photo picker, and on the phone's own
+ * bookkeeping of the photos the app keeps the right to read.
  */
 @RunWith(AndroidJUnit4::class)
 class AndroidCoverPhotoCompressorTest {
@@ -26,6 +31,9 @@ class AndroidCoverPhotoCompressorTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val compressor = AndroidCoverPhotoCompressor(context.contentResolver)
   private val files = mutableListOf<File>()
+
+  /** A photo of the phone's library the picker never handed out, so no grant was ever given. */
+  private val notOffered = "content://media/external/images/media/999999999"
 
   @After fun tearDown() = files.forEach { it.delete() }
 
@@ -45,6 +53,59 @@ class AndroidCoverPhotoCompressorTest {
     val bitmap = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return Uri.fromFile(file).toString()
+  }
+
+  /**
+   * A photo offered as the picker offers one: through a provider of the app's own, the
+   * [FileProvider] it already declares to share the QR code of an event, which may hand out the
+   * right to read a file for longer than the app runs.
+   */
+  private fun offeredPhoto(): String {
+    val shared = File(context.cacheDir, "shared").also { it.mkdirs() }
+    val file = File.createTempFile("offered", ".png", shared).also { files += it }
+    val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    val photo = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    context.grantUriPermission(
+        context.packageName,
+        photo,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+    )
+    return photo.toString()
+  }
+
+  /** Whether the app holds the right to read [photo] after it is stopped. */
+  private fun isKept(photo: String) =
+      context.contentResolver.persistedUriPermissions.any { it.uri.toString() == photo }
+
+  @Test
+  fun keep_aPhotoOfferedForLonger_holdsItUntilItIsReleased() {
+    val photo = offeredPhoto()
+    assertFalse("nothing is kept before it is asked for", isKept(photo))
+
+    compressor.keep(photo)
+    assertTrue("expected the photo to be kept", isKept(photo))
+
+    compressor.release(photo)
+    assertFalse("expected the photo to be let go of", isKept(photo))
+  }
+
+  @Test
+  fun keep_aPhotoTheAppWasNeverOffered_keepsNothingAndDoesNotFail() {
+    val failure = runCatching { compressor.keep(notOffered) }
+
+    assertTrue("expected keeping to be silent, got $failure", failure.isSuccess)
+    assertTrue(
+        "expected nothing to be kept for a photo never offered",
+        context.contentResolver.persistedUriPermissions.none { it.uri.toString() == notOffered },
+    )
+  }
+
+  @Test
+  fun release_aPhotoNothingWasKeptFor_doesNotFail() {
+    val failure = runCatching { compressor.release(notOffered) }
+
+    assertTrue("expected letting go to be silent, got $failure", failure.isSuccess)
   }
 
   /** The width and height of [jpeg], read without decoding it. */

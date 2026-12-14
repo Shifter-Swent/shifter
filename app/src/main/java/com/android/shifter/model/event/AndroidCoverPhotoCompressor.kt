@@ -1,7 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import android.content.ContentResolver
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.core.graphics.scale
@@ -25,6 +27,12 @@ import kotlinx.coroutines.withContext
  *
  * A JPEG has no transparency: the transparent parts of a PNG, such as around a logo, turn black. No
  * background would suit every image, and the form shows the cover as it will be stored.
+ *
+ * The right to read the photo again is taken from the picker's grant, which otherwise lasts only
+ * until the app is stopped. How many such grants a phone keeps is bounded and differs between
+ * versions of Android, which drops the oldest to make room, so a photo the form replaced, removed
+ * or stored is let go of rather than piling up. A form left behind before its event is created
+ * keeps its photo: nothing can name it once its saved state is gone with the screen.
  *
  * @param maxBytes the heaviest JPEG returned, [EventCoverRepository.MAX_COVER_BYTES] by default.
  */
@@ -64,6 +72,23 @@ class AndroidCoverPhotoCompressor(
           bitmap.recycle()
         }
       }
+
+  override fun keep(photoUri: String) {
+    try {
+      contentResolver.takePersistableUriPermission(photoUri.toUri(), READ_PHOTO)
+    } catch (_: SecurityException) {
+      // The photo was not offered for longer than this run of the app, so there is nothing to
+      // keep: the form falls back to the default cover once it is restored.
+    }
+  }
+
+  override fun release(photoUri: String) {
+    try {
+      contentResolver.releasePersistableUriPermission(photoUri.toUri(), READ_PHOTO)
+    } catch (_: SecurityException) {
+      // Nothing was kept for this photo, or it was already let go of.
+    }
+  }
 
   /**
    * [bitmap] as a JPEG of at most [maxBytes]: at the best of [JPEG_QUALITIES] that fits, else
@@ -107,6 +132,9 @@ class AndroidCoverPhotoCompressor(
       }
 
   private companion object {
+    /** What [keep] and [release] take and give back: reading the photo, nothing more. */
+    const val READ_PHOTO = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
     const val MAX_SIDE = CoverPhotoCompressor.MAX_SIDE_PX
 
     /**
