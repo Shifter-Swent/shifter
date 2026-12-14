@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -57,7 +58,7 @@ class SettingsRouteNotificationsTest {
 
     setRoute()
 
-    banner().performScrollTo()
+    banner().performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -82,13 +83,14 @@ class SettingsRouteNotificationsTest {
     val intent = started.single()
     assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
     assertEquals("package", intent.data?.scheme)
+    assertEquals(app.packageName, intent.data?.schemeSpecificPart)
   }
 
   @Test
   fun notificationsTurnedOnInAndroid_hidesTheBannerOnResume() {
     notifications.setNotificationsEnabled(false)
     setRoute()
-    banner().performScrollTo()
+    banner().performScrollTo().assertIsDisplayed()
 
     // The user leaves for the system settings and turns notifications on there.
     composeTestRule.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }

@@ -57,6 +57,7 @@ class AndroidNotifier(context: Context) : Notifier {
    * with only some channels turned off in the phone's settings: Android drops what [show] posts on
    * them, and the engine consumes it as shown, as for a kind turned off in Settings.
    */
+  // The same rule as `Context.notificationsEnabled()` of the Settings banner (#764): change both.
   override fun canShow() = manager.areNotificationsEnabled()
 
   // Checked by canShow, which the engine calls before showing anything: without the permission,

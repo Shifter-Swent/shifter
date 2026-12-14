@@ -3,7 +3,6 @@
 package com.swent.shifter.ui.settings
 
 import androidx.annotation.StringRes
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,7 +66,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.NotificationManagerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.R
@@ -82,6 +80,7 @@ import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.showFailure
 import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.legal.LegalPageRow
+import com.swent.shifter.ui.permission.notificationsEnabled
 import com.swent.shifter.ui.permission.openAppSettings
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
@@ -149,9 +148,9 @@ fun SettingsRoute(
   val signOut = { if (canSignOut(uiState, deleting)) viewModel.signOut(credentialManager) }
   // Read again on each resume, so the banner leaves once notifications are turned on in Android,
   // where its button leads, without restarting the app (#764).
-  var notificationsOn by remember { mutableStateOf(context.notificationsEnabled()) }
+  var notificationsOff by remember { mutableStateOf(!context.notificationsEnabled()) }
   LifecycleResumeEffect(Unit) {
-    notificationsOn = context.notificationsEnabled()
+    notificationsOff = !context.notificationsEnabled()
     onPauseOrDispose {}
   }
 
@@ -222,7 +221,7 @@ fun SettingsRoute(
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onThemeChange = viewModel::setTheme,
-      notificationsOff = !notificationsOn,
+      notificationsOff = notificationsOff,
       onOpenNotificationSettings = context::openAppSettings,
       onOpenBlockedPeople = onOpenBlockedPeople,
       onDeleteAccount = { asking = true },
@@ -928,10 +927,3 @@ private fun SettingsScreenPreview() {
     )
   }
 }
-
-/**
- * Whether Android shows Shifter's notifications: false with the permission refused on Android 13+,
- * or with every notification of the app turned off, as the engine reads it before posting.
- */
-private fun Context.notificationsEnabled() =
-    NotificationManagerCompat.from(this).areNotificationsEnabled()

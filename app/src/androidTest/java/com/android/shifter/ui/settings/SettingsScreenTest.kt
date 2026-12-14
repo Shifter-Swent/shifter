@@ -223,11 +223,20 @@ class SettingsScreenTest {
     notificationsOff = true
     setScreen()
 
-    composeTestRule
-        .onNodeWithTag(SettingsScreenTestTags.NOTIFICATIONS_OFF_BANNER)
-        .performScrollTo()
-        .assertIsDisplayed()
-    composeTestRule.onNodeWithText("Notifications are off for Shifter").assertIsDisplayed()
+    val banner =
+        composeTestRule
+            .onNodeWithTag(SettingsScreenTestTags.NOTIFICATIONS_OFF_BANNER)
+            .performScrollTo()
+            .assertIsDisplayed()
+    text(R.string.settings_notifications_off_title).assertIsDisplayed()
+
+    val firstSwitch =
+        composeTestRule.onNodeWithTag(
+            SettingsScreenTestTags.notificationSwitch(NotificationKind.entries.first())
+        )
+    assertTrue(
+        banner.getUnclippedBoundsInRoot().bottom <= firstSwitch.getUnclippedBoundsInRoot().top
+    )
   }
 
   @Test
