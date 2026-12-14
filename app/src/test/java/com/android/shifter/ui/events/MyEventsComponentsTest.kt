@@ -343,18 +343,6 @@ class MyEventsComponentsTest {
   }
 
   @Test
-  fun layout_showsTheWithdrawErrorAboveTheCards() {
-    setLayout(
-        MyEventsUiState(upcoming = listOf(card("e1", EventBadge.CONFIRMED)), withdrawFailed = true)
-    )
-
-    composeTestRule
-        .onNodeWithTag(MyEventsTestTags.WITHDRAW_ERROR)
-        .assertTextEquals("Could not withdraw from the event. Please try again.")
-    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("e1")).assertExists()
-  }
-
-  @Test
   fun eventCard_showsTheLabelOfEveryFooterAndAction() {
     composeTestRule.setContent {
       ShifterTheme {

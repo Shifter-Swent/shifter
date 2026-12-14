@@ -30,7 +30,7 @@
     <string name="my_events_scan_invitation">Scan an event invitation</string>
     <string name="my_events_create_event">Create my event</string>
     <string name="my_events_load_error">Could not load your events</string>
-    <string name="my_events_withdraw_error">Could not withdraw from the event. Please try again.</string>
+    <string name="my_events_withdraw_error">Could not withdraw from the event</string>
     <!-- Event switcher, in the title of an event's tabs (#895) -->
     <string name="event_switcher_title">Your events</string>
     <string name="event_switcher_open">Switch event</string>

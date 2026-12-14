@@ -54,6 +54,7 @@ class StaffEventsContentTest {
   private var avatarClicks = 0
   private var refreshes = 0
   private val changedShifts = mutableListOf<String>()
+  private var errorsShown = 0
 
   private fun setContent(initial: MyEventsUiState) {
     composeTestRule.setContent {
@@ -69,9 +70,36 @@ class StaffEventsContentTest {
             onAvatarClick = { avatarClicks++ },
             onRefresh = { refreshes++ },
             onChangeShifts = { changedShifts += it },
+            onErrorShown = {
+              errorsShown++
+              state = state.copy(failedWithdrawal = null)
+            },
         )
       }
     }
+  }
+
+  @Test
+  fun withdraw_whenItFails_showsTheSnackbar() {
+    setContent(MyEventsUiState(upcoming = upcoming, failedWithdrawal = "city-marathon"))
+
+    composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).assertIsDisplayed()
+    // The card stays, to withdraw from it again.
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("city-marathon")).assertExists()
+  }
+
+  @Test
+  fun retry_runsTheWithdrawAgain() {
+    setContent(MyEventsUiState(upcoming = upcoming, failedWithdrawal = "city-marathon"))
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
+
+    composeTestRule.runOnIdle {
+      assertEquals(listOf("city-marathon"), withdrawn)
+      assertEquals(1, errorsShown)
+    }
+    composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertDoesNotExist()
   }
 
   @Test
@@ -415,5 +443,10 @@ class StaffEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.PAST_TAB).performClick()
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(ended.id)).assertIsDisplayed()
     composeTestRule.onNodeWithTag(MyEventsTestTags.changeShifts(ended.id)).assertDoesNotExist()
+  }
+
+  private companion object {
+    const val WITHDRAW_FAILED = "Could not withdraw from the event"
+    const val RETRY = "Retry"
   }
 }

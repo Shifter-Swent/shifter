@@ -85,7 +85,8 @@ data class EventCardUi(
  * backend error never reaches the user as is.
  *
  * @property loadFailed the events could not be loaded.
- * @property withdrawFailed the last withdrawal failed (staff view only).
+ * @property failedWithdrawal the event whose last withdrawal failed, until the screen has said it
+ *   (staff view only). An id rather than a flag, so that Retry knows which event to leave.
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
@@ -99,7 +100,7 @@ data class MyEventsUiState(
     val past: List<EventCardUi> = emptyList(),
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
-    val withdrawFailed: Boolean = false,
+    val failedWithdrawal: String? = null,
     val covers: Map<String, ImageBitmap> = emptyMap(),
     val fromCache: Boolean = false,
 ) {

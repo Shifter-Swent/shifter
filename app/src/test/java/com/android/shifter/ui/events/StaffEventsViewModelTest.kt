@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +62,7 @@ class StaffEventsViewModelTest {
         viewModel.uiState.value.upcoming.map { it.id },
     )
     assertEquals(past, viewModel.uiState.value.past)
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
   }
 
   @Test
@@ -73,8 +74,38 @@ class StaffEventsViewModelTest {
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.withdrawFailed)
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal)
     assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailedWithdrawal() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = IllegalStateException("offline")
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    viewModel.onErrorShown()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+    assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun withdraw_ofAnotherEventAfterAFailure_forgetsTheFirstOne() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    failure = IllegalStateException("offline")
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    failure = null
+    viewModel.withdraw("tech-summit")
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+    assertEquals(listOf("tech-summit"), withdrawn)
   }
 
   @Test
@@ -90,7 +121,7 @@ class StaffEventsViewModelTest {
     viewModel.withdraw("city-marathon")
     advanceUntilIdle()
 
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
     assertEquals(listOf("city-marathon"), withdrawn)
   }
 
@@ -109,7 +140,7 @@ class StaffEventsViewModelTest {
 
     assertEquals(listOf("city-marathon"), requests)
     assertFalse(viewModel.uiState.value.upcoming.any { it.id == "city-marathon" })
-    assertFalse(viewModel.uiState.value.withdrawFailed)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
   }
 
   @Test

@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.events.EventBadge
 import com.swent.shifter.ui.events.EventCardUi
 import com.swent.shifter.ui.events.EventTab
@@ -59,6 +60,7 @@ fun StaffEventsScreen(
       avatarInitial = avatarInitial,
       onTabSelected = viewModel::selectTab,
       onWithdraw = viewModel::withdraw,
+      onErrorShown = viewModel::onErrorShown,
       onOpenEvent = onOpenEvent,
       onScanQrClick = onScanQrClick,
       onAvatarClick = onAvatarClick,
@@ -86,6 +88,9 @@ fun StaffEventsScreen(
  *
  * Stateless: the Scan QR button and the avatar only report the click, navigating is left to the
  * caller. So does the Change my shifts button of a pending card, with its event's id.
+ *
+ * A failed withdrawal is said in a Snackbar of [snackbarHostState], whose Retry withdraws again
+ * through [onWithdraw]; [onErrorShown] reports it said.
  */
 @Composable
 fun StaffEventsContent(
@@ -98,8 +103,16 @@ fun StaffEventsContent(
     onAvatarClick: () -> Unit,
     onRefresh: () -> Unit = {},
     onChangeShifts: (eventId: String) -> Unit = {},
+    onErrorShown: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
+  FailureSnackbar(
+      failure = state.failedWithdrawal,
+      message = stringResource(R.string.my_events_withdraw_error),
+      hostState = snackbarHostState,
+      onShown = onErrorShown,
+      onRetry = onWithdraw,
+  )
   MyEventsLayout(
       state = state,
       avatarInitial = avatarInitial,

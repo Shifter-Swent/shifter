@@ -231,7 +231,7 @@ class StaffEventsViewModel(
    */
   fun withdraw(eventId: String) {
     if (!pendingWithdrawals.add(eventId)) return
-    mutableUiState.update { it.copy(withdrawFailed = false) }
+    mutableUiState.update { it.copy(failedWithdrawal = null) }
     viewModelScope.launch {
       try {
         withdrawer.withdraw(eventId)
@@ -240,11 +240,16 @@ class StaffEventsViewModel(
         throw e
       } catch (e: Exception) {
         Log.e(TAG, "Could not withdraw from $eventId", e)
-        mutableUiState.update { it.copy(withdrawFailed = true) }
+        mutableUiState.update { it.copy(failedWithdrawal = eventId) }
       } finally {
         pendingWithdrawals.remove(eventId)
       }
     }
+  }
+
+  /** Forgets the failed withdrawal once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    mutableUiState.update { it.copy(failedWithdrawal = null) }
   }
 
   companion object {

@@ -15,7 +15,6 @@ object MyEventsTestTags {
   const val EMPTY_STATE = "myEventsEmpty"
   const val LOADING = "myEventsLoading"
   const val ERROR = "myEventsError"
-  const val WITHDRAW_ERROR = "myEventsWithdrawError"
 
   const val SCAN_QR_BUTTON = "scanQrButton"
   const val CREATE_EVENT_BUTTON = "createEventButton"
