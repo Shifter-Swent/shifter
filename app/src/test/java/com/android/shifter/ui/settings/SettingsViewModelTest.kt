@@ -777,16 +777,6 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun setTheme_withTheThemeAlreadyInUse_keepsNothing() {
-    idle(viewModel)
-
-    viewModel.setTheme(ThemeChoice.SYSTEM)
-    idle()
-
-    assertEquals(emptyList<ThemeChoice>(), themes.chosen)
-  }
-
-  @Test
   fun setTheme_whenItCannotBeKept_staysOnTheThemeDrawnAndTellsSo() {
     themes.refused += ThemeChoice.DARK
     idle(viewModel)
@@ -817,37 +807,20 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun setTheme_backToTheThemeDrawnWhileAnotherIsBeingKept_endsOnTheLastOneAsked() {
-    idle(viewModel)
-    val kept = CompletableDeferred<Unit>()
-    themes.held = kept
-
-    // The theme drawn is still SYSTEM while LIGHT is being kept: asking for it back is a change.
-    viewModel.setTheme(ThemeChoice.LIGHT)
-    viewModel.setTheme(ThemeChoice.SYSTEM)
-    kept.complete(Unit)
-    idle()
-
-    assertEquals(listOf(ThemeChoice.LIGHT, ThemeChoice.SYSTEM), themes.chosen)
-    assertEquals(ThemeChoice.SYSTEM, themes.choice.value)
-    assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
-  }
-
-  @Test
-  fun setTheme_afterAFailure_takesItBackOnTheThemeDrawnAndCanBeAskedAgain() {
+  fun setTheme_afterAFailure_takesItBackAndLetsTheThemeBeAskedAgain() {
     themes.refused += ThemeChoice.DARK
     idle(viewModel)
     viewModel.setTheme(ThemeChoice.DARK)
     idle()
     assertTrue(viewModel.uiState.value.themeSaveFailed)
 
-    // The theme it failed to keep is no longer wanted, so what was said about it goes.
+    // Choosing another theme takes back what was said about the one it could not keep.
     viewModel.setTheme(ThemeChoice.SYSTEM)
     idle()
     assertFalse(viewModel.uiState.value.themeSaveFailed)
     assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
 
-    // And the one it refused may be asked for again, rather than counting as already in use.
+    // And the one it refused may be asked for again.
     themes.refused -= ThemeChoice.DARK
     viewModel.setTheme(ThemeChoice.DARK)
     idle()
@@ -857,34 +830,15 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun setTheme_withAThemeAskedForTwiceWhileTheyAreKept_stillEndsOnTheLastChoice() {
+  fun setTheme_withTheThemeInUse_asksForItAgain() {
     idle(viewModel)
-    // Each choice waits for its own answer, so they can be answered one at a time.
-    val first = CompletableDeferred<Unit>()
-    val second = CompletableDeferred<Unit>()
-    val third = CompletableDeferred<Unit>()
 
-    // Three choices in a row, the first and the last the same one.
-    themes.held = first
-    viewModel.setTheme(ThemeChoice.DARK)
-    themes.held = second
-    viewModel.setTheme(ThemeChoice.LIGHT)
-    themes.held = third
-    viewModel.setTheme(ThemeChoice.DARK)
-    first.complete(Unit)
-    idle()
-    second.complete(Unit)
-    idle()
-    // Light is being drawn now, but Dark is still to be kept: asking for Light is a change.
-    viewModel.setTheme(ThemeChoice.LIGHT)
-    third.complete(Unit)
+    // Nothing is compared away: the repository keeps the order, so a tap is never swallowed.
+    viewModel.setTheme(ThemeChoice.SYSTEM)
     idle()
 
-    assertEquals(
-        listOf(ThemeChoice.DARK, ThemeChoice.LIGHT, ThemeChoice.DARK, ThemeChoice.LIGHT),
-        themes.chosen,
-    )
-    assertEquals(ThemeChoice.LIGHT, viewModel.uiState.value.theme)
+    assertEquals(listOf(ThemeChoice.SYSTEM), themes.chosen)
+    assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
   }
 
   @Test

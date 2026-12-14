@@ -101,9 +101,9 @@ data class SettingsUiState(
 
 /**
  * Signs the user out, changes the mode saved on their profile from [mode] to the other one, turns
- * their consent to share their location with their teams on and off (#404), and each kind of
- * notification (#620), and chooses the theme the app draws itself in. Sharing the position itself
- * is not done here (#377).
+ * their consent to share their location with their teams on and off (#404), turns each kind of
+ * notification on and off (#620) and chooses the theme the app draws itself in. Sharing the
+ * position itself is not done here (#377).
  */
 class SettingsViewModel(
     private val repository: AuthRepository,
@@ -131,15 +131,6 @@ class SettingsViewModel(
   /** The last save started for each kind of notification, used on the main thread only. */
   private val lastNotificationSaves = mutableMapOf<NotificationKind, Any>()
 
-  /**
-   * The theme asked for and not kept yet, which the next choice is compared against so that a tap
-   * is never lost; the choices still show only the theme kept. Main thread only.
-   */
-  private var themeAskedFor: ThemeChoice? = null
-
-  /** How many choices are still being kept, [themeAskedFor] holding the last of them. */
-  private var themeSavesInFlight = 0
-
   init {
     loadLocationSharing()
     observeNotifications()
@@ -157,16 +148,14 @@ class SettingsViewModel(
    * Chooses the theme the app draws itself in. The repository keeps it on the phone and applies it
    * in one step, so the whole app follows as soon as it is kept, and a failure leaves it on the
    * theme it was drawing and is told under the choices. Each choice reports its own outcome, and
-   * they are kept in the order they were asked for, so the last one has the last word.
-   *
-   * A theme already in use, or asked for and still being kept, is not asked for again: tapping it
-   * only takes back what the last failure said, which is about a theme no longer wanted.
+   * they are kept in the order they were asked for, so the last one has the last word. The theme in
+   * use is asked for again rather than compared away: the write costs nothing anyone sees, and
+   * comparing would have to tell a tap already being kept from the theme still being drawn. What
+   * the last failure said is taken back at the tap, not at the answer, so a notice about a theme no
+   * longer wanted does not sit through the next save.
    */
   fun setTheme(theme: ThemeChoice) {
     _uiState.update { it.copy(themeSaveFailed = false) }
-    if (theme == (themeAskedFor ?: _uiState.value.theme)) return
-    themeAskedFor = theme
-    themeSavesInFlight++
     // Undispatched, as the change of mode is: the write is handed to the repository before
     // Settings can leave and cancel viewModelScope, which would otherwise drop the choice.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -180,11 +169,6 @@ class SettingsViewModel(
             Log.w(TAG, "Could not save the theme", e)
             true
           }
-      // Once none is left, the theme drawn is the one shown again, so the same choice may be
-      // asked for once more. Until then the last one asked for is what a new choice differs from:
-      // forgetting it here would let a tap on the theme being drawn be taken for no change, while
-      // a choice made after it is still to land.
-      if (--themeSavesInFlight == 0) themeAskedFor = null
       _uiState.update { it.copy(themeSaveFailed = failed) }
     }
   }
