@@ -666,6 +666,7 @@ class EventDeletionRulesTest {
           .set(
               mapOf(
                   TEAM_ID to teamId,
+                  "volunteersNeeded" to 1,
                   "assigneeIds" to listOf(volunteer.uid),
                   "completed" to false,
               )

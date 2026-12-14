@@ -1386,7 +1386,9 @@ service cloud.firestore {
         // when someone is added, never more than the mission needs (and, for anyone, never on a
         // completed mission, see addsNobodyOnceCompleted). Taking someone off, or reordering,
         // passes even above the need, as long as nobody is left listed twice, so such a mission
-        // can still be emptied and a volunteer moved to another team.
+        // can still be emptied and a volunteer moved to another team. Called with no previous
+        // list when a mission is created, where everyone on it is added, so the need bounds them
+        // all and a mission is never created above it.
         function organizerAssignees(previous) {
           let next = request.resource.data.get('assigneeIds', []);
           return next is list
@@ -1511,7 +1513,7 @@ service cloud.firestore {
           && isEventOpen(eventId)
           && isValidMission()
           && !isBeingDeleted(teamAfter())
-          && (isOrganizer(eventId)
+          && ((isOrganizer(eventId) && organizerAssignees([]))
               || (managesTeam(teamAfter()) && validAssignees(teamAfter(), [])));
         // Checking the team before and after keeps a manager from moving a mission to a team they
         // do not manage. Nor is a mission moved to a team being deleted.

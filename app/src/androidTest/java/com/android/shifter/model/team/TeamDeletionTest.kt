@@ -431,6 +431,7 @@ class TeamDeletionTest {
       ref.set(
               mapOf(
                   "teamId" to teamId,
+                  "volunteersNeeded" to 1,
                   "assigneeIds" to listOf(assignee.uid),
                   "completed" to false,
               )
