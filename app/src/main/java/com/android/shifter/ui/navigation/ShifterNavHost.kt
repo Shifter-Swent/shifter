@@ -1167,7 +1167,7 @@ private typealias TabPages = MutableMap<Tab, TabPage>
  */
 private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuilder.eventTabs(
     host: EventTabsHost,
-    pages: TabPages,
+    pages: Map<Tab, TabPage>,
     noinline onlyTab: @Composable (NavBackStackEntry, E) -> Tab? = { _, _ -> null },
 ) {
   val nav = host.nav
