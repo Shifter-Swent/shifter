@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -56,11 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.components.StepDots
 import com.swent.shifter.ui.theme.LocalDarkTheme
 import com.swent.shifter.ui.theme.shifterColors
 import kotlin.math.PI
@@ -137,7 +133,12 @@ fun TutorialScreen(mode: UserMode, onDone: () -> Unit, modifier: Modifier = Modi
             Modifier.testTag(TutorialTestTags.page(index)),
         )
       }
-      PageDots(count = pages.size, current = current)
+      StepDots(
+          count = pages.size,
+          current = current,
+          description = stringResource(R.string.tutorial_page_of, current + 1, pages.size),
+          modifier = Modifier.padding(top = 16.dp),
+      )
       Button(
           onClick = {
             if (isLast) onDone() else scope.launch { pagerState.animateScrollToPage(current + 1) }
@@ -316,34 +317,5 @@ private fun Finger(step: TutorialStep, tap: () -> Float) {
         alpha = if (tapped == 0f) 0f else 0.6f * (1 - tapped),
         style = Stroke(unit * 3),
     )
-  }
-}
-
-/**
- * Where the user is in the tutorial: the current page's dot is longer. Read as "Page 2 of 5", and
- * said again when the page turns.
- */
-@Composable
-private fun PageDots(count: Int, current: Int) {
-  val description = stringResource(R.string.tutorial_page_of, current + 1, count)
-  Row(
-      modifier =
-          Modifier.padding(top = 16.dp).semantics {
-            contentDescription = description
-            liveRegion = LiveRegionMode.Polite
-          },
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    repeat(count) { index ->
-      val colors = MaterialTheme.colorScheme
-      Box(
-          Modifier.height(8.dp)
-              .width(if (index == current) 24.dp else 8.dp)
-              .background(
-                  if (index == current) colors.primary else colors.outlineVariant,
-                  CircleShape,
-              )
-      )
-    }
   }
 }
