@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasContentDescription
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,6 +56,7 @@ class TeamChatContentTest {
   private var blocks = 0
   private val unblocked = mutableListOf<String>()
   private val noticesShown = mutableListOf<ChatNotice>()
+  private val bottomChanges = mutableListOf<Boolean>()
 
   private val state = mutableStateOf(TeamChatUiState())
 
@@ -69,6 +72,7 @@ class TeamChatContentTest {
             onRetry = { retries++ },
             onAnnouncementChange = { announcementChanges += it },
             eventName = "Summer Festival",
+            onBottomVisibleChange = { bottomChanges += it },
             actions =
                 MessageActionCallbacks(
                     onOpen = { opened += it },
@@ -357,6 +361,96 @@ class TeamChatContentTest {
         )
 
     tag(TeamChatTestTags.message("mine")).assertIsDisplayed()
+  }
+
+  @Test
+  fun scrollToBottom_atTheBottom_isHidden() {
+    setContent(TeamChatUiState(isLoading = false, messages = numbered(0 until 50)))
+
+    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    assertEquals(true, bottomChanges.last())
+  }
+
+  @Test
+  fun scrollToBottom_whenScrolledUp_showsWithoutACount() {
+    setContent(TeamChatUiState(isLoading = false, messages = numbered(0 until 50)))
+
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM)
+        .assertIsDisplayed()
+        .assert(hasContentDescription("Scroll to the latest messages"))
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
+    assertEquals(false, bottomChanges.last())
+  }
+
+  @Test
+  fun scrollToBottom_countsOnlyTheNewMessagesFromOthers() {
+    val messages = numbered(0 until 50)
+    setContent(TeamChatUiState(isLoading = false, messages = messages))
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+
+    // The user's own message, sent from another phone, is listed before the others' new ones, so
+    // it is not the latest and the list does not follow it.
+    val mine = MINE.copy(id = "mine")
+    val removed = numbered(52..52).single().copy(isRemoved = true)
+    state.value = state.value.copy(messages = messages + mine + numbered(50..51) + removed)
+
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT, useUnmergedTree = true)
+        .onChild()
+        .assertTextEquals("2")
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM)
+        .assert(hasContentDescription("2 new messages. Scroll to the latest messages"))
+  }
+
+  @Test
+  fun scrollToBottom_tap_scrollsToTheLatestMessageAndHides() {
+    val messages = numbered(0 until 50)
+    setContent(TeamChatUiState(isLoading = false, messages = messages))
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    state.value = state.value.copy(messages = messages + numbered(50..50))
+
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).performClick()
+
+    tag(TeamChatTestTags.message("50")).assertIsDisplayed()
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    assertTrue(false in bottomChanges)
+    assertEquals(true, bottomChanges.last())
+  }
+
+  @Test
+  fun scrollToBottom_whenScrolledBackDown_hidesAndForgetsTheCount() {
+    val messages = numbered(0 until 50)
+    setContent(TeamChatUiState(isLoading = false, messages = messages))
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    state.value = state.value.copy(messages = messages + numbered(50..50))
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
+
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(51)
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertIsDisplayed()
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
+  }
+
+  // Guards a transient: the pending id leaves the list before the confirmed one is followed.
+  @Test
+  fun scrollToBottom_whenTheUsersMessageIsConfirmedUnderItsId_staysHidden() {
+    val messages = numbered(0 until 50)
+    val pending = MINE.copy(id = "sending_1", sentAt = null, isPending = true)
+    setContent(TeamChatUiState(isLoading = false, messages = messages + pending))
+    composeTestRule.waitForIdle()
+    bottomChanges.clear()
+
+    state.value = state.value.copy(messages = messages + MINE.copy(id = "mine"))
+
+    tag(TeamChatTestTags.message("mine")).assertIsDisplayed()
+    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    assertTrue(false !in bottomChanges)
   }
 
   @Test

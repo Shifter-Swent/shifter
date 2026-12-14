@@ -3,6 +3,9 @@ package com.swent.shifter.ui.chat
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
@@ -26,7 +29,7 @@ import org.junit.runner.RunWith
 
 /**
  * The chat marks a message as read only while it is on screen: not while the app is in the
- * background or another screen covers it, but once it is back.
+ * background, another screen covers it or the user has scrolled up, but once it is back.
  */
 @RunWith(AndroidJUnit4::class)
 class TeamChatScreenLifecycleTest {
@@ -44,26 +47,28 @@ class TeamChatScreenLifecycleTest {
       chat.add(CHANNEL, ChatMessage(id, OTHER, "Gate B moved", sentAt))
 
   @Test
+  fun newMessage_whileScrolledUp_isMarkedReadOnceTheButtonBringsTheUserDown() {
+    (0 until 40).forEach { receive("$it", SENT_AT.plusSeconds(it.toLong())) }
+    val viewModel = viewModel()
+    show(viewModel)
+    compose.waitForIdle()
+    val lastRead = SENT_AT.plusSeconds(39)
+    assertEquals(lastRead, storedMarker())
+
+    compose.onNodeWithTag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    receive("40", LATER)
+    compose.waitForIdle()
+    assertEquals(lastRead, storedMarker())
+
+    compose.onNodeWithTag(TeamChatTestTags.SCROLL_TO_BOTTOM).performClick()
+    compose.waitForIdle()
+    assertEquals(LATER, storedMarker())
+  }
+
+  @Test
   fun newMessage_whileTheChatIsStopped_isMarkedReadOnceItStartsAgain() {
     receive("1", SENT_AT)
-    val viewModel =
-        TeamChatViewModel(
-            CHANNEL,
-            false,
-            chat,
-            FakeUserRepository(),
-            FakeTeamRepository(),
-            FakeBlockRepository(),
-            FakeReportRepository(currentUserId = ME),
-            markers,
-        ) {
-          ME
-        }
-    compose.setContent {
-      CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-        ShifterTheme { TeamChatScreen(viewModel, channelName = "Gate B", eventName = "Festival") }
-      }
-    }
+    show(viewModel())
     compose.waitForIdle()
     assertEquals(SENT_AT, storedMarker())
 
@@ -76,6 +81,26 @@ class TeamChatScreenLifecycleTest {
     compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_START) }
     compose.waitForIdle()
     assertEquals(LATER, storedMarker())
+  }
+
+  private fun viewModel() =
+      TeamChatViewModel(
+          CHANNEL,
+          false,
+          chat,
+          FakeUserRepository(),
+          FakeTeamRepository(),
+          FakeBlockRepository(),
+          FakeReportRepository(currentUserId = ME),
+          markers,
+      ) {
+        ME
+      }
+
+  private fun show(viewModel: TeamChatViewModel) = compose.setContent {
+    CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+      ShifterTheme { TeamChatScreen(viewModel, channelName = "Gate B", eventName = "Festival") }
+    }
   }
 
   private companion object {

@@ -46,6 +46,13 @@
     <string name="chat_announcement_placeholder">Write an announcement</string>
     <!-- What a tap on the latest announcement, pinned above the messages, does. -->
     <string name="chat_go_to_announcement">Go to the announcement</string>
+    <!-- The round button that scrolls down to the latest messages, once the user scrolled up. -->
+    <string name="chat_scroll_to_bottom">Scroll to the latest messages</string>
+    <!-- The same button, with the number of messages from others that arrived since. -->
+    <plurals name="chat_scroll_to_bottom_new">
+        <item quantity="one">%d new message. Scroll to the latest messages</item>
+        <item quantity="other">%d new messages. Scroll to the latest messages</item>
+    </plurals>
     <string name="chat_announcement_refused">Your announcement could not be sent here. Your message was kept.</string>
     <string name="chat_message_actions">show the actions</string>
     <string name="chat_report_message">Report message</string>

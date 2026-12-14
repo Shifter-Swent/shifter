@@ -82,15 +82,17 @@ private fun channelTime(sentAt: Instant, zone: ZoneId, today: LocalDate): String
 }
 
 /**
- * The round badge of [count] unread messages, "99+" past 99. TalkBack skips it: the row reads the
- * real count as its state.
+ * The round badge of [count] unread messages, "99+" past 99. TalkBack skips it: what it sits on
+ * reads the real count, a channel's row as its state and the button down to the new messages in its
+ * description.
  */
 @Composable
-private fun UnreadBadge(count: Int, tag: String) {
+internal fun UnreadBadge(count: Int, tag: String, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
   Box(
       modifier =
-          Modifier.testTag(tag)
+          modifier
+              .testTag(tag)
               .clearAndSetSemantics {}
               .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
               .background(colors.primary, CircleShape)

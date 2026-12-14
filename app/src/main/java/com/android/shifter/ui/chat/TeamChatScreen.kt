@@ -47,6 +47,8 @@ object TeamChatTestTags {
   const val ANNOUNCEMENT_REFUSED = "teamChatAnnouncementRefused"
   const val NOTICE = "teamChatNotice"
   const val STICKY_ANNOUNCEMENT = "teamChatStickyAnnouncement"
+  const val SCROLL_TO_BOTTOM = "teamChatScrollToBottom"
+  const val SCROLL_TO_BOTTOM_COUNT = "teamChatScrollToBottomCount"
 
   fun message(id: String) = "teamChatMessage_$id"
 
@@ -86,6 +88,7 @@ fun TeamChatScreen(
       onRetry = viewModel::load,
       onAnnouncementChange = viewModel::onAnnouncementChange,
       eventName = eventName,
+      onBottomVisibleChange = viewModel::onBottomVisibleChange,
       modifier = modifier,
       actions =
           MessageActionCallbacks(
@@ -107,7 +110,8 @@ fun TeamChatScreen(
 /**
  * The messages of a channel, oldest at the top, above the field to write a new one. The field stays
  * above the keyboard, and the latest message stays in view when the keyboard opens or a message
- * arrives, unless the user has scrolled up to read older ones.
+ * arrives, unless the user has scrolled up to read older ones: a round button then brings them back
+ * down, with the number of new messages from others.
  *
  * A long press on someone else's message opens its actions, and what follows is confirmed in a
  * Snackbar above the field.
@@ -115,6 +119,8 @@ fun TeamChatScreen(
  * @param onAnnouncementChange called when the user chooses whether to send the draft as an
  *   announcement, an option shown only to those who [may][TeamChatUiState.canAnnounce].
  * @param eventName the name of the event, whose organizer reviews the reports.
+ * @param onBottomVisibleChange called with whether the bottom of the messages is visible, when they
+ *   show and then each time it changes, so they are marked as read only once seen.
  * @param actions what the user does with someone else's message, and with the Snackbar after.
  * @param channelName the name of the channel, quoted with a message whose actions are open.
  * @param zone the time zone the times are shown in, replaceable in tests.
@@ -129,6 +135,7 @@ fun TeamChatContent(
     onAnnouncementChange: (Boolean) -> Unit,
     eventName: String,
     modifier: Modifier = Modifier,
+    onBottomVisibleChange: (visible: Boolean) -> Unit = {},
     actions: MessageActionCallbacks = MessageActionCallbacks(),
     channelName: String? = null,
     zone: ZoneId = ZoneId.systemDefault(),
@@ -145,7 +152,8 @@ fun TeamChatContent(
   ) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
       when {
-        keepsMessages -> ChatMessageList(state.messages, zone, today, actions.onOpen)
+        keepsMessages ->
+            ChatMessageList(state.messages, zone, today, actions.onOpen, onBottomVisibleChange)
         state.isLoading ->
             ShifterLoadingIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
         state.error != null -> LoadError(state.error, onRetry)
