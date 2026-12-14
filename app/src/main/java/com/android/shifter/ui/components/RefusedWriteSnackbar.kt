@@ -15,18 +15,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.swent.shifter.R
 import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.WriteKind
 
 /** The test tags of [RefusedWriteSnackbar]. */
 object RefusedWriteSnackbarTestTags {
   const val SNACKBAR = "refusedWriteSnackbar"
 }
-
-/**
- * A refused [write] the user is being told about. [number] counts the ones told before it, so the
- * same write refused twice in a row is still told twice, as two different refusals.
- */
-data class ShownRefusal(val write: RefusedWrite, val number: Int)
 
 /**
  * Tells the user that the backend refused a change the app had said was kept on the phone (#1058),

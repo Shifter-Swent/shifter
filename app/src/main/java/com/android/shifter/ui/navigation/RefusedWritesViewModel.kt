@@ -9,8 +9,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.RefusedWrite
 import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.RepositoryProvider
+import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.authentication.AuthUser
-import com.swent.shifter.ui.components.ShownRefusal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

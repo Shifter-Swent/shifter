@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.WriteKind
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals

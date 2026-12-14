@@ -3,9 +3,9 @@ package com.swent.shifter.ui.navigation
 
 import com.swent.shifter.model.RefusedWrite
 import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.authentication.AuthUser
-import com.swent.shifter.ui.components.ShownRefusal
 import com.swent.shifter.utils.MainDispatcherRule
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
