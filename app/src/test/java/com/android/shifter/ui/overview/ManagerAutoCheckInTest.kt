@@ -85,7 +85,7 @@ class ManagerAutoCheckInTest {
     val location = FakeLocationProvider()
     show(location)
 
-    runBlocking { location.emit(accurate(DESK.position)) }
+    runBlocking { location.emit(accurate(DESK_POINT)) }
     compose.waitForIdle()
 
     assertEquals(listOf(mission.id), checkIns.checkIns.map { it.missionId })
@@ -134,6 +134,7 @@ class ManagerAutoCheckInTest {
     const val EVENT = "event-1"
     const val MANAGER = "manager"
     val NOW: Instant = Instant.parse("2027-06-20T10:00:00Z")
-    val DESK = MissionLocation("Welcome desk", GeoPosition(46.52, 6.57))
+    val DESK_POINT = GeoPosition(46.52, 6.57)
+    val DESK = MissionLocation("Welcome desk", DESK_POINT)
   }
 }
