@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.Source
 import com.swent.shifter.firebase.FirestoreEmulator
+import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.ScratchEvents
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signInForFirestore
@@ -42,14 +43,24 @@ class FirestoreMissionUpdateTest {
   /** The documents this test created, deleted in [tearDown]. */
   private val createdDocuments = mutableListOf<DocumentReference>()
 
+  /**
+   * The participants of the events this test created, which only the backend writes, deleted in
+   * [tearDown] through the emulator's admin API.
+   */
+  private val participants = mutableListOf<String>()
+
   @Before
   fun signIn() = emulatorTest { auth.signInForFirestore { auth.signInAnonymously().await() } }
 
   @After
   fun tearDown() = emulatorTest {
     // Children first: once its event is gone, the rules refuse to delete them.
-    step("cleanup") { createdDocuments.asReversed().forEach { ScratchEvents.delete(it) } }
+    step("cleanup") {
+      createdDocuments.asReversed().forEach { ScratchEvents.delete(it) }
+      participants.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
+    }
     createdDocuments.clear()
+    participants.clear()
     auth.signOut()
   }
 
@@ -345,7 +356,15 @@ class FirestoreMissionUpdateTest {
   private suspend fun stored(mission: Mission): Mission =
       checkNotNull(step("read") { repository.getMission(mission.eventId, mission.id) })
 
-  private suspend fun newEvent(): String = ScratchEvents.create().also { createdDocuments += it }.id
+  /**
+   * A fresh event of the signed-in organizer, whose participants are the people these tests assign:
+   * only they may be added by the organizer (#1121).
+   */
+  private suspend fun newEvent(): String {
+    val eventId = ScratchEvents.create().also { createdDocuments += it }.id
+    participants += FirestoreEmulatorAdmin.createParticipants(eventId, PARTICIPANTS)
+    return eventId
+  }
 
   /**
    * A mission of the logistics team in the event [eventId], taking place [at] and needing just
@@ -366,6 +385,7 @@ class FirestoreMissionUpdateTest {
       )
 
   private companion object {
+    val PARTICIPANTS = listOf("user-1", "user-2")
     val HALL = MissionLocation("Salle polyvalente", GeoPosition(46.52, 6.57))
     val ENTRANCE = MissionLocation("Entrée principale", GeoPosition(46.521, 6.571))
 

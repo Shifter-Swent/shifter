@@ -75,6 +75,8 @@ class FirestoreMissionNotificationsTest {
         mapOf(EventSchema.ORGANIZER_ID to organizer.uid, EventSchema.TITLE to "Summer Festival"),
     )
     paths += event
+    // Only the event's participants may be added by the organizer (#1121).
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(alice.uid, bob.uid))
   }
 
   @After
@@ -127,6 +129,10 @@ class FirestoreMissionNotificationsTest {
   @Test
   fun updateAssignees_addingAndRemovingAtOnce_tellsEachChangeOnce() = emulatorTest {
     val carol = account()
+    FirestoreEmulatorAdmin.writeDocument(
+        "eventParticipants/$eventId",
+        mapOf("participantIds" to listOf(alice.uid, bob.uid, carol.uid)),
+    )
     val mission = create(assigneeIds = listOf(alice.uid, carol.uid))
     val assignees = listOf(carol.uid, bob.uid)
 

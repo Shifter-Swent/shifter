@@ -49,7 +49,8 @@ import org.junit.runner.RunWith
  * Firestore emulator: they write the missions of their team, only add its members as assignees,
  * never more than needed, and cannot move a mission to a team they do not manage. Missions of no
  * team ("General") stay the organizer's, whose assignments are checked too (#753): nobody listed
- * twice, never above the need, and, for anyone, nobody added to a completed mission.
+ * twice, never above the need, only participants of the event or the organizer themself added, at
+ * creation too (#1121), and, for anyone, nobody added to a completed mission.
  *
  * Most writes use raw maps, so the rules are checked on their own; the others go through
  * [FirestoreMissionRepository], the way the app writes. The fields a mission is written with are
@@ -170,8 +171,8 @@ class MissionManagerRulesTest {
 
   @Test
   fun update_byTheManager_keepsAFormerMemberAssigned() = emulatorTest {
-    // The organizer may assign anyone; formerMember is not, or no longer, in the team.
-    val mission = missionByOrganizer(TEAM_ID, formerMember.uid, member.uid)
+    // formerMember is not, or no longer, in the team, as on a mission assigned before #1121.
+    val mission = storedMission(mission(TEAM_ID, formerMember.uid, member.uid))
     signIn(manager)
 
     mission.update("assigneeIds", listOf(formerMember.uid)).await()
@@ -198,12 +199,8 @@ class MissionManagerRulesTest {
   @Test
   fun update_byTheManager_withMoreAssigneesThanNeeded_isDenied() = emulatorTest {
     // The need is set first; assigning afterwards, as updateAssignees does, cannot exceed it. The
-    // organizer may assign anyone, so the one place left goes to someone outside the team.
-    signIn(organizer)
-    val mission =
-        newMission().also {
-          it.set(mission(TEAM_ID, formerMember.uid) + ("volunteersNeeded" to 1)).await()
-        }
+    // one place left goes to someone outside the team, as on a mission assigned before #1121.
+    val mission = storedMission(mission(TEAM_ID, formerMember.uid) + ("volunteersNeeded" to 1))
     signIn(manager)
 
     assertDenied { mission.update("assigneeIds", listOf(formerMember.uid, member.uid)).await() }
@@ -489,8 +486,9 @@ class MissionManagerRulesTest {
   fun create_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
     signIn(organizer)
 
+    // Participants all, so only the need refuses it.
     assertDenied {
-      newMission().set(mission(TEAM_ID, member.uid, "volunteer-b", "volunteer-c")).await()
+      newMission().set(mission(TEAM_ID, member.uid, manager.uid, otherManager.uid)).await()
     }
     // A mission that declares no need has one of zero, so even a single assignee is above it.
     assertDenied { newMission().set(mission(TEAM_ID, member.uid) - "volunteersNeeded").await() }
@@ -525,9 +523,92 @@ class MissionManagerRulesTest {
   fun update_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
     val mission = missionByOrganizer(TEAM_ID, member.uid)
 
+    // Participants all, so only the need refuses it.
     assertDenied {
-      mission.update("assigneeIds", listOf(member.uid, "volunteer-b", "volunteer-c")).await()
+      mission.update("assigneeIds", listOf(member.uid, manager.uid, otherManager.uid)).await()
     }
+  }
+
+  // ── Only the event's participants are added by the organizer (#1121) ──
+
+  @Test
+  fun create_byTheOrganizerAssigningAParticipantOrThemself_isAllowed() = emulatorTest {
+    signIn(organizer)
+    val mission = newMission()
+
+    mission.set(mission(TEAM_ID, member.uid, organizer.uid)).await()
+
+    assertEquals(
+        listOf(member.uid, organizer.uid),
+        mission.get(Source.SERVER).await().get("assigneeIds"),
+    )
+  }
+
+  @Test
+  fun create_byTheOrganizerAssigningSomeoneWhoNeverJoined_isDenied() = emulatorTest {
+    signIn(organizer)
+
+    assertDenied { newMission().set(mission(TEAM_ID, formerMember.uid)).await() }
+    assertDenied { newMission().set(mission(TEAM_ID, member.uid, formerMember.uid)).await() }
+  }
+
+  @Test
+  fun update_byTheOrganizerAddingAParticipant_isAllowed() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    mission.update("assigneeIds", listOf(member.uid)).await()
+
+    assertEquals(listOf(member.uid), mission.get(Source.SERVER).await().get("assigneeIds"))
+  }
+
+  @Test
+  fun update_byTheOrganizerAddingSomeoneWhoNeverJoined_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+
+    assertDenied { mission.update("assigneeIds", listOf(formerMember.uid)).await() }
+  }
+
+  @Test
+  fun update_byTheOrganizerAddingSomeoneWhoLeftTheEvent_isDenied() = emulatorTest {
+    val mission = missionByOrganizer(TEAM_ID)
+    signIn(member)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, member.uid)
+    signIn(organizer)
+
+    assertDenied { mission.update("assigneeIds", listOf(member.uid)).await() }
+  }
+
+  @Test
+  fun update_byTheOrganizerKeepingSomeoneWhoNeverJoined_isAllowed() = emulatorTest {
+    // Assigned before #1121: they may stay while a participant is added. Taking them off is
+    // covered by the removals above.
+    val mission = storedMission(mission(TEAM_ID, formerMember.uid))
+    signIn(organizer)
+
+    mission.update("assigneeIds", listOf(formerMember.uid, member.uid)).await()
+
+    assertEquals(
+        listOf(formerMember.uid, member.uid),
+        mission.get(Source.SERVER).await().get("assigneeIds"),
+    )
+  }
+
+  @Test
+  fun updateAssignees_byTheOrganizer_addingSomeoneWhoLeftTheEvent_writesNothing() = emulatorTest {
+    // As a save sent after the cleanup that took them off: the mission keeps its assignees, and
+    // nobody is told.
+    val created = missionThroughRepository(assigneeIds = listOf(manager.uid))
+    signIn(member)
+    MembershipRequestRepositoryFirestore(db, auth).withdraw(eventId, member.uid)
+    val before = inboxOf(member).size
+
+    signIn(organizer)
+    assertDeniedByTheRepository {
+      missions.updateAssignees(eventId, created.id, listOf(manager.uid, member.uid))
+    }
+
+    assertEquals(listOf(manager.uid), missions.getMission(eventId, created.id)?.assigneeIds)
+    assertEquals(before, inboxOf(member).size)
   }
 
   @Test
@@ -673,6 +754,13 @@ class MissionManagerRulesTest {
     signIn(organizer)
     return newMission().also { it.set(mission(teamId, *assigneeIds, endAt = endAt)).await() }
   }
+
+  /**
+   * A new mission holding [fields], stored as an admin, as one assigned before the rules checked
+   * the participants (#1121) could be.
+   */
+  private suspend fun storedMission(fields: Map<String, Any?>): DocumentReference =
+      newMission().also { FirestoreEmulatorAdmin.createDocument(it.path, fields) }
 
   /**
    * The fields the rules look at, plus a title for the updates that change something else. With no

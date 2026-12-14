@@ -45,14 +45,24 @@ class FirestoreMissionAssigneesTest {
   /** The documents this test created, deleted in [tearDown]. */
   private val createdDocuments = mutableListOf<DocumentReference>()
 
+  /**
+   * The participants of the events this test created, which only the backend writes, deleted in
+   * [tearDown] through the emulator's admin API.
+   */
+  private val participants = mutableListOf<String>()
+
   @Before
   fun signIn() = emulatorTest { auth.signInForFirestore { auth.signInAnonymously().await() } }
 
   @After
   fun tearDown() = emulatorTest {
     // Children first: once its event is gone, the rules refuse to delete them.
-    step("cleanup") { createdDocuments.asReversed().forEach { ScratchEvents.delete(it) } }
+    step("cleanup") {
+      createdDocuments.asReversed().forEach { ScratchEvents.delete(it) }
+      participants.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
+    }
     createdDocuments.clear()
+    participants.clear()
     auth.signOut()
   }
 
@@ -306,7 +316,15 @@ class FirestoreMissionAssigneesTest {
   private suspend fun stored(mission: Mission): Mission =
       checkNotNull(step("read") { repository.getMission(mission.eventId, mission.id) })
 
-  private suspend fun newEvent(): String = ScratchEvents.create().also { createdDocuments += it }.id
+  /**
+   * A fresh event of the signed-in organizer, whose participants are the people these tests assign:
+   * only they may be added by the organizer (#1121).
+   */
+  private suspend fun newEvent(): String {
+    val eventId = ScratchEvents.create().also { createdDocuments += it }.id
+    participants += FirestoreEmulatorAdmin.createParticipants(eventId, PARTICIPANTS)
+    return eventId
+  }
 
   /**
    * A mission of a fresh event, needing [volunteersNeeded] people and assigned to [assigneeIds].
@@ -323,4 +341,8 @@ class FirestoreMissionAssigneesTest {
           assigneeIds = assigneeIds.toList(),
           createdAt = Instant.parse("2026-05-02T08:15:00Z"),
       )
+
+  private companion object {
+    val PARTICIPANTS = listOf("user-1", "user-2", "user-3")
+  }
 }

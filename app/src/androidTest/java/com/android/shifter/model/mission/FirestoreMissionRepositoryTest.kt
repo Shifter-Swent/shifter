@@ -48,6 +48,12 @@ class FirestoreMissionRepositoryTest {
   /** The documents this test created, deleted in [tearDown]. */
   private val createdDocuments = mutableListOf<DocumentReference>()
 
+  /**
+   * The participants of each event this test assigned people in, by event id, which only the
+   * backend writes, deleted in [tearDown] through the emulator's admin API.
+   */
+  private val participants = mutableMapOf<String, Set<String>>()
+
   /** `firestore.rules` only lets the organizer of an existing event write its missions. */
   @Before
   fun signIn() = emulatorTest { auth.signInForFirestore { auth.signInAnonymously().await() } }
@@ -55,8 +61,12 @@ class FirestoreMissionRepositoryTest {
   @After
   fun tearDown() = emulatorTest {
     // Children first: once its event is gone, the rules refuse to delete them.
-    step("cleanup") { createdDocuments.asReversed().forEach { ScratchEvents.delete(it) } }
+    step("cleanup") {
+      createdDocuments.asReversed().forEach { ScratchEvents.delete(it) }
+      participants.keys.forEach { FirestoreEmulatorAdmin.deleteDocument(participantsPath(it)) }
+    }
     createdDocuments.clear()
+    participants.clear()
     auth.signOut()
   }
 
@@ -97,6 +107,7 @@ class FirestoreMissionRepositoryTest {
     val eventId = newEvent()
     val mission = richMission(eventId).copy(id = "offline-" + UUID.randomUUID())
     createdDocuments += missionDocument(eventId, mission.id)
+    makeParticipants(mission)
     firestore.disableNetwork().await()
     val saved =
         try {
@@ -797,11 +808,30 @@ class FirestoreMissionRepositoryTest {
 
   /** Creates [mission] through the repository, online, and remembers it for cleanup. */
   private suspend fun create(mission: Mission): Mission {
+    makeParticipants(mission)
     val saved = step("create") { repository.createMission(mission) }
     createdDocuments += missionDocument(saved.value.eventId, saved.value.id)
     assertFalse("online, the backend confirms the mission", saved.pending)
     return saved.value
   }
+
+  /**
+   * Makes the assignees of [mission] participants of its event, with those already made so: the app
+   * only offers participants, and the rules only let the organizer add them (#1121).
+   */
+  private suspend fun makeParticipants(mission: Mission) {
+    if (mission.assigneeIds.isEmpty()) return
+    val joined = participants.getOrDefault(mission.eventId, emptySet()) + mission.assigneeIds
+    participants[mission.eventId] = joined
+    step("participants") {
+      FirestoreEmulatorAdmin.writeDocument(
+          participantsPath(mission.eventId),
+          mapOf("participantIds" to joined.toList()),
+      )
+    }
+  }
+
+  private fun participantsPath(eventId: String) = "eventParticipants/$eventId"
 
   /**
    * Writes a mission document straight to Firestore, bypassing the repository, and returns its

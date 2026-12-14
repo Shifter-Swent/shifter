@@ -70,6 +70,8 @@ class FirestoreMissionAddAssigneesTest {
           .await()
     }
     paths += event.path
+    // Only the event's participants may be added by the organizer (#1121), at creation too.
+    paths += FirestoreEmulatorAdmin.createParticipants(eventId, listOf(alice.uid, bob.uid, KEPT))
   }
 
   @After
@@ -90,7 +92,7 @@ class FirestoreMissionAddAssigneesTest {
 
   @Test
   fun addAssignees_notifiesEachPersonOnceWithAllTheirNewMissions() = emulatorTest {
-    val sunday = create(day = 21, volunteersNeeded = 3, "kept")
+    val sunday = create(day = 21, volunteersNeeded = 3, KEPT)
     val saturday = create(day = 20, volunteersNeeded = 2)
 
     repository.addAssignees(
@@ -101,7 +103,7 @@ class FirestoreMissionAddAssigneesTest {
         ),
     )
 
-    assertEquals(listOf("kept", alice.uid, bob.uid), stored(sunday).assigneeIds)
+    assertEquals(listOf(KEPT, alice.uid, bob.uid), stored(sunday).assigneeIds)
     assertEquals(listOf(alice.uid, organizer.uid), stored(saturday).assigneeIds)
     val toAlice = inboxOf(alice).single()
     assertEquals(NotificationKind.MISSION_ASSIGNED, toAlice.kind)
@@ -169,7 +171,7 @@ class FirestoreMissionAddAssigneesTest {
   @Test
   fun addAssignees_toAFullMission_writesNothing() = emulatorTest {
     val open = create(day = 20, volunteersNeeded = 2)
-    val full = create(day = 21, volunteersNeeded = 1, "kept")
+    val full = create(day = 21, volunteersNeeded = 1, KEPT)
 
     val failure = failureOf(mapOf(open.id to listOf(alice.uid), full.id to listOf(alice.uid)))
 
@@ -351,5 +353,8 @@ class FirestoreMissionAddAssigneesTest {
 
   private companion object {
     const val TITLE = "Summer Festival"
+
+    /** Someone already on a mission before the test adds people to it: a participant too. */
+    const val KEPT = "kept"
   }
 }
