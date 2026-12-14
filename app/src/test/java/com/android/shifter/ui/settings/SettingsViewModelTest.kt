@@ -842,6 +842,28 @@ class SettingsViewModelTest {
   }
 
   @Test
+  fun setTheme_whenSettingsLeavesAtOnce_stillKeepsTheTheme() {
+    // As for the change of mode: a test dispatcher queues what viewModelScope launches, where the
+    // main looper runs it inline, so a write merely launched would be cancelled by the clear.
+    val dispatcher = StandardTestDispatcher()
+    Dispatchers.setMain(dispatcher)
+    try {
+      val store = ViewModelStore()
+      val leaving =
+          ViewModelProvider(store, SettingsViewModel.factory(repositories(), UserMode.VOLUNTEER))[
+              SettingsViewModel::class.java]
+
+      leaving.setTheme(ThemeChoice.DARK)
+      store.clear()
+      dispatcher.scheduler.advanceUntilIdle()
+
+      assertEquals(ThemeChoice.DARK, themes.choice.value)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
   fun uiState_whenTheThemeIsChangedElsewhere_followsIt() {
     idle(viewModel)
 
