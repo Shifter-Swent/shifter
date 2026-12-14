@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.chat
 
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -9,6 +11,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,9 +94,37 @@ class FirestoreChatRepositoryErrorTest {
     assertTrue(answer.isCompleted)
   }
 
+  /**
+   * The sender's coroutine cancelled while the backend has not answered, as when they leave the
+   * chat: the cancellation goes on as such, rather than as a failed message.
+   */
+  @Test
+  fun send_cancelledWhileWaiting_staysCancelled() = runTest {
+    val repository = committing(TaskCompletionSource<Void>().task)
+    var thrown: Throwable? = null
+    val sending = launch {
+      try {
+        repository.send(ChatChannelId.Team("event-1", "team-1"), "Hello")
+      } catch (e: Throwable) {
+        thrown = e
+        throw e
+      }
+    }
+    runCurrent()
+
+    sending.cancel()
+    runCurrent()
+
+    assertTrue(sending.isCancelled)
+    assertTrue("Expected a cancellation, got $thrown", thrown is CancellationException)
+  }
+
   /** A repository whose every batch commit fails with [error], or succeeds when it is null. */
-  private fun committing(error: Exception?): FirestoreChatRepository {
-    val commit = if (error == null) Tasks.forResult<Void>(null) else Tasks.forException(error)
+  private fun committing(error: Exception?): FirestoreChatRepository =
+      committing(if (error == null) Tasks.forResult(null) else Tasks.forException(error))
+
+  /** A repository whose every batch commit ends as [commit] does. */
+  private fun committing(commit: Task<Void>): FirestoreChatRepository {
     val batch = mockk<WriteBatch>(relaxed = true) { every { commit() } returns commit }
     val firestore = mockk<FirebaseFirestore>(relaxed = true) { every { batch() } returns batch }
     val auth = mockk<FirebaseAuth> { every { currentUser?.uid } returns "user-1" }
