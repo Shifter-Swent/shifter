@@ -196,6 +196,25 @@ class RepositoryProviderFactoryTest {
   }
 
   /**
+   * The assignee candidates are built on the provider's own repositories (#1164): a General
+   * mission's candidates read the event's requests, a team's read its team, and both read the
+   * event's shifts, all from the supplied instance.
+   */
+  @Test
+  fun create_buildsTheAssigneeCandidatesOnTheSuppliedFirestore() = runTest {
+    val team = mockk<DocumentReference>()
+    every { teams.document(TEAM_ID) } returns team
+    every { team.get() } returns Tasks.forResult(absent)
+
+    assertEquals(emptyList<Any>(), provider.assigneeCandidates.load(EVENT_ID, teamId = null))
+    assertEquals(emptyList<Any>(), provider.assigneeCandidates.load(EVENT_ID, TEAM_ID))
+
+    verify { requests.get() }
+    verify { team.get() }
+    verify(exactly = 2) { shiftsByStart.get() }
+  }
+
+  /**
    * The live location repository needs both instances: it listens on the supplied Firestore and
    * reads who is signed in from the supplied auth.
    */

@@ -56,7 +56,6 @@ import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.event.AndroidCoverPhotoCompressor
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
-import com.swent.shifter.model.mission.RepositoryAssigneeCandidates
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.CameraQrScanner
 import com.swent.shifter.model.scan.QrScanner
@@ -1013,12 +1012,7 @@ private fun ShifterNavGraph(
                                 repositories.membershipRequestRepository,
                                 repositories.userRepository,
                                 repositories.eventRepository,
-                                RepositoryAssigneeCandidates(
-                                    repositories.teamRepository,
-                                    repositories.membershipRequestRepository,
-                                    repositories.shiftRepository,
-                                    repositories.userRepository,
-                                ),
+                                repositories.assigneeCandidates,
                             )
                     ),
                 clock = repositories.minuteClock,
@@ -1463,12 +1457,7 @@ private fun AddMissionRoute(
                       repositories.missionRepository,
                       repositories.eventRepository,
                       repositories.teamRepository,
-                      RepositoryAssigneeCandidates(
-                          repositories.teamRepository,
-                          repositories.membershipRequestRepository,
-                          repositories.shiftRepository,
-                          repositories.userRepository,
-                      ),
+                      repositories.assigneeCandidates,
                       currentUserId,
                       missionId = missionId,
                   )
@@ -1556,12 +1545,6 @@ private fun organizerOverviewViewModel(
             OrganizerOverviewViewModel.factory(
                 eventId,
                 repositories,
-                RepositoryAssigneeCandidates(
-                    repositories.teamRepository,
-                    repositories.membershipRequestRepository,
-                    repositories.shiftRepository,
-                    repositories.userRepository,
-                ),
                 currentUserId,
             ),
     )

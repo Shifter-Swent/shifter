@@ -42,6 +42,7 @@ class RepositoryProviderTest {
             mockk(),
             FakeSyncTimeRepository(),
             FakeThemeRepository(),
+            mockk(),
         )
 
     assertEquals(

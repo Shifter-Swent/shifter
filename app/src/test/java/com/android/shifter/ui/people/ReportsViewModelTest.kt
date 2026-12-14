@@ -632,6 +632,7 @@ class ReportsViewModelTest {
                     eventCoverRepository = mockk(),
                     syncTimeRepository = mockk(),
                     themeRepository = mockk(),
+                    assigneeCandidates = mockk(),
                 ),
                 currentUserId = { ORGANIZER },
             )

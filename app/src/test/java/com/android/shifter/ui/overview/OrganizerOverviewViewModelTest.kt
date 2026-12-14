@@ -102,6 +102,7 @@ class OrganizerOverviewViewModelTest {
           mockk(),
           syncTimes,
           FakeThemeRepository(),
+          candidates,
       )
 
   private suspend fun storedSyncTime(): Instant? =
@@ -1528,7 +1529,6 @@ class OrganizerOverviewViewModelTest {
         OrganizerOverviewViewModel.factory(
                 eventId,
                 repositories(missions, events),
-                candidates,
                 { signedIn },
             )
             .create(OrganizerOverviewViewModel::class.java, CreationExtras.Empty)
@@ -2094,7 +2094,6 @@ class OrganizerOverviewViewModelTest {
             OrganizerOverviewViewModel.factory(
                 eventId,
                 repositories(repository, eventReads),
-                candidates,
                 { signedIn },
             ),
         )[OrganizerOverviewViewModel::class.java]
