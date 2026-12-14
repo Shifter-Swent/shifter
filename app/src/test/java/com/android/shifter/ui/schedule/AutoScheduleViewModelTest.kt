@@ -14,6 +14,7 @@ import com.swent.shifter.model.membership.FakeMembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.MAX_MISSIONS_PER_ADDITION
 import com.swent.shifter.model.mission.Mission
@@ -26,7 +27,6 @@ import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepository
-import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Clock
 import java.time.Duration

@@ -12,6 +12,8 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.mission.AssigneeCandidates
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
@@ -28,8 +30,6 @@ import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.ui.mission.AssignState
-import com.swent.shifter.ui.mission.AssigneeCandidates
-import com.swent.shifter.ui.mission.AssigneeOption
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred

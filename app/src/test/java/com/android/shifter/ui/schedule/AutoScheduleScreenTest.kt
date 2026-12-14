@@ -24,10 +24,10 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.mission.AssignDialogTestTags
 import com.swent.shifter.ui.mission.AssignState
-import com.swent.shifter.ui.mission.AssigneeOption
 import com.swent.shifter.ui.mission.AssigneePickerTestTags
 import com.swent.shifter.ui.mission.AssigneeSelection
 import com.swent.shifter.ui.navigation.NavigationTestTags

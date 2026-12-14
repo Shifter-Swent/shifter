@@ -19,6 +19,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant

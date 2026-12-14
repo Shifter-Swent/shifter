@@ -28,6 +28,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.AssignedMissions
+import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
