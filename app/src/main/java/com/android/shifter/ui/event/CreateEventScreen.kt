@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -75,6 +77,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -210,6 +213,9 @@ fun CreateEventContent(
     state: CreateEventUiState,
     actions: CreateEventActions,
 ) {
+  // The keyboard's Next goes from one text field to the next, over the type buttons between them.
+  val descriptionFocus = remember { FocusRequester() }
+  val addressFocus = remember { FocusRequester() }
   Scaffold(
       topBar = {
         ShifterTopBar(
@@ -245,6 +251,7 @@ fun CreateEventContent(
           field = EventFormField.TITLE,
           state = state,
           testTag = CreateEventScreenTestTags.TITLE_FIELD,
+          onImeAction = { descriptionFocus.requestFocus() },
       )
       TypeSelector(
           selected = state.type,
@@ -259,6 +266,10 @@ fun CreateEventContent(
           state = state,
           testTag = CreateEventScreenTestTags.DESCRIPTION_FIELD,
           singleLine = false,
+          // Next rather than a new line, as on the title: the description is a short text.
+          imeAction = ImeAction.Next,
+          onImeAction = { addressFocus.requestFocus() },
+          fieldModifier = Modifier.focusRequester(descriptionFocus),
       )
       Text(
           text = stringResource(R.string.create_event_description_hint),
@@ -272,6 +283,9 @@ fun CreateEventContent(
           field = EventFormField.ADDRESS,
           state = state,
           testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
+          // The last text field: the dates below are picked, so Done closes the keyboard.
+          imeAction = ImeAction.Done,
+          fieldModifier = Modifier.focusRequester(addressFocus),
       )
       LocationSection(state, actions, onMapTouchChange = { mapTouched = it })
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -575,7 +589,10 @@ private const val DISABLED_ACTION_ALPHA = 0.38f
 /** The proportion of the cover in the Figma, 358 × 201. */
 private const val COVER_RATIO = 16f / 9f
 
-/** A [FormTextField] showing the error of [field], disabled while the event is saved. */
+/**
+ * A [FormTextField] showing the error of [field], disabled while the event is saved. [imeAction],
+ * [onImeAction] and [fieldModifier] are passed on to it, to say where the keyboard's action leads.
+ */
 @Composable
 private fun EventTextField(
     value: String,
@@ -585,6 +602,9 @@ private fun EventTextField(
     state: CreateEventUiState,
     testTag: String,
     singleLine: Boolean = true,
+    imeAction: ImeAction? = null,
+    onImeAction: (() -> Unit)? = null,
+    fieldModifier: Modifier = Modifier,
 ) {
   val error = state.errorFor(field)
   FormTextField(
@@ -596,6 +616,9 @@ private fun EventTextField(
       testTag = testTag,
       singleLine = singleLine,
       minLines = 2,
+      imeAction = imeAction,
+      onImeAction = onImeAction,
+      fieldModifier = fieldModifier,
       supportingText =
           error?.let {
             {

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,10 +44,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -291,6 +295,37 @@ class CreateEventScreenTest {
         .forEach { errorNode(it).performScrollTo().assertIsDisplayed() }
     errorNode(EventFormField.TYPE).performScrollTo().assertIsDisplayed()
     assertTrue(repository.created.isEmpty())
+  }
+
+  @Test
+  fun nextOnTheTitle_focusesTheDescription() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performClick().performImeAction()
+
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD).assertIsFocused()
+  }
+
+  @Test
+  fun nextOnTheDescription_focusesTheAddress() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD)
+        .performScrollTo()
+        .assert(hasImeAction(ImeAction.Next))
+        .performClick()
+        .performImeAction()
+
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsFocused()
+  }
+
+  @Test
+  fun theAddress_showsDoneOnTheKeyboard() {
+    setScreen(RecordingRepository())
+
+    node(CreateEventScreenTestTags.ADDRESS_FIELD)
+        .performScrollTo()
+        .assert(hasImeAction(ImeAction.Done))
   }
 
   @Test

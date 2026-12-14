@@ -56,12 +56,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -215,6 +218,10 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
   // A mission that cannot be saved, completed or with a slot the form cannot show, has its fields
   // disabled too, so nothing invites changes that would be lost.
   val editable = !state.isSaving && !state.missionCompleted && !state.slotNotEditable
+  // The keyboard's Next goes from one text field to the next, over the team, volunteers and
+  // schedule between the description and the address.
+  val descriptionFocus = remember { FocusRequester() }
+  val addressFocus = remember { FocusRequester() }
   Scaffold(
       topBar = {
         ShifterTopBar(
@@ -275,6 +282,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           error = state.errorFor(MissionFormField.TITLE),
           enabled = editable,
           testTag = AddMissionScreenTestTags.TITLE_FIELD,
+          onImeAction = { descriptionFocus.requestFocus() },
       )
       MissionTextField(
           value = state.description,
@@ -284,6 +292,10 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           enabled = editable,
           testTag = AddMissionScreenTestTags.DESCRIPTION_FIELD,
           singleLine = false,
+          // Next rather than a new line, as on the title: the description is a short text.
+          imeAction = ImeAction.Next,
+          onImeAction = { addressFocus.requestFocus() },
+          fieldModifier = Modifier.focusRequester(descriptionFocus),
       )
       // The teams load with the event: until then, a manager would see "General" selected.
       if (state.event != null) {
@@ -335,7 +347,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
         )
       }
       Schedule(state, editable, actions)
-      Location(state, editable, actions, onMapTouchChange = { mapTouched = it })
+      Location(state, editable, actions, addressFocus, onMapTouchChange = { mapTouched = it })
 
       // By the save, like the conflict: it comes from the picker and the schedule together.
       FieldError(state.errorFor(MissionFormField.ASSIGNEES))
@@ -449,7 +461,10 @@ private fun FieldError(error: MissionFormError?) {
   }
 }
 
-/** A [FormTextField] with the [error] of its field shown under it. */
+/**
+ * A [FormTextField] with the [error] of its field shown under it. [imeAction], [onImeAction] and
+ * [fieldModifier] are passed on to it, to say where the keyboard's action leads.
+ */
 @Composable
 private fun MissionTextField(
     value: String,
@@ -459,6 +474,9 @@ private fun MissionTextField(
     enabled: Boolean,
     testTag: String,
     singleLine: Boolean = true,
+    imeAction: ImeAction? = null,
+    onImeAction: (() -> Unit)? = null,
+    fieldModifier: Modifier = Modifier,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     FormTextField(
@@ -469,6 +487,9 @@ private fun MissionTextField(
         enabled = enabled,
         testTag = testTag,
         singleLine = singleLine,
+        imeAction = imeAction,
+        onImeAction = onImeAction,
+        fieldModifier = fieldModifier,
     )
     FieldError(error)
   }
@@ -674,13 +695,15 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
 /**
  * The optional place of the mission: an address, with an optional point chosen on the map, never
  * typed as numbers (#747). An address alone is a whole place, as an event's is; a point without one
- * is refused, and removing the point keeps the address.
+ * is refused, and removing the point keeps the address. [addressFocus] lets the description's Next
+ * reach the address.
  */
 @Composable
 private fun Location(
     state: AddMissionUiState,
     enabled: Boolean,
     actions: AddMissionActions,
+    addressFocus: FocusRequester,
     onMapTouchChange: (Boolean) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -691,6 +714,9 @@ private fun Location(
         error = state.errorFor(MissionFormField.ADDRESS),
         enabled = enabled,
         testTag = AddMissionScreenTestTags.ADDRESS_FIELD,
+        // The last text field: Done closes the keyboard.
+        imeAction = ImeAction.Done,
+        fieldModifier = Modifier.focusRequester(addressFocus),
     )
     // Under the error, if any: the error says what is missing, the rule says why.
     Hint(

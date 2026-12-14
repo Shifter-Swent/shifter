@@ -5,23 +5,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.input.ImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
@@ -128,6 +133,37 @@ class AddMissionScreenTest {
 
     node(AddMissionScreenTestTags.GENERAL_CHIP).assertDoesNotExist()
     node(AddMissionScreenTestTags.teamChip("logistics")).assertIsSelected()
+  }
+
+  @Test
+  fun nextOnTheTitle_focusesTheDescription() {
+    setContent(loaded)
+
+    node(AddMissionScreenTestTags.TITLE_FIELD).performScrollTo().performClick().performImeAction()
+
+    node(AddMissionScreenTestTags.DESCRIPTION_FIELD).assertIsFocused()
+  }
+
+  @Test
+  fun nextOnTheDescription_focusesTheAddress() {
+    setContent(loaded)
+
+    node(AddMissionScreenTestTags.DESCRIPTION_FIELD)
+        .performScrollTo()
+        .assert(hasImeAction(ImeAction.Next))
+        .performClick()
+        .performImeAction()
+
+    node(AddMissionScreenTestTags.ADDRESS_FIELD).assertIsFocused()
+  }
+
+  @Test
+  fun theAddress_showsDoneOnTheKeyboard() {
+    setContent(loaded)
+
+    node(AddMissionScreenTestTags.ADDRESS_FIELD)
+        .performScrollTo()
+        .assert(hasImeAction(ImeAction.Done))
   }
 
   @Test
