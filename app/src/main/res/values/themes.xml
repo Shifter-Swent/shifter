@@ -12,7 +12,7 @@
         <!-- Customize your theme here. -->
         <!-- Behind the transparent bars until the app draws, instead of the template's white.
              It follows the phone's mode, not the theme chosen in Settings, which only the app
-             itself can read: a start may show the phone's colour for a frame. -->
+             itself can read: a start may show the phone's color for a frame. -->
         <item name="android:windowBackground">@color/shifter_background</item>
     </style>
 </resources>
