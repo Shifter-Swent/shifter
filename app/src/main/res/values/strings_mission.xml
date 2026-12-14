@@ -36,6 +36,7 @@
     <string name="add_mission_error_end_missing">Choose an end time</string>
     <string name="add_mission_error_end_not_after_start">The mission must not end when it starts</string>
     <string name="add_mission_error_outside_event">The mission must take place during the event</string>
+    <string name="add_mission_error_skipped_by_clock_change">The clocks go forward then, so this start time does not exist. Change the times.</string>
     <string name="add_mission_error_address_missing">Enter the address</string>
     <string name="add_mission_error_assignee_outside_shifts">The shifts of someone you picked don\'t cover this mission. Unpick them or change the time slot.</string>
     <string name="add_mission_error_conflict">Overlaps \"%1$s\" of the same team (%2$s – %3$s). Change the time slot or the team.</string>
