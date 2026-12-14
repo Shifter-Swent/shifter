@@ -436,45 +436,62 @@ private fun ThemeRow(theme: ThemeChoice, onChange: (ThemeChoice) -> Unit) {
             modifier = Modifier.size(18.dp),
         )
       }
-      DropdownMenu(
+      ThemeMenu(
           expanded = expanded,
-          onDismissRequest = { expanded = false },
-          modifier = Modifier.width(THEME_MENU_WIDTH),
-          // Clears what is left of the row under the selector, then sits just below the card,
-          // close enough to read as the rest of the same setting.
-          offset = DpOffset(0.dp, THEME_ROW_PADDING + 4.dp),
-          shape = RoundedCornerShape(16.dp),
-          containerColor = MaterialTheme.shifterColors.menuBackground,
-          // No outline: the surface carries the menu in the dark theme and the shadow, which is
-          // all the white one needs over a white card, in the light one.
-          shadowElevation = 3.dp,
-      ) {
-        ThemeChoice.entries.forEach { choice ->
-          val chosen = choice == theme
-          DropdownMenuItem(
-              text = {
-                Text(
-                    text = stringResource(choice.label),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    // The theme in use carries the weight the rows give a title, rather than the
-                    // primary blue, which does not reach 4.5:1 on the menu in the dark theme.
-                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                )
+          theme = theme,
+          onChange = {
+            onChange(it)
+            expanded = false
+          },
+          onDismiss = { expanded = false },
+      )
+    }
+  }
+}
+
+/**
+ * Figma "Theme menu": every theme on the card's own surface, the one in use carrying the weight the
+ * rows give a title. As wide as the selector it opens under, and under the card rather than over
+ * the row, so the two read as one setting. No outline: the surface carries it in the dark theme and
+ * the shadow, all the white one needs over a white card, in the light one.
+ */
+@Composable
+private fun ThemeMenu(
+    expanded: Boolean,
+    theme: ThemeChoice,
+    onChange: (ThemeChoice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = onDismiss,
+      modifier = Modifier.width(THEME_MENU_WIDTH),
+      offset = DpOffset(0.dp, THEME_ROW_PADDING + 4.dp),
+      shape = RoundedCornerShape(16.dp),
+      containerColor = MaterialTheme.shifterColors.menuBackground,
+      shadowElevation = 3.dp,
+  ) {
+    ThemeChoice.entries.forEach { choice ->
+      val chosen = choice == theme
+      DropdownMenuItem(
+          text = {
+            Text(
+                text = stringResource(choice.label),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                // The weight rather than the primary blue, which does not reach 4.5:1 on the menu
+                // in the dark theme.
+                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+            )
+          },
+          onClick = { onChange(choice) },
+          contentPadding = PaddingValues(horizontal = 14.dp),
+          // The weight is the only visual sign of it, so it is said out loud too.
+          modifier =
+              Modifier.testTag(SettingsScreenTestTags.theme(choice)).semantics {
+                selected = chosen
               },
-              onClick = {
-                onChange(choice)
-                expanded = false
-              },
-              contentPadding = PaddingValues(horizontal = 14.dp),
-              // The weight is the only visual sign of it, so it is said out loud too.
-              modifier =
-                  Modifier.testTag(SettingsScreenTestTags.theme(choice)).semantics {
-                    selected = chosen
-                  },
-          )
-        }
-      }
+      )
     }
   }
 }
