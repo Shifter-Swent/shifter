@@ -370,8 +370,8 @@ class EndToEndDriver(
    * Fills the mission form for [teamId], on the event's first day from [startHour] to an hour
    * later, and saves it. The start picker opens on the event's start, at [eventStartHour]: a later
    * [startHour] is picked on its dial. The end one is moved to the next hour on its dial.
-   * [assigneeId] is picked among the team's members. The form gives the mission no place: it is
-   * chosen on a map, which a Compose test cannot tap (#747).
+   * [assigneeId] is picked among the team's members. An [address] places the mission by its address
+   * alone: a point is chosen on a map, which a Compose test cannot tap (#747).
    */
   fun addMissionForTeam(
       teamId: String,
@@ -379,6 +379,7 @@ class EndToEndDriver(
       startHour: Int,
       assigneeId: String? = null,
       eventStartHour: Int = startHour,
+      address: String? = null,
   ) {
     composeTestRule.onNodeWithTag(AddMissionScreenTestTags.TITLE_FIELD).performTextInput(title)
     composeTestRule
@@ -405,6 +406,14 @@ class EndToEndDriver(
           .onNodeWithTag(AssigneePickerTestTags.option(it))
           .performScrollTo()
           .performClick()
+    }
+    // Typed, not chosen on the map, which no Compose test can tap: the mission is then placed by
+    // its address alone, with no point.
+    address?.let {
+      composeTestRule
+          .onNodeWithTag(AddMissionScreenTestTags.ADDRESS_FIELD)
+          .performScrollTo()
+          .performTextInput(it)
     }
     composeTestRule
         .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
