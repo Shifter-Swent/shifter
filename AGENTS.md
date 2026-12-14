@@ -82,8 +82,8 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 - An operation that can take longer, such as an action running on a list, shows a `LinearProgressIndicator`, determinate when its progress is known.
 - Every indicator has a content description: `ShifterLoadingIndicator` says "Loading" unless given a clearer one, and none only when the text next to it or its button already says what runs.
 - One indicator per operation: a screen never shows two for the same wait, and a reload keeps what is already shown rather than replacing it with a spinner.
-- An action or a submit that fails for a network or server reason keeps the content and what the user typed, and is said by `FailureSnackbar` (`ui/components`) in the Snackbar of the screen's `Scaffold`, never in a Toast or in a text under the form: one at a time, one action at most (Retry, when trying again can help), no icon. The ViewModel keeps the failure in its UI state, as an id when Retry needs one, until the screen reports it shown, e.g. with `onErrorShown()`.
-- A change shown before the server answered goes back to the previous state when the server refuses it. An error that blocks the user or asks for a decision is a dialog instead.
+- An action or a submit that fails for a network or server reason keeps the content and what the user typed, and is said in the Snackbar of the screen's `Scaffold`, never in a Toast or in a text under the form: one at a time, one action at most (Retry, when trying again can help), no icon. The ViewModel keeps it in its UI state as an `ActionFailure`, a new one for each failure, with what Retry needs, until `FailureSnackbar` (`ui/components`) reports it shown, e.g. through `onErrorShown()`; a failure the screen learns from a one-off event is said with `SnackbarHostState.showFailure`. An error that blocks the user or asks for a decision is a dialog instead.
+- A change shown before the server answered goes back to the previous state when the server refuses it.
 
 ## Code quality
 
