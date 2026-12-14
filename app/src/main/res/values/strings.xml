@@ -26,4 +26,6 @@
     <string name="pending_sync">Not synced yet</string>
     <!-- Read by screen readers on the loading indicator shared by every screen -->
     <string name="content_description_loading">Loading</string>
+    <!-- The action of the Snackbar that says an action failed, which runs it again -->
+    <string name="retry">Retry</string>
 </resources>
