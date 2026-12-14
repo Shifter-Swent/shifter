@@ -43,9 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -257,6 +260,9 @@ private fun JoinCodeStep(
  * next character goes into is outlined, and so is, in the error color, a character no code uses.
  * The boxes share the width available, up to [CODE_BOX_MAX_WIDTH] each, and their text is sized
  * from the box, so the row fits on a narrow screen and with a large font.
+ *
+ * TalkBack reads the field alone, as its label, the code and how many characters it has (#346): the
+ * boxes, which show the same characters one by one, are hidden from it.
  */
 @Composable
 private fun JoinCodeField(
@@ -265,6 +271,13 @@ private fun JoinCodeField(
     onDone: () -> Unit,
 ) {
   val label = stringResource(R.string.join_event_code_label)
+  val progress =
+      pluralStringResource(
+          R.plurals.join_event_code_progress,
+          JoinCode.LENGTH,
+          joinCode.length,
+          JoinCode.LENGTH,
+      )
   BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val gaps = CODE_BOX_SPACING * (JoinCode.LENGTH - 1)
     val boxWidth = ((maxWidth - gaps) / JoinCode.LENGTH).coerceAtMost(CODE_BOX_MAX_WIDTH)
@@ -283,9 +296,13 @@ private fun JoinCodeField(
         modifier =
             Modifier.testTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).semantics {
               contentDescription = label
+              stateDescription = progress
             },
         decorationBox = {
-          Row(horizontalArrangement = Arrangement.spacedBy(CODE_BOX_SPACING)) {
+          Row(
+              horizontalArrangement = Arrangement.spacedBy(CODE_BOX_SPACING),
+              modifier = Modifier.semantics { hideFromAccessibility() },
+          ) {
             repeat(JoinCode.LENGTH) { index -> CodeBox(joinCode, index, boxWidth) }
           }
         },

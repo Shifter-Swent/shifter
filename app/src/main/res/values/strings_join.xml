@@ -5,6 +5,12 @@
     <string name="join_event_title">Join an event</string>
     <string name="join_event_intro">Enter the code the organizer shared with you.</string>
     <string name="join_event_code_label">Join code</string>
+    <!-- Read by TalkBack after the code typed: %1$d characters typed, of %2$d, which the quantity
+         follows. -->
+    <plurals name="join_event_code_progress">
+        <item quantity="one">%1$d of %2$d character</item>
+        <item quantity="other">%1$d of %2$d characters</item>
+    </plurals>
     <string name="join_event_code_unused_characters">Codes never use 0, O, 1, I or L</string>
     <string name="join_event_find">Find event</string>
     <string name="join_event_apply">Apply</string>
