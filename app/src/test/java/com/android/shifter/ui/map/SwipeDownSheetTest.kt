@@ -8,11 +8,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -157,6 +159,54 @@ class SwipeDownSheetTest {
   }
 
   @Test
+  fun swipeUp_onAFoldedSheet_followsTheFingerHeldBackThenSettles() {
+    showFoldable()
+    val sheet = compose.onNodeWithTag(SHEET)
+    // The handle, as the sheet's tag is outside the offset that moves the card.
+    val handle = compose.onNodeWithTag(HANDLE)
+    val rest = handle.getUnclippedBoundsInRoot().top
+    val moved = with(compose.density) { SHORT_MOVE_PX.toDp() }
+
+    sheet.performTouchInput { moveUpFromCenter(SHORT_MOVE_PX) }
+
+    val rise = rest - handle.getUnclippedBoundsInRoot().top
+    assertTrue("the card rises under the finger, by $rise", rise > 0.dp)
+    assertTrue("the card rises less than the finger, by $rise of $moved", rise < moved)
+
+    sheet.performTouchInput { up() }
+
+    compose.runOnIdle { assertEquals(0, dismissals) }
+    assertEquals(rest.value, handle.getUnclippedBoundsInRoot().top.value, 0.5f)
+  }
+
+  @Test
+  fun longSwipeUp_onAFoldedSheet_risesAtMostTheCap() {
+    showFoldable()
+    val sheet = compose.onNodeWithTag(SHEET)
+    // The handle, as the sheet's tag is outside the offset that moves the card.
+    val handle = compose.onNodeWithTag(HANDLE)
+    val rest = handle.getUnclippedBoundsInRoot().top
+
+    sheet.performTouchInput { moveUpFromCenter(LONG_MOVE_PX) }
+
+    val rise = rest - handle.getUnclippedBoundsInRoot().top
+    assertEquals(48f, rise.value, 0.5f)
+  }
+
+  @Test
+  fun swipeUp_onAnExpandedSheet_leavesItInPlace() {
+    showFoldable(startExpanded = true)
+    val sheet = compose.onNodeWithTag(SHEET)
+    // The handle, as the sheet's tag is outside the offset that moves the card.
+    val handle = compose.onNodeWithTag(HANDLE)
+    val rest = handle.getUnclippedBoundsInRoot().top
+
+    sheet.performTouchInput { moveUpFromCenter(SHORT_MOVE_PX) }
+
+    assertEquals(rest.value, handle.getUnclippedBoundsInRoot().top.value, 0.5f)
+  }
+
+  @Test
   fun swipeDown_onAnExpandedSheet_foldsItThenASecondOneClosesIt() {
     showFoldable(startExpanded = true)
     val sheet = compose.onNodeWithTag(SHEET)
@@ -292,8 +342,25 @@ class SwipeDownSheetTest {
         it.config.getOrNull(SemanticsActions.OnClick)?.label == label
       }
 
+  /**
+   * Puts a finger down at the center and moves it up by [distance] pixels, in small steps so the
+   * drag passes its touch slop, without lifting it: the card is checked where the finger holds it.
+   */
+  private fun TouchInjectionScope.moveUpFromCenter(distance: Float) {
+    down(center)
+    repeat(MOVE_STEPS) { moveBy(Offset(0f, -distance / MOVE_STEPS)) }
+  }
+
   private companion object {
     const val SHEET = "Sheet"
     const val HANDLE = "SheetHandle"
+
+    /** A swipe up short enough for the card to rise less than the cap. */
+    const val SHORT_MOVE_PX = 60f
+
+    /** A swipe up long enough for the card to reach the cap. */
+    const val LONG_MOVE_PX = 600f
+
+    const val MOVE_STEPS = 6
   }
 }
