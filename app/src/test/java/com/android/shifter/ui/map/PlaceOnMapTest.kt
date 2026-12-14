@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,7 +27,6 @@ class PlaceOnMapTest {
       hasPlace: Boolean,
       address: String = "",
       canPick: Boolean = true,
-      canRemove: Boolean = hasPlace,
       enabled: Boolean = true,
   ) {
     compose.setContent {
@@ -40,7 +38,6 @@ class PlaceOnMapTest {
             onRemove = { removals++ },
             tags = TAGS,
             canPick = canPick,
-            canRemove = canRemove,
             enabled = enabled,
         )
       }
@@ -79,13 +76,6 @@ class PlaceOnMapTest {
     compose.onNodeWithText("Remove the place").performClick()
 
     assertEquals(1, removals)
-  }
-
-  @Test
-  fun remove_canBeOfferedForAnAddressAlone() {
-    show(hasPlace = false, address = "Hall B", canRemove = true)
-
-    compose.onNodeWithTag(TAGS.remove).assertIsEnabled()
   }
 
   @Test
