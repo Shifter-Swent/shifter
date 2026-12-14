@@ -58,6 +58,18 @@ class FirestoreSessionWritesTest {
   }
 
   @Test
+  fun beforeSignOut_whenTheWaitCannotStart_keepsTheAccountAndLetsTheSignOutGoOn() {
+    // What Firestore throws once its client is terminated.
+    every { firestore.waitForPendingWrites() } throws
+        IllegalStateException("The client has already been terminated")
+
+    sessionWrites.beforeSignOut(UID)
+    idleMainLooper()
+
+    assertEquals(setOf(UID), localData.unsyncedAccounts())
+  }
+
+  @Test
   fun beforeSignOut_whenThePhoneRefusesTheMark_throwsAndWaitsForNothing() {
     localData.marksUnsynced = false
 
