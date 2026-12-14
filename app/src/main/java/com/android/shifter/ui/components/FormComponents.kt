@@ -15,6 +15,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -40,7 +42,7 @@ fun FieldLabel(text: String) {
  * @param imeAction the keyboard's action; by default Next on a single line, a new line on several.
  * @param onImeAction what the keyboard's action does, e.g. focus the next field; when null,
  *   Compose's default (Next moves the focus, Done hides the keyboard).
- * @param fieldModifier applied to the text field itself, e.g. its focus requester.
+ * @param focusRequester lets the form move the focus to this field, e.g. from the previous one.
  */
 @Composable
 fun FormTextField(
@@ -55,7 +57,7 @@ fun FormTextField(
     supportingText: (@Composable () -> Unit)? = null,
     imeAction: ImeAction? = null,
     onImeAction: (() -> Unit)? = null,
-    fieldModifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -86,7 +88,10 @@ fun FormTextField(
         keyboardActions =
             onImeAction?.let { action -> KeyboardActions(onAny = { action() }) }
                 ?: KeyboardActions.Default,
-        modifier = Modifier.fillMaxWidth().testTag(testTag).then(fieldModifier),
+        modifier =
+            Modifier.fillMaxWidth()
+                .testTag(testTag)
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
     )
   }
 }

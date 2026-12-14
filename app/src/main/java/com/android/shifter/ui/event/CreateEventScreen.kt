@@ -65,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -269,7 +268,7 @@ fun CreateEventContent(
           // Next rather than a new line, as on the title: the description is a short text.
           imeAction = ImeAction.Next,
           onImeAction = { addressFocus.requestFocus() },
-          fieldModifier = Modifier.focusRequester(descriptionFocus),
+          focusRequester = descriptionFocus,
       )
       Text(
           text = stringResource(R.string.create_event_description_hint),
@@ -285,7 +284,7 @@ fun CreateEventContent(
           testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
           // The last text field: the dates below are picked, so Done closes the keyboard.
           imeAction = ImeAction.Done,
-          fieldModifier = Modifier.focusRequester(addressFocus),
+          focusRequester = addressFocus,
       )
       LocationSection(state, actions, onMapTouchChange = { mapTouched = it })
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -591,7 +590,7 @@ private const val COVER_RATIO = 16f / 9f
 
 /**
  * A [FormTextField] showing the error of [field], disabled while the event is saved. [imeAction],
- * [onImeAction] and [fieldModifier] are passed on to it, to say where the keyboard's action leads.
+ * [onImeAction] and [focusRequester] are passed on to it, to say where the keyboard's action leads.
  */
 @Composable
 private fun EventTextField(
@@ -604,7 +603,7 @@ private fun EventTextField(
     singleLine: Boolean = true,
     imeAction: ImeAction? = null,
     onImeAction: (() -> Unit)? = null,
-    fieldModifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
   val error = state.errorFor(field)
   FormTextField(
@@ -618,7 +617,7 @@ private fun EventTextField(
       minLines = 2,
       imeAction = imeAction,
       onImeAction = onImeAction,
-      fieldModifier = fieldModifier,
+      focusRequester = focusRequester,
       supportingText =
           error?.let {
             {

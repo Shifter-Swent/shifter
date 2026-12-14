@@ -57,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -295,7 +294,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           // Next rather than a new line, as on the title: the description is a short text.
           imeAction = ImeAction.Next,
           onImeAction = { addressFocus.requestFocus() },
-          fieldModifier = Modifier.focusRequester(descriptionFocus),
+          focusRequester = descriptionFocus,
       )
       // The teams load with the event: until then, a manager would see "General" selected.
       if (state.event != null) {
@@ -463,7 +462,7 @@ private fun FieldError(error: MissionFormError?) {
 
 /**
  * A [FormTextField] with the [error] of its field shown under it. [imeAction], [onImeAction] and
- * [fieldModifier] are passed on to it, to say where the keyboard's action leads.
+ * [focusRequester] are passed on to it, to say where the keyboard's action leads.
  */
 @Composable
 private fun MissionTextField(
@@ -476,7 +475,7 @@ private fun MissionTextField(
     singleLine: Boolean = true,
     imeAction: ImeAction? = null,
     onImeAction: (() -> Unit)? = null,
-    fieldModifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     FormTextField(
@@ -489,7 +488,7 @@ private fun MissionTextField(
         singleLine = singleLine,
         imeAction = imeAction,
         onImeAction = onImeAction,
-        fieldModifier = fieldModifier,
+        focusRequester = focusRequester,
     )
     FieldError(error)
   }
@@ -716,7 +715,7 @@ private fun Location(
         testTag = AddMissionScreenTestTags.ADDRESS_FIELD,
         // The last text field: Done closes the keyboard.
         imeAction = ImeAction.Done,
-        fieldModifier = Modifier.focusRequester(addressFocus),
+        focusRequester = addressFocus,
     )
     // Under the error, if any: the error says what is missing, the rule says why.
     Hint(
