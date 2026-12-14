@@ -30,7 +30,11 @@ interface AccountLocalData {
    */
   suspend fun clear(uid: String)
 
-  /** Forgets the deletion of [uid] once [clear] finished, and answers whether the phone kept it. */
+  /**
+   * Forgets the deletion of [uid] once [clear] finished and its authentication account is gone, and
+   * answers whether the phone kept it. Its [unsynced][markUnsynced] mark goes with it: nobody can
+   * sign in as the account again to send what it left, so the mark would otherwise stay for ever.
+   */
   fun endDeletion(uid: String): Boolean
 
   /**

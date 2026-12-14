@@ -47,6 +47,7 @@ class FakeAccountLocalData(pending: Set<String> = emptySet()) : AccountLocalData
   override fun endDeletion(uid: String): Boolean {
     if (!endsDeletions) return false
     owed -= uid
+    unsynced -= uid
     return true
   }
 

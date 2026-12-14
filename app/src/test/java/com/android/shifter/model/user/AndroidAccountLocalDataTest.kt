@@ -158,6 +158,31 @@ class AndroidAccountLocalDataTest {
     assertEquals(setOf(UID), fresh().unsyncedAccounts())
   }
 
+  @Test
+  fun endDeletion_forgetsTheUnsyncedMarkOfThatAccountAlone() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+    localData.markUnsynced(OTHER)
+
+    assertTrue(localData.endDeletion(UID))
+
+    assertEquals("nobody can send what it left", setOf(OTHER), fresh().unsyncedAccounts())
+    assertTrue(fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun endDeletion_whenThePhoneRefusesToForgetTheMark_keepsTheDeletionOwed() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+    context.refuse = true
+
+    assertFalse(localData.endDeletion(UID))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+    assertEquals(setOf(UID), fresh().pendingDeletions())
+  }
+
   /** A store over the same files, as a later launch builds. */
   private fun fresh() =
       AndroidAccountLocalData(context, readMarkers, syncTimes) { _, cleanup -> cleanup() }

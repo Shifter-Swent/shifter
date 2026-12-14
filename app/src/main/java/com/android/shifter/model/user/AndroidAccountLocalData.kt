@@ -63,9 +63,11 @@ class AndroidAccountLocalData(
     check(cleared == true) { "The phone still holds something of $uid" }
   }
 
+  // The unsynced mark first: the deletion stays owed while the phone still holds it.
   @Synchronized
   override fun endDeletion(uid: String): Boolean =
-      uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) }
+      forgetUnsynced(uid) &&
+          (uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) })
 
   @Synchronized override fun unsyncedAccounts(): Set<String> = unsynced.all.keys.toSet()
 
@@ -94,6 +96,12 @@ class AndroidAccountLocalData(
     val editor = deletions.edit()
     if (owed) editor.putBoolean(PENDING + uid, true) else editor.remove(PENDING + uid)
     return editor.commit()
+  }
+
+  /** Forgets any unsynced mark of [uid], undone in memory if the phone refuses, as [put] is. */
+  private fun forgetUnsynced(uid: String): Boolean {
+    val mark = unsynced.getString(uid, null) ?: return true
+    return putUnsynced(uid, null).also { if (!it) putUnsynced(uid, mark) }
   }
 
   /** Writes [mark] for [uid], or removes it when `null`, with `commit` as [put] does. */
