@@ -184,7 +184,7 @@ class SharingContentTest {
   }
 
   @Test
-  fun export_whileRunning_disablesTheButtonUntilItEnds() {
+  fun export_disablesTheButtonUntilTheSheetHadTimeToShow() {
     val exportDone = CompletableDeferred<Unit>()
     setContent(loaded, exportDone = exportDone)
 
@@ -193,8 +193,10 @@ class SharingContentTest {
     // A second export would write the same file at once and could share a cut image.
     node(SharingScreenTestTags.EXPORT_BUTTON).assertIsNotEnabled()
     exportDone.complete(Unit)
-    composeTestRule.waitForIdle()
-    node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled()
+    // No sheet shows in this test, so the button is freed once the sheet had time to show (#1148).
+    composeTestRule.waitUntil(ShareSheetState.SHEET_OPEN_TIMEOUT_MILLIS * 3) {
+      runCatching { node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled() }.isSuccess
+    }
     assertEquals(listOf("City Marathon 2025" to "ABC234"), exported)
   }
 

@@ -29,10 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +56,6 @@ import com.swent.shifter.ui.event.EventCreatedUiState
 import com.swent.shifter.ui.event.EventCreatedViewModel
 import com.swent.shifter.ui.theme.shifter_qrLight
 import java.io.IOException
-import kotlinx.coroutines.launch
 
 object SharingScreenTestTags {
   const val SCREEN = "SharingScreen"
@@ -96,9 +93,13 @@ fun SharingScreen(viewModel: EventCreatedViewModel, sharer: EventSharer) {
  * Stateless content of [SharingScreen]: renders [state] and reports every interaction. The copy of
  * the code is done here, as it concerns the clipboard and no ViewModel.
  *
- * @param onShare called with the event's name and its code when the organizer taps Share.
+ * @param onShare called with the event's name and its code when the organizer taps Share, to open
+ *   the share sheet.
  * @param onExport called with the same when they tap Export, to send the QR code as an image; an
- *   [IOException] it throws is reported in a snackbar. Export stays disabled until it returns.
+ *   [IOException] it throws is reported in a snackbar.
+ *
+ * Share and Export stay disabled from a tap until the organizer is back from the sheet it opens, so
+ * a tap opens one sheet (#1148); see [ShareSheetState].
  */
 @Composable
 fun SharingContent(
@@ -111,27 +112,18 @@ fun SharingContent(
   val copyJoinCode = rememberCopyJoinCode(snackbarHostState)
   val scope = rememberCoroutineScope()
   val exportFailed = stringResource(R.string.sharing_export_failed)
-  // Set before the launch, so a second tap in the same frame finds it: two exports would write the
-  // same file at once and could share a cut image.
-  var exporting by remember { mutableStateOf(false) }
+  // Also keeps two exports from writing the same file at once, which could share a cut image.
+  val shareSheet = rememberShareSheetState()
+  val share = { shareSheet.share { onShare(state.eventTitle, state.joinCode) } }
   val export = {
-    exporting = true
-    scope.launch {
-      val failed =
-          try {
-            onExport(state.eventTitle, state.joinCode)
-            false
-          } catch (_: IOException) {
-            true
-          } finally {
-            // Before the snackbar, which suspends until it is gone.
-            exporting = false
-          }
-      if (failed) {
-        snackbarHostState.currentSnackbarData?.dismiss()
-        snackbarHostState.showSnackbar(exportFailed)
-      }
-    }
+    shareSheet.export(
+        scope,
+        open = { onExport(state.eventTitle, state.joinCode) },
+        onFailure = {
+          snackbarHostState.currentSnackbarData?.dismiss()
+          snackbarHostState.showSnackbar(exportFailed)
+        },
+    )
   }
   val ready = !state.isLoading && state.error == null
   BoxWithConstraints(Modifier.fillMaxSize().testTag(SharingScreenTestTags.SCREEN)) {
@@ -194,8 +186,8 @@ fun SharingContent(
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
-              onClick = { onShare(state.eventTitle, state.joinCode) },
-              enabled = ready,
+              onClick = share,
+              enabled = ready && shareSheet.isIdle,
               shape = MaterialTheme.shapes.medium,
               modifier =
                   Modifier.fillMaxWidth().height(48.dp).testTag(SharingScreenTestTags.SHARE_BUTTON),
@@ -203,8 +195,8 @@ fun SharingContent(
             ButtonLabel(Icons.Outlined.Share, R.string.sharing_share_code)
           }
           FilledTonalButton(
-              onClick = { export() },
-              enabled = ready && !exporting,
+              onClick = export,
+              enabled = ready && shareSheet.isIdle,
               shape = MaterialTheme.shapes.medium,
               colors =
                   ButtonDefaults.filledTonalButtonColors(
