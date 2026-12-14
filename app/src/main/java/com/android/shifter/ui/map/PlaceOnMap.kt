@@ -41,8 +41,6 @@ data class PlaceOnMapTestTags(val summary: String, val pick: String, val remove:
  *
  * @param hasPlace whether a point was chosen.
  * @param canPick whether the map can open, e.g. not before the event it opens on has loaded.
- * @param canRemove whether to offer removing the place: by default once a point is chosen, but a
- *   form that removes the address along with it offers it for an address alone too.
  * @param enabled false while the form saves or is read-only, which disables both buttons.
  */
 @Composable
@@ -54,7 +52,6 @@ fun PlaceOnMap(
     tags: PlaceOnMapTestTags,
     modifier: Modifier = Modifier,
     canPick: Boolean = true,
-    canRemove: Boolean = hasPlace,
     enabled: Boolean = true,
 ) {
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -93,7 +90,7 @@ fun PlaceOnMap(
             modifier = Modifier.padding(start = 8.dp),
         )
       }
-      if (canRemove) {
+      if (hasPlace) {
         TextButton(
             onClick = onRemove,
             enabled = enabled,

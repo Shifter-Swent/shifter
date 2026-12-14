@@ -12,6 +12,7 @@ import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
@@ -149,7 +150,12 @@ class RecruitmentEndToEndTest {
     composeTestRule
         .onNodeWithTag(AddMissionScreenTestTags.EVENT_TITLE, useUnmergedTree = true)
         .assertTextContains(event.title)
-    app.addMissionForTeam(team.id, "Set up the stage", EVENT_START_HOUR)
+    app.addMissionForTeam(
+        team.id,
+        "Set up the stage",
+        EVENT_START_HOUR,
+        address = "Grand-Rue 1, Nyon",
+    )
 
     // Saving the mission returns to the Overview, which lists it among the missions to do.
     app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
@@ -160,6 +166,8 @@ class RecruitmentEndToEndTest {
     app.createdPaths.add(0, "events/${event.id}/missions/${mission.id}")
     assertEquals("Set up the stage", mission.title)
     assertEquals(team.id, mission.teamId)
+    // Offline and with a screen reader the map cannot be used, so the address stands on its own.
+    assertEquals(MissionLocation("Grand-Rue 1, Nyon"), mission.location)
     assertEquals(event.startAt, mission.startAt)
     assertEquals(mission.startAt.plus(Duration.ofHours(1)), mission.endAt)
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))

@@ -965,16 +965,31 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun save_withAnAddressAndNoPlace_asksForThePlace() = runTest {
+  fun save_withAnAddressAndNoPoint_placesTheMissionByItsAddress() = runTest {
     openForm()
     fillValidForm()
-    viewModel.onAddressChange("Grand Place, Lille")
+    viewModel.onAddressChange("  Grand Place, Lille ")
 
     viewModel.save()
     advanceUntilIdle()
 
-    assertEquals(setOf(MissionFormError.POSITION_MISSING), state.errors)
-    assertTrue(missions.created.isEmpty())
+    assertEquals(MissionLocation("Grand Place, Lille"), missions.created.single().location)
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun save_offline_withAnAddressAndNoPoint_keepsItOnThePhone() = runTest {
+    openForm()
+    fillValidForm()
+    viewModel.onAddressChange("Grand Place, Lille")
+    missions.offline = true
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(MissionLocation("Grand Place, Lille"), missions.created.single().location)
+    assertTrue(state.savedOffline)
+    assertFalse(state.saveFailed)
   }
 
   @Test
@@ -991,14 +1006,14 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun clearingTheAddress_removesTheMissingPlaceError() = runTest {
+  fun clearLocation_afterAFailedSubmit_removesTheMissingAddressError() = runTest {
     openForm()
     fillValidForm()
-    viewModel.onAddressChange("Grand Place, Lille")
+    pick(LILLE)
     viewModel.save()
-    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
+    assertTrue(MissionFormError.ADDRESS_MISSING in state.errors)
 
-    viewModel.onAddressChange(" ")
+    viewModel.onClearLocation()
 
     assertTrue(state.errors.isEmpty())
   }
@@ -1130,31 +1145,29 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun confirmLocation_afterAFailedSubmit_clearsTheMissingPlaceError() = runTest {
+  fun clearLocation_removesThePointAndKeepsTheAddress() = runTest {
     openForm()
     fillValidForm()
-    viewModel.onAddressChange("Ouchy, Lausanne")
-    viewModel.save()
-    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
-
-    pick(OUCHY)
-
-    assertTrue(state.errors.isEmpty())
-  }
-
-  @Test
-  fun clearLocation_emptiesTheLocationAndAddsAMissionWithoutOne() = runTest {
-    openForm()
-    fillValidForm()
-    viewModel.onAddressChange("Grand Place, Lille")
-    viewModel.save()
-    assertTrue(MissionFormError.POSITION_MISSING in state.errors)
+    fillLocation("Grand Place, Lille", LILLE)
 
     viewModel.onClearLocation()
 
-    assertEquals("", state.address)
+    assertEquals("Grand Place, Lille", state.address)
     assertNull(state.position)
-    assertTrue(state.errors.isEmpty())
+    viewModel.save()
+    advanceUntilIdle()
+    assertEquals(MissionLocation("Grand Place, Lille"), missions.created.single().location)
+  }
+
+  @Test
+  fun clearLocationThenTheAddress_addsAMissionWithoutALocation() = runTest {
+    openForm()
+    fillValidForm()
+    fillLocation("Grand Place, Lille", LILLE)
+
+    viewModel.onClearLocation()
+    viewModel.onAddressChange(" ")
+
     viewModel.save()
     advanceUntilIdle()
     assertNull(missions.created.single().location)
@@ -1570,6 +1583,43 @@ class AddMissionViewModelTest {
   @Test
   fun edit_placeMoved_savesTheNewPoint() = runTest {
     val stored = storedMission()
+    openEdit(stored.id)
+
+    pick(OUCHY)
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(MissionLocation("Hall B", OUCHY), missions.created.single().location)
+  }
+
+  @Test
+  fun edit_untouchedAddressOnlyLocation_keepsItAsStored() = runTest {
+    val addressOnly = MissionLocation(" Hall B ")
+    val stored = changed(storedMission()) { it.copy(location = addressOnly) }
+    openEdit(stored.id)
+
+    viewModel.onTitleChange("Welcome the donors")
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(addressOnly, missions.created.single().location)
+  }
+
+  @Test
+  fun edit_pointRemoved_keepsTheMissionAtItsAddress() = runTest {
+    val stored = storedMission()
+    openEdit(stored.id)
+
+    viewModel.onClearLocation()
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(MissionLocation("Hall B"), missions.created.single().location)
+  }
+
+  @Test
+  fun edit_pointAddedToAnAddress_savesBoth() = runTest {
+    val stored = changed(storedMission()) { it.copy(location = MissionLocation("Hall B")) }
     openEdit(stored.id)
 
     pick(OUCHY)

@@ -84,7 +84,6 @@ enum class MissionFormField {
   DAY,
   SCHEDULE,
   ADDRESS,
-  POSITION,
 }
 
 /**
@@ -102,7 +101,6 @@ enum class MissionFormError(val field: MissionFormField) {
   END_NOT_AFTER_START(MissionFormField.SCHEDULE),
   OUTSIDE_EVENT(MissionFormField.SCHEDULE),
   ADDRESS_MISSING(MissionFormField.ADDRESS),
-  POSITION_MISSING(MissionFormField.POSITION),
 }
 
 /**
@@ -119,10 +117,10 @@ enum class MissionFormError(val field: MissionFormField) {
  * @property assignees who may be assigned to the mission and who is picked, reloaded and cleared
  *   whenever the team changes. Never more people than [volunteersNeeded]. Its slot follows [day],
  *   [startTime] and [endTime].
- * @property address the address of the optional location, as typed. The location is set as soon as
- *   [address] or [position] is, and then both are required.
+ * @property address the address of the optional location, as typed. An address alone is a whole
+ *   location, as an event's is; a point without one is not.
  * @property position the point of the optional location, chosen on the map, never typed as numbers
- *   (#747).
+ *   (#747). It stays null for a place that is not on the map.
  * @property eventPosition where the event takes place, if known: the map opens there when the
  *   mission has no point yet.
  * @property isPickingLocation whether the map to pick the location on is open.
@@ -215,10 +213,6 @@ data class AddMissionUiState(
   /** Whether the chosen end time falls on the day after the mission starts. */
   val endsNextDay: Boolean
     get() = startTime != null && endTime != null && endTime.isBefore(startTime)
-
-  /** Whether the user started to give a location, which then has to be complete. */
-  val hasLocation: Boolean
-    get() = address.isNotBlank() || position != null
 
   override fun withPicker(isPickingLocation: Boolean, locationDraft: GeoPosition?) =
       copy(isPickingLocation = isPickingLocation, locationDraft = locationDraft)
@@ -503,8 +497,8 @@ class AddMissionViewModel(
   /** Closes the map and leaves the point as it was. */
   fun onCancelLocationPicker() = picking.close()
 
-  /** Empties the address and the point: the mission is then added with no location. */
-  fun onClearLocation() = edit { it.copy(address = "", position = null) }
+  /** Removes the point, keeping the address: the mission is then placed by its address alone. */
+  fun onClearLocation() = edit { it.copy(position = null) }
 
   /**
    * Validates the form and, when it is valid, creates the mission, or saves the changes of the one
@@ -725,18 +719,17 @@ class AddMissionViewModel(
     }
   }
 
-  /** Adds the errors of the address and the point of [form], when it gives a location. */
+  /** Adds the error of a point picked without the address that says where the mission is. */
   private fun MutableSet<MissionFormError>.addLocationErrors(form: AddMissionUiState) {
-    if (form.hasLocation) {
-      if (form.address.isBlank()) add(MissionFormError.ADDRESS_MISSING)
-      if (form.position == null) add(MissionFormError.POSITION_MISSING)
-    }
+    if (form.position != null && form.address.isBlank()) add(MissionFormError.ADDRESS_MISSING)
   }
 
-  /** The location of a validated [AddMissionUiState], or null when none was given. */
+  /**
+   * The location of a validated [AddMissionUiState], or null when none was given: the address says
+   * where the mission is, and the point, when there is one, puts it on the map.
+   */
   private fun AddMissionUiState.toLocation(): MissionLocation? =
-      if (!hasLocation) null
-      else MissionLocation(address = address.trim(), position = checkNotNull(position))
+      address.trim().takeIf { it.isNotBlank() }?.let { MissionLocation(it, position) }
 
   /** When the mission of this form takes place, or null until its day and times say so. */
   private fun AddMissionUiState.missionTime(): TimeSlot? {

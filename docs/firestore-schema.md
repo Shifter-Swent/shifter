@@ -632,10 +632,9 @@ A mission keeps its `location` without a point, as an event does: the place is p
 which does not load offline and cannot be used with a screen reader. Such a mission is still
 GeoTimed, so it takes its team's slot like any other (see below), but nothing says where it is on
 the map: it is left off the map and its volunteers are checked in by a manager, since the
-automatic check-in has no zone to watch. The mission form does not write one yet, so only the
-repository API does. **Only a build that reads a point-less location may be given one**: an older
-build takes it for a malformed document and fails loudly on its `location`, showing an error where
-it would show the mission.
+automatic check-in has no zone to watch. **Only a build that reads a point-less location may be
+given one**: an older build takes it for a malformed document and fails loudly on its `location`,
+showing an error where it would show the mission.
 
 Two GeoTimed missions of the same team must not overlap; adjacent slots are allowed. The app checks
 this before writing (`FirestoreMissionRepository.createMission` and `updateMission`), not the

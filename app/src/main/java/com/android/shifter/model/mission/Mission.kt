@@ -252,9 +252,8 @@ fun isCompleted(completed: Boolean, endAt: Instant, now: Instant): Boolean =
  *
  * As for an event, the point is optional: it is picked on a map, which does not load offline and
  * cannot be used with a screen reader, so a place may be kept by its address alone, and the mission
- * is then shown without a pin and left off the map. The mission form does not offer that yet: it
- * still asks for the point of an address. It is a [GeoPosition] rather than a Firebase GeoPoint, so
- * the domain model carries no backend dependency.
+ * is then shown without a pin and left off the map. It is a [GeoPosition] rather than a Firebase
+ * GeoPoint, so the domain model carries no backend dependency.
  *
  * @property address the address shown to the volunteers, never blank.
  * @property position the point the mission takes place at, or null when only its address is known.
