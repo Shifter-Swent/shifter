@@ -869,12 +869,12 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   organizer's assignees as a manager's: nobody listed twice, and never above `volunteersNeeded`
   when a mission is created or someone is added to one. Nobody is added to a mission completed by
   hand or past its `endAt` by the server's clock either, whoever writes it, but only on an update:
-  a mission created already completed keeps the assignees it was written with. The organizer's
-  bound does not apply when nobody is added, though: lowering `volunteersNeeded` below the
-  assignees already listed, without touching `assigneeIds`, is only refused by the app
-  (`VolunteersBelowAssigneesException`), as for a manager the rules check the size on every write.
-  Nor do the rules check that a volunteer is still a participant or free at that time: they cannot
-  query their other missions.
+  a mission created already completed keeps the assignees it was written with, which #1122 is to
+  settle for the app and the rules together. The organizer's bound does not apply when nobody is
+  added, though: lowering `volunteersNeeded` below the assignees already listed, without touching
+  `assigneeIds`, is only refused by the app (`VolunteersBelowAssigneesException`), as for a manager
+  the rules check the size on every write. Nor do the rules check that a volunteer is still a
+  participant or free at that time: they cannot query their other missions.
 - **Only the app keeps assignees within their shifts.** In an event with shifts, the Assign dialog
   and the add mission form refuse someone whose chosen shifts do not cover the whole mission
   (#925), but the rules do not: checking it would take a read of every shift the mission spans
