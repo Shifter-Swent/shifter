@@ -147,6 +147,10 @@ open class MyEventsViewModel(
           isLoading = false,
           loadFailed = false,
           covers = it.covers.filterKeys { id -> id in shownIds },
+          failedWithdrawal =
+              it.failedWithdrawal?.takeIf { failed ->
+                (upcoming + past).any { card -> card.id == failed.target && card.canWithdraw }
+              },
       )
     }
     for (card in upcoming + past) {
@@ -197,15 +201,6 @@ open class MyEventsViewModel(
     /** How long the cards shown wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
 
-    /** Whether this failure may clear by itself: a backend error, not a refusal of the rules. */
-    private fun Throwable.mayClear(): Boolean =
-        when (this) {
-          is MembershipRequestRepositoryException ->
-              this !is MembershipRequestRepositoryException.PermissionDenied
-          is EventRepositoryException -> this !is EventRepositoryException.PermissionDenied
-          else -> false
-        }
-
     fun factory(loader: MyEventsLoader, covers: EventCoverReader): ViewModelProvider.Factory =
         viewModelFactory {
           initializer { MyEventsViewModel(loader, covers) }
@@ -241,7 +236,8 @@ class StaffEventsViewModel(
         throw e
       } catch (e: Exception) {
         Log.e(TAG, "Could not withdraw from $eventId", e)
-        mutableUiState.update { it.copy(failedWithdrawal = ActionFailure(eventId)) }
+        val failed = ActionFailure(eventId, retryable = e.mayClear())
+        mutableUiState.update { it.copy(failedWithdrawal = failed) }
       } finally {
         pendingWithdrawals.remove(eventId)
       }
@@ -265,3 +261,12 @@ class StaffEventsViewModel(
     }
   }
 }
+
+/** Whether this failure may clear by itself: a backend error, not a refusal of the rules. */
+private fun Throwable.mayClear(): Boolean =
+    when (this) {
+      is MembershipRequestRepositoryException ->
+          this !is MembershipRequestRepositoryException.PermissionDenied
+      is EventRepositoryException -> this !is EventRepositoryException.PermissionDenied
+      else -> false
+    }

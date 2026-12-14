@@ -9,5 +9,9 @@ package com.swent.shifter.ui.components
  * Not a data class on purpose: two failures are equal only when they are the same instance, so the
  * same action failing again, even right after a Retry and with the same target, is a new failure
  * that is said again.
+ *
+ * @property retryable whether trying again can help, as after a network or server failure: a
+ *   refusal, such as one of the security rules, fails the same way again, so its Snackbar offers no
+ *   Retry.
  */
-class ActionFailure<out T : Any>(val target: T)
+class ActionFailure<out T : Any>(val target: T, val retryable: Boolean = true)

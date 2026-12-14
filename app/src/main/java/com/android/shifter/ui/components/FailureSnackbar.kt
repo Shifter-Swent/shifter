@@ -24,8 +24,8 @@ import com.swent.shifter.R
  * @param onShown called once the Snackbar is gone, tapped, dismissed or timed out, for the
  *   ViewModel to forget the failure, so that neither a recreation nor a return to the screen says
  *   it again.
- * @param onRetry when given, the Snackbar offers Retry, which runs it with the failure's target
- *   after [onShown].
+ * @param onRetry when given, the Snackbar of a [ActionFailure.retryable] failure offers Retry,
+ *   which runs it with the failure's target after [onShown].
  */
 @Composable
 fun <T : Any> FailureSnackbar(
@@ -41,7 +41,7 @@ fun <T : Any> FailureSnackbar(
   val currentOnRetry by rememberUpdatedState(onRetry)
   LaunchedEffect(failure, hostState) {
     if (failure == null) return@LaunchedEffect
-    val retry = currentOnRetry
+    val retry = currentOnRetry?.takeIf { failure.retryable }
     val retried = hostState.showFailure(currentMessage, retryLabel.takeIf { retry != null })
     currentOnShown()
     if (retried) retry?.invoke(failure.target)

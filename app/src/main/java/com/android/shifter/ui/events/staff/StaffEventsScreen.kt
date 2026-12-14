@@ -120,11 +120,9 @@ fun StaffEventsContent(
       onAvatarClick = onAvatarClick,
       emptyHint = EmptyEventsHint.VOLUNTEER,
       onRefresh = onRefresh,
-      // An event that is over can no longer be left, nor one the organizer rejected the user from:
-      // the rules refuse it, so the rejection cannot be undone by applying again.
       cardAction = { card ->
-        if (card.badge == EventBadge.ENDED || card.badge == EventBadge.REJECTED) null
-        else EventCardAction(EventCardActionType.WITHDRAW) { onWithdraw(card.id) }
+        if (card.canWithdraw) EventCardAction(EventCardActionType.WITHDRAW) { onWithdraw(card.id) }
+        else null
       },
       // An event opens once the application to it has been accepted, past ones included.
       cardOpen = { card -> if (card.opens) ({ onOpenEvent(card) }) else null },

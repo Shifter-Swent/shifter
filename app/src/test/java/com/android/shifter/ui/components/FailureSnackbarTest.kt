@@ -113,6 +113,29 @@ class FailureSnackbarTest {
   }
 
   @Test
+  fun notRetryable_showsNoAction() {
+    setContent()
+
+    failure = ActionFailure("a", retryable = false)
+
+    composeTestRule.onNodeWithText("Could not save a").assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(RETRY).assertCountEquals(0)
+  }
+
+  @Test
+  fun failureForgotten_dismissesTheSnackbarWithoutRetrying() {
+    // E.g. a reload made the action impossible while its Snackbar was shown.
+    setContent()
+    failure = ActionFailure("a")
+    composeTestRule.onNodeWithText(RETRY).assertIsDisplayed()
+
+    failure = null
+
+    composeTestRule.onNodeWithText("Could not save a").assertDoesNotExist()
+    composeTestRule.runOnIdle { assertTrue(retried.isEmpty()) }
+  }
+
+  @Test
   fun newFailure_replacesTheSnackbarShown() {
     setContent()
     failure = ActionFailure("a")

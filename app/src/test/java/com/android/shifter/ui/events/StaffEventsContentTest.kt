@@ -27,6 +27,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.membership.FakeMembershipRequestRepository
+import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.components.isIndeterminateSpinner
@@ -116,6 +117,19 @@ class StaffEventsContentTest {
   }
 
   @Test
+  fun withdraw_refused_showsTheSnackbarWithoutRetry() {
+    setContent(
+        MyEventsUiState(
+            upcoming = upcoming,
+            failedWithdrawal = ActionFailure("city-marathon", retryable = false),
+        )
+    )
+
+    composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).assertDoesNotExist()
+  }
+
+  @Test
   fun retry_runsTheWithdrawAgain() {
     setContent(
         MyEventsUiState(upcoming = upcoming, failedWithdrawal = ActionFailure("city-marathon"))
@@ -188,7 +202,7 @@ class StaffEventsContentTest {
             loader = { upcoming },
             withdrawer = {
               requests += it
-              throw IllegalStateException("offline")
+              throw MembershipRequestRepositoryException.Unavailable()
             },
             covers = { null },
         )

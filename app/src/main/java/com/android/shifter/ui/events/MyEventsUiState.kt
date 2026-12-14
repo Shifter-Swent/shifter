@@ -77,6 +77,13 @@ data class EventCardUi(
    */
   val opens: Boolean
     get() = badge != EventBadge.PENDING_APPROVAL && badge != EventBadge.REJECTED
+
+  /**
+   * Whether the user can withdraw from the event: not once it is over, nor after the organizer
+   * rejected them, as the rules refuse both, so the rejection cannot be undone by applying again.
+   */
+  val canWithdraw: Boolean
+    get() = badge != EventBadge.ENDED && badge != EventBadge.REJECTED
 }
 
 /**
@@ -87,7 +94,8 @@ data class EventCardUi(
  *
  * @property loadFailed the events could not be loaded.
  * @property failedWithdrawal the last withdrawal that failed, until the screen has said it (staff
- *   view only), with the id of its event, so that Retry knows which event to leave.
+ *   view only), with the id of its event, so that Retry knows which event to leave. Forgotten once
+ *   that event can no longer be withdrawn from, so that Retry never leaves it.
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
