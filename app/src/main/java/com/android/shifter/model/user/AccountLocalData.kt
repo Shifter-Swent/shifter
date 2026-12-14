@@ -3,7 +3,8 @@
 package com.swent.shifter.model.user
 
 /**
- * The files this phone keeps per account, and the deletions it may still owe.
+ * The files this phone keeps per account, the deletions it may still owe, and the accounts that
+ * signed out with writes Firestore may not have sent.
  *
  * A deletion is marked before anything irreversible and forgotten only once [clear] has run, so one
  * the process died in the middle of is found again at the next launch, with or without a session:
@@ -31,4 +32,25 @@ interface AccountLocalData {
 
   /** Forgets the deletion of [uid] once [clear] finished, and answers whether the phone kept it. */
   fun endDeletion(uid: String): Boolean
+
+  /**
+   * The accounts that signed out of this phone while Firestore may still hold writes of theirs it
+   * has not sent. Firestore keeps such writes until the account signs in again, in a cache shared
+   * by every account, so clearing that cache would lose them (#999).
+   */
+  fun unsyncedAccounts(): Set<String>
+
+  /**
+   * Remembers, before [uid] signs out, that Firestore may still hold writes of theirs, and answers
+   * the new mark, or `null` when the phone did not keep it. A caller that gets `null` must not sign
+   * out: nothing would then tell those writes are there.
+   */
+  fun markUnsynced(uid: String): String?
+
+  /**
+   * Forgets the mark of [uid] once Firestore has sent every write made before it, and answers
+   * whether the phone kept that. Only [mark] itself is forgotten: a newer one, taken at a later
+   * sign-out, is still owed.
+   */
+  fun markSynced(uid: String, mark: String): Boolean
 }

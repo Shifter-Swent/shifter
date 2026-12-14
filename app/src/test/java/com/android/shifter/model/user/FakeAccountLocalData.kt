@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.user
 
 /**
@@ -21,6 +22,15 @@ class FakeAccountLocalData(pending: Set<String> = emptySet()) : AccountLocalData
   /** When false, the phone forgets no mark, as a failed `commit` does. */
   var endsDeletions = true
 
+  /** When false, the phone keeps no unsynced mark, as a failed `commit` does. */
+  var marksUnsynced = true
+
+  /** When false, the phone forgets no unsynced mark, as a failed `commit` does. */
+  var forgetsUnsynced = true
+
+  private val unsynced = mutableMapOf<String, String>()
+  private var marks = 0
+
   override fun pendingDeletions(): Set<String> = owed.toSet()
 
   override fun startDeletion(uid: String): Boolean {
@@ -37,6 +47,20 @@ class FakeAccountLocalData(pending: Set<String> = emptySet()) : AccountLocalData
   override fun endDeletion(uid: String): Boolean {
     if (!endsDeletions) return false
     owed -= uid
+    return true
+  }
+
+  override fun unsyncedAccounts(): Set<String> = unsynced.keys.toSet()
+
+  override fun markUnsynced(uid: String): String? {
+    if (!marksUnsynced) return null
+    return "mark-${++marks}".also { unsynced[uid] = it }
+  }
+
+  override fun markSynced(uid: String, mark: String): Boolean {
+    if (unsynced[uid] != mark) return true
+    if (!forgetsUnsynced) return false
+    unsynced -= uid
     return true
   }
 }

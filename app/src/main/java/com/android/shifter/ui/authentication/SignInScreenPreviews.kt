@@ -74,6 +74,12 @@ private object PreviewAccountLocalData : AccountLocalData {
   override suspend fun clear(uid: String) = Unit
 
   override fun endDeletion(uid: String) = true
+
+  override fun unsyncedAccounts(): Set<String> = emptySet()
+
+  override fun markUnsynced(uid: String) = uid
+
+  override fun markSynced(uid: String, mark: String) = true
 }
 
 /** Never reached: the preview never signs in. */

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -78,9 +79,10 @@ class RepositoryProviderFactoryTest {
   private val empty = mockk<QuerySnapshot>()
 
   private val syncTimes = FakeSyncTimeRepository()
+  private val localData = FakeAccountLocalData()
 
   private val provider =
-      RepositoryProviderFactory.create(firestore, auth, mockk(), FakeAccountLocalData(), syncTimes)
+      RepositoryProviderFactory.create(firestore, auth, mockk(), localData, syncTimes)
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before
@@ -115,12 +117,28 @@ class RepositoryProviderFactoryTest {
 
   @Test
   fun create_buildsTheAuthRepositoryOnTheSuppliedAuth() {
+    every { auth.currentUser } returns null
     every { auth.signOut() } just runs
 
     val result = provider.authRepository.signOut()
 
     verify(exactly = 1) { auth.signOut() }
     assertEquals(Result.success(Unit), result)
+  }
+
+  @Test
+  fun create_marksASignOutInTheSuppliedLocalDataAndFirestore() {
+    val user = mockk<FirebaseUser>()
+    every { user.uid } returns USER_ID
+    every { auth.currentUser } returns user
+    every { auth.signOut() } just runs
+    // Writes still pending: the account stays marked.
+    every { firestore.waitForPendingWrites() } returns TaskCompletionSource<Void>().task
+
+    provider.authRepository.signOut()
+
+    assertEquals(setOf(USER_ID), localData.unsyncedAccounts())
+    verify(exactly = 1) { firestore.waitForPendingWrites() }
   }
 
   /**
@@ -180,6 +198,7 @@ class RepositoryProviderFactoryTest {
 
   @Test
   fun factory_buildsTheDeletionViewModelOnTheSuppliedAuth() {
+    every { auth.currentUser } returns null
     every { auth.signOut() } just runs
     val model =
         AccountDeletionViewModel.factory(provider)

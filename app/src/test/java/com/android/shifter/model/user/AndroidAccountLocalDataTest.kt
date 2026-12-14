@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,6 +95,41 @@ class AndroidAccountLocalDataTest {
     assertNull(syncTimes.lastSynced(UID, event).first())
     assertNull(syncTimes.lastSynced(UID, SyncScope.MyEvents).first())
     assertEquals(NOON, syncTimes.lastSynced(OTHER, event).first())
+  }
+
+  @Test
+  fun unsyncedMark_isRememberedUntilThatMarkIsSynced() {
+    assertTrue(localData.unsyncedAccounts().isEmpty())
+
+    val mark = localData.markUnsynced(UID)
+
+    assertNotNull(mark)
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+    assertTrue(localData.markSynced(UID, mark!!)) // Just asserted not null.
+    assertTrue(fresh().unsyncedAccounts().isEmpty())
+    // Again, as a confirmation that comes twice: there is nothing left and it still succeeds.
+    assertTrue(localData.markSynced(UID, mark))
+  }
+
+  @Test
+  fun markSynced_withAnEarlierMark_keepsTheLaterOne() {
+    val earlier = localData.markUnsynced(UID)!! // Kept: Robolectric's commit succeeds.
+    val later = localData.markUnsynced(UID)
+
+    assertNotEquals(earlier, later)
+    assertTrue(localData.markSynced(UID, earlier))
+    assertEquals("the later sign-out is still owed", setOf(UID), fresh().unsyncedAccounts())
+  }
+
+  @Test
+  fun unsyncedMark_ofOneAccount_neverTouchesAnother() {
+    val mark = localData.markUnsynced(UID)!! // Kept: Robolectric's commit succeeds.
+    localData.markUnsynced(OTHER)
+
+    localData.markSynced(UID, mark)
+
+    assertEquals(setOf(OTHER), fresh().unsyncedAccounts())
+    assertEquals("a deletion is another file", emptySet<String>(), fresh().pendingDeletions())
   }
 
   /** A store over the same files, as a later launch builds. */

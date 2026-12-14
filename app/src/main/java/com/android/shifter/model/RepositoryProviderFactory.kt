@@ -9,6 +9,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
+import com.swent.shifter.model.authentication.FirestoreSessionWrites
 import com.swent.shifter.model.block.FirestoreBlockRepository
 import com.swent.shifter.model.chat.DataStoreReadMarkerRepository
 import com.swent.shifter.model.chat.FirestoreChatRepository
@@ -101,7 +102,9 @@ object RepositoryProviderFactory {
     // The event's deletion deletes its teams through this one.
     val teamRepository = FirestoreTeamRepository(firestore, auth, refusedWrites = refusedWrites)
     return RepositoryProvider(
-        authRepository = AuthRepositoryFirebase(auth),
+        // A sign-out marks there what Firestore may still hold of the account.
+        authRepository =
+            AuthRepositoryFirebase(auth, FirestoreSessionWrites(firestore, accountLocalData)),
         eventRepository = FirestoreEventRepository(firestore, teamRepository),
         userRepository = UserRepositoryFirestore(firestore),
         membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),

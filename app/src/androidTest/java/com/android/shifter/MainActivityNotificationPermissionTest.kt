@@ -14,7 +14,9 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.authentication.DefaultGoogleSignInHelper
+import com.swent.shifter.model.authentication.FirestoreSessionWrites
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -56,7 +58,11 @@ class MainActivityNotificationPermissionTest {
           preferences.edit(commit = true) { clear() }
           runBlocking {
             val user =
-                AuthRepositoryFirebase(AuthEmulator.auth, DefaultGoogleSignInHelper())
+                AuthRepositoryFirebase(
+                        AuthEmulator.auth,
+                        FirestoreSessionWrites(FirestoreEmulator.firestore, TestAccountLocalData()),
+                        DefaultGoogleSignInHelper(),
+                    )
                     .signInWithGoogle(googleCredential())
                     .getOrThrow()
             // A profile with a mode: the app opens on My Events, with no choice to make.

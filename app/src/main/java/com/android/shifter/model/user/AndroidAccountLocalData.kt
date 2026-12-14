@@ -8,15 +8,16 @@ import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.notification.deleteNotificationFiles
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.tutorial.deleteTutorialProgress
+import java.util.UUID
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The [AccountLocalData] of the app: an account's notification files, its chat read markers, its
- * sync times, the tutorials it has seen, and the deletions this phone owes, written with `commit`
- * and only reported kept once the phone confirms the write. Each account has its own key, so the
- * phone merges the keys an editor names and two deletions written at once cannot discard one
- * another, which a stored set would not. The notifications on screen are left to
- * `NotificationsWhileOpen`, which clears them with a session.
+ * sync times, the tutorials it has seen, the deletions this phone owes and the accounts that signed
+ * out unsynced, written with `commit` and only reported kept once the phone confirms the write.
+ * Each account has its own key, so the phone merges the keys an editor names and two deletions
+ * written at once cannot discard one another, which a stored set would not. The notifications on
+ * screen are left to `NotificationsWhileOpen`, which clears them with a session.
  *
  * @param forgetNotifications runs the cleanup with no notification run in flight and refuses that
  *   account's later runs, so one that read before it cannot write the files back.
@@ -29,6 +30,7 @@ class AndroidAccountLocalData(
 ) : AccountLocalData {
 
   private val deletions = context.getSharedPreferences(DELETIONS_FILE, Context.MODE_PRIVATE)
+  private val unsynced = context.getSharedPreferences(UNSYNCED_FILE, Context.MODE_PRIVATE)
 
   // Read, check, write and undo under the one lock of the one instance the app builds: a deletion
   // may outlive the screen that started it, so two callers never sit between check and write.
@@ -65,6 +67,24 @@ class AndroidAccountLocalData(
   override fun endDeletion(uid: String): Boolean =
       uid !in pendingDeletions() || put(uid, false).also { if (!it) put(uid, true) }
 
+  @Synchronized override fun unsyncedAccounts(): Set<String> = unsynced.all.keys.toSet()
+
+  // A new mark each time, so a confirmation that comes late for an earlier sign-out never forgets
+  // the writes of a later one. A refused write is undone in memory, as for a deletion.
+  @Synchronized
+  override fun markUnsynced(uid: String): String? {
+    val previous = unsynced.getString(uid, null)
+    val mark = UUID.randomUUID().toString()
+    if (putUnsynced(uid, mark)) return mark
+    putUnsynced(uid, previous)
+    return null
+  }
+
+  @Synchronized
+  override fun markSynced(uid: String, mark: String): Boolean =
+      unsynced.getString(uid, null) != mark ||
+          putUnsynced(uid, null).also { if (!it) putUnsynced(uid, mark) }
+
   /**
    * `commit` is used for its answer, which neither `apply` nor the KTX `edit` gives: a deletion may
    * not go on past a mark the next process will not find.
@@ -76,9 +96,18 @@ class AndroidAccountLocalData(
     return editor.commit()
   }
 
+  /** Writes [mark] for [uid], or removes it when `null`, with `commit` as [put] does. */
+  @SuppressLint("ApplySharedPref", "UseKtx")
+  private fun putUnsynced(uid: String, mark: String?): Boolean {
+    val editor = unsynced.edit()
+    if (mark != null) editor.putString(uid, mark) else editor.remove(uid)
+    return editor.commit()
+  }
+
   private companion object {
     const val DELETIONS_FILE = "account_deletion"
     const val PENDING = "pending_"
+    const val UNSYNCED_FILE = "account_unsynced"
 
     /** How long the notification engine is waited for before the cleanup is left for later. */
     const val LOCK_TIMEOUT_MILLIS = 20_000L

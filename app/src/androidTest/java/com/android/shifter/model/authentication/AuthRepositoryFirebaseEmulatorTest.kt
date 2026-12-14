@@ -8,6 +8,7 @@ import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.model.user.UserRepositoryFirestore
 import java.util.UUID
@@ -45,7 +46,12 @@ import org.junit.runner.RunWith
 class AuthRepositoryFirebaseEmulatorTest {
 
   private val auth = AuthEmulator.auth
-  private val repository = AuthRepositoryFirebase(auth, DefaultGoogleSignInHelper())
+  private val repository =
+      AuthRepositoryFirebase(
+          auth,
+          FirestoreSessionWrites(FirestoreEmulator.firestore, TestAccountLocalData()),
+          DefaultGoogleSignInHelper(),
+      )
 
   @Before
   fun setUp() {

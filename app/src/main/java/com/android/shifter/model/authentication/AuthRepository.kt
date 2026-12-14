@@ -61,6 +61,9 @@ interface AuthRepository {
    */
   suspend fun deleteAccount(uid: String): Result<Unit>
 
-  /** Signs out the current user. */
+  /**
+   * Signs out the current user. It fails, and the user stays signed in, when the phone could not
+   * remember that Firestore may still hold writes of theirs (#999).
+   */
   fun signOut(): Result<Unit>
 }
