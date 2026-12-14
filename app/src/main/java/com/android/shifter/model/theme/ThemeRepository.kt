@@ -3,9 +3,11 @@ package com.swent.shifter.model.theme
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** The theme the app draws itself in, as chosen in Settings, in the order Settings offers them. */
+/**
+ * The theme the app draws itself in, as chosen in Settings, in the order Settings offers them.
+ * [SYSTEM], the theme of the phone whichever it is, is the one the app starts with.
+ */
 enum class ThemeChoice {
-  /** The theme of the phone, whichever it is. The one the app starts with. */
   SYSTEM,
   DARK,
   LIGHT,
@@ -15,8 +17,8 @@ enum class ThemeChoice {
 fun ThemeChoice.isDark(systemInDarkTheme: Boolean): Boolean =
     when (this) {
       ThemeChoice.SYSTEM -> systemInDarkTheme
-      ThemeChoice.LIGHT -> false
       ThemeChoice.DARK -> true
+      ThemeChoice.LIGHT -> false
     }
 
 /**

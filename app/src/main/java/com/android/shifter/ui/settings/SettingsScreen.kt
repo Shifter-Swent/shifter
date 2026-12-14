@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -504,12 +505,13 @@ private val THEME_ROW_PADDING = 16.dp
 /** Wide enough for the longest theme, so the selector and its menu line up on both sides. */
 private val THEME_MENU_WIDTH = 160.dp
 
+@get:StringRes
 private val ThemeChoice.label: Int
   get() =
       when (this) {
         ThemeChoice.SYSTEM -> R.string.settings_theme_system
-        ThemeChoice.LIGHT -> R.string.settings_theme_light
         ThemeChoice.DARK -> R.string.settings_theme_dark
+        ThemeChoice.LIGHT -> R.string.settings_theme_light
       }
 
 /**
