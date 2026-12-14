@@ -100,6 +100,17 @@ class SharedPreferencesThemeRepositoryTest {
     assertEquals(ThemeChoice.SYSTEM, SharedPreferencesThemeRepository(preferences).choice.value)
   }
 
+  @Test
+  fun of_readsTheFileOfTheApp() {
+    context
+        .getSharedPreferences("theme", Context.MODE_PRIVATE)
+        .edit()
+        .putString("choice", ThemeChoice.DARK.name)
+        .commit()
+
+    assertEquals(ThemeChoice.DARK, SharedPreferencesThemeRepository.of(context).choice.value)
+  }
+
   /** [real], each of whose writes waits for [gate], so another change queues behind one. */
   private class HeldPreferences(
       private val real: SharedPreferences,
@@ -141,16 +152,5 @@ class SharedPreferencesThemeRepositoryTest {
       every { getString(any(), null) } returns null
       every { edit() } returns editor
     }
-  }
-
-  @Test
-  fun of_readsTheFileOfTheApp() {
-    context
-        .getSharedPreferences("theme", Context.MODE_PRIVATE)
-        .edit()
-        .putString("choice", ThemeChoice.DARK.name)
-        .commit()
-
-    assertEquals(ThemeChoice.DARK, SharedPreferencesThemeRepository.of(context).choice.value)
   }
 }
