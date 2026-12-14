@@ -18,7 +18,6 @@
     <string name="participants_no_team">No team</string>
     <string name="participants_unknown_volunteer">Unknown volunteer</string>
     <string name="participants_manager">Manager</string>
-    <string name="participants_retry">Retry</string>
     <string name="participants_error_offline">You are offline, try again later</string>
     <string name="participants_error_permission_denied">You cannot see the participants of this event</string>
     <string name="participants_error_unexpected">Something went wrong, try again</string>
@@ -102,5 +101,4 @@
     <string name="reports_empty_title">No reports</string>
     <string name="reports_empty_message">When someone reports a message of %1$s, it shows up here.</string>
     <string name="reports_load_failed">The reports could not be loaded</string>
-    <string name="reports_retry">Retry</string>
 </resources>

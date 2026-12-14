@@ -127,7 +127,7 @@ fun PeopleScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   val updateFailed = stringResource(R.string.participants_manager_update_failed)
   val updateRefused = stringResource(R.string.participants_manager_update_refused)
-  val retry = stringResource(R.string.participants_retry)
+  val retry = stringResource(R.string.retry)
   val queued = reports.notices.firstOrNull()
   val notice = queued?.let { noticeText(it.notice) }
   // Keyed by the id of the oldest notice, so each is shown once, whole, then the next one.

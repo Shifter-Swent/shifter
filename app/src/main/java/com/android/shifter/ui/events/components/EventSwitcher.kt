@@ -242,7 +242,7 @@ private fun LoadError(onRetry: () -> Unit) {
         modifier = Modifier.weight(1f).testTag(EventSwitcherTestTags.ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(EventSwitcherTestTags.RETRY)) {
-      Text(stringResource(R.string.event_switcher_retry))
+      Text(stringResource(R.string.retry))
     }
   }
 }

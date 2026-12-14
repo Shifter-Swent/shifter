@@ -235,7 +235,7 @@ private fun ErrorMessage(error: ParticipantsError, enabled: Boolean, onRetry: ()
           enabled = enabled,
           modifier = Modifier.testTag(ParticipantsListTestTags.RETRY_BUTTON),
       ) {
-        Text(text = stringResource(R.string.participants_retry), fontWeight = FontWeight.SemiBold)
+        Text(text = stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
       }
     }
   }

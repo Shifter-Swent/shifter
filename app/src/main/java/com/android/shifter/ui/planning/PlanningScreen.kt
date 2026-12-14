@@ -119,7 +119,7 @@ private fun LoadError(error: PlanningError, onRetry: () -> Unit) {
         onClick = onRetry,
         modifier = Modifier.testTag(PlanningScreenTestTags.RETRY_BUTTON),
     ) {
-      Text(stringResource(R.string.planning_retry), fontWeight = FontWeight.SemiBold)
+      Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
     }
   }
 }

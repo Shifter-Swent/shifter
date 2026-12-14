@@ -114,7 +114,7 @@ fun ChatChannelsContent(
                 onClick = onRetry,
                 modifier = Modifier.testTag(ChatChannelsTestTags.RETRY_BUTTON),
             ) {
-              Text(stringResource(R.string.chat_retry), fontWeight = FontWeight.SemiBold)
+              Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
             }
           }
       else -> Channels(state, onOpenChannel, zone, today)

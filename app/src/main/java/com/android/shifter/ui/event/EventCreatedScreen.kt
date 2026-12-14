@@ -114,7 +114,7 @@ fun EventCreatedContent(state: EventCreatedUiState, onRetry: () -> Unit, onDone:
                         .testTag(EventCreatedScreenTestTags.RETRY_BUTTON),
             ) {
               Text(
-                  text = stringResource(R.string.event_created_retry),
+                  text = stringResource(R.string.retry),
                   style = MaterialTheme.typography.labelLarge,
                   fontWeight = FontWeight.SemiBold,
               )

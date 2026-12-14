@@ -121,6 +121,6 @@ private fun UnknownRole(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modi
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
     )
-    TextButton(onClick = onRetry) { Text(stringResource(R.string.attendance_retry)) }
+    TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
   }
 }

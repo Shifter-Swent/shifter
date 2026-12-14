@@ -672,7 +672,7 @@ private fun ErrorCard(error: MapError, onRetry: () -> Unit, modifier: Modifier) 
             onClick = onRetry,
             modifier = Modifier.testTag(MapScreenTestTags.RETRY_BUTTON),
         ) {
-          Text(stringResource(R.string.map_retry))
+          Text(stringResource(R.string.retry))
         }
       }
     }

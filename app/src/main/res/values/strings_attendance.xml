@@ -40,7 +40,6 @@
     <string name="attendance_volunteer_unknown">Unnamed volunteer</string>
     <string name="attendance_no_missions">No missions available</string>
     <string name="attendance_load_failed">Could not load the missions.</string>
-    <string name="attendance_retry">Retry</string>
     <!-- Checking a missing volunteer in by hand, by tapping their name. -->
     <string name="attendance_tap_to_check_in">Tap a name to check them in</string>
     <string name="attendance_check_in_closed">Check-in is closed: the mission is completed.</string>

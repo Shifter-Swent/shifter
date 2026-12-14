@@ -87,7 +87,7 @@ fun AssigneePicker(
                 onClick = onRetry,
                 modifier = Modifier.testTag(AssigneePickerTestTags.RETRY),
             ) {
-              Text(stringResource(R.string.assignee_picker_retry))
+              Text(stringResource(R.string.retry))
             }
           }
       selection.candidates.isEmpty() ->

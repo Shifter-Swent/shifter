@@ -154,7 +154,7 @@ private fun LoadFailed(onRetry: () -> Unit) {
         modifier = Modifier.weight(1f).testTag(BlockedPeopleTestTags.LOAD_FAILED),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(BlockedPeopleTestTags.RETRY)) {
-      Text(stringResource(R.string.blocked_people_retry), fontWeight = FontWeight.SemiBold)
+      Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
     }
   }
 }

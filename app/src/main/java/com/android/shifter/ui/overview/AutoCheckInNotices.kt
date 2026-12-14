@@ -108,7 +108,7 @@ private fun CheckInStopped(pause: CheckInPause, onRetry: () -> Unit) {
         onClick = onRetry,
         modifier = Modifier.testTag(VolunteerOverviewTestTags.CHECK_IN_RETRY),
     ) {
-      Text(stringResource(R.string.auto_check_in_retry), fontWeight = FontWeight.SemiBold)
+      Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
     }
   }
 }

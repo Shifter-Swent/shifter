@@ -422,7 +422,7 @@ private fun EventContext(state: AddMissionUiState, onRetryLoad: () -> Unit) {
                 onClick = onRetryLoad,
                 modifier = Modifier.testTag(AddMissionScreenTestTags.RETRY_BUTTON),
             ) {
-              Text(stringResource(R.string.add_mission_retry))
+              Text(stringResource(R.string.retry))
             }
           }
     }

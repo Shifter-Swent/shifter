@@ -5,7 +5,6 @@
     <string name="chat_error_offline">You are offline. The messages will show once you are back online.</string>
     <string name="chat_error_not_allowed">You no longer have access to this channel.</string>
     <string name="chat_error_unexpected">The messages could not be loaded.</string>
-    <string name="chat_retry">Retry</string>
     <string name="chat_unknown_sender">Unnamed member</string>
     <string name="chat_you">You</string>
     <string name="chat_unknown_initial">?</string>

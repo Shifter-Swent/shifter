@@ -3,7 +3,6 @@
 <resources>
     <!-- Membership requests -->
     <string name="membership_requests_empty">No membership requests yet.</string>
-    <string name="membership_requests_retry">Retry</string>
     <!-- Above the list: why it could not be read, or why a decision failed. -->
     <string name="membership_requests_error_permission">You do not have permission to access these requests.</string>
     <string name="membership_requests_error_unavailable">The membership service is unavailable. Please try again.</string>

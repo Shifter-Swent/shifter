@@ -502,7 +502,7 @@ private fun LoadError(onRetry: () -> Unit) {
                 .testTag(TeamSetupScreenTestTags.RETRY_BUTTON),
     ) {
       Text(
-          text = stringResource(R.string.team_setup_retry),
+          text = stringResource(R.string.retry),
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
       )

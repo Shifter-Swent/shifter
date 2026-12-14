@@ -256,7 +256,7 @@ private fun ErrorBanner(error: ChatError, onRetry: () -> Unit) {
 @Composable
 private fun RetryButton(onRetry: () -> Unit) {
   TextButton(onClick = onRetry, modifier = Modifier.testTag(TeamChatTestTags.RETRY_BUTTON)) {
-    Text(stringResource(R.string.chat_retry), fontWeight = FontWeight.SemiBold)
+    Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
   }
 }
 

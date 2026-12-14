@@ -266,7 +266,7 @@ private fun ErrorMessage(
         enabled = !uiState.isLoading && uiState.processingRequestIds.isEmpty(),
     ) {
       Text(
-          text = stringResource(R.string.membership_requests_retry),
+          text = stringResource(R.string.retry),
           fontWeight = FontWeight.SemiBold,
       )
     }

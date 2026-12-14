@@ -27,7 +27,6 @@
     <string name="add_mission_submit">Add the mission</string>
     <string name="add_mission_cancel">Cancel</string>
     <string name="add_mission_load_failed">Could not load the event.</string>
-    <string name="add_mission_retry">Retry</string>
     <string name="add_mission_not_allowed">Only the organizer and the team managers can add missions to this event.</string>
     <string name="add_mission_error_title_empty">Enter a name</string>
     <string name="add_mission_error_title_too_long">Use at most 80 characters</string>
@@ -70,7 +69,6 @@
     <string name="assignee_picker_empty">Nobody to assign yet.</string>
     <string name="assignee_picker_load_failed">Could not load the people to assign.</string>
     <string name="assignee_picker_needs_connection">Connect to the internet to see who is free during this mission.</string>
-    <string name="assignee_picker_retry">Retry</string>
     <string name="assignee_picker_unknown">Unnamed volunteer</string>
     <!-- Why someone cannot be picked: the shifts they chose don't cover the whole mission -->
     <string name="assignee_picker_outside_shifts">Their shifts don\'t cover this mission</string>

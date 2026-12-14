@@ -57,7 +57,6 @@
     <string name="blocked_people_explanation">You don\'t see the messages of the people you block, in any event. They aren\'t told.</string>
     <string name="blocked_people_empty">You haven\'t blocked anyone.</string>
     <string name="blocked_people_load_failed">The people you blocked could not be loaded.</string>
-    <string name="blocked_people_retry">Retry</string>
     <string name="blocked_people_unnamed">Unnamed member</string>
     <string name="blocked_people_blocked_today">Blocked today</string>
     <string name="blocked_people_blocked_yesterday">Blocked yesterday</string>

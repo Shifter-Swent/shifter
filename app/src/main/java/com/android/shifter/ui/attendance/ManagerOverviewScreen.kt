@@ -245,7 +245,7 @@ fun ManagerOverviewContent(
   // over each other.
   val snackbarHostState = remember { SnackbarHostState() }
   val completionFailed = stringResource(R.string.attendance_mark_completed_failed)
-  val retry = stringResource(R.string.attendance_retry)
+  val retry = stringResource(R.string.retry)
   LaunchedEffect(state.completionFailedMissionId) {
     val missionId = state.completionFailedMissionId ?: return@LaunchedEffect
     // With an action, the default duration would never dismiss it.
