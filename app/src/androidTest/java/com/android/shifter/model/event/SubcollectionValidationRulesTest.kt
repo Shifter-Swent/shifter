@@ -42,6 +42,8 @@ class SubcollectionValidationRulesTest {
     auth.signInForFirestore { auth.signInAnonymously().await() }
     event = ScratchEvents.create()
     paths += event.path
+    // The organizer only assigns participants (#1121), which only the backend writes.
+    paths += FirestoreEmulatorAdmin.createParticipants(event.id, listOf("user-1"))
   }
 
   @After

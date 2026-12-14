@@ -129,6 +129,10 @@ class FirestoreMissionNotificationsTest {
   @Test
   fun updateAssignees_addingAndRemovingAtOnce_tellsEachChangeOnce() = emulatorTest {
     val carol = account()
+    FirestoreEmulatorAdmin.writeDocument(
+        "eventParticipants/$eventId",
+        mapOf("participantIds" to listOf(alice.uid, bob.uid, carol.uid)),
+    )
     val mission = create(assigneeIds = listOf(alice.uid, carol.uid))
     val assignees = listOf(carol.uid, bob.uid)
 
