@@ -200,6 +200,26 @@ class ChatRowsTest {
     assertEquals(chipKey(first, second), chipKey(second))
   }
 
+  @Test
+  fun newMessagesSince_countsOnlyTheNewOnesFromOthersStillThere() {
+    val listed = from(ALICE, "1")
+    val mine = from(ME, "2")
+    val removed = from(ALICE, "3").copy(isRemoved = true)
+
+    assertEquals(
+        2,
+        newMessagesSince(
+            listOf(listed, mine, from(ALICE, "4"), removed, from("bob", "5")),
+            setOf("1"),
+        ),
+    )
+  }
+
+  @Test
+  fun newMessagesSince_withNothingNew_isZero() {
+    assertEquals(0, newMessagesSince(listOf(from(ALICE, "1")), setOf("1")))
+  }
+
   private companion object {
     const val ME = "me"
     const val ALICE = "alice"

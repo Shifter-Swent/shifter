@@ -24,7 +24,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,13 +37,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -140,7 +148,12 @@ private fun sameMinute(a: ChatMessageItem, b: ChatMessageItem, zone: ZoneId): Bo
 /**
  * The [messages] by day and by run, following the latest one.
  *
+ * While the bottom of the list is hidden, a round button above the field brings the user back down
+ * to it, with the number of messages from others that arrived since it was hidden.
+ *
  * @param onLongPress called with the id of someone else's message long-pressed.
+ * @param onBottomVisibleChange called with whether the bottom of the list is visible, once shown
+ *   and then each time it changes.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -149,6 +162,7 @@ internal fun ChatMessageList(
     zone: ZoneId,
     today: LocalDate,
     onLongPress: (messageId: String) -> Unit = {},
+    onBottomVisibleChange: (visible: Boolean) -> Unit = {},
 ) {
   val rows = remember(messages, zone, today) { chatRows(messages, zone, today) }
   val listState = rememberLazyListState()
@@ -157,15 +171,36 @@ internal fun ChatMessageList(
   // followed only from the bottom, or when it is the user's own, so reading older ones is not
   // interrupted; the latest one already followed tells whether the list was at the bottom.
   var followedId by remember { mutableStateOf<String?>(null) }
+  // Read from the message followed rather than from the end of the list, which a new message moves
+  // down for a moment before it is followed. The latest one counts too, for the moment the followed
+  // one leaves the list without a new message: confirmed under another id, or its sender blocked.
+  val latestId by rememberUpdatedState(latest.id)
+  val bottomVisible by remember {
+    derivedStateOf {
+      followedId == null ||
+          listState.layoutInfo.visibleItemsInfo.any { it.key == followedId || it.key == latestId }
+    }
+  }
   LaunchedEffect(latest.id) {
-    val atBottom =
-        followedId == null || listState.layoutInfo.visibleItemsInfo.any { it.key == followedId }
-    if (atBottom || latest.isMine) listState.scrollToItem(rows.lastIndex)
+    if (bottomVisible || latest.isMine) listState.scrollToItem(rows.lastIndex)
     followedId = latest.id
   }
   // Whether it is open, not its height, so the animation of the keyboard does not restart this.
   val keyboardOpen = WindowInsets.isImeVisible
   LaunchedEffect(keyboardOpen) { if (keyboardOpen) listState.scrollToItem(rows.lastIndex) }
+  val currentOnChange by rememberUpdatedState(onBottomVisibleChange)
+  val currentMessages by rememberUpdatedState(messages)
+  // The ids listed when the bottom was hidden, null while it is visible.
+  var listedWhenHidden by remember { mutableStateOf<Set<String>?>(null) }
+  LaunchedEffect(Unit) {
+    snapshotFlow { bottomVisible }
+        .collect { visible ->
+          listedWhenHidden = if (visible) null else currentMessages.mapTo(HashSet()) { it.id }
+          currentOnChange(visible)
+        }
+  }
+  val currentRows by rememberUpdatedState(rows)
+  val scope = rememberCoroutineScope()
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
@@ -183,6 +218,76 @@ internal fun ChatMessageList(
       }
     }
     LatestAnnouncement(rows, listState, zone, today)
+    ScrollToBottomButton(
+        visible = !bottomVisible,
+        newCount = listedWhenHidden?.let { newMessagesSince(messages, it) } ?: 0,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+    ) {
+      scope.launch {
+        listState.animateScrollToItem(currentRows.lastIndex)
+        // Again without animation, in case a message arrived meanwhile.
+        listState.scrollToItem(currentRows.lastIndex)
+      }
+    }
+  }
+}
+
+/**
+ * The number of [messages] from others that are not in [listed], the ids listed when the bottom of
+ * the list was hidden: those that arrived since. A message removed meanwhile is not counted, since
+ * there is nothing left to read.
+ */
+internal fun newMessagesSince(messages: List<ChatMessageItem>, listed: Set<String>): Int =
+    messages.count {
+      !it.isMine && !it.isRemoved && it.id !in listed
+    }
+
+/**
+ * The round button that scrolls to the bottom of the list with [onClick], shown while [visible],
+ * with the badge of [newCount] new messages when there are some. TalkBack reads the count in its
+ * description, not in the badge.
+ */
+@Composable
+private fun ScrollToBottomButton(
+    visible: Boolean,
+    newCount: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+  AnimatedVisibility(
+      visible = visible,
+      modifier = modifier,
+      enter = fadeIn(settle()) + scaleIn(settle(), initialScale = 0.8f),
+      exit = fadeOut(settle()) + scaleOut(settle(), targetScale = 0.8f),
+  ) {
+    val description =
+        if (newCount > 0) {
+          pluralStringResource(R.plurals.chat_scroll_to_bottom_new, newCount, newCount)
+        } else {
+          stringResource(R.string.chat_scroll_to_bottom)
+        }
+    Box {
+      SmallFloatingActionButton(
+          onClick = onClick,
+          shape = CircleShape,
+          containerColor = MaterialTheme.colorScheme.surface,
+          contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          // Above the badge's top corner, so it is not cut off.
+          modifier =
+              Modifier.padding(top = 8.dp)
+                  .semantics { contentDescription = description }
+                  .testTag(TeamChatTestTags.SCROLL_TO_BOTTOM),
+      ) {
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+      }
+      if (newCount > 0) {
+        UnreadBadge(
+            newCount,
+            TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT,
+            Modifier.align(Alignment.TopCenter),
+        )
+      }
+    }
   }
 }
 
