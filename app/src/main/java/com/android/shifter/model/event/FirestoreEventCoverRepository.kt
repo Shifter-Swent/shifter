@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.firestore.confirmedWithin
+import com.swent.shifter.model.network.Connectivity
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.tasks.await
@@ -52,11 +53,15 @@ internal object EventCoverSchema {
  *   [EventCoverRepositoryException.Unavailable]. Offline, Firestore keeps the write on the phone
  *   and never answers; it then goes out once the connection is back, which only replaces the same
  *   cover, so nothing is left twice.
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreEventCoverRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val uploadTimeout: Duration = UPLOAD_TIMEOUT,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : EventCoverRepository {
 
   override suspend fun upload(eventId: String, image: ByteArray) {
@@ -74,7 +79,7 @@ class FirestoreEventCoverRepository(
               EventCoverSchema.ORGANIZER_ID to organizerId,
               EventCoverSchema.UPDATED_AT to FieldValue.serverTimestamp(),
           )
-      if (!coverOf(eventId).set(fields).confirmedWithin(uploadTimeout)) {
+      if (!coverOf(eventId).set(fields).confirmedWithin(uploadTimeout, connectivity)) {
         throw EventCoverRepositoryException.Unavailable()
       }
     }

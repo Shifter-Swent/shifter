@@ -26,6 +26,7 @@ import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.shift.ShiftSchema
 import java.util.concurrent.ConcurrentHashMap
@@ -54,12 +55,16 @@ import kotlinx.coroutines.tasks.await
  * [writeTimeout] bounds [createTeam] and [updateTeam], and is injected so tests need not wait for
  * it. [refusedWrites] hears of those two when the backend refuses them after that wait (#1058): the
  * app's own instance, shared with the screen that tells the user.
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreTeamRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
     private val refusedWrites: RefusedWrites = RefusedWrites(),
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : TeamRepository {
 
   /**
@@ -120,7 +125,10 @@ class FirestoreTeamRepository(
       val refusal = RefusedWrite(WriteKind.TEAM_CREATED, persisted.name)
       Saved(
           persisted,
-          pending = !batch.commit().confirmedOrReported(refusal, refusedWrites, writeTimeout),
+          pending =
+              !batch
+                  .commit()
+                  .confirmedOrReported(refusal, refusedWrites, writeTimeout, connectivity),
       )
     }
   }
@@ -257,7 +265,10 @@ class FirestoreTeamRepository(
               .commit()
       // The name the user knows the team by: the new one, or the one it keeps.
       val refusal = RefusedWrite(WriteKind.TEAM_UPDATED, name ?: updated?.name)
-      Saved(Unit, pending = !commit.confirmedOrReported(refusal, refusedWrites, writeTimeout))
+      Saved(
+          Unit,
+          pending = !commit.confirmedOrReported(refusal, refusedWrites, writeTimeout, connectivity),
+      )
     }
   }
 

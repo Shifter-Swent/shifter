@@ -8,8 +8,10 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.RefusedWrite
 import com.swent.shifter.model.RefusedWrites
 import com.swent.shifter.model.WriteKind
+import com.swent.shifter.model.network.Connectivity
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -18,7 +20,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What [confirmedOrReported] tells [RefusedWrites], with the write's task completed by hand. */
+/**
+ * What [confirmedWithin] answers, offline included (#992), and what [confirmedOrReported] tells
+ * [RefusedWrites], with the write's task completed by hand.
+ */
 class WriteConfirmationTest {
 
   private val refusedWrites = RefusedWrites()
@@ -102,7 +107,54 @@ class WriteConfirmationTest {
     assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
   }
 
+  @Test
+  fun confirmedWithin_whenKnownOffline_answersFalseWithoutWaiting() = runTest {
+    assertFalse(write.task.confirmedWithin(TIMEOUT, OFFLINE))
+    assertEquals(0L, currentTime)
+  }
+
+  @Test
+  fun confirmedWithin_whenKnownOfflineButAlreadyConfirmed_answersTrue() = runTest {
+    write.setResult(null)
+
+    assertTrue(write.task.confirmedWithin(TIMEOUT, OFFLINE))
+  }
+
+  @Test
+  fun confirmedWithin_whenKnownOfflineButAlreadyRefused_throwsTheRefusal() = runTest {
+    val error = FirebaseFirestoreException("refused", Code.PERMISSION_DENIED)
+    write.setException(error)
+
+    val thrown = runCatching { write.task.confirmedWithin(TIMEOUT, OFFLINE) }
+
+    assertSame(error, thrown.exceptionOrNull())
+  }
+
+  @Test
+  fun confirmedWithin_whenNotKnownOffline_waitsForTheBackend() = runTest {
+    var confirmed: Boolean? = null
+    launch { confirmed = write.task.confirmedWithin(TIMEOUT, Connectivity.UNKNOWN) }
+    runCurrent()
+    assertEquals(null, confirmed)
+
+    write.setResult(null)
+    runCurrent()
+
+    assertEquals(true, confirmed)
+  }
+
+  @Test
+  fun confirmedOrReported_whenKnownOfflineThenRefused_reportsTheRefusal() = runTest {
+    assertFalse(write.task.confirmedOrReported(refusal, refusedWrites, TIMEOUT, OFFLINE))
+    assertEquals(0L, currentTime)
+
+    write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(refusal), refusedWrites.refused.value)
+  }
+
   private companion object {
     val TIMEOUT = 10.seconds
+    val OFFLINE = Connectivity { true }
   }
 }

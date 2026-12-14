@@ -16,6 +16,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
 import com.swent.shifter.model.firestore.confirmedOrReported
 import com.swent.shifter.model.firestore.listen
+import com.swent.shifter.model.network.Connectivity
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -31,11 +32,15 @@ import kotlinx.coroutines.tasks.await
  * rethrown as [ShiftRepositoryException]. [writeTimeout] bounds [closeSlot], and [refusedWrites]
  * hears of it when the backend refuses it after that wait (#1058): the app's own instance, shared
  * with the screen that tells the user.
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreShiftRepository(
     private val firestore: FirebaseFirestore,
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
     private val refusedWrites: RefusedWrites = RefusedWrites(),
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : ShiftRepository {
 
   private fun eventDocument(eventId: String) =
@@ -147,6 +152,7 @@ class FirestoreShiftRepository(
                     RefusedWrite(WriteKind.SLOT_CLOSED),
                     refusedWrites,
                     writeTimeout,
+                    connectivity,
                 )
         Saved(Unit, pending = !confirmed)
       }

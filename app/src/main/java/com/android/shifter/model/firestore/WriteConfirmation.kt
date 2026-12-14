@@ -6,6 +6,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.swent.shifter.model.RefusedWrite
 import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.network.Connectivity
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -28,15 +29,25 @@ val WRITE_CONFIRMATION_TIMEOUT: Duration = 10.seconds
  * not be sent again under another id. A write the backend refuses still throws its
  * `FirebaseFirestoreException`, for the caller to translate.
  *
+ * When [connectivity] knows the phone is offline, a write the backend has not answered yet is
+ * reported kept on the phone at once rather than after [timeout] (#992): the backend cannot answer
+ * it before the connection is back. One already answered, confirmed or refused, still gives its
+ * answer.
+ *
  * [withTimeoutOrNull] answers `null` only when its own bound expired, and rethrows a cancellation
  * of the caller's. The block answers `true` because `Task<Void>.await()` answers `null` when it
  * succeeds: without that marker a confirmed write would look like a timeout.
  */
-suspend fun Task<*>.confirmedWithin(timeout: Duration = WRITE_CONFIRMATION_TIMEOUT): Boolean =
-    withTimeoutOrNull(timeout) {
-      await()
-      true
-    } ?: false
+suspend fun Task<*>.confirmedWithin(
+    timeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+    connectivity: Connectivity = Connectivity.UNKNOWN,
+): Boolean {
+  if (!isComplete && connectivity.isKnownOffline()) return false
+  return withTimeoutOrNull(timeout) {
+    await()
+    true
+  } ?: false
+}
 
 /**
  * [confirmedWithin], which also tells [refusedWrites] about [refusal] when the backend refuses this
@@ -56,10 +67,11 @@ suspend fun Task<*>.confirmedOrReported(
     refusal: RefusedWrite,
     refusedWrites: RefusedWrites,
     timeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
+    connectivity: Connectivity = Connectivity.UNKNOWN,
 ): Boolean {
   val confirmed =
       try {
-        confirmedWithin(timeout)
+        confirmedWithin(timeout, connectivity)
       } catch (e: CancellationException) {
         reportLateRefusal(refusal, refusedWrites)
         throw e

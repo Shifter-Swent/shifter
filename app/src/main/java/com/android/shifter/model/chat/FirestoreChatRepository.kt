@@ -17,6 +17,7 @@ import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
 import com.swent.shifter.model.membership.EventParticipantsSchema
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.team.TeamSchema
@@ -44,10 +45,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The rules of [ChatRepository] are enforced by `firestore.rules`, not here: this class only
  * translates what Firestore refuses into [ChatRepositoryException]. [firestore] and [auth] are
  * injected so tests can point them at the emulators; [auth] gives the sender, never an argument.
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreChatRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : ChatRepository {
 
   /** The document of the event [eventId]. */
@@ -130,7 +135,7 @@ class FirestoreChatRepository(
     }
     // A refusal in time is thrown here; past the deadline, the answer is returned still open.
     try {
-      commit.confirmedWithin(deadline.remaining())
+      commit.confirmedWithin(deadline.remaining(), connectivity)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
