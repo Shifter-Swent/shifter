@@ -27,6 +27,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.time.FakeMinuteClock
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.User
@@ -63,7 +64,7 @@ class MapViewModelTest {
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
   private val events = FakeEventRepository().apply { this.events += EVENT }
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(clockReading { clock.now() })
 
   private var userId: String? = USER
 

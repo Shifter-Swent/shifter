@@ -17,6 +17,7 @@ import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.time.FakeMinuteClock
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.planning.PlanningViewModel
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -41,7 +42,7 @@ class VolunteerOverviewLifecycleTest {
 
   private val now = Instant.parse("2027-06-20T10:00:00Z")
   private val clock = FakeMinuteClock(now)
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(clockReading { clock.now() })
   private val checkIns = FakeCheckInRepository(currentUserId = USER)
   private val location = FakeLocationProvider()
   private val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)

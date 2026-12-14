@@ -41,6 +41,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepositoryException
 import com.swent.shifter.model.time.FakeMinuteClock
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.ui.checkin.AutoCheckInUiState
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.checkin.CheckInPause
@@ -82,7 +83,7 @@ class VolunteerOverviewTest {
   /** Noon of [TODAY] in the device's zone, so every mission below is today's. */
   private val noon: Instant = TODAY.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
   private val clock = FakeMinuteClock(noon)
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(clockReading { clock.now() })
   private val checkIns = FakeCheckInRepository()
 
   /** The missions opened on the map, by id. */

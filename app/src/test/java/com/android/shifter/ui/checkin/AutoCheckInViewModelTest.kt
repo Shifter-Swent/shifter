@@ -20,6 +20,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Duration
 import java.time.Instant
@@ -49,7 +50,7 @@ class AutoCheckInViewModelTest {
 
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
-  private val missions = FakeMissionRepository()
+  private val missions = FakeMissionRepository(clockReading { clock })
   private val checkIns = FakeCheckInRepository(currentUserId = USER)
   private val location = FakeLocationProvider()
 
