@@ -216,6 +216,13 @@ class ChatRowsTest {
   }
 
   @Test
+  fun newMessagesSince_withOlderMessagesBroughtBack_countsOnlyThoseAfterTheLastListed() {
+    val messages = listOf(from(ALICE, "1"), from("bob", "2"), from(ALICE, "3"), from("bob", "4"))
+
+    assertEquals(1, newMessagesSince(messages, setOf("1", "3")))
+  }
+
+  @Test
   fun newMessagesSince_withNothingNew_isZero() {
     assertEquals(0, newMessagesSince(listOf(from(ALICE, "1")), setOf("1")))
   }

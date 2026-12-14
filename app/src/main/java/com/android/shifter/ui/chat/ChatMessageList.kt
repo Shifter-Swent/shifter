@@ -233,14 +233,15 @@ internal fun ChatMessageList(
 }
 
 /**
- * The number of [messages] from others that are not in [listed], the ids listed when the bottom of
- * the list was hidden: those that arrived since. A message removed meanwhile is not counted, since
- * there is nothing left to read.
+ * The number of [messages] from others after the last one in [listed], the ids listed when the
+ * bottom of the list was hidden: those that arrived since. Older messages that come back into the
+ * list, as after undoing a block, sit above that one and are not counted. A message removed
+ * meanwhile is not counted either, since there is nothing left to read.
  */
-internal fun newMessagesSince(messages: List<ChatMessageItem>, listed: Set<String>): Int =
-    messages.count {
-      !it.isMine && !it.isRemoved && it.id !in listed
-    }
+internal fun newMessagesSince(messages: List<ChatMessageItem>, listed: Set<String>): Int {
+  val lastListed = messages.indexOfLast { it.id in listed }
+  return messages.drop(lastListed + 1).count { !it.isMine && !it.isRemoved }
+}
 
 /**
  * The round button that scrolls to the bottom of the list with [onClick], shown while [visible],
