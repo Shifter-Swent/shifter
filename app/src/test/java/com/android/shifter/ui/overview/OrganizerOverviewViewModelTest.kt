@@ -427,6 +427,57 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun selectTeam_whenTheTeamsComeFromTheCacheWithoutIt_isOnlyDroppedByTheBackend() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2)
+    open()
+    viewModel.selectTeam("bar")
+
+    // The connection is lost and the cache answers first without them, as after the app was in
+    // the background.
+    val backendTeams = teams.teams.toList()
+    teams.teams.clear()
+    teams.fromCache = true
+    teams.teamsChanged()
+    advanceUntilIdle()
+    assertEquals("bar", viewModel.uiState.value.selectedTeamId)
+
+    teams.teams += backendTeams
+    teams.fromCache = false
+    teams.teamsChanged()
+    advanceUntilIdle()
+    assertEquals(listOf("Serve drinks"), viewModel.uiState.value.visibleMissions.map { it.title })
+
+    // Only the backend no longer listing the team leaves nothing to filter on.
+    teams.teams.removeAll { it.id == "bar" }
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.selectedTeamId)
+  }
+
+  @Test
+  fun openTeam_onCachedTeamsWithoutIt_isKeptOnceTheBackendListsThem() = runTest {
+    addMission("Set up", "logistics", hour = 1)
+    addMission("Serve drinks", "bar", hour = 2)
+    val backendTeams = teams.teams.toList()
+    teams.teams.clear()
+    teams.fromCache = true
+    open()
+
+    // As a notification about the Bar team asks, with the cached teams already shown.
+    viewModel.openTeam("bar")
+    assertEquals("bar", viewModel.uiState.value.selectedTeamId)
+
+    teams.teams += backendTeams
+    teams.fromCache = false
+    teams.teamsChanged()
+    advanceUntilIdle()
+
+    assertEquals(listOf("Serve drinks"), viewModel.uiState.value.visibleMissions.map { it.title })
+  }
+
+  @Test
   fun openTeam_whileTheTeamsLoad_isKeptOnceTheyAreRead() = runTest {
     addMission("Set up", "logistics", hour = 1)
     addMission("Serve drinks", "bar", hour = 2)
