@@ -32,7 +32,10 @@ class FailureSnackbarTest {
   private val retried = mutableListOf<String>()
 
   /** The failure kept as a ViewModel would: [failure] until the screen reports it shown. */
-  private fun setContent(withRetry: Boolean = true) {
+  private fun setContent(
+      withRetry: Boolean = true,
+      onRetry: (String) -> Unit = { retried += it },
+  ) {
     composeTestRule.setContent {
       ShifterTheme {
         FailureSnackbar(
@@ -43,7 +46,7 @@ class FailureSnackbarTest {
               shown++
               failure = null
             },
-            onRetry = if (withRetry) ({ retried += it }) else null,
+            onRetry = if (withRetry) onRetry else null,
         )
         SnackbarHost(hostState)
       }
@@ -135,25 +138,13 @@ class FailureSnackbarTest {
 
   @Test
   fun retry_failingAgainAtOnce_showsTheSnackbarAgain() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        FailureSnackbar(
-            failure = failure,
-            message = "Could not save ${failure?.target}",
-            hostState = hostState,
-            onShown = {
-              shown++
-              failure = null
-            },
-            // The action fails again before the next frame, so the screen never sees the null.
-            onRetry = {
-              retried += it
-              failure = ActionFailure(it)
-            },
-        )
-        SnackbarHost(hostState)
-      }
-    }
+    // The action fails again before the next frame, so the screen never sees the null.
+    setContent(
+        onRetry = {
+          retried += it
+          failure = ActionFailure(it)
+        }
+    )
     failure = ActionFailure("a")
 
     composeTestRule.onNodeWithText(RETRY).performClick()

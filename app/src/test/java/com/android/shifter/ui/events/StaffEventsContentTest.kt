@@ -80,6 +80,29 @@ class StaffEventsContentTest {
     }
   }
 
+  /** The screen driven by [viewModel], with a Change my shifts sheet of its own. */
+  private fun setScreen(viewModel: StaffEventsViewModel) {
+    val changeShifts =
+        ChangeShiftsViewModel(
+            FakeEventRepository(),
+            FakeMembershipRequestRepository(),
+            FakeShiftRepository(),
+            { "volunteer" },
+        )
+    composeTestRule.setContent {
+      ShifterTheme {
+        StaffEventsScreen(
+            viewModel = viewModel,
+            changeShiftsViewModel = changeShifts,
+            avatarInitial = "J",
+            onOpenEvent = {},
+            onScanQrClick = {},
+            onAvatarClick = {},
+        )
+      }
+    }
+  }
+
   @Test
   fun withdraw_whenItFails_showsTheSnackbar() {
     setContent(
@@ -144,25 +167,7 @@ class StaffEventsContentTest {
             withdrawer = {},
             covers = { null },
         )
-    val changeShifts =
-        ChangeShiftsViewModel(
-            FakeEventRepository(),
-            FakeMembershipRequestRepository(),
-            FakeShiftRepository(),
-            { "volunteer" },
-        )
-    composeTestRule.setContent {
-      ShifterTheme {
-        StaffEventsScreen(
-            viewModel = viewModel,
-            changeShiftsViewModel = changeShifts,
-            avatarInitial = "J",
-            onOpenEvent = {},
-            onScanQrClick = {},
-            onAvatarClick = {},
-        )
-      }
-    }
+    setScreen(viewModel)
     composeTestRule.waitForIdle()
     assertEquals(1, loads)
 
@@ -187,25 +192,7 @@ class StaffEventsContentTest {
             },
             covers = { null },
         )
-    val changeShifts =
-        ChangeShiftsViewModel(
-            FakeEventRepository(),
-            FakeMembershipRequestRepository(),
-            FakeShiftRepository(),
-            { "volunteer" },
-        )
-    composeTestRule.setContent {
-      ShifterTheme {
-        StaffEventsScreen(
-            viewModel = viewModel,
-            changeShiftsViewModel = changeShifts,
-            avatarInitial = "J",
-            onOpenEvent = {},
-            onScanQrClick = {},
-            onAvatarClick = {},
-        )
-      }
-    }
+    setScreen(viewModel)
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction(leaving.id)).performClick()
     composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
