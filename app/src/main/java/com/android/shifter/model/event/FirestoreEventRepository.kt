@@ -131,16 +131,19 @@ class FirestoreEventRepository(
    * 1. The event is marked [EventSchema.DELETING], which closes every write under it but those of
    *    its deletion, so nothing arrives once a collection was read. Every collection is read after
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
-   * 2. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
+   * 2. The notice of each accepted volunteer and pending applicant, unless the event is over
+   *    (#802): the requests that find them go with the teams and the requests below, so this comes
+   *    before, and a notice already left by an interrupted attempt is written again.
+   * 3. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
    *    messages, shared positions and pending applications, then any card left without its team,
    *    then the organizer's position in the staff channel (#889), which has no team document to
    *    list it.
-   * 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
-   * 4. The shifts: emptied first, since the rules only delete a shift nobody is in before the
+   * 4. The missions left, which belong to no team by then, each in one commit with its check-ins.
+   * 5. The shifts: emptied first, since the rules only delete a shift nobody is in before the
    *    commit, then deleted, each with its public slot, then any slot left without its shift.
-   * 5. The messages of the general and admin channels, the reports, the requests left, whatever
+   * 6. The messages of the general and admin channels, the reports, the requests left, whatever
    *    their status, and the managers index.
-   * 6. The participants and the join code, in one batch with the event itself: their rules read the
+   * 7. The participants and the join code, in one batch with the event itself: their rules read the
    *    event to find its organizer, so nobody could delete them once it is gone. Its cover goes in
    *    the same batch (#923): a Firestore delete leaves the subcollections, and a cover already
    *    gone, or never uploaded, deletes nothing.

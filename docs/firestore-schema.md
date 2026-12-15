@@ -287,18 +287,22 @@ What it costs:
 once the mark is acknowledged, so a deletion interrupted halfway is completed by calling it again:
 
 1. The event is marked `deleting: true`.
-2. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
+2. The notice of each accepted volunteer and pending applicant, unless the event is over (#802): the
+   requests that find them go with the teams and the requests below, so this comes before. A
+   notice left by an interrupted attempt is written again, and may outlive the event if the
+   deletion is never finished.
+3. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
    check-ins, messages, shared positions and pending applications.
-3. The missions left, which belong to no team by then, each in one commit with its check-ins.
-4. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
+4. The missions left, which belong to no team by then, each in one commit with its check-ins.
+5. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
    delete a shift that nobody is in before the commit. Each goes with its public slot, 8 shifts per
    batch: the rules of each read the other after the commit, and a batch may read at most 20
    documents. Then any slot left without its shift.
-5. The messages of the general and admin channels, the reports, the requests left, whatever their
+6. The messages of the general and admin channels, the reports, the requests left, whatever their
    status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules may
    read the team of each one, and a batch may read at most 20 documents. The emulator does not
    enforce that limit, so this is a precaution. The others go 500 per batch.
-6. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
+7. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
    (#923): a Firestore delete leaves the subcollections, so the cover would otherwise outlive the
    event. Its rules need no event and let its `organizerId` delete it even once it is gone, and a
    cover that is not there deletes nothing, so an event without one is deleted the same way.
