@@ -837,7 +837,13 @@ private fun ShifterNavGraph(
             tabsHost,
             pages,
             topBarActions = { entry, event ->
-              overviewTopBarActions(navController, entry, event.eventId, repositories, currentUserId)
+              overviewTopBarActions(
+                  navController,
+                  entry,
+                  event.eventId,
+                  repositories,
+                  currentUserId,
+              )
             },
             content = { entry, event ->
               val viewModel =
@@ -1106,7 +1112,13 @@ private fun ShifterNavGraph(
             tabsHost,
             pages,
             onlyTab = { entry, event ->
-              organizerOnlyTab(navController, entry, event.eventId, repositories)
+              organizerOnlyTab(
+                  navController,
+                  entry,
+                  event.eventId,
+                  repositories,
+                  currentUserId,
+              )
             },
         )
       }
@@ -1538,8 +1550,10 @@ private fun organizerOnlyTab(
     entry: NavBackStackEntry,
     eventId: String,
     repositories: RepositoryProvider,
+    currentUserId: () -> String?,
 ): Tab? {
-  val viewModel = organizerOverviewViewModel(navController, entry, eventId, repositories)
+  val viewModel =
+      organizerOverviewViewModel(navController, entry, eventId, repositories, currentUserId)
   return if (viewModel.deletionHidesTheOverview()) OrganizerTabs.Overview else null
 }
 

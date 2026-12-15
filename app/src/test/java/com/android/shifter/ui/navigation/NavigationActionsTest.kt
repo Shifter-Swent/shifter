@@ -486,24 +486,26 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun isTabHome_onTheHomeOfATab_isTrue() {
-    assertTrue(entryOn(OrganizerTabs.People.home).isTabHome())
+  fun isEventTabsHost_onEitherEventPager_isTrue() {
+    assertTrue(entryOn(VolunteerEventScreen.Tabs).isEventTabsHost())
+    assertTrue(entryOn(OrganizerEventScreen.Tabs).isEventTabsHost())
   }
 
   @Test
-  fun isTabHome_onAScreenOpenedOverATab_isFalse() {
-    assertFalse(entryOn(null).isTabHome())
+  fun isEventTabsHost_onAScreenOpenedOverATab_isFalse() {
+    val channel = OrganizerEventScreen.Channel(ChannelKind.GENERAL, teamId = null, name = "General")
+    assertFalse(entryOn(channel).isEventTabsHost())
   }
 
-  /** A back stack entry whose screen is [home], the home of a tab, or none of them when null. */
-  private fun entryOn(home: Destination?): NavBackStackEntry {
+  /** A back stack entry whose destination matches [route]. */
+  private fun entryOn(route: Destination): NavBackStackEntry {
     val destination = mockk<NavDestination>(relaxed = true)
     val entry = mockk<NavBackStackEntry>()
     every { entry.destination } returns destination
     mockkObject(NavDestination.Companion)
     every {
       with(NavDestination.Companion) { destination.hasRoute(any<kotlin.reflect.KClass<*>>()) }
-    } answers { secondArg<kotlin.reflect.KClass<*>>() == home?.let { it::class } }
+    } answers { secondArg<kotlin.reflect.KClass<*>>() == route::class }
     return entry
   }
 

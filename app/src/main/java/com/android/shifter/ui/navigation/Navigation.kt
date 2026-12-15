@@ -437,11 +437,12 @@ fun NavBackStackEntry.isInEventsApp(): Boolean =
     destination.hierarchy.any { it.hasRoute(Volunteer::class) || it.hasRoute(Organizer::class) }
 
 /**
- * Whether the entry hosts an event's swipeable tabs. Screens opened on top of a tab
- * have their own destinations.
+ * Whether the entry hosts an event's swipeable tabs. Screens opened on top of a tab have their own
+ * destinations.
  */
 fun NavBackStackEntry.isEventTabsHost(): Boolean =
-    destination.hasRoute(VolunteerTabs.host::class) || destination.hasRoute(OrganizerTabs.host::class)
+    destination.hasRoute(VolunteerTabs.host::class) ||
+        destination.hasRoute(OrganizerTabs.host::class)
 
 /**
  * The key, in the saved state of an event's pager ([TabSet.host]), of the tab it is asked to show,
