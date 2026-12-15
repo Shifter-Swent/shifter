@@ -22,8 +22,6 @@ import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.schedule.timeSlotOrNull
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
-import com.swent.shifter.ui.map.LocationPicking
-import com.swent.shifter.ui.map.LocationPickingForm
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -120,12 +118,10 @@ enum class MissionFormError(val field: MissionFormField) {
  *   [startTime] and [endTime].
  * @property address the address of the optional location, as typed. An address alone is a whole
  *   location, as an event's is; a point without one is not.
- * @property position the point of the optional location, chosen on the map, never typed as numbers
+ * @property position the point of the optional location, picked on the map, never typed as numbers
  *   (#747). It stays null for a place that is not on the map.
  * @property eventPosition where the event takes place, if known: the map opens there when the
  *   mission has no point yet.
- * @property isPickingLocation whether the map to pick the location on is open.
- * @property locationDraft the point picked on the open map, not used until it is confirmed.
  * @property errors the current validation errors. Empty until the organizer or a manager first
  *   tries to submit, so an untouched form is not shown in red; from then on it is kept up to date
  *   on every edit.
@@ -167,10 +163,8 @@ data class AddMissionUiState(
     val startTime: LocalTime? = null,
     val endTime: LocalTime? = null,
     val address: String = "",
-    override val position: GeoPosition? = null,
+    val position: GeoPosition? = null,
     val eventPosition: GeoPosition? = null,
-    override val isPickingLocation: Boolean = false,
-    override val locationDraft: GeoPosition? = null,
     val errors: Set<MissionFormError> = emptySet(),
     val isSaving: Boolean = false,
     val saveFailed: Boolean = false,
@@ -186,7 +180,7 @@ data class AddMissionUiState(
     val missionCompleted: Boolean = false,
     val slotNotEditable: Boolean = false,
     val belowAssignees: Int? = null,
-) : LocationPickingForm<AddMissionUiState> {
+) {
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: MissionFormField): MissionFormError? = errors.firstOrNull {
     it.field == field
@@ -214,11 +208,6 @@ data class AddMissionUiState(
   /** Whether the chosen end time falls on the day after the mission starts. */
   val endsNextDay: Boolean
     get() = startTime != null && endTime != null && endTime.isBefore(startTime)
-
-  override fun withPicker(isPickingLocation: Boolean, locationDraft: GeoPosition?) =
-      copy(isPickingLocation = isPickingLocation, locationDraft = locationDraft)
-
-  override fun withPosition(position: GeoPosition?) = copy(position = position)
 
   companion object {
     /** A mission records a need for at least one person. */
@@ -278,9 +267,6 @@ class AddMissionViewModel(
 
   /** Loads the candidates of the selected team; replaced when the team changes. */
   private var candidatesJob: Job? = null
-
-  /** The map picker's lifecycle, shared with the event form (see [LocationPicking]). */
-  private val picking = LocationPicking(_uiState)
 
   init {
     loadEvent()
@@ -478,28 +464,19 @@ class AddMissionViewModel(
   fun onAddressChange(address: String) = edit { it.copy(address = address) }
 
   /**
-   * Opens the map on the mission's point, or on the event when it has none yet. Ignored until the
-   * event is known, as the map would not know where it takes place.
+   * Makes [position], the point a drag of the map came to rest on, the mission's. Ignored while the
+   * mission saves: a drag still settling as the save starts must not change the point it saves.
    */
-  fun onPickLocation() {
-    if (_uiState.value.event == null) return
-    picking.open()
+  fun onLocationPicked(position: GeoPosition) {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = position) }
   }
-
-  /** Moves the point picked on the open map, without touching the form yet. */
-  fun onLocationDraftChange(position: GeoPosition) = picking.moveTo(position)
-
-  /** Closes the map and keeps the point picked, if any, as the mission's. */
-  fun onConfirmLocation() {
-    val confirm = picking.confirmed() ?: return picking.close()
-    edit(confirm)
-  }
-
-  /** Closes the map and leaves the point as it was. */
-  fun onCancelLocationPicker() = picking.close()
 
   /** Removes the point, keeping the address: the mission is then placed by its address alone. */
-  fun onClearLocation() = edit { it.copy(position = null) }
+  fun onClearLocation() {
+    if (_uiState.value.isSaving) return
+    edit { it.copy(position = null) }
+  }
 
   /**
    * Validates the form and, when it is valid, creates the mission, or saves the changes of the one

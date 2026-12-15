@@ -121,12 +121,8 @@ class CreateEventViewModelTest {
     viewModel.onEndAtChange("26/07/2027 23:30")
   }
 
-  /** Chooses [position] on the map, as the organizer does: open it, tap the point, confirm. */
-  private fun pick(position: GeoPosition) {
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(position)
-    viewModel.onConfirmLocation()
-  }
+  /** Picks [position] on the map, as a drag of it coming to rest under the pin does. */
+  private fun pick(position: GeoPosition) = viewModel.onLocationPicked(position)
 
   private val state
     get() = viewModel.uiState.value
@@ -569,59 +565,19 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun pickLocation_withoutAPlace_opensWithNoDraft() {
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertNull(state.locationDraft)
-  }
-
-  @Test
-  fun confirmLocation_keepsThePointPicked() {
+  fun locationPicked_setsThePoint() {
     pick(ouchy)
 
-    assertFalse(state.isPickingLocation)
-    assertNull(state.locationDraft)
     assertEquals(ouchy, state.position)
   }
 
   @Test
-  fun pickLocation_withAPlace_opensOnIt() {
-    pick(ouchy)
-
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertEquals(ouchy, state.locationDraft)
-  }
-
-  @Test
-  fun confirmLocation_onAnotherPoint_changesThePlace() {
+  fun locationPicked_onAnotherPoint_changesThePlace() {
     pick(ouchy)
 
     pick(lausanne)
 
     assertEquals(lausanne, state.position)
-  }
-
-  @Test
-  fun cancelLocationPicker_keepsThePoint() {
-    pick(ouchy)
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(lausanne)
-
-    viewModel.onCancelLocationPicker()
-
-    assertFalse(state.isPickingLocation)
-    assertNull(state.locationDraft)
-    assertEquals(ouchy, state.position)
-  }
-
-  @Test
-  fun locationDraftChange_withTheMapClosed_isIgnored() {
-    viewModel.onLocationDraftChange(ouchy)
-
-    assertNull(state.locationDraft)
   }
 
   @Test
@@ -639,55 +595,41 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun pickLocation_afterACancelledPick_opensOnThePlaceAgain() {
-    pick(ouchy)
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(lausanne)
-    viewModel.onCancelLocationPicker()
-
-    viewModel.onPickLocation()
-
-    // The point moved to before cancelling is forgotten: the map opens on the place again.
-    assertEquals(ouchy, state.locationDraft)
-  }
-
-  @Test
-  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
-    fillValidForm()
-    pick(ouchy)
-    repository.failure = IllegalStateException("offline")
+  fun locationPicked_afterASubmit_keepsTheErrorsUpToDate() {
     viewModel.createEvent()
-    dispatcher.scheduler.advanceUntilIdle()
+    assertTrue(state.errors.isNotEmpty())
 
-    // The map opens on the form's point and is confirmed as it is: nothing changed.
-    viewModel.onPickLocation()
-    viewModel.onConfirmLocation()
+    pick(ouchy)
 
-    assertTrue(state.saveFailed)
-    assertFalse(state.isPickingLocation)
+    // The form is revalidated as for any other change: the empty fields are still in red.
     assertEquals(ouchy, state.position)
-  }
-
-  @Test
-  fun confirmLocation_withoutAPoint_closesTheMapAndChangesNothing() {
-    viewModel.onPickLocation()
-
-    viewModel.onConfirmLocation()
-
-    assertFalse(state.isPickingLocation)
-    assertNull(state.position)
+    assertTrue(state.errors.isNotEmpty())
   }
 
   @Test
   fun createEvent_afterPicking_savesThePickedPosition() = runTest {
     fillValidForm()
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(ouchy)
-    viewModel.onConfirmLocation()
+    pick(ouchy)
 
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
 
+    assertEquals(ouchy, repository.events.single().location.position)
+  }
+
+  @Test
+  fun locationPicked_whileSaving_isIgnored() = runTest {
+    fillValidForm()
+    pick(ouchy)
+    viewModel.createEvent()
+    assertTrue(state.isSaving)
+
+    // A drag still settling as the save starts, then Remove tapped before the map is disabled.
+    pick(lausanne)
+    viewModel.onClearLocation()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(ouchy, state.position)
     assertEquals(ouchy, repository.events.single().location.position)
   }
 
@@ -949,9 +891,7 @@ class CreateEventViewModelTest {
     repository.failure = IllegalStateException("refused")
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
-    viewModel.onPickLocation()
     assertTrue(state.saveFailed)
-    assertTrue(state.isPickingLocation)
 
     viewModel = restoredFrom(savedState)
 

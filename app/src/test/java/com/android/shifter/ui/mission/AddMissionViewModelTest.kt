@@ -936,12 +936,8 @@ class AddMissionViewModelTest {
     pick(position)
   }
 
-  /** Chooses [position] on the map: open it, tap the point, confirm. */
-  private fun pick(position: GeoPosition) {
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(position)
-    viewModel.onConfirmLocation()
-  }
+  /** Picks [position] on the map, as a drag of it coming to rest under the pin does. */
+  private fun pick(position: GeoPosition) = viewModel.onLocationPicked(position)
 
   @Test
   fun save_withoutLocation_createsAMissionThatIsNotGeoTimed() = runTest {
@@ -1026,52 +1022,26 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun pickLocation_withAPlace_opensOnIt() = runTest {
-    openForm()
-    fillLocation("Grand Place, Lille", LILLE)
-
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertEquals(LILLE, state.locationDraft)
-  }
-
-  @Test
-  fun pickLocation_beforeTheEventLoads_isIgnored() = runTest {
-    events.failure = IllegalStateException("offline")
-    openForm()
-    assertTrue(state.loadFailed)
-
-    viewModel.onPickLocation()
-
-    assertFalse(state.isPickingLocation)
-  }
-
-  @Test
-  fun pickLocation_withoutAPlace_opensOnTheEvent() = runTest {
+  fun openForm_withAnEventOnTheMap_givesTheMapItsPlace() = runTest {
     eventAt(LILLE)
     openForm()
 
-    viewModel.onPickLocation()
-
-    assertTrue(state.isPickingLocation)
-    assertNull(state.locationDraft)
+    // The map opens there while the mission has no point of its own.
     assertEquals(LILLE, state.eventPosition)
+    assertNull(state.position)
   }
 
   @Test
-  fun confirmLocation_keepsThePointPicked() = runTest {
+  fun locationPicked_setsThePoint() = runTest {
     openForm()
 
     pick(OUCHY)
 
-    assertFalse(state.isPickingLocation)
-    assertNull(state.locationDraft)
     assertEquals(OUCHY, state.position)
   }
 
   @Test
-  fun confirmLocation_onAnotherPoint_changesThePlace() = runTest {
+  fun locationPicked_onAnotherPoint_changesThePlaceAndKeepsTheAddress() = runTest {
     openForm()
     fillLocation("Grand Place, Lille", LILLE)
 
@@ -1082,68 +1052,32 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun confirmLocation_onTheSamePoint_keepsTheErrorsShown() = runTest {
+  fun locationPicked_afterASubmit_asksForTheAddress() = runTest {
+    openForm()
+    viewModel.save()
+    assertTrue(state.errors.isNotEmpty())
+
+    pick(OUCHY)
+
+    // The form is revalidated as for any other change: a point needs an address.
+    assertTrue(MissionFormError.ADDRESS_MISSING in state.errors)
+  }
+
+  @Test
+  fun locationPicked_whileSaving_isIgnored() = runTest {
     openForm()
     fillValidForm()
     fillLocation("Grand Place, Lille", LILLE)
-    missions.failure = IllegalStateException("offline")
     viewModel.save()
+    assertTrue(state.isSaving)
+
+    // A drag still settling as the save starts, then Remove tapped before the map is disabled.
+    pick(OUCHY)
+    viewModel.onClearLocation()
     advanceUntilIdle()
 
-    // The map opens on the form's point and is confirmed as it is: nothing changed.
-    viewModel.onPickLocation()
-    viewModel.onConfirmLocation()
-
-    assertTrue(state.saveFailed)
-    assertFalse(state.isPickingLocation)
     assertEquals(LILLE, state.position)
-  }
-
-  @Test
-  fun confirmLocation_withoutAPoint_closesTheMapAndChangesNothing() = runTest {
-    openForm()
-    viewModel.onPickLocation()
-
-    viewModel.onConfirmLocation()
-
-    assertFalse(state.isPickingLocation)
-    assertNull(state.position)
-  }
-
-  @Test
-  fun locationDraftChange_twice_keepsTheLastPoint() = runTest {
-    openForm()
-    viewModel.onPickLocation()
-
-    viewModel.onLocationDraftChange(LILLE)
-    viewModel.onLocationDraftChange(OUCHY)
-
-    assertEquals(OUCHY, state.locationDraft)
-    // The form only takes the point once it is confirmed.
-    assertNull(state.position)
-  }
-
-  @Test
-  fun locationDraftChange_withTheMapClosed_isIgnored() = runTest {
-    openForm()
-
-    viewModel.onLocationDraftChange(OUCHY)
-
-    assertNull(state.locationDraft)
-  }
-
-  @Test
-  fun cancelLocationPicker_keepsThePoint() = runTest {
-    openForm()
-    fillLocation("Grand Place, Lille", LILLE)
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(OUCHY)
-
-    viewModel.onCancelLocationPicker()
-
-    assertFalse(state.isPickingLocation)
-    assertNull(state.locationDraft)
-    assertEquals(LILLE, state.position)
+    assertEquals(MissionLocation("Grand Place, Lille", LILLE), missions.created.single().location)
   }
 
   @Test
@@ -1180,9 +1114,7 @@ class AddMissionViewModelTest {
     openForm()
     fillValidForm()
     viewModel.onAddressChange("Ouchy, Lausanne")
-    viewModel.onPickLocation()
-    viewModel.onLocationDraftChange(OUCHY)
-    viewModel.onConfirmLocation()
+    pick(OUCHY)
 
     viewModel.save()
     advanceUntilIdle()

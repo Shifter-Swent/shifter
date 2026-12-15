@@ -132,9 +132,9 @@ private val UI_SETTINGS = MapUiSettings(zoomControlsEnabled = false, mapToolbarE
  * [centerOnMarkerClick] is false, which also keeps the pin's info from popping up.
  *
  * [onMapClick] receives the point tapped anywhere but on a marker, which Maps keeps for
- * [onMarkerClick]; it is how a caller lets the user pick a place, as [LocationPicker] does.
- * [onMapLoaded] is called once the map has actually drawn, which it never does with no network or
- * no Maps key, although it keeps taking taps: a caller reading taps waits for it.
+ * [onMarkerClick]; it is how a caller lets the user tap a place. [onMapLoaded] is called once the
+ * map has actually drawn, which it never does with no network or no Maps key, although it keeps
+ * taking taps and drags: a caller reading them waits for it.
  *
  * [myPosition] is the user's position, drawn as a dot above the markers; a tap on it does nothing.
  *

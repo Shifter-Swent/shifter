@@ -36,20 +36,21 @@ class ShifterMapTest {
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
   }
 
-  // The picker's behaviour is covered over a stand-in map by LocationPickerTest; this only checks
-  // that it draws the real one.
+  // The picker's behaviour is covered over a stand-in map by CenterPinPickerTest; this only checks
+  // that it draws the real one, with its pin at rest.
   @Test
-  fun locationPicker_drawsTheRealMap() {
+  fun centerPinPicker_drawsTheRealMap() {
     compose.setContent {
-      LocationPicker(
+      CenterPinPicker(
           selected = GeoPosition(46.5191, 6.5668),
           onSelect = {},
+          pinLabel = "Event location",
           modifier = Modifier.fillMaxSize(),
       )
     }
 
     compose.onNodeWithTag(ShifterMapTestTags.MAP).assertIsDisplayed()
-    compose.onNodeWithTag(LocationPickerTestTags.SELECTED).assertIsDisplayed()
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertIsDisplayed()
   }
 
   @Test
