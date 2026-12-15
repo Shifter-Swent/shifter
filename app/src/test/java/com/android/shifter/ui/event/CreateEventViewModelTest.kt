@@ -721,6 +721,62 @@ class CreateEventViewModelTest {
     assertNotNull(state.cover)
   }
 
+  /** Fails a save, then picks [uri] and leaves it being prepared until [compressing] completes. */
+  private fun failASaveThenPickAPhoto(uri: String) {
+    fillValidForm()
+    repository.failure = IllegalStateException("offline")
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    repository.failure = null
+    compressing = CompletableDeferred()
+    viewModel.onCoverPhotoPicked(uri)
+    dispatcher.scheduler.advanceUntilIdle()
+  }
+
+  /** Taps Retry on the Snackbar of the failed save, which forgets the failure first. */
+  private fun retry() {
+    viewModel.onErrorShown()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+  }
+
+  @Test
+  fun retry_whileACoverIsPrepared_savesWithItOnceReady() = runTest {
+    failASaveThenPickAPhoto("content://photo/1")
+
+    retry()
+    assertTrue(repository.events.isEmpty())
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+    val saved = repository.events.single()
+    assertEquals(listOf<Byte>(1), covers.covers[saved.id]?.toList())
+  }
+
+  @Test
+  fun retry_whileACoverIsPrepared_thenRemoved_savesWithoutIt() = runTest {
+    failASaveThenPickAPhoto("content://photo/1")
+    retry()
+
+    viewModel.onRemoveCoverPhoto()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertNull(covers.covers[saved.id])
+  }
+
+  @Test
+  fun retry_whileAnUnreadableCoverIsPrepared_savesNothingAndSaysWhy() = runTest {
+    failASaveThenPickAPhoto("content://photo/broken")
+    retry()
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(state.coverUnreadable)
+    assertTrue(repository.events.isEmpty())
+  }
+
   @Test
   fun coverPhotoPicked_unreadable_reportsItAndKeepsTheCover() {
     pickPhoto("content://photo/1")

@@ -99,7 +99,7 @@ fun CreateTeamForm(
  * parent around it owns.
  *
  * A failed creation is said in a Snackbar of [snackbarHostState], the screen's, whose Retry submits
- * the form again, as typed; [onErrorShown] reports it said.
+ * the form again, as it is when tapped; [onErrorShown] reports it said.
  */
 @Composable
 fun CreateTeamFormContent(

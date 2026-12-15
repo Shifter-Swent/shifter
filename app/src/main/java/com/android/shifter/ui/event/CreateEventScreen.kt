@@ -215,7 +215,7 @@ data class CreateEventActions(
  * Stateless form of [CreateEventScreen]: renders [state] and reports every interaction.
  *
  * A failed save is said in a Snackbar of [snackbarHostState], whose Retry submits the form again,
- * as typed.
+ * as it is when tapped: edits made meanwhile are saved with it.
  */
 @Composable
 fun CreateEventContent(

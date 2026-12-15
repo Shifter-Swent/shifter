@@ -170,6 +170,12 @@ class CreateEventViewModel(
   private var preparingCover: Job? = null
 
   /**
+   * Whether a submit came while a photo was being prepared, e.g. the Retry of a failed save: it is
+   * held until the photo is ready or removed, rather than dropped without a word.
+   */
+  private var submitOnceCoverReady = false
+
+  /**
    * The cover already uploaded, so a retry after a failed or unconfirmed save does not upload it
    * again. Compared by identity with [CreateEventUiState.cover].
    */
@@ -238,7 +244,15 @@ class CreateEventViewModel(
           }
       keepOnly(photoUri)
       edit { it.copy(cover = ChosenCover(jpeg), isPreparingCover = false) }
+      submitIfHeld()
     }
+  }
+
+  /** Runs the submit held while the photo was prepared, if any, on the form as it now is. */
+  private fun submitIfHeld() {
+    if (!submitOnceCoverReady) return
+    submitOnceCoverReady = false
+    createEvent()
   }
 
   /**
@@ -272,6 +286,9 @@ class CreateEventViewModel(
   private fun giveUpOnPhoto(photoUri: String, reported: Boolean) {
     val showsNoPhoto = _uiState.value.cover == null
     if (showsNoPhoto && savedState.get<String>(COVER_PHOTO_KEY) == photoUri) forgetPhoto()
+    // A held submit is dropped: the event would go without the photo, and the error next to the
+    // cover says why nothing was saved.
+    submitOnceCoverReady = false
     _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = reported) }
   }
 
@@ -292,12 +309,14 @@ class CreateEventViewModel(
     preparingCover?.cancel()
     forgetPhoto()
     edit { it.copy(cover = null, isPreparingCover = false, coverUnreadable = false) }
+    submitIfHeld()
   }
 
   /**
    * Validates the form and, when it is valid, creates the event, after uploading its cover photo if
    * it has one. Ignored while saving and once the event has been created, so a second tap cannot
-   * create it twice, and while a photo is being prepared, so the event does not go without it.
+   * create it twice. While a photo is being prepared, it waits for it, so the event does not go
+   * without it: its submit button is disabled meanwhile, but the Retry of a failed save is not.
    *
    * The creation of the event is bounded by [SAVE_TIMEOUT_MILLIS], the upload of its cover by the
    * repository: it gives up after about half a minute without the server's confirmation, even while
@@ -305,7 +324,11 @@ class CreateEventViewModel(
    */
   fun createEvent() {
     val form = _uiState.value
-    if (form.isSaving || form.isPreparingCover || form.createdEvent != null) return
+    if (form.isSaving || form.createdEvent != null) return
+    if (form.isPreparingCover) {
+      submitOnceCoverReady = true
+      return
+    }
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {

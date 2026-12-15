@@ -122,7 +122,7 @@ fun TeamSetupScreen(
   val newTeamFactory = remember(viewModel) { viewModel.newTeamFactory() }
 
   // Only one team is created at a time, and each gets a fresh ViewModel: a key that moves on after
-  // every creation, since a CreateTeamViewModel refuses to create a second team.
+  // every creation, since a CreateTeamViewModel refuses to create a second team, and every cancel.
   var formKey by rememberSaveable { mutableIntStateOf(0) }
   // Null until the teams tell whether the event has any, which decides whether the step opens on a
   // form: an event without teams does, one the organizer comes back to lists what it has instead.
@@ -213,7 +213,12 @@ fun TeamSetupScreen(
                         )
                       }
                     },
-                    onCancel = { formShown = false },
+                    // A fresh form next time too: the one given up on, and a failure it may
+                    // still keep, are not brought back with a Retry that would submit it.
+                    onCancel = {
+                      formKey++
+                      formShown = false
+                    },
                 )
               }
             } else {
