@@ -2224,9 +2224,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
 
     // The list is shown even with a single team, with the general channel above it.
-    waitForNode(ChatChannelsTestTags.GENERAL)
     val team = ChatChannelsTestTags.channel(teamIds.getValue(event.id))
-    composeTestRule.onNodeWithTag(team).assertIsDisplayed()
+    waitForNode(team)
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.ADMIN).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
     val teamChannel = ChatChannelId.Team(event.id, teamIds.getValue(event.id))
@@ -2267,8 +2267,8 @@ class ShifterNavHostTest {
     openEvent(event)
     waitForNode(NavigationTestTags.CHAT_TAB)
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
-    waitForNode(ChatChannelsTestTags.GENERAL)
     val team = ChatChannelsTestTags.channel(teamIds.getValue(event.id))
+    waitForNode(team)
 
     // The clock is held, so the list is still shown, and tappable, while General opens.
     composeTestRule.mainClock.autoAdvance = false

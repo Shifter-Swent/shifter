@@ -12,13 +12,13 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.chat.countUnread
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -66,7 +66,8 @@ data class ChatChannel(
 
 /**
  * The channels of an event the user can open. The event's general channel is open to everyone in
- * it, so it is not listed here: the screen always shows it, above [channels].
+ * it, so it is not listed here: the screen always shows it, above [channels], also while these load
+ * or when they cannot.
  *
  * @property asOrganizer whether the user organizes the event, which tells why there is no team
  *   channel.
@@ -75,7 +76,8 @@ data class ChatChannel(
  *   managers of its teams.
  * @property general the activity of the event's general channel.
  * @property admin the activity of the event's admin channel, shown only with [showsAdmin].
- * @property error why the channels could not be listed; only [ChatError.OFFLINE] and
+ * @property isLoading whether [channels] and [showsAdmin] are being read for the first time.
+ * @property error why [channels] and [showsAdmin] could not be read; only [ChatError.OFFLINE] and
  *   [ChatError.UNEXPECTED] are used here.
  */
 data class ChatChannelsUiState(
@@ -86,7 +88,21 @@ data class ChatChannelsUiState(
     val admin: ChannelActivity = ChannelActivity(),
     val isLoading: Boolean = true,
     val error: ChatError? = null,
-)
+) {
+  /** This state with the [activity] of [channel]. */
+  internal fun with(channel: ChatChannelId, activity: ChannelActivity): ChatChannelsUiState =
+      when (channel) {
+        is ChatChannelId.General -> copy(general = activity)
+        is ChatChannelId.Admin -> copy(admin = activity)
+        is ChatChannelId.Team ->
+            copy(
+                channels =
+                    channels.map {
+                      if (it.teamId == channel.teamId) it.copy(activity = activity) else it
+                    }
+            )
+      }
+}
 
 /**
  * Lists the team channels of the event [eventId] the user can open: every team of the event for its
@@ -95,7 +111,8 @@ data class ChatChannelsUiState(
  * The admin channel is shown to the organizer and to whoever manages a team of the event. The rules
  * of `channels/admin` check the index of the event's managers instead, which a rule can read, but
  * it is written in the same commit as each team's manager, so both give the same answer. A manager
- * replaced while the list is open finds the channel closed when they open it.
+ * replaced while the list is open finds the channel closed when they open it, until [load] runs
+ * again.
  *
  * Each channel shown also gets its [ChannelActivity], kept up to date for as long as this ViewModel
  * lives, so also under an open chat, in the other tabs and in the background: the latest message of
@@ -128,6 +145,12 @@ class ChatChannelsViewModel(
 
   private var loading: Job? = null
 
+  /** Whether the team channels were listed once, which a failed load then keeps. */
+  private var listed = false
+
+  /** What observes the activity of each channel shown. */
+  private val observed = mutableMapOf<ChatChannelId, Job>()
+
   /**
    * The public names read so far, by user id; null for a profile that has no name. An id missing
    * was never read, or failed.
@@ -147,83 +170,93 @@ class ChatChannelsViewModel(
     load()
   }
 
-  /** Lists the channels, and again after an error. */
+  /**
+   * Lists the channels, then again after an error or when the list comes back on top. The channels
+   * already listed stay meanwhile, and when they cannot be read again: only a first load shows its
+   * progress or its error.
+   */
   fun load() {
     loading?.cancel()
-    _uiState.value = ChatChannelsUiState(asOrganizer)
+    if (!listed) _uiState.update { it.copy(isLoading = true, error = null) }
     loading = viewModelScope.launch {
       try {
         val userId = currentUserId()
-        val (teams, showsAdmin) =
-            when {
-              // Every team of the event, which needs no user id.
-              asOrganizer -> teamRepository.getTeamsByEvent(eventId) to true
-              // An empty list would say the user is in no team: the error lets them retry.
-              userId == null -> error("No signed-in user to list the teams of")
-              // Independent queries, run together so a volunteer waits for one round trip.
-              else ->
-                  coroutineScope {
-                    val member = async { teamRepository.getTeamsOfMember(eventId, userId) }
-                    val managed = async { teamRepository.getTeamsManagedBy(eventId, userId) }
-                    val managedTeams = managed.await()
-                    member.await() + managedTeams to managedTeams.isNotEmpty()
-                  }
-            }
-        val channels =
-            teams
-                .distinctBy { it.id }
-                .map { ChatChannel(it.id, it.name, it.icon) }
-                .sortedBy { it.name.lowercase() }
-        _uiState.value = ChatChannelsUiState(asOrganizer, channels, showsAdmin, isLoading = false)
-        if (userId != null) observeActivities(userId, channels, showsAdmin)
+        // The general channel is the event's: its messages do not wait for the teams.
+        if (userId != null) observe(userId, ChatChannelId.General(eventId))
+        val (teams, showsAdmin) = teamsAndAdmin(userId)
+        show(teams, showsAdmin)
+        if (userId != null) observeOnly(userId, teams, showsAdmin)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         val error =
             if (e is TeamRepositoryException.Unavailable) ChatError.OFFLINE
             else ChatError.UNEXPECTED
-        _uiState.value = ChatChannelsUiState(asOrganizer, isLoading = false, error = error)
+        if (!listed) _uiState.update { it.copy(isLoading = false, error = error) }
       }
+    }
+  }
+
+  /** The teams whose channel [userId] can open, and whether they may open the admin one. */
+  private suspend fun teamsAndAdmin(userId: String?): Pair<List<Team>, Boolean> =
+      when {
+        // Every team of the event, which needs no user id.
+        asOrganizer -> teamRepository.getTeamsByEvent(eventId) to true
+        // An empty list would say the user is in no team: the error lets them retry.
+        userId == null -> error("No signed-in user to list the teams of")
+        // Independent queries, run together so a volunteer waits for one round trip.
+        else ->
+            coroutineScope {
+              val member = async { teamRepository.getTeamsOfMember(eventId, userId) }
+              val managed = async { teamRepository.getTeamsManagedBy(eventId, userId) }
+              val managedTeams = managed.await()
+              (member.await() + managedTeams).distinctBy { it.id } to managedTeams.isNotEmpty()
+            }
+      }
+
+  /** Lists the channels of [teams] by name, each with the activity it already had. */
+  private fun show(teams: List<Team>, showsAdmin: Boolean) {
+    listed = true
+    _uiState.update { state ->
+      val activities = state.channels.associate { it.teamId to it.activity }
+      state.copy(
+          channels =
+              teams
+                  .map {
+                    ChatChannel(it.id, it.name, it.icon, activities[it.id] ?: ChannelActivity())
+                  }
+                  .sortedBy { it.name.lowercase() },
+          showsAdmin = showsAdmin,
+          admin = if (showsAdmin) state.admin else ChannelActivity(),
+          isLoading = false,
+          error = null,
+      )
     }
   }
 
   /**
-   * Starts observing the activity of the general channel, the admin one when [showsAdmin], and each
-   * of [channels], as children of the current job: loading again cancels them.
+   * Observes the activity of the general channel, the admin one when [showsAdmin], and those of
+   * [teams], and no longer that of a channel that left the list. The ones already observed go on,
+   * so their previews stay while the list is loaded again.
    */
-  private fun CoroutineScope.observeActivities(
-      userId: String,
-      channels: List<ChatChannel>,
-      showsAdmin: Boolean,
-  ) {
-    observe(userId, ChatChannelId.General(eventId)) { activity ->
-      _uiState.update { it.copy(general = activity) }
+  private fun observeOnly(userId: String, teams: List<Team>, showsAdmin: Boolean) {
+    val shown = buildSet {
+      add(ChatChannelId.General(eventId))
+      if (showsAdmin) add(ChatChannelId.Admin(eventId))
+      teams.forEach { add(ChatChannelId.Team(eventId, it.id)) }
     }
-    if (showsAdmin) {
-      observe(userId, ChatChannelId.Admin(eventId)) { activity ->
-        _uiState.update { it.copy(admin = activity) }
-      }
-    }
-    for (channel in channels) {
-      observe(userId, ChatChannelId.Team(eventId, channel.teamId)) { activity ->
-        _uiState.update { state ->
-          state.copy(
-              channels =
-                  state.channels.map {
-                    if (it.teamId == channel.teamId) it.copy(activity = activity) else it
-                  }
-          )
-        }
-      }
-    }
+    (observed.keys - shown).forEach { observed.remove(it)?.cancel() }
+    shown.forEach { observe(userId, it) }
   }
 
-  private fun CoroutineScope.observe(
-      userId: String,
-      channel: ChatChannelId,
-      show: (ChannelActivity) -> Unit,
-  ) {
-    launch { activity(userId, channel).collect(show) }
+  /** Observes the activity of [channel], unless it already is. */
+  private fun observe(userId: String, channel: ChatChannelId) {
+    if (channel in observed) return
+    observed[channel] = viewModelScope.launch {
+      activity(userId, channel).collect { activity ->
+        _uiState.update { it.with(channel, activity) }
+      }
+    }
   }
 
   /**

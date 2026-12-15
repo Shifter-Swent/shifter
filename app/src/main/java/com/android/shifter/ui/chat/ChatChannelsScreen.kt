@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.chat
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,12 +26,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
@@ -84,7 +83,8 @@ fun ChatChannelsScreen(
  * those who may open it. Then the team channels the user can open, under their own header. With no
  * team channel, a card says why there: a volunteer is in no team yet, or the organizer has not
  * created any. The list is always shown, even with a single team channel, as the general channel is
- * always there too.
+ * always there too: only what is under the Teams header shows the progress or the failure of the
+ * team channels.
  *
  * @param zone the time zone the times of the last messages are shown in, replaceable in tests.
  * @param today the day whose messages show their time rather than their day, replaceable in tests.
@@ -98,39 +98,11 @@ fun ChatChannelsContent(
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
 ) {
-  Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    when {
-      state.isLoading ->
-          ShifterLoadingIndicator(modifier = Modifier.testTag(ChatChannelsTestTags.LOADING))
-      state.error != null ->
-          ErrorMessage(
-              message =
-                  stringResource(
-                      if (state.error == ChatError.OFFLINE) R.string.chat_channels_error_offline
-                      else R.string.chat_channels_error_unexpected
-                  ),
-              testTag = ChatChannelsTestTags.ERROR,
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-              onRetry = onRetry,
-              retryTestTag = ChatChannelsTestTags.RETRY_BUTTON,
-          )
-      else -> Channels(state, onOpenChannel, zone, today)
-    }
-  }
-}
-
-@Composable
-private fun Channels(
-    state: ChatChannelsUiState,
-    onOpenChannel: OpenChannel,
-    zone: ZoneId,
-    today: LocalDate,
-) {
   val general = stringResource(R.string.chat_channel_general)
   val admin = stringResource(R.string.chat_channel_admin)
   val colors = MaterialTheme.colorScheme
   LazyColumn(
-      modifier = Modifier.fillMaxSize().testTag(ChatChannelsTestTags.LIST),
+      modifier = modifier.fillMaxSize().testTag(ChatChannelsTestTags.LIST),
       contentPadding = PaddingValues(bottom = 16.dp),
   ) {
     item(key = ChatChannelsTestTags.TITLE) {
@@ -181,8 +153,8 @@ private fun Channels(
     }
     item(key = ChatChannelsTestTags.TEAMS_HEADER) {
       // The organizer sees every team of the event, in none of which they are, where a volunteer
-      // or a manager sees the teams they are in or manage, one or several. With none, it stays
-      // singular, above the card saying they are in no team yet.
+      // or a manager sees the teams they are in or manage, one or several. With none, or while they
+      // are not known, it stays singular.
       GroupHeader(
           if (state.asOrganizer) stringResource(R.string.chat_channels_teams)
           else {
@@ -192,22 +164,12 @@ private fun Channels(
           ChatChannelsTestTags.TEAMS_HEADER,
       )
     }
-    if (state.channels.isEmpty()) {
-      item(key = ChatChannelsTestTags.EMPTY) {
-        if (state.asOrganizer) {
-          NoTeamCard(
-              R.string.chat_channels_no_team_organizer,
-              R.string.chat_channels_empty_organizer,
-              ChatChannelsTestTags.EMPTY,
-          )
-        } else {
-          NoTeamCard(
-              R.string.chat_channels_no_team_volunteer,
-              R.string.chat_channels_empty_volunteer,
-              ChatChannelsTestTags.EMPTY,
-          )
-        }
-      }
+    when {
+      state.isLoading -> item(key = ChatChannelsTestTags.LOADING) { TeamsLoading() }
+      state.error != null ->
+          item(key = ChatChannelsTestTags.ERROR) { TeamsError(state.error, onRetry) }
+      state.channels.isEmpty() ->
+          item(key = ChatChannelsTestTags.EMPTY) { NoTeam(state.asOrganizer) }
     }
     items(state.channels, key = { it.teamId }) { channel ->
       // Keyed on the team's id, so a renamed team keeps its colour.
@@ -228,13 +190,46 @@ private fun Channels(
   }
 }
 
+/** The team channels are on their way: the event's channels above them can already be opened. */
 @Composable
-private fun Message(@StringRes text: Int, tag: String) {
-  Text(
-      text = stringResource(text),
-      color = MaterialTheme.shifterColors.mutedText,
-      textAlign = TextAlign.Center,
-      // The full width, so the text is centered even on a single line.
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(tag),
-  )
+private fun TeamsLoading() {
+  Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+    ShifterLoadingIndicator(
+        modifier = Modifier.testTag(ChatChannelsTestTags.LOADING),
+        size = ShifterLoadingIndicatorDefaults.SmallSize,
+    )
+  }
+}
+
+/** Says why the team channels could not be read, with a button to try again. */
+@Composable
+private fun TeamsError(error: ChatError, onRetry: () -> Unit) =
+    ErrorMessage(
+        message =
+            stringResource(
+                if (error == ChatError.OFFLINE) R.string.chat_channels_error_offline
+                else R.string.chat_channels_error_unexpected
+            ),
+        testTag = ChatChannelsTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        onRetry = onRetry,
+        retryTestTag = ChatChannelsTestTags.RETRY_BUTTON,
+    )
+
+/** Says why there is no team channel. */
+@Composable
+private fun NoTeam(asOrganizer: Boolean) {
+  if (asOrganizer) {
+    NoTeamCard(
+        R.string.chat_channels_no_team_organizer,
+        R.string.chat_channels_empty_organizer,
+        ChatChannelsTestTags.EMPTY,
+    )
+  } else {
+    NoTeamCard(
+        R.string.chat_channels_no_team_volunteer,
+        R.string.chat_channels_empty_volunteer,
+        ChatChannelsTestTags.EMPTY,
+    )
+  }
 }
