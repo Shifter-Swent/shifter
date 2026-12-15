@@ -14,6 +14,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
@@ -444,6 +446,32 @@ class UserRepositoryFirestoreTest {
     // waited for the network would be the one thing it cannot afford.
     verify(exactly = 0) { publicRef.get() }
     verify(exactly = 0) { publicRef.get(Source.SERVER) }
+  }
+
+  @Test
+  fun cachedDeletionTombstones_readsTheTombstonesFromThePhoneAlone() = runTest {
+    val query = mockk<Query>()
+    every { db.collection(PUBLIC_PROFILES_COLLECTION).whereEqualTo(DELETED, true) } returns query
+    val tombstones = mockk<QuerySnapshot>()
+    every { tombstones.documents } returns listOf(publicSnapshot)
+    every { query.get(Source.CACHE) } returns Tasks.forResult(tombstones)
+
+    assertEquals(setOf(UID), repository.cachedDeletionTombstones())
+    // Never the server: the deletion reads this once its account is gone, often offline.
+    verify(exactly = 0) { query.get() }
+  }
+
+  @Test
+  fun cachedDeletionTombstones_whenThePhoneCannotRead_throwsRatherThanAnsweringNone() = runTest {
+    val query = mockk<Query>()
+    every { db.collection(PUBLIC_PROFILES_COLLECTION).whereEqualTo(DELETED, true) } returns query
+    every { query.get(Source.CACHE) } returns
+        Tasks.forException(FirebaseFirestoreException("Unavailable", Code.UNAVAILABLE))
+
+    // An empty answer would let the cache be cleared under accounts still to refuse.
+    assertThrows(UserRepositoryException::class.java) {
+      runBlocking { repository.cachedDeletionTombstones() }
+    }
   }
 
   @Test

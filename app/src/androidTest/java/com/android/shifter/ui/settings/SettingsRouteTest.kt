@@ -200,6 +200,8 @@ class SettingsRouteTest {
 
     override suspend fun hasCachedDeletionTombstone(uid: String) = false
 
+    override suspend fun cachedDeletionTombstones(): Set<String> = emptySet()
+
     override suspend fun getUser(uid: String): User? = null
 
     override suspend fun getOrCreateUser(

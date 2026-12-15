@@ -99,6 +99,53 @@ class AccountDeletionViewModelTest {
     assertEquals(0, auth.signOutCalls)
     assertTrue("the deletion is no longer owed", unmarked.pendingDeletions().isEmpty())
     assertTrue("nobody can send what it left", unmarked.unsyncedAccounts().isEmpty())
+    // The tombstones the cache holds are kept before the cache is left to clear.
+    assertEquals(setOf(UID), unmarked.knownDeleted())
+    assertEquals(setOf(UID), unmarked.cachesToClear())
+  }
+
+  @Test
+  fun resume_whenTheCachedTombstonesCannotBeRead_finishesWithoutClearingTheCache() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    users.cachedTombstonesFailure = UserRepositoryException.Unknown(IllegalStateException("Disk"))
+
+    resume()
+
+    // The account is gone all the same; only the cache keeps what it holds, tombstones included.
+    assertEquals(AccountDeletionState.Finished, viewModel.state.value)
+    assertTrue(localData.pendingDeletions().isEmpty())
+    assertTrue(localData.cachesToClear().isEmpty())
+  }
+
+  @Test
+  fun resume_whenTheCachedTombstonesNeverAnswer_finishesWithoutClearingTheCache() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    val hanging =
+        object : UserRepository by users {
+          override suspend fun cachedDeletionTombstones(): Set<String> = awaitCancellation()
+        }
+
+    onVirtualTime(repository = hanging) {
+      it.resume(context, credentialManager)
+      advanceUntilIdle()
+
+      // The wait gives up, and the deletion is finished all the same, its cache left as it is.
+      assertEquals(AccountDeletionState.Finished, it.state.value)
+      assertTrue(localData.pendingDeletions().isEmpty())
+      assertTrue(localData.cachesToClear().isEmpty())
+    }
+  }
+
+  @Test
+  fun resume_whenThePhoneWillNotKeepTheTombstones_finishesWithoutClearingTheCache() {
+    coEvery { accountDeletion.delete(UID) } returns Unit
+    localData.remembersDeleted = false
+
+    resume()
+
+    assertEquals(AccountDeletionState.Finished, viewModel.state.value)
+    assertTrue(localData.pendingDeletions().isEmpty())
+    assertTrue(localData.cachesToClear().isEmpty())
   }
 
   @Test
@@ -647,12 +694,13 @@ class AccountDeletionViewModelTest {
   @OptIn(ExperimentalCoroutinesApi::class)
   private fun onVirtualTime(
       session: AuthRepository = auth,
+      repository: UserRepository = users,
       body: suspend TestScope.(AccountDeletionViewModel) -> Unit,
   ) {
     val clock = StandardTestDispatcher()
     Dispatchers.setMain(clock)
     try {
-      runTest(clock) { body(viewModelWith(auth = session, dispatcher = clock)) }
+      runTest(clock) { body(viewModelWith(auth = session, users = repository, dispatcher = clock)) }
     } finally {
       Dispatchers.resetMain()
     }

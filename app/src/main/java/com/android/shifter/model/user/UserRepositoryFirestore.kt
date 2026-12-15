@@ -328,6 +328,16 @@ class UserRepositoryFirestore(private val db: FirebaseFirestore) : UserRepositor
         false
       }
 
+  override suspend fun cachedDeletionTombstones(): Set<String> = translatingErrors {
+    db.collection(PUBLIC_PROFILES_COLLECTION)
+        .whereEqualTo(DELETED, true)
+        .get(Source.CACHE)
+        .await()
+        .documents
+        .map { it.id }
+        .toSet()
+  }
+
   override suspend fun hasDeletionTombstone(uid: String): Boolean = translatingErrors {
     // Settled before the read: Source.SERVER still merges this device's unconfirmed writes, so a
     // commit still queued would read as a tombstone the backend may never have seen.

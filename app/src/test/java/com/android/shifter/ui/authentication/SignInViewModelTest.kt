@@ -493,6 +493,18 @@ class SignInViewModelTest {
   }
 
   @Test
+  fun init_whenThePhoneKnowsTheAccountWasDeleted_clearsItWithoutACachedTombstone() {
+    // Firestore's cache was cleared, so only the phone's own record says the account is gone.
+    val owed = FakeAccountLocalData(pending = setOf("uid-gone"), deleted = setOf("uid-gone"))
+
+    SignInViewModel(FakeAuthRepository(), userRepository, owed, Dispatchers.Unconfined)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    assertEquals(listOf("uid-gone"), owed.cleared)
+    assertEquals(setOf("uid-gone"), owed.pendingDeletions())
+  }
+
+  @Test
   fun signIn_whenThePhoneCannotBeCleared_keepsTheMarkAndSignsInAnyway() {
     val owed = FakeAccountLocalData(pending = setOf("uid-gone"))
     owed.clearFailure = IllegalStateException("The file is locked")

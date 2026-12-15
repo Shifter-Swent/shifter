@@ -10,6 +10,8 @@ class TestAccountLocalData : AccountLocalData {
 
   private val owed = mutableSetOf<String>()
   private val unsynced = mutableMapOf<String, String>()
+  private val caches = mutableSetOf<String>()
+  private val known = mutableSetOf<String>()
   private var marks = 0
 
   override fun pendingDeletions(): Set<String> = owed.toSet()
@@ -28,9 +30,20 @@ class TestAccountLocalData : AccountLocalData {
   }
 
   @Synchronized
-  override fun finishDeletion(uid: String): Boolean {
+  override fun finishDeletion(uid: String, clearCache: Boolean): Boolean {
     unsynced -= uid
+    if (clearCache) caches += uid
     return endDeletion(uid)
+  }
+
+  @Synchronized override fun cachesToClear(): Set<String> = caches.toSet()
+
+  @Synchronized override fun knownDeleted(): Set<String> = known.toSet()
+
+  @Synchronized
+  override fun rememberDeleted(uids: Set<String>): Boolean {
+    known += uids
+    return true
   }
 
   @Synchronized override fun unsyncedAccounts(): Set<String> = unsynced.keys.toSet()

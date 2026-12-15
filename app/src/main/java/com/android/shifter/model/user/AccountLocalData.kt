@@ -41,8 +41,33 @@ interface AccountLocalData {
    * Forgets the deletion of [uid] once [clear] finished and its authentication account is gone, and
    * answers whether the phone kept it. Its [unsynced][markUnsynced] mark goes with it: nobody can
    * sign in as the account again to send what it left, so the mark would otherwise stay for ever.
+   *
+   * With [clearCache], Firestore's cache is marked [to be cleared][cachesToClear] in the same write
+   * that forgets the deletion, so no process death can lose both. The caller passes `false` when
+   * the tombstones that cache holds could not be [kept][rememberDeleted] first: the cache then
+   * keeps the account's documents rather than drop what refuses other accounts offline.
    */
-  fun finishDeletion(uid: String): Boolean
+  fun finishDeletion(uid: String, clearCache: Boolean): Boolean
+
+  /**
+   * The deleted accounts whose documents Firestore's cache may still hold on this phone. The cache
+   * is shared by every account, so it can only be cleared whole, at a launch before Firestore
+   * starts and once no account can lose a write to it (#999).
+   */
+  fun cachesToClear(): Set<String>
+
+  /**
+   * The accounts this phone knows were deleted, kept from Firestore's cache by [rememberDeleted] so
+   * that they stay refused offline once that cache is cleared. A deletion is never taken back, so
+   * nothing forgets them.
+   */
+  fun knownDeleted(): Set<String>
+
+  /**
+   * Remembers that the accounts [uids] were deleted, as [knownDeleted] answers, and answers whether
+   * the phone kept them all. Running it again with the same accounts changes nothing.
+   */
+  fun rememberDeleted(uids: Set<String>): Boolean
 
   /**
    * The accounts that signed out of this phone while Firestore may still hold writes of theirs it

@@ -56,20 +56,35 @@ private const val CACHE_TIMEOUT_MILLIS = 1_000L
 internal suspend fun owedDeletions(
     localData: AccountLocalData,
     fileDispatcher: CoroutineDispatcher,
+): Set<String> = phoneMarks(fileDispatcher) { localData.pendingDeletions() }
+
+/**
+ * The accounts this phone knows were deleted, kept from Firestore's cache before it is cleared,
+ * read as [owedDeletions] is: one it cannot read answers none.
+ */
+internal suspend fun knownDeletedAccounts(
+    localData: AccountLocalData,
+    fileDispatcher: CoroutineDispatcher,
+): Set<String> = phoneMarks(fileDispatcher) { localData.knownDeleted() }
+
+/** [read] on [fileDispatcher], or none when the phone cannot read its file. */
+private suspend fun phoneMarks(
+    fileDispatcher: CoroutineDispatcher,
+    read: () -> Set<String>,
 ): Set<String> =
     try {
-      withContext(fileDispatcher) { localData.pendingDeletions() }
+      withContext(fileDispatcher) { read() }
     } catch (e: Exception) {
       if (e is CancellationException) throw e
-      Log.w("DeletionGate", "Could not read the deletions this phone owes", e)
+      Log.w("DeletionGate", "Could not read the deletions this phone keeps", e)
       emptySet()
     }
 
 /**
- * Whether [uid]'s deletion started: this phone marked one, or the public profile is a tombstone.
- * Read before the profile everywhere, so no failure or timeout there can let the account in, and
- * only what is known counts, so an unreadable profile still leaves an ordinary account its launch.
- * The phone's own mark is a file, so it is read on [fileDispatcher].
+ * Whether [uid]'s deletion started: this phone marked one or knows the account was deleted, or the
+ * public profile is a tombstone. Read before the profile everywhere, so no failure or timeout there
+ * can let the account in, and only what is known counts, so an unreadable profile still leaves an
+ * ordinary account its launch. The phone's own mark is a file, so it is read on [fileDispatcher].
  */
 internal suspend fun deletionStarted(
     uid: String,
@@ -79,6 +94,7 @@ internal suspend fun deletionStarted(
 ): Boolean =
     try {
       uid in owedDeletions(localData, fileDispatcher) ||
+          uid in knownDeletedAccounts(localData, fileDispatcher) ||
           withTimeoutOrNull(StartViewModel.READ_TIMEOUT_MILLIS) {
             withTimeoutOrNull(CACHE_TIMEOUT_MILLIS) { users.hasCachedDeletionTombstone(uid) } ==
                 true || users.getPublicProfile(uid)?.deleted == true

@@ -329,12 +329,27 @@ class AccountDeletionViewModel(
       return AccountDeletionState.MustFinish(it is RecentLoginRequiredException)
     }
     // Last of all: until the account is gone, a launch must find the deletion. Its unsynced mark
-    // goes with it, as nobody can sign in again to send those writes.
-    if (!localData.finishDeletion(uid)) Log.w(TAG, "The deletion is still marked on the phone")
+    // goes with it, as nobody can sign in again to send those writes, and Firestore's cache is left
+    // to clear once the tombstones it holds are kept.
+    if (!localData.finishDeletion(uid, clearCache = keptTombstones())) {
+      Log.w(TAG, "The deletion is still marked on the phone")
+    }
     // Deleting the account already ended its session; another account's must never be ended.
     if (auth.currentUser()?.uid == uid) signOut()
     return AccountDeletionState.Finished
   }
+
+  /**
+   * Whether the phone now keeps every tombstone Firestore's cache holds, its own included, so that
+   * clearing that cache refuses no fewer accounts offline. A tombstone the cache takes in after
+   * this read is not kept: the cache is cleared at the next launch, so only one read since then is
+   * lost, and the server still refuses that account online.
+   */
+  private suspend fun keptTombstones(): Boolean =
+      orNull("The tombstones the phone holds could not be kept") {
+        withTimeoutOrNull(CONFIRM_TIMEOUT_MILLIS) { users.cachedDeletionTombstones() }
+            ?.let { localData.rememberDeleted(it) }
+      } == true
 
   /**
    * Forgets the deletion of [uid], given up while its authentication account still exists, so the
@@ -355,7 +370,7 @@ class AccountDeletionViewModel(
      */
     private val BEING_DELETED: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** How long the data deletion, the tombstone read and each auth call are waited for. */
+    /** How long the data deletion, the tombstone reads and each auth call are waited for. */
     private const val DELETE_TIMEOUT_MILLIS = 60_000L
     private const val CONFIRM_TIMEOUT_MILLIS = 10_000L
     private const val AUTH_TIMEOUT_MILLIS = 30_000L
