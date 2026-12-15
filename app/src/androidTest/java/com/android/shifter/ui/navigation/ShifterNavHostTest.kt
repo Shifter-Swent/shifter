@@ -1994,12 +1994,17 @@ class ShifterNavHostTest {
     openEvent(first)
     waitForNode(NavigationTestTags.PEOPLE_TAB)
     composeTestRule.onNodeWithTag(NavigationTestTags.PEOPLE_TAB).performClick()
-    waitForNode(PeopleScreenTestTags.PARTICIPANTS_TAB)
+    waitForNode(ParticipantsListTestTags.teamBar(teamIds.getValue(first.id)))
 
     switchToEvent(first, second)
 
     composeTestRule.onNodeWithTag(NavigationTestTags.PEOPLE_TAB).assertIsSelected()
     composeTestRule.onNodeWithTag(PeopleScreenTestTags.PARTICIPANTS_TAB).assertIsDisplayed()
+    // The participants are the second event's: its own team, and none of the first's.
+    waitForNode(ParticipantsListTestTags.teamBar(teamIds.getValue(second.id)))
+    composeTestRule
+        .onNodeWithTag(ParticipantsListTestTags.teamBar(teamIds.getValue(first.id)))
+        .assertDoesNotExist()
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
   }
@@ -2024,12 +2029,16 @@ class ShifterNavHostTest {
     openEvent(first)
     waitForNode(NavigationTestTags.CHAT_TAB)
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
-    waitForNode(ChatChannelsTestTags.GENERAL)
+    waitForNode(ChatChannelsTestTags.channel(teamIds.getValue(first.id)))
 
     switchToEvent(first, second)
 
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).assertIsSelected()
-    waitForNode(ChatChannelsTestTags.GENERAL)
+    // The channels are the second event's: its team's, and not the first's.
+    waitForNode(ChatChannelsTestTags.channel(teamIds.getValue(second.id)))
+    composeTestRule
+        .onNodeWithTag(ChatChannelsTestTags.channel(teamIds.getValue(first.id)))
+        .assertDoesNotExist()
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
   }
