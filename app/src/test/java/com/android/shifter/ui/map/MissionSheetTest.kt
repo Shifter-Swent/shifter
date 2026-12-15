@@ -8,15 +8,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -227,6 +235,38 @@ class MissionSheetTest {
     val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
     val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).getUnclippedBoundsInRoot()
     assertTrue("on the title row", button.top < title.bottom && title.top < button.bottom)
+  }
+
+  @Test
+  fun keyboardFocus_onAFoldedCard_skipsTheHiddenDetails() {
+    lateinit var focus: FocusManager
+    lateinit var inputMode: InputModeManager
+    val pin = pin(MissionPhase.LIVE, startHour = 11, endHour = 14)
+    // The details are composed even folded, at no height: their full-width button must not take
+    // the focus, where Enter would open the directions from a button nobody sees.
+    compose.setContent {
+      focus = LocalFocusManager.current
+      inputMode = LocalInputModeManager.current
+      ShifterTheme {
+        MissionSheet(
+            missions = listOf(pin),
+            selected = pin,
+            now = NOON,
+            onDismiss = {},
+            onSelect = {},
+            zone = ZoneOffset.UTC,
+            expanded = false,
+            onExpandedChange = {},
+            onDirections = {},
+        )
+      }
+    }
+    compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+
+    repeat(FOCUS_STEPS) {
+      compose.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+      compose.onAllNodes(isFocused()).assertCountEquals(1)
+    }
   }
 
   @Test
@@ -560,6 +600,9 @@ class MissionSheetTest {
   private companion object {
     val DAY: Instant = Instant.parse("2026-06-01T00:00:00Z")
     val NOON: Instant = DAY.plusSeconds(12 * 3600L)
+
+    /** More moves than the folded card has places to focus, so the focus goes round it. */
+    const val FOCUS_STEPS = 6
   }
 
   /** A live mission with every detail of the expanded card. */

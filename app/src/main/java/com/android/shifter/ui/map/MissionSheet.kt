@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -432,9 +433,12 @@ private fun MissionCard(
   }
 }
 
-/** Hides the content from the semantics, so from a screen reader and the tests, unless [shown]. */
+/**
+ * Hides the content unless [shown]: from the semantics, so from a screen reader and the tests, and
+ * from the focus, so a keyboard or a D-pad cannot reach a button drawn at no height.
+ */
 private fun Modifier.hiddenUnless(shown: Boolean): Modifier =
-    if (shown) this else clearAndSetSemantics {}
+    if (shown) this else clearAndSetSemantics {}.focusProperties { canFocus = false }
 
 /**
  * Gives the disc of the title row the height it takes in the row as far as the card is folded
