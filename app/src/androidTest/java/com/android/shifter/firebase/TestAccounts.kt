@@ -5,6 +5,7 @@ import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertTrue
 
@@ -44,10 +45,19 @@ suspend fun signIn(account: Account) {
 /**
  * Fails unless [block] fails because `firestore.rules` refuse it. [case] names what was refused in
  * the failure, for a test that checks several cases in a loop; the call runs as a [step], so an
- * [emulatorTest] timeout names it.
+ * [emulatorTest] timeout names it. A cancellation is rethrown rather than caught as the failure, so
+ * that timeout is not reported as a wrong denial.
  */
 suspend fun assertDenied(case: String = "", block: suspend () -> Unit) {
-  val failure = step("denied call") { runCatching { block() }.exceptionOrNull() }
+  val failure =
+      try {
+        step("denied call", block)
+        null
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        e
+      }
   val prefix = if (case.isEmpty()) "" else "$case: "
   assertTrue(
       "${prefix}Expected permission denial, got $failure",
