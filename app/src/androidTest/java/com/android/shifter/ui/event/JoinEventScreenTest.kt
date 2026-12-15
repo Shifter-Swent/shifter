@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,6 +43,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.TeamChoice
+import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import java.time.Instant
@@ -196,8 +198,59 @@ class JoinEventScreenTest {
     assertEquals(1, findClicks)
   }
 
+  // ── Applying in the step sheet (#1154) ──
+
   @Test
-  fun foundEvent_showsItsNameAndAppliesOnClick() {
+  fun foundEvent_opensTheSheetOnEventDetails() {
+    composeTestRule.setContent { Content(uiState = shiftsState()) }
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertTextEquals("Lakeside")
+    header(R.string.event_details_title, step = 1, of = 3).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.STEP_BACK_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertIsEnabled()
+    // The code under the sheet is out of reach.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).assertDoesNotExist()
+  }
+
+  @Test
+  fun nextAndBack_moveBetweenTheSteps() {
+    composeTestRule.setContent { Content(uiState = shiftsState()) }
+
+    next()
+    header(R.string.join_event_step_team, step = 2, of = 3).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertDoesNotExist()
+    next()
+    header(R.string.join_event_step_shifts, step = 3, of = 3).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertExists()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertDoesNotExist()
+
+    stepBack()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsDisplayed()
+    stepBack()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
+  }
+
+  @Test
+  fun nextOnTeamSelection_untilATeamIsPicked_staysDisabled() {
+    val picked = mutableListOf<String>()
+    composeTestRule.setContent {
+      Content(
+          uiState = shiftsState().copy(selectedTeamId = null),
+          onTeamSelected = { picked += it },
+      )
+    }
+
+    next()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("welcome")).performClick()
+
+    assertEquals(listOf("welcome"), picked)
+  }
+
+  @Test
+  fun eventWithoutShifts_hasTwoStepsWithApplyOnTheTeam() {
     var applyClicks = 0
     composeTestRule.setContent {
       Content(
@@ -206,26 +259,58 @@ class JoinEventScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertTextEquals("Lakeside")
+    next()
+    header(R.string.join_event_step_team, step = 2, of = 2).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.PICK_A_SHIFT).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
 
     assertEquals(1, applyClicks)
   }
 
   @Test
-  fun apply_untilATeamIsPicked_staysDisabled() {
-    val picked = mutableListOf<String>()
+  fun closingTheSheet_callsOnBackRatherThanOnLeave() {
+    var backClicks = 0
+    var leaves = 0
     composeTestRule.setContent {
       Content(
-          uiState = JoinEventUiState(event = EVENT, teams = TEAMS),
-          onTeamSelected = { picked += it },
+          uiState = JoinEventUiState(event = EVENT),
+          onBack = { backClicks++ },
+          onLeave = { leaves++ },
       )
     }
 
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsNotEnabled()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("welcome")).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.waitForIdle()
 
-    assertEquals(listOf("welcome"), picked)
+    // Closing returns to the code rather than leaving the screen.
+    assertEquals(1, backClicks)
+    assertEquals(0, leaves)
+  }
+
+  @Test
+  fun closingTheSheet_whileTheRequestIsSent_bringsItBack() {
+    composeTestRule.setContent {
+      // The code step does not take the request back, so the event stays.
+      Content(uiState = shiftsState().copy(isLoading = true))
+    }
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
+  }
+
+  @Test
+  fun apply_untilATeamIsPicked_staysDisabled() {
+    composeTestRule.setContent { Content(uiState = JoinEventUiState(event = EVENT, teams = TEAMS)) }
+
+    // Without shifts, Team selection is the last step, which holds Apply.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsNotEnabled()
   }
 
   @Test
@@ -234,18 +319,22 @@ class JoinEventScreenTest {
       Content(uiState = JoinEventUiState(event = EVENT, teams = TEAMS, selectedTeamId = "bar"))
     }
 
+    next()
+
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsSelected()
   }
 
   @Test
-  fun endedEvent_saysItHasEndedWithoutApply() {
+  fun endedEvent_hasOnlyItsDetailsAndSaysItHasEnded() {
     composeTestRule.setContent {
       Content(uiState = JoinEventUiState(event = EVENT, teams = TEAMS, hasEnded = true))
     }
 
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.ENDED).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.STEP_BACK_BUTTON).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertDoesNotExist()
     // Nothing below the ended text asks to send a request.
     composeTestRule.onNodeWithText(string(R.string.event_details_apply_hint)).assertDoesNotExist()
   }
@@ -256,6 +345,8 @@ class JoinEventScreenTest {
   @Test
   fun eventWithoutTeam_tellsItHasNoTeam() {
     composeTestRule.setContent { Content(uiState = JoinEventUiState(event = EVENT)) }
+
+    next()
 
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NO_TEAMS).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsNotEnabled()
@@ -275,16 +366,8 @@ class JoinEventScreenTest {
   }
 
   @Test
-  fun foundEvent_showsItsDetailsAndGoesBack() {
-    var backClicks = 0
-    var leaves = 0
-    composeTestRule.setContent {
-      Content(
-          uiState = JoinEventUiState(event = EVENT),
-          onBack = { backClicks++ },
-          onLeave = { leaves++ },
-      )
-    }
+  fun foundEvent_showsItsDetails() {
+    composeTestRule.setContent { Content(uiState = JoinEventUiState(event = EVENT)) }
 
     composeTestRule.onNodeWithTag(EventDetailsTestTags.CATEGORY).assertTextEquals("Music")
     composeTestRule.onNodeWithTag(EventDetailsTestTags.VENUE).assertTextEquals("Lausanne")
@@ -292,20 +375,13 @@ class JoinEventScreenTest {
         .onNodeWithTag(EventDetailsTestTags.DESCRIPTION)
         .assertTextEquals("A festival by the lake.")
     composeTestRule.onNodeWithTag(EventDetailsTestTags.DATE).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
-
-    // On the event, Back returns to the code rather than leaving the screen.
-    assertEquals(1, backClicks)
-    assertEquals(0, leaves)
   }
 
   @Test
   fun applying_replacesTheButton() {
-    composeTestRule.setContent {
-      Content(
-          uiState = JoinEventUiState(event = EVENT, requestStatus = MembershipRequestStatus.PENDING)
-      )
-    }
+    composeTestRule.setContent { Content(uiState = sentState(MembershipRequestStatus.PENDING)) }
+
+    next()
 
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
@@ -314,15 +390,10 @@ class JoinEventScreenTest {
   @Test
   fun endedEvent_withARequestSent_stillShowsTheRequest() {
     composeTestRule.setContent {
-      Content(
-          uiState =
-              JoinEventUiState(
-                  event = EVENT,
-                  requestStatus = MembershipRequestStatus.PENDING,
-                  hasEnded = true,
-              )
-      )
+      Content(uiState = sentState(MembershipRequestStatus.PENDING).copy(hasEnded = true))
     }
+
+    next()
 
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.ENDED).assertDoesNotExist()
@@ -330,12 +401,9 @@ class JoinEventScreenTest {
 
   @Test
   fun decidedRequest_isShownAsSuch() {
-    composeTestRule.setContent {
-      Content(
-          uiState =
-              JoinEventUiState(event = EVENT, requestStatus = MembershipRequestStatus.REJECTED)
-      )
-    }
+    composeTestRule.setContent { Content(uiState = sentState(MembershipRequestStatus.REJECTED)) }
+
+    next()
 
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE)
@@ -354,11 +422,13 @@ class JoinEventScreenTest {
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
   }
 
-  // ── The shifts the volunteer picks (#600) ──
+  // ── The shifts the volunteer picks (#600), on the last step ──
 
   @Test
   fun shifts_withNonePicked_showTheGridAndKeepApplyDisabled() {
     composeTestRule.setContent { Content(uiState = shiftsState()) }
+
+    goToShifts()
 
     composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.SHIFTS_HELP).assertExists()
@@ -376,6 +446,7 @@ class JoinEventScreenTest {
       Content(uiState = shiftsState(), onShiftPicked = { picked += it })
     }
 
+    goToShifts()
     tapSlot(FRIDAY, 18)
 
     assertEquals(listOf(shiftAt(FRIDAY, 18).shiftId), picked)
@@ -388,6 +459,7 @@ class JoinEventScreenTest {
       Content(uiState = shiftsState(), onShiftPicked = { picked += it })
     }
 
+    goToShifts()
     tapSlot(FRIDAY, 10)
 
     assertEquals(emptyList<String>(), picked)
@@ -399,22 +471,13 @@ class JoinEventScreenTest {
       Content(uiState = shiftsState(picked = SHIFTS.map(ShiftSlot::shiftId).toSet()))
     }
 
+    goToShifts()
+
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.SHIFTS_PICKED)
         .assertTextEquals("3 shifts picked: Fri 18–20, Sat 10–14")
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.PICK_A_SHIFT).assertDoesNotExist()
-  }
-
-  @Test
-  fun eventWithoutShifts_showsNoGrid() {
-    composeTestRule.setContent {
-      Content(uiState = JoinEventUiState(event = EVENT, teams = TEAMS, selectedTeamId = "bar"))
-    }
-
-    composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.PICK_A_SHIFT).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -426,6 +489,8 @@ class JoinEventScreenTest {
                   .copy(requestStatus = MembershipRequestStatus.PENDING)
       )
     }
+
+    goToShifts()
 
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.SHIFTS_PICKED)
@@ -447,6 +512,8 @@ class JoinEventScreenTest {
       )
     }
 
+    goToShifts()
+
     composeTestRule.onNodeWithTag(ShiftGridTestTags.day(SATURDAY)).assertExists()
     composeTestRule.onNodeWithTag(ShiftGridTestTags.day(FRIDAY)).assertDoesNotExist()
   }
@@ -457,6 +524,8 @@ class JoinEventScreenTest {
       Content(uiState = shiftsState().copy(shiftPicking = ShiftPicking(eventHasShifts = true)))
     }
 
+    goToShifts()
+
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NO_SHIFT_LEFT).assertExists()
     composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.PICK_A_SHIFT).assertDoesNotExist()
@@ -464,14 +533,43 @@ class JoinEventScreenTest {
   }
 
   @Test
-  fun requestSentBeforeTheShifts_showsNoGrid() {
+  fun requestSentBeforeTheShifts_hasNoShiftStep() {
     composeTestRule.setContent {
       Content(uiState = shiftsState().copy(requestStatus = MembershipRequestStatus.PENDING))
     }
 
+    next()
+
+    // Team selection is the last step, with the request in place of Apply.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.SHIFTS_PICKED).assertDoesNotExist()
   }
+
+  /** The header of the sheet, read out as the [step]th step of [of], titled [title]. */
+  private fun header(title: Int, step: Int, of: Int) =
+      composeTestRule.onNodeWithContentDescription(
+          InstrumentationRegistry.getInstrumentation()
+              .targetContext
+              .getString(R.string.step_flow_progress, string(title), step, of)
+      )
+
+  private fun next() =
+      composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
+
+  private fun stepBack() =
+      composeTestRule.onNodeWithTag(JoinEventScreenTestTags.STEP_BACK_BUTTON).performClick()
+
+  /** From Event details, to Shift selection, past Team selection. */
+  private fun goToShifts() {
+    next()
+    next()
+  }
+
+  /** The event without shifts, with a request already sent to the team "bar" with [status]. */
+  private fun sentState(status: MembershipRequestStatus) =
+      JoinEventUiState(event = EVENT, teams = TEAMS, selectedTeamId = "bar", requestStatus = status)
 
   /**
    * Taps the slot of [day] at [hour]. The screen is scrolled to the whole grid first: scrolling to

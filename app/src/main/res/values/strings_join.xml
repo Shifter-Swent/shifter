@@ -42,6 +42,11 @@
     <string name="event_details_venue">Venue</string>
     <string name="event_details_about">About this event</string>
     <string name="event_details_apply_hint">Send a participation request for organizer review.</string>
+    <!-- Applying in steps (#1154): the titles of the steps after Event details, and the buttons between them -->
+    <string name="join_event_step_team">Team selection</string>
+    <string name="join_event_step_shifts">Shift selection</string>
+    <string name="join_event_next">Next</string>
+    <string name="join_event_back">Back</string>
     <!-- Scan a QR code -->
     <string name="scan_title">Scan a QR code</string>
     <string name="scan_hint">Point your camera at the event\'s QR code</string>

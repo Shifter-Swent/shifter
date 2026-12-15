@@ -7,16 +7,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.swent.shifter.model.event.Event
-import com.swent.shifter.model.event.EventLocation
-import com.swent.shifter.model.event.EventType
-import com.swent.shifter.ui.event.EventDetailsContent
 import com.swent.shifter.ui.event.JoinEventContent
 import com.swent.shifter.ui.event.JoinEventUiState
 import com.swent.shifter.ui.settings.SettingsScreen
 import com.swent.shifter.ui.settings.SettingsUiState
 import com.swent.shifter.ui.theme.ShifterTheme
-import java.time.Instant
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,29 +56,6 @@ class BackButtonPlacementTest {
   }
 
   @Test
-  fun eventDetailsContent_placesTheCircleAt20Dp() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        EventDetailsContent(
-            event = EVENT,
-            teams = emptyList(),
-            selectedTeamId = null,
-            isLoading = false,
-            requestStatus = null,
-            error = null,
-            onBack = {},
-            onTeamSelected = {},
-            onApply = {},
-            hasEnded = false,
-            canApply = false,
-        )
-      }
-    }
-
-    assertCircleStartsAt20Dp()
-  }
-
-  @Test
   fun joinEventCodeStep_placesTheCircleWhereTheTopBarDoes() {
     composeTestRule.setContent {
       ShifterTheme {
@@ -104,21 +76,5 @@ class BackButtonPlacementTest {
     composeTestRule
         .onNodeWithTag(BackButtonTestTags.CIRCLE, useUnmergedTree = true)
         .assertTopPositionInRootIsEqualTo(16.dp)
-  }
-
-  private companion object {
-    val EVENT =
-        Event(
-            id = "event-1",
-            organizerId = "organizer-1",
-            title = "Lakeside",
-            description = "A festival by the lake.",
-            type = EventType.MUSIC,
-            startAt = Instant.ofEpochSecond(1_000),
-            endAt = Instant.ofEpochSecond(2_000),
-            location = EventLocation("Lausanne"),
-            joinCode = "ABC234",
-            createdAt = Instant.ofEpochSecond(500),
-        )
   }
 }

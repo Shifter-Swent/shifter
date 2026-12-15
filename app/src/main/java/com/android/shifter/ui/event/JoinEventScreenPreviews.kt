@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.swent.shifter.model.event.Event
@@ -20,39 +21,48 @@ private fun JoinEventCodePreview() {
   ShifterTheme { JoinEventContent(JoinEventUiState(joinCode = "ABC234"), {}, {}, {}, {}, {}, {}) }
 }
 
-@Preview(name = "Step 2: event details and Apply")
+// The step sheet slides up from an effect, which a static preview does not run: its steps are
+// previewed on their own.
+
+@Preview(name = "Step sheet: event details", showBackground = true)
 @Composable
-private fun JoinEventApplyPreview() {
+private fun JoinEventDetailsStepPreview() {
+  ShifterTheme { EventDetailsContent(PREVIEW_EVENT) }
+}
+
+@Preview(name = "Step sheet: team selection and Apply", showBackground = true)
+@Composable
+private fun JoinEventTeamStepPreview() {
   ShifterTheme {
-    JoinEventContent(
-        JoinEventUiState(event = PREVIEW_EVENT, teams = PREVIEW_TEAMS, selectedTeamId = "welcome"),
-        {},
-        {},
-        {},
-        {},
-        {},
-        {},
-    )
+    Column {
+      TeamSelector(PREVIEW_TEAMS, selectedTeamId = "welcome", enabled = true, onTeamSelected = {})
+      ApplyBar(
+          isLoading = false,
+          requestStatus = null,
+          error = null,
+          canApply = true,
+          lacksAShift = false,
+          onApply = {},
+          closed = false,
+          onBack = {},
+      )
+    }
   }
 }
 
-@Preview(name = "Step 2: request sent")
+@Preview(name = "Step sheet: request sent", showBackground = true)
 @Composable
 private fun JoinEventAppliedPreview() {
   ShifterTheme {
-    JoinEventContent(
-        JoinEventUiState(
-            event = PREVIEW_EVENT,
-            teams = PREVIEW_TEAMS,
-            selectedTeamId = "welcome",
-            requestStatus = MembershipRequestStatus.PENDING,
-        ),
-        {},
-        {},
-        {},
-        {},
-        {},
-        {},
+    ApplyBar(
+        isLoading = false,
+        requestStatus = MembershipRequestStatus.PENDING,
+        error = null,
+        canApply = true,
+        lacksAShift = false,
+        onApply = {},
+        closed = false,
+        onBack = {},
     )
   }
 }

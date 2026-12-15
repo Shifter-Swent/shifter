@@ -351,14 +351,19 @@ class EndToEndDriver(
         .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
         .performTextInput(joinCode)
     click(JoinEventScreenTestTags.FIND_BUTTON)
-    waitForNode(JoinEventScreenTestTags.teamOption(teamId))
+    // The step sheet opens on the event's details, then Next leads to its teams.
+    waitForNode(JoinEventScreenTestTags.EVENT_TITLE)
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE)
         .assertTextContains(eventTitle)
+    click(JoinEventScreenTestTags.NEXT_BUTTON)
+    waitForNode(JoinEventScreenTestTags.teamOption(teamId))
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.teamOption(teamId))
         .performScrollTo()
         .performClick()
+    // An event with shifts has them on a last step, after the team.
+    if (shifts.isNotEmpty()) click(JoinEventScreenTestTags.NEXT_BUTTON)
     shifts.forEach { (day, hour) ->
       val slot = ShiftGridTestTags.slot(day, hour)
       waitForNode(slot)
@@ -366,7 +371,7 @@ class EndToEndDriver(
       composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).performScrollTo()
       composeTestRule.onNodeWithTag(slot).performClick()
     }
-    // The button stays pinned under the event, out of the scrolling part.
+    // The button stays pinned under the last step, out of the scrolling part.
     click(JoinEventScreenTestTags.APPLY_BUTTON)
     // Once sent, the app goes back to the events list, which confirms the request.
     waitForNode(MyEventsTestTags.STAFF_SCREEN)
