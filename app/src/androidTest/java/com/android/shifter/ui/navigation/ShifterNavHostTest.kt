@@ -1946,17 +1946,9 @@ class ShifterNavHostTest {
     val second = createEvent(organizer, title = "City marathon")
     showSignedInApp(UserMode.ORGANIZER)
     openEvent(first)
-    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(first.title)
 
-    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
-    waitForNode(EventSwitcherTestTags.event(second.id))
-    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(first.id)).assertIsSelected()
-    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+    switchToEvent(first, second)
 
-    val secondTitle = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(second.title)
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule.onAllNodes(secondTitle).fetchSemanticsNodes().isNotEmpty()
-    }
     composeTestRule.onNodeWithTag(EventSwitcherTestTags.MENU).assertDoesNotExist()
     // Back leaves the event switched to for the list, not for the first event.
     pressBack()
@@ -1981,20 +1973,90 @@ class ShifterNavHostTest {
         )
     showApp()
     openEvent(first)
-    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(first.title)
 
-    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
-    waitForNode(EventSwitcherTestTags.event(second.id))
-    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(first.id)).assertIsSelected()
-    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(second.id)).performClick()
+    switchToEvent(first, second)
 
-    val secondTitle = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(second.title)
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule.onAllNodes(secondTitle).fetchSemanticsNodes().isNotEmpty()
-    }
     // Entered as a volunteer: Back leads to the staff events, not the organizer's.
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
+  /**
+   * Switching event from the title keeps the tab the organizer was on (#1133): People, which draws
+   * its own bar, opens on the event picked rather than on its Overview.
+   */
+  @Test
+  fun organizerEvent_switchFromPeople_staysOnPeopleOfTheOtherEvent() {
+    val organizer = signIn()
+    val first = createEvent(organizer)
+    val second = createEvent(organizer, title = "City marathon")
+    showSignedInApp(UserMode.ORGANIZER)
+    openEvent(first)
+    waitForNode(NavigationTestTags.PEOPLE_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.PEOPLE_TAB).performClick()
+    waitForNode(ParticipantsListTestTags.teamBar(teamIds.getValue(first.id)))
+
+    switchToEvent(first, second)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.PEOPLE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithTag(PeopleScreenTestTags.PARTICIPANTS_TAB).assertIsDisplayed()
+    // The participants are the second event's: its own team, and none of the first's.
+    waitForNode(ParticipantsListTestTags.teamBar(teamIds.getValue(second.id)))
+    composeTestRule
+        .onNodeWithTag(ParticipantsListTestTags.teamBar(teamIds.getValue(first.id)))
+        .assertDoesNotExist()
+    pressBack()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
+  }
+
+  /**
+   * A volunteer on the Chat of an event lands on the Chat of the event they switch to (#1133), and
+   * Back still leads to their events.
+   */
+  @Test
+  fun volunteerEvent_switchFromChat_staysOnChatOfTheOtherEvent() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential()
+    val first = acceptedEvent(asManager = false, organizerAccount, volunteerAccount)
+    val second =
+        acceptedEvent(
+            asManager = false,
+            organizerAccount,
+            volunteerAccount,
+            title = "City marathon",
+        )
+    showApp()
+    openEvent(first)
+    waitForNode(NavigationTestTags.CHAT_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    waitForNode(ChatChannelsTestTags.channel(teamIds.getValue(first.id)))
+
+    switchToEvent(first, second)
+
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).assertIsSelected()
+    // The channels are the second event's: its team's, and not the first's.
+    waitForNode(ChatChannelsTestTags.channel(teamIds.getValue(second.id)))
+    composeTestRule
+        .onNodeWithTag(ChatChannelsTestTags.channel(teamIds.getValue(first.id)))
+        .assertDoesNotExist()
+    pressBack()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
+  /**
+   * Picks [to] in the menu of the title of [from]'s tab, where [from] is ticked, and waits for its
+   * name in the bar.
+   */
+  private fun switchToEvent(from: Event, to: Event) {
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(from.title)
+    composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE_BUTTON).performClick()
+    waitForNode(EventSwitcherTestTags.event(to.id))
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(from.id)).assertIsSelected()
+    composeTestRule.onNodeWithTag(EventSwitcherTestTags.event(to.id)).performClick()
+    val title = hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText(to.title)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
+    }
   }
 
   @Test

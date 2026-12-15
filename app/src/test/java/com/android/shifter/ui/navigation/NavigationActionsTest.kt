@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -83,6 +84,57 @@ class NavigationActionsTest {
     nav.enterEvent(OrganizerEvent("a", "Festival"))
 
     assertEquals(Organizer.Events, optionsOf(OrganizerEvent("a", "Festival")).popUpToRouteObject)
+  }
+
+  @Test
+  fun switchEvent_onAnotherTab_opensTheEventThenThatTab() {
+    val event = VolunteerEvent("b", "Concert")
+
+    nav.switchEvent(event, VolunteerTabs.Map)
+
+    verifyOrder {
+      navController.clearBackStack(VolunteerTabs.Map::class)
+      navController.navigate(event, any<NavOptionsBuilder.() -> Unit>())
+      navController.navigate(VolunteerTabs.Map, any<NavOptionsBuilder.() -> Unit>())
+    }
+    assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
+    assertEquals(VolunteerEventScreen.Overview, optionsOf(VolunteerTabs.Map).popUpToRouteObject)
+  }
+
+  @Test
+  fun switchEvent_organizer_opensTheSameTab() {
+    val event = OrganizerEvent("b", "Concert")
+
+    nav.switchEvent(event, OrganizerTabs.People)
+
+    assertEquals(Organizer.Events, optionsOf(event).popUpToRouteObject)
+    assertEquals(
+        OrganizerEventScreen.Overview,
+        optionsOf(OrganizerTabs.People).popUpToRouteObject,
+    )
+  }
+
+  @Test
+  fun switchEvent_onTheHomeTab_staysOnItsOverview() {
+    val event = VolunteerEvent("b", "Concert")
+
+    nav.switchEvent(event, VolunteerTabs.Overview)
+
+    assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
+    verify(exactly = 0) {
+      navController.navigate(VolunteerTabs.Overview, any<NavOptionsBuilder.() -> Unit>())
+    }
+    verify(exactly = 0) { navController.popBackStack(any<Any>(), any()) }
+  }
+
+  @Test
+  fun switchEvent_withATabOfTheOtherMode_throwsWithoutNavigating() {
+    val event = VolunteerEvent("b", "Concert")
+
+    assertThrows(IllegalArgumentException::class.java) {
+      nav.switchEvent(event, OrganizerTabs.People)
+    }
+    verify(exactly = 0) { navController.navigate(any<Any>(), any<NavOptionsBuilder.() -> Unit>()) }
   }
 
   @Test
