@@ -2,15 +2,18 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
-import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.firestore.deleteAllOnServer
 import com.swent.shifter.model.firestore.listen
+import com.swent.shifter.model.firestore.reportRefusal
 import com.swent.shifter.model.user.USERS_COLLECTION
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -27,11 +30,13 @@ import kotlinx.coroutines.flow.flow
  * itself, as Firestore would answer it from its cache before the server refuses. The document id is
  * the uid blocked, so blocking twice writes the same document and unblocking deletes it, which
  * keeps both safe to repeat, offline too. [firestore] and [auth] are injected so tests can point
- * them at the emulators; [auth] tells who collects [blocked].
+ * them at the emulators; [auth] tells who collects [blocked]. A block or an unblock the server
+ * refuses later is reported to [refusedWrites], so the user learns it was not saved (#1106).
  */
 class FirestoreBlockRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : BlockRepository {
 
   /**
@@ -100,21 +105,21 @@ class FirestoreBlockRepository(
   /**
    * Writes the block without waiting for the server: Firestore applies it to the phone's cache at
    * once and sends it when it can, so this never blocks offline. A write the server refuses later
-   * cannot be reported to the caller, who has moved on: it is logged, and Firestore takes the block
-   * out again.
+   * cannot be reported to the caller, who has moved on: it is reported to [refusedWrites], and
+   * Firestore takes the block out again.
    */
   override suspend fun block(userId: String, blockedId: String) {
     require(blockedId != userId) { "A user cannot block themself" }
-    blockOf(userId, blockedId).set(newBlockFields()).addOnFailureListener { e ->
-      Log.w(TAG, "The server refused a block", e)
-    }
+    blockOf(userId, blockedId)
+        .set(newBlockFields())
+        .reportRefusal(RefusedWrite(WriteKind.USER_BLOCKED), refusedWrites)
   }
 
   /** Deletes the block without waiting for the server, as [block] writes it. */
   override suspend fun unblock(userId: String, blockedId: String) {
-    blockOf(userId, blockedId).delete().addOnFailureListener { e ->
-      Log.w(TAG, "The server refused an unblock", e)
-    }
+    blockOf(userId, blockedId)
+        .delete()
+        .reportRefusal(RefusedWrite(WriteKind.USER_UNBLOCKED), refusedWrites)
   }
 
   /**
@@ -140,8 +145,4 @@ class FirestoreBlockRepository(
         Code.DEADLINE_EXCEEDED -> BlockRepositoryException.Unavailable(e)
         else -> BlockRepositoryException.Unknown(e)
       }
-
-  private companion object {
-    const val TAG = "FirestoreBlockRepository"
-  }
 }

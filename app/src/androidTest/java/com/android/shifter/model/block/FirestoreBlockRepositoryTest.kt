@@ -9,6 +9,9 @@ import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.signIn
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
@@ -36,7 +39,8 @@ import org.junit.runner.RunWith
 class FirestoreBlockRepositoryTest {
   private val auth = FirestoreEmulator.auth
   private val db = FirestoreEmulator.firestore
-  private val repository = FirestoreBlockRepository(db, auth)
+  private val refusedWrites = RefusedWrites()
+  private val repository = FirestoreBlockRepository(db, auth, refusedWrites)
   private val paths = mutableSetOf<String>()
   private lateinit var owner: Account
   private lateinit var other: Account
@@ -195,7 +199,7 @@ class FirestoreBlockRepositoryTest {
   }
 
   @Test
-  fun block_inSomeoneElsesList_doesNotThrowAndIsNotStored() = emulatorTest {
+  fun block_inSomeoneElsesList_isNotStoredAndReportsTheRefusal() = emulatorTest {
     val target = newTarget()
     signIn(other)
 
@@ -204,8 +208,12 @@ class FirestoreBlockRepositoryTest {
     // Returns once the server has settled the write, here by refusing it.
     db.waitForPendingWrites().await()
 
-    // The refusal itself is checked by BlockRulesTest.
+    // The rules behind the refusal are checked by BlockRulesTest.
     assertFalse(FirestoreEmulatorAdmin.documentExists(pathOf(target)))
+    // Told to the user rather than only rolled back (#1106).
+    val refused =
+        withTimeout(LISTENER_TIMEOUT_MILLIS) { refusedWrites.refused.first { it.isNotEmpty() } }
+    assertEquals(listOf(RefusedWrite(WriteKind.USER_BLOCKED)), refused)
   }
 
   @Test

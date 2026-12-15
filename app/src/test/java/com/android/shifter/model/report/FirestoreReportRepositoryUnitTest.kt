@@ -2,8 +2,7 @@
 package com.swent.shifter.model.report
 
 import android.util.Log
-import com.google.android.gms.tasks.OnFailureListener
-import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -18,6 +17,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.event.EventSchema
 import io.mockk.CapturingSlot
@@ -54,7 +56,8 @@ class FirestoreReportRepositoryUnitTest {
   private val auth = mockk<FirebaseAuth>()
   private val reports = mockk<CollectionReference>()
   private val event = mockk<DocumentReference>()
-  private val repository = FirestoreReportRepository(db, auth)
+  private val refusedWrites = RefusedWrites()
+  private val repository = FirestoreReportRepository(db, auth, refusedWrites)
 
   @Before
   fun setUp() {
@@ -139,13 +142,15 @@ class FirestoreReportRepositoryUnitTest {
   }
 
   @Test
-  fun report_whenTheServerRefusesIt_logsItWithoutThrowing() = runTest {
+  fun report_refused_reportsIt() = runTest {
     val write = writeTo("${MESSAGE_ID}_$REPORTER")
 
     repository.report(teamMessage(), ReportReason.SPAM)
-    write.onFailure.captured.onFailure(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+    write.task.setException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
 
-    verify { Log.w(any(), match<String> { "refused a report" in it }, any()) }
+    // Without a label: the message's text is someone else's.
+    assertEquals(listOf(RefusedWrite(WriteKind.MESSAGE_REPORTED)), refusedWrites.refused.value)
   }
 
   @Test
@@ -302,19 +307,38 @@ class FirestoreReportRepositoryUnitTest {
   }
 
   @Test
-  fun handle_whenTheServerRefusesIt_logsItWithoutThrowing() = runTest {
-    val batch = mockk<WriteBatch>(relaxed = true)
-    val commit = mockk<Task<Void>>()
-    val onFailure = slot<OnFailureListener>()
-    every { db.batch() } returns batch
+  fun handle_withSeveralBatchesRefused_reportsItOnce() = runTest {
+    val commits = mutableListOf<TaskCompletionSource<Void>>()
+    every { db.batch() } answers
+        {
+          mockk<WriteBatch>(relaxed = true).also { batch ->
+            val commit = TaskCompletionSource<Void>().also { commits += it }
+            every { batch.commit() } returns commit.task
+          }
+        }
+    every { reports.document(any()) } answers { mockk<DocumentReference>(name = firstArg()) }
+
+    repository.handle(EVENT_ID, List(BATCH_LIMIT + 1) { "r-$it" })
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+    commits.forEach {
+      it.setException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+    }
+
+    assertEquals(2, commits.size)
+    assertEquals(listOf(RefusedWrite(WriteKind.REPORTS_HANDLED)), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun handle_confirmed_reportsNothing() = runTest {
+    val commit = TaskCompletionSource<Void>()
+    every { db.batch() } returns
+        mockk<WriteBatch>(relaxed = true).also { every { it.commit() } returns commit.task }
     every { reports.document("r-1") } returns mockk()
-    every { batch.commit() } returns commit
-    every { commit.addOnFailureListener(capture(onFailure)) } returns commit
 
     repository.handle(EVENT_ID, listOf("r-1"))
-    onFailure.captured.onFailure(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+    commit.setResult(null)
 
-    verify { Log.w(any(), match<String> { "refused to handle 1 reports" in it }, any()) }
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
   }
 
   private fun teamMessage() =
@@ -326,20 +350,18 @@ class FirestoreReportRepositoryUnitTest {
           SENT_AT,
       )
 
-  /** What is written to a report, and the failure listener of its write, to refuse it. */
+  /** What is written to a report, and its write, still waiting for the server, to refuse it. */
   private class Write(
       val fields: CapturingSlot<Any> = slot(),
-      val onFailure: CapturingSlot<OnFailureListener> = slot(),
+      val task: TaskCompletionSource<Void> = TaskCompletionSource(),
   )
 
   /** Makes the report [id] a document whose writes the test sees, and can refuse. */
   private fun writeTo(id: String): Write {
     val document = mockk<DocumentReference>()
-    val task = mockk<Task<Void>>()
     val write = Write()
     every { reports.document(id) } returns document
-    every { document.set(capture(write.fields)) } returns task
-    every { task.addOnFailureListener(capture(write.onFailure)) } returns task
+    every { document.set(capture(write.fields)) } returns write.task.task
     return write
   }
 

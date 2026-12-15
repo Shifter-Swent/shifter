@@ -6,13 +6,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** A write that may answer [Saved.pending], and so be refused after that answer was given. */
+/**
+ * A write that may be refused after the user was shown it done: one that answered [Saved.pending]
+ * (#1058), or one that never waits for the server, shown at once and rolled back by a refusal
+ * (#1106).
+ */
 enum class WriteKind {
   MISSION_CREATED,
   MISSION_COMPLETED,
   TEAM_CREATED,
   TEAM_UPDATED,
   SLOT_CLOSED,
+  USER_BLOCKED,
+  USER_UNBLOCKED,
+  MESSAGE_REPORTED,
+  REPORTS_HANDLED,
+  MESSAGE_REMOVED,
+
+  /** A volunteer's own check-in, by their app in the mission's zone (#1106). */
+  CHECK_IN,
 
   /** A volunteer checked in by hand, as their manager or the organizer (#391). */
   MANUAL_CHECK_IN,

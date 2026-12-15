@@ -66,7 +66,13 @@ private fun WriteKind.namedMessage(): Int? =
       WriteKind.TEAM_UPDATED -> R.string.refused_write_team_updated
       WriteKind.MANUAL_CHECK_IN -> R.string.refused_write_manual_check_in
       WriteKind.MISSION_COMPLETED,
-      WriteKind.SLOT_CLOSED -> null
+      WriteKind.SLOT_CLOSED,
+      WriteKind.USER_BLOCKED,
+      WriteKind.USER_UNBLOCKED,
+      WriteKind.MESSAGE_REPORTED,
+      WriteKind.REPORTS_HANDLED,
+      WriteKind.MESSAGE_REMOVED,
+      WriteKind.CHECK_IN -> null
     }
 
 /** The message telling what was refused without naming it. */
@@ -79,4 +85,10 @@ private fun WriteKind.unnamedMessage(): Int =
       WriteKind.TEAM_UPDATED -> R.string.refused_write_team_updated_unnamed
       WriteKind.SLOT_CLOSED -> R.string.refused_write_slot_closed
       WriteKind.MANUAL_CHECK_IN -> R.string.refused_write_manual_check_in_unnamed
+      WriteKind.USER_BLOCKED -> R.string.refused_write_user_blocked
+      WriteKind.USER_UNBLOCKED -> R.string.refused_write_user_unblocked
+      WriteKind.MESSAGE_REPORTED -> R.string.refused_write_message_reported
+      WriteKind.REPORTS_HANDLED -> R.string.refused_write_reports_handled
+      WriteKind.MESSAGE_REMOVED -> R.string.refused_write_message_removed
+      WriteKind.CHECK_IN -> R.string.refused_write_check_in
     }

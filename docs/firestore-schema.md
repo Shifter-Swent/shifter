@@ -727,9 +727,11 @@ and the zone, and the automatic check-in (#168) only records a `SELF` check-in w
 
 The lower bound is read at sync: if the organizer moves a mission's `startAt` later while an early
 check-in is still queued offline, the rules refuse it then. A `MANAGER` check-in is reported as
-`NotAllowed`, as its screen waits for the answer. A `SELF` one has stopped waiting: it leaves the
+`NotAllowed` while its screen waits for the answer. A `SELF` one has stopped waiting: it leaves the
 volunteer's check-ins, and the automatic check-in tries again, at a later time, while they are
-still in the slot and the zone; otherwise it is lost.
+still in the slot and the zone; otherwise it is lost. A check-in refused once its caller stopped
+waiting, the manager having left the screen say, is reported to `RefusedWrites`, so the user is
+told it was not saved, unless the server already holds a check-in for the volunteer (#1106).
 
 `FirestoreCheckInRepository` reads and writes these documents:
 
@@ -1311,8 +1313,10 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection. A write the app
   reported kept on the phone, or left while it waited (a mission created or completed, a team
-  created or edited, a slot closed, a volunteer checked in by hand (#391)), can still be refused by
-  the rules once it is sent, e.g. when the event closed meanwhile: the rules cannot accept it later,
-  so the refusal is reported to `RefusedWrites`, for a message to the user (#1058). Only while the
-  app runs: a write still queued when the process dies goes out at the next launch, and a refusal
-  then is not reported.
+  created or edited, a slot closed, a check-in, by hand (#391) or the volunteer's own), can still
+  be refused by the rules once it is sent, e.g. when the event closed meanwhile: the rules cannot
+  accept it later, so the refusal is reported to `RefusedWrites`, for a message to the user
+  (#1058). So is the refusal of a write that never waits, shown at once and rolled back by the
+  listener: a block or an unblock, a report, the reports handled and a message removed (#1106).
+  Only while the app runs: a write still queued when the process dies goes out at the next
+  launch, and a refusal then is not reported.

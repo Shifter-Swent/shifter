@@ -46,6 +46,12 @@
     <string name="refused_write_slot_closed">A shift slot was not closed: the server refused it.</string>
     <string name="refused_write_manual_check_in">%1$s was not checked in: the server refused it.</string>
     <string name="refused_write_manual_check_in_unnamed">A volunteer was not checked in: the server refused it.</string>
+    <string name="refused_write_user_blocked">Blocking this person was not saved: the server refused it.</string>
+    <string name="refused_write_user_unblocked">Unblocking this person was not saved: the server refused it.</string>
+    <string name="refused_write_message_reported">Your report was not sent: the server refused it. You may have reported this message already.</string>
+    <string name="refused_write_reports_handled">The reports were not marked as handled: the server refused it.</string>
+    <string name="refused_write_message_removed">A message was not removed: the server refused it.</string>
+    <string name="refused_write_check_in">A check-in was not saved: the server refused it.</string>
     <!-- The action that dismisses the message of a refused change -->
     <string name="refused_write_dismiss">OK</string>
 </resources>

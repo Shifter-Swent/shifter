@@ -33,8 +33,8 @@ import kotlinx.coroutines.tasks.await
  * injected so tests can point them at the emulators; [auth] gives the signed-in user recorded as
  * [CheckIn.checkedInBy].
  *
- * @param refusedWrites told about a manager's check-in the backend refuses once its caller has
- *   stopped waiting for it (#391); the production one is shared by the whole app.
+ * @param refusedWrites told about a check-in the backend refuses once its caller has stopped
+ *   waiting for it (#391, #1106); the production one is shared by the whole app.
  */
 class FirestoreCheckInRepository(
     private val firestore: FirebaseFirestore,
@@ -60,9 +60,11 @@ class FirestoreCheckInRepository(
    * from [CheckInRepositoryException.NotAllowed]. Reading after the write rather than before leaves
    * no gap in which another check-in could slip in unnoticed.
    *
-   * A caller cancelled while it waits, a screen left say, leaves the write queued all the same. A
-   * manager's check-in is then still told to [refusedWrites] if the backend refuses it, naming
-   * [volunteerName], since no screen is left to say it (#391).
+   * A caller cancelled while it waits, by its timeout or by the screen it runs for, leaves the
+   * write queued all the same. If the backend refuses it then, the refusal is told to
+   * [refusedWrites], as no screen is left to say it, unless someone else checked the volunteer in
+   * meanwhile: a manager's check-in naming [volunteerName] (#391), any other one without a name
+   * (#1106).
    */
   override suspend fun checkIn(
       eventId: String,
@@ -76,13 +78,12 @@ class FirestoreCheckInRepository(
     val document = checkInsOf(eventId, missionId).document(userId)
     val write = document.set(newCheckInFields(userId, method, checkedInBy, occurredAt))
     val refusal =
-        RefusedWrite(WriteKind.MANUAL_CHECK_IN, volunteerName).takeIf {
-          method == CheckInMethod.MANAGER
-        }
+        if (method == CheckInMethod.MANAGER) RefusedWrite(WriteKind.MANUAL_CHECK_IN, volunteerName)
+        else RefusedWrite(WriteKind.CHECK_IN)
     try {
       write.await()
     } catch (e: CancellationException) {
-      refusal?.let { write.reportLateRefusal(document, it) }
+      write.reportLateRefusal(document, refusal)
       throw e
     } catch (e: FirebaseFirestoreException) {
       if (e.code != Code.PERMISSION_DENIED) throw toRepositoryException(e)
@@ -117,8 +118,8 @@ class FirestoreCheckInRepository(
    * Tells [refusedWrites] that the check-in to [document] was not recorded if the backend refuses
    * this write from now on, unless someone checked the volunteer of [refusal] in first: they are
    * present then, which was the aim. Only the server knows which it is, as in [checkIn]; when it
-   * cannot be asked, the refusal is told, so the manager looks rather than trusts a check-in that
-   * may not exist.
+   * cannot be asked, the refusal is told, so the user looks rather than trusts a check-in that may
+   * not exist.
    *
    * The listener runs on the thread that completes the task, as [RefusedWrites.report] may be
    * called from any. Only the error code is logged, never the name.
@@ -126,7 +127,7 @@ class FirestoreCheckInRepository(
   private fun Task<Void>.reportLateRefusal(document: DocumentReference, refusal: RefusedWrite) {
     addOnFailureListener(Runnable::run) { e ->
       val code = (e as? FirebaseFirestoreException)?.code
-      Log.w(TAG, "The backend refused a manual check-in no screen waits for ($code)")
+      Log.w(TAG, "The backend refused a check-in no screen waits for ($code)")
       if (code != Code.PERMISSION_DENIED) {
         refusedWrites.report(refusal)
         return@addOnFailureListener

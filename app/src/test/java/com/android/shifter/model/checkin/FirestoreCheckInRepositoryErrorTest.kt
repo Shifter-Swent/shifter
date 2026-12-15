@@ -27,8 +27,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Error translation with Firestore mocked; the emulator tests cover the real SDK. */
+/**
+ * Error translation, and the refusals of a check-in nobody waits for any more, with Firestore
+ * mocked; the emulator tests cover the real SDK.
+ */
 class FirestoreCheckInRepositoryErrorTest {
+
+  private val refusedWrites = RefusedWrites()
+  private val write = TaskCompletionSource<Void>()
+  private val document = mockk<DocumentReference>()
 
   @Test
   fun toRepositoryException_translatesFirestoreErrors() {
@@ -110,12 +117,12 @@ class FirestoreCheckInRepositoryErrorTest {
     assertEquals(emptyList<RefusedWrite>(), refused)
   }
 
-  /** The volunteer's own automatic check-in is not the manual one the manager must hear about. */
+  /** The volunteer's own check-in is told too, without a name: it is theirs (#1106). */
   @Test
-  fun checkIn_selfLeftThenRefused_reportsNothing() = runTest {
+  fun checkIn_selfLeftThenRefused_reportsIt() = runTest {
     val refused = leaveThenSettle(CheckInMethod.SELF, PERMISSION_DENIED, stored = false)
 
-    assertEquals(emptyList<RefusedWrite>(), refused)
+    assertEquals(listOf(RefusedWrite(WriteKind.CHECK_IN)), refused)
   }
 
   /** A refusal its caller still waits for is thrown to it, as before, and not reported again. */
@@ -157,10 +164,10 @@ class FirestoreCheckInRepositoryErrorTest {
   }
 
   @Test
-  fun checkIn_selfLeftWhileTheRefusalIsReadBack_reportsNothing() = runTest {
+  fun checkIn_selfLeftWhileTheRefusalIsReadBack_reportsIt() = runTest {
     val refused = leaveWhileReadingBack(CheckInMethod.SELF, stored = false)
 
-    assertEquals(emptyList<RefusedWrite>(), refused)
+    assertEquals(listOf(RefusedWrite(WriteKind.CHECK_IN)), refused)
   }
 
   /**
