@@ -345,6 +345,24 @@ class AccountDeletionRulesTest {
   }
 
   @Test
+  fun tombstonedUser_readsTheMissionsItIsOnAndItsCheckInThere() = emulatorTest {
+    // The user is not a participant of the event, as after the deletion left it (#337).
+    val eventId = recruitingEvent()
+    val mine = storedMission(eventId, listOf(other.uid, user.uid))
+    val notMine = storedMission(eventId, listOf(other.uid))
+    signIn(user)
+    assertDenied { missionRef(eventId, mine).get(Source.SERVER).await() }
+    assertDenied { checkInRef(eventId, mine, user).get(Source.SERVER).await() }
+
+    deletionBatch(user).commit().await()
+
+    // What FirestoreMissionRepository.leaveMission reads to free the mission, and only that.
+    assertTrue(missionRef(eventId, mine).get(Source.SERVER).await().exists())
+    assertFalse(checkInRef(eventId, mine, user).get(Source.SERVER).await().exists())
+    assertDenied { missionRef(eventId, notMine).get(Source.SERVER).await() }
+  }
+
+  @Test
   fun tombstonedUser_whileTheEventIsBeingDeleted_freesNoMission() = emulatorTest {
     // The same write frees the mission of an event that is not being deleted, as above.
     val eventId = recruitingEvent(beingDeleted = true)

@@ -24,8 +24,8 @@ import org.junit.runner.RunWith
  *
  * The mapper reads the event and mission ids from the path, so the documents must sit at the real
  * check-in path, whose rules reject the malformed bodies these tests need: they are written with
- * [FirestoreEmulatorAdmin]. The signed-in user is the volunteer of every document, which the rules
- * let read it.
+ * [FirestoreEmulatorAdmin]. The signed-in user is the volunteer of every document and a participant
+ * of its event, which the rules require to let them read it (#337).
  */
 @RunWith(AndroidJUnit4::class)
 class CheckInFirestoreMapperTest {
@@ -41,12 +41,22 @@ class CheckInFirestoreMapperTest {
   @Before
   fun signIn() = emulatorTest {
     uid = checkNotNull(auth.signInForFirestore { auth.signInAnonymously().await() }.user).uid
+    FirestoreEmulatorAdmin.createDocuments(
+        mapOf(
+            "events/$eventId" to mapOf("organizerId" to MANAGER_ID),
+            "eventParticipants/$eventId" to mapOf("participantIds" to listOf(uid)),
+        )
+    )
   }
 
   @After
   fun tearDown() = emulatorTest {
     try {
-      step("cleanup") { FirestoreEmulatorAdmin.deleteDocument(path) }
+      step("cleanup") {
+        FirestoreEmulatorAdmin.deleteDocuments(
+            listOf(path, "eventParticipants/$eventId", "events/$eventId")
+        )
+      }
     } finally {
       auth.signOut()
     }
