@@ -15,7 +15,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * How long a write waits for the backend before it is reported as kept on the phone (#181): the ten
- * seconds of the chat and the live location, long enough for a slow connection.
+ * seconds of the chat and the live location, long enough for a slow connection. It must stay well
+ * under [com.swent.shifter.model.location.LiveLocationPublisher.MIN_INTERVAL], the 30 s between two
+ * positions, so a sharing session cannot pile up waiting writes.
  */
 val WRITE_CONFIRMATION_TIMEOUT: Duration = 10.seconds
 
