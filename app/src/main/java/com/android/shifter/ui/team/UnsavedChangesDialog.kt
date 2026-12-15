@@ -3,6 +3,8 @@ package com.swent.shifter.ui.team
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -43,15 +45,33 @@ fun UnsavedChangesDialog(
   AlertDialog(
       onDismissRequest = onKeepEditing,
       title = { Text(stringResource(R.string.team_setup_unsaved_title)) },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(stringResource(R.string.team_setup_unsaved_message, team.name))
+      text = { Text(stringResource(R.string.team_setup_unsaved_message, team.name)) },
+      // One slot for all the actions, so the link to keep editing sits under the two buttons.
+      confirmButton = {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(
+                onClick = onDiscard,
+                colors =
+                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.testTag(UnsavedChangesDialogTestTags.DISCARD_BUTTON),
+            ) {
+              Text(stringResource(R.string.team_setup_unsaved_discard))
+            }
+            TextButton(
+                onClick = onSave,
+                modifier = Modifier.testTag(UnsavedChangesDialogTestTags.SAVE_BUTTON),
+            ) {
+              Text(
+                  stringResource(R.string.team_setup_unsaved_save),
+                  fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
           TextButton(
               onClick = onKeepEditing,
               modifier =
-                  Modifier.align(Alignment.CenterHorizontally)
-                      .heightIn(min = 48.dp)
-                      .testTag(UnsavedChangesDialogTestTags.KEEP_EDITING),
+                  Modifier.heightIn(min = 48.dp).testTag(UnsavedChangesDialogTestTags.KEEP_EDITING),
           ) {
             Text(
                 text = stringResource(R.string.team_setup_unsaved_keep_editing),
@@ -59,27 +79,6 @@ fun UnsavedChangesDialog(
                 color = MaterialTheme.shifterColors.mutedText,
             )
           }
-        }
-      },
-      confirmButton = {
-        TextButton(
-            onClick = onSave,
-            modifier = Modifier.testTag(UnsavedChangesDialogTestTags.SAVE_BUTTON),
-        ) {
-          Text(
-              stringResource(R.string.team_setup_unsaved_save),
-              fontWeight = FontWeight.SemiBold,
-          )
-        }
-      },
-      dismissButton = {
-        TextButton(
-            onClick = onDiscard,
-            colors =
-                ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.testTag(UnsavedChangesDialogTestTags.DISCARD_BUTTON),
-        ) {
-          Text(stringResource(R.string.team_setup_unsaved_discard))
         }
       },
       modifier = Modifier.testTag(UnsavedChangesDialogTestTags.DIALOG),
