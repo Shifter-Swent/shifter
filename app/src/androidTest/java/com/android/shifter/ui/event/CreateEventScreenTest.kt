@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -439,10 +440,28 @@ class CreateEventScreenTest {
     assertTrue("The new photo is red, not $second", second.red > 0.8f && second.blue < 0.2f)
   }
 
-  /** The colour drawn at the centre of the cover photo. */
+  /**
+   * The colour drawn at the centre of the cover photo. The capture forces a redraw and waits 2 s
+   * for it, then 1 s for PixelCopy, which the CI's software-rendered emulator sometimes misses: it
+   * is tried again then, and fails with the last timeout if no attempt gets a frame (#1184).
+   */
   private fun photoCentre(): Color {
-    val pixels = node(CreateEventScreenTestTags.COVER_PHOTO).captureToImage().toPixelMap()
-    return pixels[pixels.width / 2, pixels.height / 2]
+    var lastTimeout: Throwable? = null
+    repeat(CAPTURE_ATTEMPTS) {
+      try {
+        val pixels = node(CreateEventScreenTestTags.COVER_PHOTO).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2]
+      } catch (e: ComposeTimeoutException) {
+        lastTimeout = e
+      } catch (e: AssertionError) {
+        // Only the wait for PixelCopy is tried again: any other assertion fails at once.
+        if (e.message != PIXEL_COPY_TIMEOUT) throw e
+        lastTimeout = e
+      }
+      composeTestRule.waitForIdle()
+    }
+    // Set by every failed attempt, and there is at least one.
+    throw checkNotNull(lastTimeout)
   }
 
   @Test
@@ -1038,6 +1057,12 @@ class CreateEventScreenTest {
 
   private companion object {
     val OUCHY = GeoPosition(46.5069, 6.6266)
+
+    /** How many times [photoCentre] tries to capture the photo. */
+    const val CAPTURE_ATTEMPTS = 3
+
+    /** What `captureToImage` throws when PixelCopy does not answer in time (ui-test 1.12). */
+    const val PIXEL_COPY_TIMEOUT = "Failed waiting for PixelCopy!"
   }
 }
 
