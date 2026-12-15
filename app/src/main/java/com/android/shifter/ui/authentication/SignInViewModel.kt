@@ -27,6 +27,7 @@ import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.model.user.hasAcceptedCurrentTerms
+import com.swent.shifter.ui.components.ActionFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +40,11 @@ import kotlinx.coroutines.launch
 data class AuthUIState(
     val isLoading: Boolean = false,
     val user: AuthUser? = null,
-    /** Why the sign-in failed, as a string resource, until the screen has shown it. */
-    @StringRes val error: Int? = null,
+    /**
+     * Why the sign-in failed, as a string resource, until the screen has said it. A new failure
+     * each time, so that the same reason twice in a row is said twice.
+     */
+    val error: ActionFailure<Int>? = null,
     /** One-shot event: the mode to enter after a sign-in, reset once the screen has navigated. */
     val signedInAs: UserMode? = null,
     /**
@@ -99,8 +103,8 @@ class SignInViewModel(
     }
   }
 
-  /** Clears the current authentication error, once it is shown. */
-  fun clearError() {
+  /** Forgets the sign-in error once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
     _uiState.update { it.copy(error = null) }
   }
 
@@ -209,7 +213,7 @@ class SignInViewModel(
   /** Shows [message] and logs [cause], whose text is technical and never shown. */
   private fun showError(@StringRes message: Int, cause: Throwable) {
     Log.w(TAG, "Sign-in failed", cause)
-    _uiState.update { it.copy(isLoading = false, error = message) }
+    _uiState.update { it.copy(isLoading = false, error = ActionFailure(message)) }
   }
 
   companion object {

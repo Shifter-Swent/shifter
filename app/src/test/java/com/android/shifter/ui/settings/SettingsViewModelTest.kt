@@ -50,6 +50,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,7 +86,7 @@ class SettingsViewModelTest {
       credentialManager.clearCredentialState(any<ClearCredentialStateRequest>())
     }
     assertTrue(viewModel.uiState.value.signedOut)
-    assertFalse(viewModel.uiState.value.signOutFailed)
+    assertNull(viewModel.uiState.value.signOutFailure)
   }
 
   @Test
@@ -98,7 +100,23 @@ class SettingsViewModelTest {
       credentialManager.clearCredentialState(any<ClearCredentialStateRequest>())
     }
     assertFalse(viewModel.uiState.value.signedOut)
-    assertTrue(viewModel.uiState.value.signOutFailed)
+    // The exception's text is technical: the screen says its own message.
+    assertNotNull(viewModel.uiState.value.signOutFailure)
+  }
+
+  @Test
+  fun signOut_failingTwice_reportsEachFailure() {
+    repository.signOutResult = Result.failure(IllegalStateException("Network down"))
+    viewModel.signOut(credentialManager)
+    idle()
+    val first = viewModel.uiState.value.signOutFailure
+
+    viewModel.signOut(credentialManager)
+    idle()
+
+    // A new failure, so that the screen says the second one too.
+    assertNotNull(first)
+    assertNotSame(first, viewModel.uiState.value.signOutFailure)
   }
 
   @Test
@@ -110,7 +128,7 @@ class SettingsViewModelTest {
     idle()
 
     assertTrue(viewModel.uiState.value.signedOut)
-    assertFalse(viewModel.uiState.value.signOutFailed)
+    assertNull(viewModel.uiState.value.signOutFailure)
   }
 
   @Test
@@ -149,14 +167,14 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun onSignOutFailureShown_removesTheShownFailure() {
+  fun onErrorShown_forgetsTheFailedSignOut() {
     repository.signOutResult = Result.failure(IllegalStateException("Network down"))
     viewModel.signOut(credentialManager)
     idle()
 
-    viewModel.onSignOutFailureShown()
+    viewModel.onErrorShown()
 
-    assertFalse(viewModel.uiState.value.signOutFailed)
+    assertNull(viewModel.uiState.value.signOutFailure)
   }
 
   @Test

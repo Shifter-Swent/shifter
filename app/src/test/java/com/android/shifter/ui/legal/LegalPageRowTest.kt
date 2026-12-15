@@ -1,6 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.legal
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -12,8 +15,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +30,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.shadows.ShadowToast
 
 @RunWith(AndroidJUnit4::class)
 class LegalPageRowTest {
@@ -44,11 +48,17 @@ class LegalPageRowTest {
     }
   }
 
+  /** The Snackbar of the screen the row is on, as a `Scaffold` would show it. */
+  private val hostState = SnackbarHostState()
+
   private fun showRow(page: LegalPage, uriHandler: UriHandler) {
     composeTestRule.setContent {
       ShifterTheme {
         CompositionLocalProvider(LocalUriHandler provides uriHandler) {
-          LegalPageRow(page, modifier = Modifier.testTag(ROW))
+          Column {
+            LegalPageRow(page, hostState, modifier = Modifier.testTag(ROW))
+            SnackbarHost(hostState)
+          }
         }
       }
     }
@@ -96,21 +106,40 @@ class LegalPageRowTest {
   }
 
   @Test
-  fun aTapWithoutAnAppToOpenThePage_saysSoInsteadOfCrashing() {
+  fun open_whenNoAppCanOpenThePage_showsTheSnackbar() {
     showRow(LegalPage.TERMS_OF_USE, RecordingUriHandler(IllegalArgumentException("no browser")))
 
     composeTestRule.onNodeWithTag(ROW).performClick()
 
-    assertEquals(context.getString(R.string.legal_cannot_open), ShadowToast.getTextOfLatestToast())
+    // Said instead of crashing, without Retry: tapping again would fail the same way.
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.legal_cannot_open))
+        .assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(context.getString(R.string.retry)).assertCountEquals(0)
   }
 
   @Test
-  fun aTapOnARestrictedDevice_saysSoInsteadOfCrashing() {
+  fun open_whenTheDeviceForbidsIt_showsTheSnackbar() {
     showRow(LegalPage.PRIVACY_POLICY, RecordingUriHandler(SecurityException("blocked by policy")))
 
     composeTestRule.onNodeWithTag(ROW).performClick()
 
-    assertEquals(context.getString(R.string.legal_cannot_open), ShadowToast.getTextOfLatestToast())
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.legal_cannot_open))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun open_failingTwice_showsOneSnackbar() {
+    showRow(LegalPage.TERMS_OF_USE, RecordingUriHandler(IllegalArgumentException("no browser")))
+
+    composeTestRule.onNodeWithTag(ROW).performClick()
+    composeTestRule.onNodeWithTag(ROW).performClick()
+
+    // One at a time: the second replaces the first rather than queuing behind it.
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.legal_cannot_open))
+        .assertCountEquals(1)
   }
 
   private companion object {

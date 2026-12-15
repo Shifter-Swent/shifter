@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,7 +33,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,7 +64,9 @@ import com.swent.shifter.model.notification.channelDescription
 import com.swent.shifter.model.notification.channelDescriptionArgs
 import com.swent.shifter.model.notification.channelName
 import com.swent.shifter.model.user.UserMode
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.showFailure
 import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.legal.LegalPageRow
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -93,8 +93,9 @@ object SettingsScreenTestTags {
 /**
  * [SettingsScreen] wired to its [SettingsViewModel]: signs the user out, then calls [onSignedOut]
  * so the caller can leave the signed-in graph, or changes their mode, then calls [onModeChanged]
- * with the new one. A failed sign-out is shown as a toast. [onOpenBlockedPeople] opens the list of
- * the people the user blocked, and [onReplayTutorial] the tutorial of the mode.
+ * with the new one. A failed sign-out is said in the Snackbar, whose Retry signs out again.
+ * [onOpenBlockedPeople] opens the list of the people the user blocked, and [onReplayTutorial] the
+ * tutorial of the mode.
  */
 @Composable
 fun SettingsRoute(
@@ -117,7 +118,7 @@ fun SettingsRoute(
   // Whether a deletion has run since the dialog opened, so that a return to Idle is read as
   // a picker closed by hand and not as a failure just answered.
   var wasRunning by remember { mutableStateOf(false) }
-  val retry = stringResource(R.string.delete_account_retry)
+  val retry = stringResource(R.string.retry)
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
@@ -126,13 +127,13 @@ fun SettingsRoute(
     }
   }
 
-  val signOutFailed = stringResource(R.string.settings_sign_out_failed)
-  LaunchedEffect(uiState.signOutFailed) {
-    if (uiState.signOutFailed) {
-      Toast.makeText(context, signOutFailed, Toast.LENGTH_SHORT).show()
-      viewModel.onSignOutFailureShown()
-    }
-  }
+  FailureSnackbar(
+      failure = uiState.signOutFailure,
+      message = stringResource(R.string.settings_sign_out_failed),
+      hostState = snackbarHostState,
+      onShown = viewModel::onErrorShown,
+      onRetry = { viewModel.signOut(credentialManager) },
+  )
 
   LaunchedEffect(uiState.signedOut) {
     if (uiState.signedOut) {
@@ -155,8 +156,7 @@ fun SettingsRoute(
         asking = false
         // Said once and then forgotten, whether or not Retry asks again, so neither a
         // return to Settings nor a recreation reports an attempt already answered.
-        val retried =
-            snackbarHostState.showSnackbar(deletionFailed, retry) == SnackbarResult.ActionPerformed
+        val retried = snackbarHostState.showFailure(deletionFailed, retry)
         wasRunning = false
         deletion.failureShown()
         asking = retried
@@ -231,7 +231,7 @@ fun SettingsScreen(
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
-      AboutSection(state.mode, onReplayTutorial)
+      AboutSection(state.mode, onReplayTutorial, snackbarHostState)
       ChangeModeButton(
           mode = state.mode,
           enabled = !state.changingMode && !deleting,
@@ -566,14 +566,20 @@ private fun IconSettingsRow(
 
 /**
  * Figma "Settings section" About: the privacy policy and the terms of use, opened in the browser,
- * then the tutorial of [mode], replayed in the app.
+ * then the tutorial of [mode], replayed in the app. A page that cannot open is said in the Snackbar
+ * of [snackbarHostState].
  */
 @Composable
-private fun AboutSection(mode: UserMode, onReplayTutorial: () -> Unit) {
+private fun AboutSection(
+    mode: UserMode,
+    onReplayTutorial: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
   SettingsSection(stringResource(R.string.settings_about_section)) {
     SettingsCard {
       LegalPageRow(
           LegalPage.PRIVACY_POLICY,
+          snackbarHostState = snackbarHostState,
           modifier = Modifier.testTag(SettingsScreenTestTags.PRIVACY_POLICY),
       )
       HorizontalDivider(
@@ -582,6 +588,7 @@ private fun AboutSection(mode: UserMode, onReplayTutorial: () -> Unit) {
       )
       LegalPageRow(
           LegalPage.TERMS_OF_USE,
+          snackbarHostState = snackbarHostState,
           modifier = Modifier.testTag(SettingsScreenTestTags.TERMS_OF_USE),
       )
       HorizontalDivider(

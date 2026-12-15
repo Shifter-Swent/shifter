@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.legal
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +15,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -29,17 +29,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.showFailure
 import com.swent.shifter.ui.theme.shifterColors
+import kotlinx.coroutines.launch
 
 /**
  * Figma "Grouped links" row: the icon of [page], its title and summary, and the "opens outside"
- * icon. A tap opens the page in the browser; without an app to open it, a toast says so rather than
- * crashing.
+ * icon. A tap opens the page in the browser; without an app to open it, the Snackbar of
+ * [snackbarHostState], the one of the screen's `Scaffold`, says so rather than crashing.
+ *
+ * The row says it itself rather than through a callback: the failure is the row's own, no ViewModel
+ * keeps it, and each screen that shows the row only has to pass its host.
  */
 @Composable
-fun LegalPageRow(page: LegalPage, modifier: Modifier = Modifier) {
+fun LegalPageRow(
+    page: LegalPage,
+    snackbarHostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
   val uriHandler = LocalUriHandler.current
-  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val cannotOpen = stringResource(R.string.legal_cannot_open)
   Row(
       modifier =
@@ -50,9 +59,7 @@ fun LegalPageRow(page: LegalPage, modifier: Modifier = Modifier) {
                   role = Role.Button,
                   onClickLabel = stringResource(R.string.legal_opens_in_browser),
               ) {
-                val sayItCannotOpen = {
-                  Toast.makeText(context, cannotOpen, Toast.LENGTH_SHORT).show()
-                }
+                val sayItCannotOpen = { scope.launch { snackbarHostState.showFailure(cannotOpen) } }
                 try {
                   uriHandler.openUri(page.url)
                 } catch (_: IllegalArgumentException) {

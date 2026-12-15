@@ -2,18 +2,17 @@
 package com.swent.shifter.ui.authentication
 
 import android.util.Log
-import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +29,9 @@ import kotlinx.coroutines.launch
  *   created, until the screen has left, so the choices are not offered again.
  * @property entered one-shot event: the mode to enter once the profile exists, reset once the
  *   screen has navigated.
- * @property error why the profile could not be created, as a string resource; the user is signed
- *   out once it is shown.
+ * @property saveFailure the profile could not be created with this mode, until the screen has said
+ *   it. The user stays signed in, on this screen, to try again: Retry saves the same mode, already
+ *   confirmed, and the choices stay offered meanwhile.
  * @property deleting one-shot event: the account's deletion started, so no profile is created and
  *   the deletion is offered to be finished instead.
  */
@@ -39,7 +39,7 @@ data class ChooseModeUiState(
     val confirming: UserMode? = null,
     val saving: Boolean = false,
     val entered: UserMode? = null,
-    @StringRes val error: Int? = null,
+    val saveFailure: ActionFailure<UserMode>? = null,
     val deleting: Boolean = false,
 )
 
@@ -70,17 +70,26 @@ class ChooseModeViewModel(
     _uiState.update { it.copy(confirming = null) }
   }
 
-  /**
-   * Creates the signed-in user's profile with the mode being confirmed, then enters it. A profile
-   * created meanwhile, from another device, keeps its own mode, which is the one entered.
-   */
+  /** Saves the mode being confirmed, see [save]. */
   fun confirm() {
     // Only a mode being confirmed is saved: select() is ignored once saving.
     val mode = _uiState.value.confirming ?: return
     // Closed even without a session, so Continue never leaves a dialog that does nothing.
     _uiState.update { it.copy(confirming = null) }
+    save(mode)
+  }
+
+  /**
+   * Creates the signed-in user's profile with [mode], already confirmed, then enters it: from
+   * [confirm], or from the Retry of a failed save, which does not ask again. A profile created
+   * meanwhile, from another device, keeps its own mode, which is the one entered. Ignored while a
+   * mode is being saved, so a Retry never saves twice.
+   */
+  fun save(mode: UserMode) {
+    val state = _uiState.value
+    if (state.saving || state.entered != null) return
     val user = authRepository.currentUser() ?: return
-    _uiState.update { it.copy(saving = true, error = null) }
+    _uiState.update { it.copy(saving = true, saveFailure = null) }
     viewModelScope.launch {
       try {
         val profile =
@@ -100,9 +109,13 @@ class ChooseModeViewModel(
         // The account is a tombstone: it is never signed out of here, it is finished instead.
         _uiState.value = ChooseModeUiState(deleting = true)
       } catch (e: Exception) {
-        // The exception's text is technical: logged, never shown.
+        // The exception's text is technical: logged, never shown. The session stays: on this
+        // screen the user may try again, and a later launch without a profile comes back here.
         Log.w(TAG, "Could not create the profile", e)
-        _uiState.value = ChooseModeUiState(error = R.string.choose_mode_error_profile)
+        // A refusal of the rules fails the same way again: no Retry for it.
+        val failure =
+            ActionFailure(mode, retryable = e !is UserRepositoryException.PermissionDenied)
+        _uiState.update { it.copy(saving = false, saveFailure = failure) }
       }
     }
   }
@@ -112,13 +125,9 @@ class ChooseModeViewModel(
     _uiState.update { it.copy(entered = null) }
   }
 
-  /**
-   * Signs the user out once the error is shown: without a profile the app cannot work. If even that
-   * fails, they stay here and may choose again.
-   */
+  /** Forgets the failed save once the screen has said it, so that it is said only once. */
   fun onErrorShown() {
-    _uiState.update { it.copy(error = null) }
-    authRepository.signOut().onFailure { Log.e(TAG, "Could not sign out without a profile", it) }
+    _uiState.update { it.copy(saveFailure = null) }
   }
 
   companion object {

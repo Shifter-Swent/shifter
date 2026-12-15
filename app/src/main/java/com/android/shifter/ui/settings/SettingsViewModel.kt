@@ -23,6 +23,7 @@ import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.UserRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineStart
@@ -63,10 +64,10 @@ data class SettingsUiState(
     /** The mode the user is in, which the change of mode leaves. */
     val mode: UserMode = UserMode.VOLUNTEER,
     /**
-     * One-shot event: the sign-out failed and the user is still signed in, reset once shown. The
-     * cause is only logged: it is technical, and the screen shows its own message.
+     * The last sign-out failed, until the screen has said it (see
+     * [SettingsViewModel.onErrorShown]).
      */
-    val signOutFailed: Boolean = false,
+    val signOutFailure: ActionFailure<Unit>? = null,
     /** One-shot event: set once signed out, reset once the screen has navigated. */
     val signedOut: Boolean = false,
     /**
@@ -370,8 +371,9 @@ class SettingsViewModel(
       repository
           .signOut()
           .onFailure { error ->
+            // The exception's text is technical: logged, never shown.
             Log.w(TAG, "Could not sign out", error)
-            _uiState.update { it.copy(signOutFailed = true) }
+            _uiState.update { it.copy(signOutFailure = ActionFailure(Unit)) }
           }
           .onSuccess {
             try {
@@ -393,9 +395,9 @@ class SettingsViewModel(
     _uiState.update { it.copy(signedOut = false) }
   }
 
-  /** Marks the sign-out failure as shown, so the screen does not show it again. */
-  fun onSignOutFailureShown() {
-    _uiState.update { it.copy(signOutFailed = false) }
+  /** Forgets the failed sign-out once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    _uiState.update { it.copy(signOutFailure = null) }
   }
 
   companion object {
