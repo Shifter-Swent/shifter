@@ -4,6 +4,7 @@ package com.swent.shifter.ui.events
 import androidx.compose.ui.graphics.ImageBitmap
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.components.ActionFailure
+import java.time.Instant
 
 /** The two tabs of a My Events screen. */
 enum class EventTab {
@@ -124,6 +125,11 @@ enum class WithdrawConsequence {
  * @property fromCache the cards come from the phone's cache, e.g. offline, and may miss events
  *   never read on this phone. Only reliable while there are no cards: the organizer's cards read
  *   offline are not marked.
+ * @property offline the cards have come from the phone's cache for more than
+ *   [MyEventsViewModel.OFFLINE_GRACE_MILLIS], so they may be out of date or incomplete until they
+ *   come from the backend again. Only said by the staff view.
+ * @property lastSyncedAt when the cards were last known to be up to date on this phone, for the
+ *   [offline] notice (#1055); null while they never were, or it cannot be read.
  */
 data class MyEventsUiState(
     val selectedTab: EventTab = EventTab.UPCOMING,
@@ -134,6 +140,8 @@ data class MyEventsUiState(
     val failedWithdrawal: ActionFailure<String>? = null,
     val covers: Map<String, ImageBitmap> = emptyMap(),
     val fromCache: Boolean = false,
+    val offline: Boolean = false,
+    val lastSyncedAt: Instant? = null,
 ) {
   /** The cards of the selected tab. */
   val visibleEvents: List<EventCardUi>

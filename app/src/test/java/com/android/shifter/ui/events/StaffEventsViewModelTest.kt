@@ -5,18 +5,25 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.utils.MainDispatcherRule
 import io.mockk.mockk
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -49,7 +56,10 @@ class StaffEventsViewModelTest {
 
   private val noCovers = EventCoverReader { null }
 
-  private fun viewModel() = StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer, noCovers)
+  private val syncTimes = FakeSyncTimeRepository()
+
+  private fun viewModel() =
+      StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer, noCovers, { USER }, syncTimes)
 
   /** A ViewModel following [cards], as it follows the backend's changes. */
   private fun followingViewModel(cards: MutableSharedFlow<List<EventCardUi>>) =
@@ -61,6 +71,8 @@ class StaffEventsViewModelTest {
           },
           withdrawer,
           noCovers,
+          { USER },
+          syncTimes,
       )
 
   @Test
@@ -281,6 +293,8 @@ class StaffEventsViewModelTest {
             { if (loads++ == 0) SampleMyEvents.staff else reload.await() },
             withdrawer,
             noCovers,
+            { USER },
+            syncTimes,
         )
     advanceUntilIdle()
 
@@ -335,7 +349,13 @@ class StaffEventsViewModelTest {
   @Test
   fun factory_createsAViewModelUsingTheLoaderAndTheWithdrawer() = runTest {
     val viewModel =
-        StaffEventsViewModel.factory(SampleMyEvents.staffLoader, withdrawer, noCovers)
+        StaffEventsViewModel.factory(
+                SampleMyEvents.staffLoader,
+                withdrawer,
+                noCovers,
+                { USER },
+                syncTimes,
+            )
             .create(StaffEventsViewModel::class.java, CreationExtras.Empty)
     advanceUntilIdle()
 
@@ -351,7 +371,7 @@ class StaffEventsViewModelTest {
     val photo = mockk<ImageBitmap>()
     val cards =
         SampleMyEvents.staff.map { if (it.id == "city-marathon") it.copy(hasCover = true) else it }
-    val viewModel = StaffEventsViewModel({ cards }, withdrawer) { photo }
+    val viewModel = StaffEventsViewModel({ cards }, withdrawer, { photo }, { USER }, syncTimes)
     advanceUntilIdle()
     assertEquals(mapOf("city-marathon" to photo), viewModel.uiState.value.covers)
 
@@ -359,5 +379,156 @@ class StaffEventsViewModelTest {
     advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.covers.isEmpty())
+  }
+
+  /** The phone's clock in the tests, moved by hand. */
+  private var now = EARLIER
+
+  /** A ViewModel following [cards], each marked as the cache's or the backend's, for [user]. */
+  private fun syncedViewModel(
+      cards: MutableSharedFlow<Synced<List<EventCardUi>>>,
+      user: String? = USER,
+  ) =
+      StaffEventsViewModel(
+          object : MyEventsLoader {
+            override suspend fun load() = cards.first().value
+
+            override fun cards() = cards
+          },
+          withdrawer,
+          noCovers,
+          { user },
+          syncTimes,
+          { now },
+      )
+
+  private suspend fun storedSyncTime(): Instant? =
+      syncTimes.lastSynced(USER, SyncScope.MyEvents).first()
+
+  /** Cards read from the backend at [EARLIER], then from the cache at [LATER]. */
+  private suspend fun TestScope.syncThenLoseTheConnection(
+      cards: MutableSharedFlow<Synced<List<EventCardUi>>>
+  ) {
+    cards.emit(Synced(SampleMyEvents.staff))
+    advanceUntilIdle()
+    now = LATER
+    cards.emit(Synced(SampleMyEvents.staff, fromCache = true))
+    runCurrent()
+  }
+
+  @Test
+  fun cardsFromTheServer_keepTheSyncTime_withoutAnyNotice() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+
+    cards.emit(Synced(SampleMyEvents.staff))
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(EARLIER, storedSyncTime())
+    assertEquals(EARLIER, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun connectionLost_afterASync_saysWhenItWentOffline_afterTheGrace() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+
+    syncThenLoseTheConnection(cards)
+    advanceTimeBy(MyEventsViewModel.OFFLINE_GRACE_MILLIS - 1)
+    assertFalse(viewModel.uiState.value.offline)
+    advanceTimeBy(2)
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(LATER, viewModel.uiState.value.lastSyncedAt)
+    assertEquals(
+        SampleMyEvents.staff.size,
+        viewModel.uiState.value.let { it.upcoming + it.past }.size,
+    )
+  }
+
+  @Test
+  fun offlineAndNeverSynced_saysOfflineWithoutATime() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+
+    cards.emit(Synced(SampleMyEvents.staff, fromCache = true))
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertNull(storedSyncTime())
+  }
+
+  @Test
+  fun offlineFromTheStart_keepsTheTimeOfAnEarlierVisit() = runTest {
+    syncTimes.markSynced(USER, SyncScope.MyEvents, EARLIER)
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+    now = LATER
+
+    cards.emit(Synced(SampleMyEvents.staff, fromCache = true))
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(EARLIER, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun backOnline_syncsAgain_andClearsTheNotice() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+    syncThenLoseTheConnection(cards)
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.offline)
+
+    now = LATEST
+    cards.emit(Synced(SampleMyEvents.staff))
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(LATEST, storedSyncTime())
+  }
+
+  @Test
+  fun backOnline_whileTheSyncTimeIsSaved_clearsTheNoticeAtOnce() = runTest {
+    // A slow write of the time must not let the grace of the read from the cache say offline.
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+    cards.emit(Synced(SampleMyEvents.staff, fromCache = true))
+    advanceTimeBy(MyEventsViewModel.OFFLINE_GRACE_MILLIS - 500)
+    val write = CompletableDeferred<Unit>()
+    syncTimes.writeGate = write
+
+    cards.emit(Synced(SampleMyEvents.staff))
+    advanceTimeBy(MyEventsViewModel.OFFLINE_GRACE_MILLIS)
+
+    assertFalse(viewModel.uiState.value.offline)
+    write.complete(Unit)
+    runCurrent()
+    assertEquals(EARLIER, storedSyncTime())
+  }
+
+  @Test
+  fun nobodySignedIn_keepsNoTime_andShowsTheCards() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards, user = null)
+
+    cards.emit(Synced(SampleMyEvents.staff))
+    advanceUntilIdle()
+    cards.emit(Synced(SampleMyEvents.staff, fromCache = true))
+    advanceUntilIdle()
+
+    assertNull(storedSyncTime())
+    assertNull(viewModel.uiState.value.lastSyncedAt)
+    assertFalse(viewModel.uiState.value.offline)
+    assertNotNull(viewModel.uiState.value.upcoming.firstOrNull())
+  }
+
+  private companion object {
+    const val USER = "volunteer-1"
+    val EARLIER: Instant = Instant.parse("2026-12-10T08:12:00Z")
+    val LATER: Instant = Instant.parse("2026-12-10T09:30:00Z")
+    val LATEST: Instant = Instant.parse("2026-12-10T10:00:00Z")
   }
 }

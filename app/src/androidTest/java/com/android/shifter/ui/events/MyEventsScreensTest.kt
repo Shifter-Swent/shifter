@@ -22,6 +22,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
+import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsTestTags
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
@@ -77,6 +78,8 @@ class MyEventsScreensTest : TestCase() {
             SampleMyEvents.staffLoader,
             EventWithdrawer { withdrawn += it },
             { null },
+            { null },
+            TestSyncTimes.freshRepository(),
         )
     val changeShifts = changeShiftsViewModel(InMemoryRequests(request = null))
     composeTestRule.setContent {
@@ -192,7 +195,14 @@ class MyEventsScreensTest : TestCase() {
                     createdAt = NOW,
                 )
         )
-    val staff = StaffEventsViewModel({ listOf(confirmed, pending) }, {}, { null })
+    val staff =
+        StaffEventsViewModel(
+            { listOf(confirmed, pending) },
+            {},
+            { null },
+            { null },
+            TestSyncTimes.freshRepository(),
+        )
     val changeShifts = changeShiftsViewModel(requests)
     composeTestRule.setContent {
       ShifterTheme {

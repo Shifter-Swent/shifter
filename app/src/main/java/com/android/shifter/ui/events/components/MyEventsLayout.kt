@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.refreshAction
@@ -80,6 +81,14 @@ fun MyEventsLayout(
           subtitle = subtitle,
       )
       EventTabs(selected = state.selectedTab, onSelect = onTabSelected)
+      // The cards stay usable under it: they only may be out of date.
+      if (state.offline) {
+        OfflineNotice(
+            Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)
+                .testTag(MyEventsTestTags.OFFLINE_NOTICE),
+            lastSynced = state.lastSyncedAt,
+        )
+      }
       // The same failure as the centred message, said above the cards a failed reload keeps.
       if (state.loadFailed && state.visibleEvents.isNotEmpty()) {
         ErrorBanner(R.string.my_events_load_error, MyEventsTestTags.ERROR)

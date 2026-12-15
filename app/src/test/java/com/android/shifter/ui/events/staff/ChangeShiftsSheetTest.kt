@@ -19,6 +19,7 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.ShiftPicking
 import com.swent.shifter.ui.events.EventBadge
@@ -276,6 +277,8 @@ class ChangeShiftsSheetTest {
             },
             {},
             { null },
+            { UID },
+            FakeSyncTimeRepository(),
         )
     // The sheet reads the slots in the phone's zone.
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
