@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,18 +28,25 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.membership.FakeMembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.ui.components.ActionFailure
+import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.isIndeterminateSpinner
+import com.swent.shifter.ui.components.time.formatLastSynced
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -190,6 +198,8 @@ class StaffEventsContentTest {
             },
             withdrawer = {},
             covers = { null },
+            currentUserId = { null },
+            syncTimes = FakeSyncTimeRepository(),
         )
     setScreen(viewModel)
     composeTestRule.waitForIdle()
@@ -215,6 +225,8 @@ class StaffEventsContentTest {
               throw MembershipRequestRepositoryException.Unavailable()
             },
             covers = { null },
+            currentUserId = { null },
+            syncTimes = FakeSyncTimeRepository(),
         )
     setScreen(viewModel)
 
@@ -227,6 +239,40 @@ class StaffEventsContentTest {
     composeTestRule.onNodeWithText(WITHDRAW_FAILED).assertIsDisplayed()
     composeTestRule.runOnIdle { assertEquals(listOf(leaving.id, leaving.id), requests) }
     composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(leaving.id)).assertExists()
+  }
+
+  private fun lastSynced() =
+      composeTestRule.onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+
+  @Test
+  fun offline_afterASync_saysWhenTheEventsLastSynced() {
+    val syncedAt = Instant.now().minus(Duration.ofMinutes(20))
+    setContent(MyEventsUiState(upcoming = upcoming, offline = true, lastSyncedAt = syncedAt))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    val resources = ApplicationProvider.getApplicationContext<Context>().resources
+    lastSynced()
+        .assertTextEquals(
+            formatLastSynced(resources, syncedAt, Instant.now(), ZoneId.systemDefault())
+        )
+    // The cards stay under the notice.
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(upcoming.first().id)).assertExists()
+  }
+
+  @Test
+  fun offline_neverSynced_saysNoTime() {
+    setContent(MyEventsUiState(upcoming = upcoming, offline = true))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    lastSynced().assertDoesNotExist()
+  }
+
+  @Test
+  fun online_showsNoNotice() {
+    setContent(MyEventsUiState(upcoming = upcoming, lastSyncedAt = Instant.now()))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.OFFLINE_NOTICE).assertDoesNotExist()
+    lastSynced().assertDoesNotExist()
   }
 
   @Test

@@ -481,6 +481,8 @@ private fun ShifterNavGraph(
                                 currentUserId,
                             ),
                         covers = RepositoryEventCoverReader(repositories.eventCoverRepository),
+                        currentUserId = currentUserId,
+                        syncTimes = repositories.syncTimeRepository,
                     )
             )
         val changeShiftsViewModel: ChangeShiftsViewModel =

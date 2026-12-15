@@ -80,6 +80,19 @@ class MyEventsViewModelTest {
       }
 
   @Test
+  fun cardsFromTheCache_withoutATracker_neverSayOffline() = runTest {
+    // The organizer's list, whose cards read offline are not marked, never says it is offline.
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = viewModel(followingSynced(cards))
+
+    cards.emit(Synced(listOf(preparation), fromCache = true))
+    advanceTimeBy(MyEventsViewModel.OFFLINE_GRACE_MILLIS * 2)
+
+    assertFalse(viewModel.uiState.value.offline)
+    assertEquals(null, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
   fun refresh_noCardInTheCache_isNotANewUserUntilTheBackendConfirms() = runTest {
     val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
     val viewModel = viewModel(followingSynced(cards))

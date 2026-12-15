@@ -10,8 +10,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
+import com.swent.shifter.model.sync.SyncScope
+import com.swent.shifter.model.sync.SyncTimeRepository
+import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.ui.components.ActionFailure
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -53,11 +58,25 @@ fun interface EventWithdrawer {
  * [refresh]; a read that gave no photo, as when the cover was removed or does not decode, is not
  * tried again until its card leaves the list or the ViewModel is made again. The cover of a card
  * that is gone is dropped, to free its photo.
+ *
+ * A list given a [syncTracker] says when its cards came from the phone's cache for longer than
+ * [OFFLINE_GRACE_MILLIS] ([MyEventsUiState.offline]), and since when they were last synced
+ * ([MyEventsUiState.lastSyncedAt], #1055). The tracker is given to the constructor, not to a
+ * subclass, as the first cards may be shown while this class is still being built. A list without
+ * one, such as the organizer's, whose cards read offline are not marked as such, never says it.
+ *
+ * @param syncTracker keeps when the cards were last synced, or null for a list that does not say it
+ *   is offline.
  */
-open class MyEventsViewModel(
+open class MyEventsViewModel
+protected constructor(
     private val loader: MyEventsLoader,
+    private val syncTracker: SyncTracker?,
     private val covers: EventCoverReader,
 ) : ViewModel() {
+
+  /** A list that does not say it is offline, such as the organizer's. */
+  constructor(loader: MyEventsLoader, covers: EventCoverReader) : this(loader, null, covers)
 
   protected val mutableUiState = MutableStateFlow(MyEventsUiState())
   val uiState: StateFlow<MyEventsUiState> = mutableUiState.asStateFlow()
@@ -80,7 +99,15 @@ open class MyEventsViewModel(
   /** The events whose cover could not be read, to read again at the next [refresh]. */
   private val coversFailed = mutableSetOf<String>()
 
+  /** The wait before the cards read from the cache are said offline, cancelled by the next read. */
+  private var offlineNotice: Job? = null
+
   init {
+    syncTracker?.let { tracker ->
+      viewModelScope.launch {
+        tracker.followLastSynced { at -> mutableUiState.update { it.copy(lastSyncedAt = at) } }
+      }
+    }
     refresh()
   }
 
@@ -121,6 +148,7 @@ open class MyEventsViewModel(
             .collect { cards ->
               shown = true
               show(cards.value, cards.fromCache)
+              trackSync(this, cards.fromCache)
             }
       } catch (e: CancellationException) {
         throw e
@@ -129,6 +157,34 @@ open class MyEventsViewModel(
         Log.e(TAG, "Could not load the events", e)
         mutableUiState.update { it.copy(isLoading = false, loadFailed = true) }
       }
+    }
+  }
+
+  /**
+   * Passes a read of the cards, from the phone's cache when [fromCache], to the [syncTracker] and
+   * to the offline notice, whose wait runs in [scope]; nothing for a list without a tracker.
+   */
+  private suspend fun trackSync(scope: CoroutineScope, fromCache: Boolean) {
+    val tracker = syncTracker ?: return
+    offlineNotice?.cancel()
+    offlineNotice = scope.noticeIfCached(fromCache)
+    // After the notice, so it follows the cards while the time is being saved.
+    tracker.onRead(fromCache)
+  }
+
+  /**
+   * Says the cards are offline once they have come from the cache for [OFFLINE_GRACE_MILLIS], and
+   * clears it at once when they come from the backend. Online, the cache answers first for a moment
+   * on every opening: the notice would flash each time without the delay.
+   */
+  private fun CoroutineScope.noticeIfCached(fromCache: Boolean): Job? {
+    if (!fromCache) {
+      mutableUiState.update { it.copy(offline = false) }
+      return null
+    }
+    return launch {
+      delay(OFFLINE_GRACE_MILLIS)
+      mutableUiState.update { it.copy(offline = true) }
     }
   }
 
@@ -201,6 +257,13 @@ open class MyEventsViewModel(
     /** How long the cards shown wait before being followed again after a failure. */
     const val RETRY_DELAY_MILLIS = 10_000L
 
+    /**
+     * How long the cards may come from the phone's cache before the list says it is offline: the
+     * cache answers first for a moment on every opening, even online. The same as the other
+     * screens' until #1050 shares it.
+     */
+    const val OFFLINE_GRACE_MILLIS = 2_000L
+
     fun factory(loader: MyEventsLoader, covers: EventCoverReader): ViewModelProvider.Factory =
         viewModelFactory {
           initializer { MyEventsViewModel(loader, covers) }
@@ -208,12 +271,28 @@ open class MyEventsViewModel(
   }
 }
 
-/** [MyEventsViewModel] of the staff view, which can also withdraw from an event. */
+/**
+ * [MyEventsViewModel] of the staff view, which can also withdraw from an event. It says when its
+ * cards are offline, and keeps in [syncTimes] when they were last synced, under
+ * [SyncScope.MyEvents] (#1055).
+ *
+ * @param currentUserId returns the signed-in user's id, whose sync times are kept, or null when
+ *   nobody is signed in, and then no time is kept nor shown.
+ * @param now the time a read happens at, the phone's clock by default.
+ */
 class StaffEventsViewModel(
     loader: MyEventsLoader,
     private val withdrawer: EventWithdrawer,
     covers: EventCoverReader,
-) : MyEventsViewModel(loader, covers) {
+    currentUserId: () -> String?,
+    syncTimes: SyncTimeRepository,
+    now: () -> Instant = Instant::now,
+) :
+    MyEventsViewModel(
+        loader,
+        currentUserId()?.let { SyncTracker(syncTimes, it, SyncScope.MyEvents, now) },
+        covers,
+    ) {
 
   /** Events whose withdrawal is still waiting for the backend. */
   private val pendingWithdrawals = mutableSetOf<String>()
@@ -256,8 +335,10 @@ class StaffEventsViewModel(
         loader: MyEventsLoader,
         withdrawer: EventWithdrawer,
         covers: EventCoverReader,
+        currentUserId: () -> String?,
+        syncTimes: SyncTimeRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { StaffEventsViewModel(loader, withdrawer, covers) }
+      initializer { StaffEventsViewModel(loader, withdrawer, covers, currentUserId, syncTimes) }
     }
   }
 }
