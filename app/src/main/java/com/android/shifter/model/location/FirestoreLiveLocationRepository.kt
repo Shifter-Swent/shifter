@@ -2,20 +2,20 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.location
 
+import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * [LiveLocationRepository] backed by Cloud Firestore, storing each shared position under its team,
@@ -29,7 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * written or removed is taken from [auth] and never from an argument, so a caller cannot touch
  * another volunteer's position even by mistake; the rules refuse it either way.
  *
- * **A write is confirmed within [OPERATION_TIMEOUT_MILLIS], or reported unconfirmed.** Offline,
+ * **A write is confirmed within [WRITE_CONFIRMATION_TIMEOUT], or reported unconfirmed.** Offline,
  * Firestore answers a write only once the server has it (#181): it neither fails nor throws
  * `UNAVAILABLE`, it simply never completes. A volunteer on site is offline often, so both
  * [shareLocation] and [removeLocation] bound that wait the way the automatic check-in does, and
@@ -64,7 +64,7 @@ class FirestoreLiveLocationRepository(
    * [LiveLocationRepositoryException.PermissionDenied] like any other refusal; see that class for
    * why a publisher must not read a revoked consent into it.
    *
-   * The wait for that acceptance is bounded by [OPERATION_TIMEOUT_MILLIS]: see the class KDoc for
+   * The wait for that acceptance is bounded by [WRITE_CONFIRMATION_TIMEOUT]: see the class KDoc for
    * what the resulting [LiveLocationRepositoryException.Unavailable] does and does not say about
    * the write.
    */
@@ -75,12 +75,11 @@ class FirestoreLiveLocationRepository(
       measuredAt: Instant,
   ) {
     val userId = signedInUid()
-    confirmedWithin {
-      liveLocationsOf(eventId, teamId)
-          .document(userId)
-          .set(liveLocationFields(position, measuredAt))
-          .await()
-    }
+    confirmed(
+        liveLocationsOf(eventId, teamId)
+            .document(userId)
+            .set(liveLocationFields(position, measuredAt))
+    )
   }
 
   /**
@@ -88,14 +87,14 @@ class FirestoreLiveLocationRepository(
    * [LiveLocationRepository] promises, and the rules allow the volunteer theirs even once their
    * consent is off, they have left the team or the event is over.
    *
-   * Bounded by [OPERATION_TIMEOUT_MILLIS] like [shareLocation], and for the same reason: this is
+   * Bounded by [WRITE_CONFIRMATION_TIMEOUT] like [shareLocation], and for the same reason: this is
    * the call the cleanup of #305 makes when a volunteer turns sharing off or leaves the team, often
    * exactly when they have no network. A timeout leaves the deletion queued, so the position may
    * disappear later rather than never; see the class KDoc.
    */
   override suspend fun removeLocation(eventId: String, teamId: String) {
     val userId = signedInUid()
-    confirmedWithin { liveLocationsOf(eventId, teamId).document(userId).delete().await() }
+    confirmed(liveLocationsOf(eventId, teamId).document(userId).delete())
   }
 
   /**
@@ -194,38 +193,19 @@ class FirestoreLiveLocationRepository(
         }
 
     /**
-     * How long a write or a removal may wait for the backend before it is reported unconfirmed. The
-     * ten seconds of the automatic check-in, which bounds the same offline write of #181: long
-     * enough for a slow connection, and well inside the 30 s between two positions of the
-     * publisher, so a sharing session cannot pile up waiting writes.
+     * Waits for the backend to confirm [write], already started, with the shared [confirmedWithin]
+     * (#992), rethrowing its Firestore errors as [LiveLocationRepositoryException] and the wait
+     * running out as [LiveLocationRepositoryException.Unavailable]. A cancellation of the caller,
+     * their own deadline included, propagates as such.
      */
-    const val OPERATION_TIMEOUT_MILLIS = 10_000L
-
-    /**
-     * Runs [block] within [OPERATION_TIMEOUT_MILLIS], rethrowing its Firestore errors as
-     * [LiveLocationRepositoryException] and **this** bound expiring as
-     * [LiveLocationRepositoryException.Unavailable].
-     *
-     * [withTimeoutOrNull] answers `null` only when its own bound is the one that expired, and
-     * rethrows every other cancellation, a deadline the caller imposed included. Catching
-     * `TimeoutCancellationException` around a `withTimeout` cannot do that: the caller's timeout
-     * carries the very same type, so their cancellation would come back from here as a write that
-     * failed and their cancelled coroutine would carry on.
-     *
-     * [block] answers `true` rather than its own result, because `Task<Void>.await()` answers
-     * `null` when it succeeds: without that marker a confirmed write would look like a timeout.
-     */
-    private suspend fun confirmedWithin(block: suspend () -> Unit) {
+    private suspend fun confirmed(write: Task<Void>) {
       val confirmed =
           try {
-            withTimeoutOrNull(OPERATION_TIMEOUT_MILLIS.milliseconds) {
-              block()
-              true
-            }
+            write.confirmedWithin(WRITE_CONFIRMATION_TIMEOUT)
           } catch (e: FirebaseFirestoreException) {
             throw toRepositoryException(e)
           }
-      if (confirmed == null) throw LiveLocationRepositoryException.Unavailable()
+      if (!confirmed) throw LiveLocationRepositoryException.Unavailable()
     }
   }
 }

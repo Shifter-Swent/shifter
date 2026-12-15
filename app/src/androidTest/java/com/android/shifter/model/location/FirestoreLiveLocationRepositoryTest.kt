@@ -576,8 +576,8 @@ class FirestoreLiveLocationRepositoryTest {
     const val TEAM_ID = "team-bar"
 
     /**
-     * Room for [FirestoreLiveLocationRepository.OPERATION_TIMEOUT_MILLIS] to expire for real, plus
-     * the round trips around it: the default budget of an emulator test does not leave enough.
+     * Room for [com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT] to expire for real,
+     * plus the round trips around it: the default budget of an emulator test does not leave enough.
      */
     const val OFFLINE_TIMEOUT_MILLIS = 60_000L
     val GENEVA = GeoPosition(46.2044, 6.1432)
