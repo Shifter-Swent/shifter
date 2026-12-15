@@ -29,7 +29,9 @@ Settings. An organizer appoints a **manager** for each team, a volunteer who the
 - **Design**: [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design)
   (Mockup, Wireframe and Testing boards), in the version delivered for
   [M3](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design?version-id=2431524910761803614&node-id=6133-46207&p=f).
-- **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki).
+- **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki), and the short
+  version of the parts that are hard to get right on its [Hard parts](https://github.com/Shifter-Swent/shifter/wiki/Hard-parts) page.
+- **New here?** See [Your first contribution](#your-first-contribution).
 - **Backlog**: the [Scrum Board](https://github.com/orgs/Shifter-Swent/projects/2) (team members).
 
 ## What the app does
@@ -185,6 +187,36 @@ npx firebase-tools@15 emulators:start --only auth,firestore   # in another termi
   `.firebaserc`, as the CI does. Restart them after changing `firestore.rules`.
 - Tests never reach the real backend: instrumented tests build their repositories on the emulators.
 - The end-to-end tests are in `app/src/androidTest/.../e2e/`.
+
+### Your first contribution
+
+**What works without asking anyone.** You can build the app, run every unit test (`./gradlew check`), and run every instrumented test, end-to-end tests included, on an Android emulator with the Firebase emulators (see "Tests" above). The tests never reach the real backend, and they sign in through the Auth emulator, so they need neither the Maps key nor a registered SHA-1. Without the key the app still runs, with a grey map.
+
+**What needs access.** Running the app against the team's Firebase project needs two things:
+- **the Maps key**, for the map;
+- **your debug key's SHA-1 registered in Firebase**, for Google Sign-In.
+
+To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`). A teammate with access to the Firebase project registers it, and sends you the key in private, never in the issue.
+
+**Your first pull request, from the issue to the merge:**
+1. **Pick an issue** of the Sprint Backlog on the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2). Check that no open pull request or branch already closes it. Assign yourself and move it to In Development.
+2. **Read before writing:**
+   - [`AGENTS.md`](AGENTS.md);
+   - the wiki's [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page, for the repositories the feature uses;
+   - the [Hard parts](https://github.com/Shifter-Swent/shifter/wiki/Hard-parts) page, if the issue touches offline writes, the check-in, the location, the schedule, a deletion or the notifications.
+3. **Branch from `main`** as `<type>/<issue>-<slug>`, and write the tests with the code.
+4. **Before pushing:**
+   - run `./gradlew ktfmtCheck` and the tests of the classes you touched;
+   - review your own diff with `.github/skills/SKILL.md`.
+5. **Open the pull request** from the template:
+   - check only what you verified;
+   - say which AI did what, if any, in "Acknowledgement";
+   - end with `Closes #N`.
+6. **Get it merged:**
+   - ask a teammate for a review, and move the issue to In Review;
+   - once the CI and the Sonar quality gate are green and a reviewer approved, merge with a merge commit.
+
+How we work with AI agents along the way is on the wiki's [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development) page.
 
 ### CI
 

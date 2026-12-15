@@ -111,6 +111,7 @@ Restart them after changing `firestore.rules`. Tests never reach the real backen
 ## How to work
 
 - Make one **bounded, reviewable** change per PR. If it sprawls across unrelated files, split it.
+- When the issue touches offline writes, the GPS check-in, the live location, the schedule proposal, a deletion or the notifications, read its section of the wiki's [Hard parts](https://github.com/Shifter-Swent/shifter/wiki/Hard-parts) page first: it says what makes it hard and where the details are.
 - Before planning an issue, read the [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page of the wiki: its tables list the repositories each feature's ViewModel uses, including what the current sprint plans. Follow it; if your plan adds or drops a dependency it shows, say so in the issue or the PR instead of diverging silently.
 - Once a PR is merged that delivers a planned item, adds a feature nobody planned, or wires a screen in `ShifterNavHost.kt`, update the tables of the Architecture page, and redraw the diagram or ask a teammate to. Then link the wiki commit in a comment on the PR.
 - Write the tests with the code. Read the failing tests carefully and iterate until the tests covering your change pass; never weaken a test to make it pass.

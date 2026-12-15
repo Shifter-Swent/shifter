@@ -1,0 +1,32 @@
+---
+name: Access request
+about: Ask for the Maps key and for your SHA-1 to be registered, to run the app on the team's Firebase project.
+title: "Give access to the Firebase project and the Maps key"
+type: Task
+---
+
+<!-- Everything else works without access: the unit tests, and the instrumented and end-to-end
+     tests on the emulators. See "Your first contribution" in the README.
+     Never paste a key or a password here: the key is sent to you in private. -->
+
+## Who
+
+<!-- Your GitHub handle. -->
+
+## What I need
+
+- [ ] My debug key's SHA-1 registered in the Firebase project, for Google Sign-In.
+- [ ] The Maps key (`MAPS_API_KEY` in `local.properties`), sent to me in private.
+
+## My SHA-1
+
+<!-- From `./gradlew signingReport`, variant `debug`, line `SHA1`. A SHA-1 is not a secret. -->
+
+```
+SHA1: 
+```
+
+## Done when
+
+- [ ] Google Sign-In works on my phone or emulator with the debug build.
+- [ ] The map shows its tiles.
