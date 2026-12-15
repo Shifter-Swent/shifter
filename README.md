@@ -162,15 +162,23 @@ emulator with Google APIs or a phone (Android 9, API 28, or newer; the CI tests 
 
 1. Clone the repository. `app/google-services.json` is committed: the app talks to the team's
    Firebase project.
-2. Add the Maps key to `local.properties` (never committed; ask the team):
+2. Tell Gradle where the Android SDK is. Android Studio writes `sdk.dir` to `local.properties` when
+   it opens the project. From the command line, as an agent does, set `ANDROID_HOME` to the SDK, or
+   write that line yourself:
+   ```properties
+   sdk.dir=/path/to/Android/Sdk
+   ```
+3. Add the Maps key to `local.properties` (never committed; ask for it with an access request, see
+   [Your first contribution](#your-first-contribution)):
    ```properties
    MAPS_API_KEY=...
    ```
    Without it the app builds and runs, but the map stays grey.
-3. Run the app: `./gradlew installDebug`, or Run in Android Studio.
-   Google Sign-In only works with a debug key whose SHA-1 is registered in the Firebase project:
-   ask the team for the shared debug keystore (`~/.android/debug.keystore`), or for your SHA-1 to
-   be added.
+4. Run the app: `./gradlew installDebug`, or Run in Android Studio.
+   Google Sign-In only works with a debug key whose SHA-1 is registered in the Firebase project.
+   Ask for yours to be registered with the same access request. The team's shared debug keystore,
+   whose SHA-1 is already registered and which signs the CI's APK, is the alternative: it comes
+   through the same request, sent in private, and goes to `~/.android/debug.keystore`.
 
 ### Tests
 
@@ -196,7 +204,10 @@ npx firebase-tools@15 emulators:start --only auth,firestore   # in another termi
 - **the Maps key**, for the map;
 - **your debug key's SHA-1 registered in Firebase**, for Google Sign-In.
 
-To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`). A teammate with access to the Firebase project registers it, and sends you the key in private, never in the issue.
+To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`). Then:
+- add it to the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2), in the Sprint Backlog;
+- say so at the next stand-up: a teammate with access to the Firebase project assigns themself, registers your SHA-1, and sends you the key in private, never in the issue;
+- they close the issue once Google Sign-In works and the map shows its tiles, as its "Done when" says.
 
 **Your first pull request, from the issue to the merge:**
 1. **Pick an issue** of the Sprint Backlog on the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2). Check that no open pull request or branch already closes it. Assign yourself and move it to In Development.
@@ -215,6 +226,8 @@ To get them, open an issue from the **Access request** template (`.github/ISSUE_
 6. **Get it merged:**
    - ask a teammate for a review, and move the issue to In Review;
    - once the CI and the Sonar quality gate are green and a reviewer approved, merge with a merge commit.
+
+These steps are the path, not every rule. The rules each step must follow are in [Contributing](#contributing) and in `AGENTS.md`: the commit and branch names, staging only your files, the Figma frames of a changed screen, rebasing on `main` before the merge, and updating the wiki's Architecture page after it.
 
 How we work with AI agents along the way is on the wiki's [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development) page.
 

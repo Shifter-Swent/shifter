@@ -7,7 +7,11 @@ type: Task
 
 <!-- Everything else works without access: the unit tests, and the instrumented and end-to-end
      tests on the emulators. See "Your first contribution" in the README.
-     Never paste a key or a password here: the key is sent to you in private. -->
+     Never paste a key or a password here: the key is sent to you in private.
+
+     What happens next: add this issue to the Scrum board, in the Sprint Backlog, and say so at the
+     next stand-up. A teammate with access to the Firebase project assigns themself, does what is
+     checked below, and closes the issue once "Done when" holds. -->
 
 ## Who
 
