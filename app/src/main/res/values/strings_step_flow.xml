@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Codex (GPT-6.2 Sol) <noreply@openai.com> -->
+<resources>
+    <string name="step_flow_close">Close</string>
+    <string name="step_flow_progress">%1$s, step %2$d of %3$d</string>
+</resources>
