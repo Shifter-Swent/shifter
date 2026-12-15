@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -134,7 +135,7 @@ class SignInViewModelTest {
     viewModel.signIn(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
-    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error?.target)
     assertNull(viewModel.uiState.value.user)
     assertFalse(viewModel.uiState.value.isLoading)
   }
@@ -147,13 +148,13 @@ class SignInViewModelTest {
     viewModel.signIn(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
-    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error?.target)
     assertNull(viewModel.uiState.value.user)
     assertFalse(viewModel.uiState.value.isLoading)
   }
 
   @Test
-  fun clearError_clearsCredentialManagerError() {
+  fun onErrorShown_forgetsTheError() {
     coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } throws
         GetCredentialUnknownException("Credential provider unavailable")
 
@@ -161,9 +162,25 @@ class SignInViewModelTest {
     shadowOf(android.os.Looper.getMainLooper()).idle()
     assertTrue(viewModel.uiState.value.error != null)
 
-    viewModel.clearError()
+    viewModel.onErrorShown()
 
     assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun signIn_failingTwiceForTheSameReason_reportsEachFailure() {
+    coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } throws
+        GetCredentialUnknownException("Credential provider unavailable")
+    viewModel.signIn(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+    val first = viewModel.uiState.value.error
+
+    viewModel.signIn(context, credentialManager)
+    shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    // The same reason, but a new failure, so that the screen says it again.
+    assertEquals(first?.target, viewModel.uiState.value.error?.target)
+    assertNotSame(first, viewModel.uiState.value.error)
   }
 
   @Test
@@ -187,7 +204,7 @@ class SignInViewModelTest {
     viewModel.signIn(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
-    assertEquals(R.string.sign_in_error_no_account, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_no_account, viewModel.uiState.value.error?.target)
     assertNull(viewModel.uiState.value.user)
     assertFalse(viewModel.uiState.value.isLoading)
   }
@@ -221,7 +238,7 @@ class SignInViewModelTest {
     viewModel.signIn(context, credentialManager)
     shadowOf(android.os.Looper.getMainLooper()).idle()
 
-    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_failed, viewModel.uiState.value.error?.target)
     assertNull(viewModel.uiState.value.user)
     assertFalse(viewModel.uiState.value.isLoading)
   }
@@ -342,7 +359,7 @@ class SignInViewModelTest {
     // A session without a profile must not survive, or the next launch would skip sign-in.
     assertEquals(1, repository.signOutCalls)
     assertNull(repository.currentUser())
-    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error?.target)
     assertFalse(viewModel.uiState.value.signedIn)
     assertNull(viewModel.uiState.value.user)
     assertFalse(viewModel.uiState.value.isLoading)
@@ -361,7 +378,7 @@ class SignInViewModelTest {
     // Not only repository errors: any failure must close the session without a profile.
     assertEquals(1, repository.signOutCalls)
     assertNull(repository.currentUser())
-    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error?.target)
     assertFalse(viewModel.uiState.value.signedIn)
   }
 
@@ -396,7 +413,7 @@ class SignInViewModelTest {
     // The session survived, but the user can only sign in again either way: same message, and
     // the failed sign-out is logged.
     assertEquals(user, repository.currentUser())
-    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error)
+    assertEquals(R.string.sign_in_error_profile, viewModel.uiState.value.error?.target)
     assertFalse(viewModel.uiState.value.signedIn)
   }
 

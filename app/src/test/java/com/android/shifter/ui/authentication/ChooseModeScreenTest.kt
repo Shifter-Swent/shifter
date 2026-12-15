@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.authentication
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,7 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.shadows.ShadowToast
 
 @RunWith(AndroidJUnit4::class)
 class ChooseModeScreenTest {
@@ -166,22 +166,71 @@ class ChooseModeScreenTest {
   }
 
   @Test
-  fun failure_signsOutWithoutEntering() {
+  fun confirm_whenItFails_showsTheSnackbar() {
     showChoice(FakeUserRepository().apply { failure = UserRepositoryException.Unavailable() })
 
     chooseAndConfirm(ChooseModeTestTags.ORGANIZER)
+
+    // The resolved text, never the exception's, with Retry.
+    composeTestRule.onNodeWithText(PROFILE_FAILED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).assertIsDisplayed()
+    // The user stays here, signed in, and may pick a mode again.
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.ORGANIZER).assertIsEnabled()
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.VOLUNTEER).assertIsEnabled()
+    assertEquals(0, auth.signOutCalls)
+    assertNull(entered)
+  }
+
+  @Test
+  fun retry_runsTheSaveAgain() {
+    val users = FakeUserRepository().apply { failure = UserRepositoryException.Unavailable() }
+    showChoice(users)
+    chooseAndConfirm(ChooseModeTestTags.ORGANIZER)
+    composeTestRule.onNodeWithText(PROFILE_FAILED).assertIsDisplayed()
+    users.failure = null
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
     composeTestRule.waitForIdle()
 
-    // The resolved text, never the exception's.
-    assertEquals(
-        "Couldn't create your profile. Check your connection and sign in again.",
-        ShadowToast.getTextOfLatestToast(),
-    )
+    // The mode already confirmed is saved without asking again.
+    composeTestRule.onNodeWithTag(ChooseModeTestTags.CONFIRM_DIALOG).assertDoesNotExist()
+    assertEquals(UserMode.ORGANIZER, entered)
+    assertEquals(UserMode.ORGANIZER, users.users.getValue(UID).mode)
+    assertEquals(0, auth.signOutCalls)
+  }
+
+  @Test
+  fun retry_whenItFailsAgain_showsTheSnackbarAgain() {
+    showChoice(FakeUserRepository().apply { failure = UserRepositoryException.Unavailable() })
+    chooseAndConfirm(ChooseModeTestTags.ORGANIZER)
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
+
+    composeTestRule.onNodeWithText(PROFILE_FAILED).assertIsDisplayed()
+    assertNull(entered)
+  }
+
+  @Test
+  fun confirm_whenRefused_saysItWithoutRetryThenSignsOut() {
+    showChoice(FakeUserRepository().apply { failure = UserRepositoryException.PermissionDenied() })
+
+    chooseAndConfirm(ChooseModeTestTags.ORGANIZER)
+
+    composeTestRule.onNodeWithText(PROFILE_REFUSED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).assertDoesNotExist()
+    // Neither Retry nor another mode gets past a refusal: back to sign-in once it is said.
+    composeTestRule.mainClock.advanceTimeBy(SNACKBAR_SHORT_MILLIS)
+    composeTestRule.waitForIdle()
     assertEquals(1, auth.signOutCalls)
     assertNull(entered)
   }
 
   private companion object {
     const val UID = "uid-1"
+    const val PROFILE_FAILED = "Couldn't create your profile. Check your connection."
+    const val PROFILE_REFUSED = "Couldn't create your profile. Please sign in again."
+    /** Longer than a Snackbar without action stays. */
+    const val SNACKBAR_SHORT_MILLIS = 5_000L
+    const val RETRY = "Retry"
   }
 }

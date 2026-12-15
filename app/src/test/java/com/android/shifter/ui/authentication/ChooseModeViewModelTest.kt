@@ -3,7 +3,6 @@ package com.swent.shifter.ui.authentication
 
 import android.os.Looper
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.swent.shifter.R
 import com.swent.shifter.model.authentication.AuthUser
 import com.swent.shifter.model.authentication.FakeAuthRepository
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
@@ -15,6 +14,7 @@ import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,7 +48,7 @@ class ChooseModeViewModelTest {
     choose(UserMode.VOLUNTEER)
 
     assertTrue(viewModel.uiState.value.deleting)
-    assertNull("the tombstone is not an error to be shown", viewModel.uiState.value.error)
+    assertNull("the tombstone is not an error to be shown", viewModel.uiState.value.saveFailure)
     assertEquals(0, auth.signOutCalls)
   }
 
@@ -179,22 +179,109 @@ class ChooseModeViewModelTest {
   }
 
   @Test
-  fun choose_failure_showsTheErrorThenSignsOut() {
+  fun choose_failure_keepsTheSessionAndTheModeToRetry() {
     users.failure = UserRepositoryException.Unavailable()
 
     choose(UserMode.ORGANIZER)
 
-    assertEquals(R.string.choose_mode_error_profile, viewModel.uiState.value.error)
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.saveFailure?.target)
     assertNull(viewModel.uiState.value.entered)
     assertFalse(viewModel.uiState.value.saving)
-    // Signed out only once the error is shown, as signing out leaves this screen.
+    // The user stays here to try again, never signed out.
     assertEquals(0, auth.signOutCalls)
+    assertEquals(ADA, auth.currentUser())
+    assertTrue(
+        "a network failure may clear",
+        viewModel.uiState.value.saveFailure?.retryable == true,
+    )
+  }
+
+  @Test
+  fun choose_refused_reportsAFailureWithoutRetry() {
+    users.failure = UserRepositoryException.PermissionDenied()
+
+    choose(UserMode.ORGANIZER)
+
+    val failure = viewModel.uiState.value.saveFailure
+    assertEquals(UserMode.ORGANIZER, failure?.target)
+    assertFalse("a refusal fails the same way again", failure?.retryable ?: true)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailureAndKeepsTheSession() {
+    users.failure = UserRepositoryException.Unavailable()
+    choose(UserMode.ORGANIZER)
 
     viewModel.onErrorShown()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.saveFailure)
+    assertEquals(0, auth.signOutCalls)
+    assertEquals(ADA, auth.currentUser())
+  }
+
+  @Test
+  fun onErrorShown_afterARefusal_signsOut() {
+    users.failure = UserRepositoryException.PermissionDenied()
+    choose(UserMode.ORGANIZER)
+
+    viewModel.onErrorShown()
+
+    // Neither Retry nor another mode gets past a refusal: back to sign-in.
+    assertNull(viewModel.uiState.value.saveFailure)
     assertEquals(1, auth.signOutCalls)
-    assertNull(auth.currentUser())
+  }
+
+  @Test
+  fun onErrorShown_afterARefusal_whenSigningOutFails_staysHere() {
+    users.failure = UserRepositoryException.PermissionDenied()
+    auth.signOutResult = Result.failure(IllegalStateException("Unsynced writes"))
+    choose(UserMode.ORGANIZER)
+
+    viewModel.onErrorShown()
+
+    assertNull(viewModel.uiState.value.saveFailure)
+    assertEquals(ADA, auth.currentUser())
+  }
+
+  @Test
+  fun save_afterAFailure_entersTheModeWithoutAskingAgain() {
+    users.failure = UserRepositoryException.Unavailable()
+    choose(UserMode.ORGANIZER)
+    users.failure = null
+
+    // What Retry does, with the mode the failure kept.
+    viewModel.save(UserMode.ORGANIZER)
+    idle()
+
+    assertNull(viewModel.uiState.value.confirming)
+    assertNull(viewModel.uiState.value.saveFailure)
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.entered)
+    assertEquals(UserMode.ORGANIZER, users.users.getValue(UID).mode)
+    assertEquals(CURRENT_TERMS_VERSION, users.users.getValue(UID).acceptedTermsVersion)
+  }
+
+  @Test
+  fun save_failingAgain_reportsANewFailure() {
+    users.failure = UserRepositoryException.Unavailable()
+    choose(UserMode.ORGANIZER)
+    val first = viewModel.uiState.value.saveFailure
+
+    viewModel.save(UserMode.ORGANIZER)
+    idle()
+
+    // The same mode, but a new failure, so that the screen says it again.
+    assertEquals(UserMode.ORGANIZER, viewModel.uiState.value.saveFailure?.target)
+    assertNotSame(first, viewModel.uiState.value.saveFailure)
+  }
+
+  @Test
+  fun select_afterAFailure_offersAnotherMode() {
+    users.failure = UserRepositoryException.Unavailable()
+    choose(UserMode.ORGANIZER)
+
+    viewModel.select(UserMode.VOLUNTEER)
+
+    assertEquals(UserMode.VOLUNTEER, viewModel.uiState.value.confirming)
   }
 
   @Test

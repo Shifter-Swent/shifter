@@ -32,11 +32,15 @@ class TermsScreenTest {
   private val opened = mutableListOf<String>()
   private var acceptedCalls = 0
 
-  private fun showTerms(hasProfile: Boolean) {
+  /**
+   * Shows the terms, where opening a page throws [openFailure] when given, as without a browser.
+   */
+  private fun showTerms(hasProfile: Boolean, openFailure: Exception? = null) {
     val viewModel = TermsViewModel(auth, FakeUserRepository(), hasProfile)
     val uriHandler =
         object : UriHandler {
           override fun openUri(uri: String) {
+            openFailure?.let { throw it }
             opened += uri
           }
         }
@@ -87,6 +91,17 @@ class TermsScreenTest {
     composeTestRule.onNodeWithTag(TermsScreenTestTags.TERMS_OF_USE).performScrollTo().performClick()
 
     assertEquals(listOf(LegalPage.PRIVACY_POLICY.url, LegalPage.TERMS_OF_USE.url), opened)
+  }
+
+  @Test
+  fun open_whenNoAppCanOpenThePage_showsTheSnackbar() {
+    showTerms(hasProfile = false, openFailure = IllegalArgumentException("no browser"))
+
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.TERMS_OF_USE).performScrollTo().performClick()
+
+    // In the Snackbar of the screen, which keeps the texts and both actions.
+    composeTestRule.onNodeWithText("No app on this phone can open the page.").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TermsScreenTestTags.ACCEPT).assertIsDisplayed()
   }
 
   @Test
