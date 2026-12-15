@@ -1,7 +1,6 @@
 // Co-authored-by: Codex (GPT-6.2 Sol) <noreply@openai.com>
 package com.swent.shifter.ui.components
 
-import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,12 +30,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -49,7 +45,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,6 +62,7 @@ class StepFlowSheetTest {
 
   private val flow = FakeFlow()
   private lateinit var view: View
+  private lateinit var sheetState: StepFlowSheetState
 
   @Test
   fun openingAndClosing_slideTheSheetAndCallCloseOnce() {
@@ -122,6 +118,73 @@ class StepFlowSheetTest {
   }
 
   @Test
+  fun headerFlick_belowThresholdClosesTheSheet() {
+    show()
+    flick(StepFlowSheetTestTags.HEADER, 60)
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    assertEquals(1, flow.closeCount)
+  }
+
+  @Test
+  fun headerPull_pastThresholdThenFlickUp_keepsTheSheetOpen() {
+    show()
+    val header = tag(StepFlowSheetTestTags.HEADER)
+    val originalTop = header.getUnclippedBoundsInRoot().top
+    val step = with(compose.density) { 20.dp.toPx() }
+    header.performTouchInput {
+      down(center)
+      repeat(11) { moveBy(Offset(0f, step), delayMillis = 100) }
+      repeat(3) { moveBy(Offset(0f, -step), delayMillis = 10) }
+      up()
+    }
+    compose.waitForIdle()
+    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
+    assertEquals(0, flow.closeCount)
+  }
+
+  @Test
+  fun flickWhileOpening_isIgnored() {
+    compose.mainClock.autoAdvance = false
+    show()
+    compose.mainClock.advanceTimeBy(50)
+    flick(StepFlowSheetTestTags.HEADER, 100)
+    compose.mainClock.advanceTimeBy(1_000)
+    tag(StepFlowSheetTestTags.SHEET).assertExists()
+    assertEquals(0, flow.closeCount)
+  }
+
+  @Test
+  fun closeAndPullWhileClosing_callCloseOnce() {
+    compose.mainClock.autoAdvance = false
+    show()
+    compose.mainClock.advanceTimeBy(500)
+    tag(StepFlowSheetTestTags.CLOSE).performClick()
+    compose.mainClock.advanceTimeBy(100)
+    flick(StepFlowSheetTestTags.HEADER, 100)
+    tag(StepFlowSheetTestTags.CLOSE).performClick()
+    compose.mainClock.advanceTimeBy(1_000)
+    assertEquals(1, flow.closeCount)
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun stateClose_slidesTheSheetDownBeforeCallingClose() {
+    compose.mainClock.autoAdvance = false
+    show()
+    compose.mainClock.advanceTimeBy(500)
+    val header = tag(StepFlowSheetTestTags.HEADER)
+    val openTop = header.getUnclippedBoundsInRoot().top
+    compose.runOnIdle { sheetState.close() }
+    compose.mainClock.advanceTimeBy(120)
+    assertTrue(sheetState.isClosing)
+    assertEquals(0, flow.closeCount)
+    assertTrue(header.getUnclippedBoundsInRoot().top > openTop)
+    compose.mainClock.advanceTimeBy(350)
+    assertEquals(1, flow.closeCount)
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
   fun bodyPull_scrollsTheStepBeforeDismissingFromItsTop() {
     show()
     pull(FORM, -360)
@@ -163,30 +226,11 @@ class StepFlowSheetTest {
     assertEquals(0, flow.closeCount)
   }
 
-  @Test
-  fun screenshots_withFakeSteps_captureLightAndDarkThemes() {
-    val directory = System.getenv("SHIFTER_STEP_FLOW_SCREENSHOTS")?.let(::File) ?: return
-    check(directory.isDirectory || directory.mkdirs())
-    show()
-    capture(directory, "step-flow-details-light.png")
-    compose.runOnIdle {
-      flow.step = 1
-      flow.dark = true
-    }
-    capture(directory, "step-flow-review-dark.png")
-  }
-
-  private fun capture(directory: File, name: String) {
-    val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-    File(directory, name).outputStream().use {
-      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-    }
-  }
-
   private fun show(fieldNearBottom: Boolean = false) {
     compose.setContent {
       view = LocalView.current
-      ShifterTheme(darkTheme = flow.dark) {
+      sheetState = rememberStepFlowSheetState()
+      ShifterTheme {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
           if (flow.closeCount == 0) {
             StepFlowSheet(
@@ -194,6 +238,7 @@ class StepFlowSheetTest {
                 currentStep = flow.step,
                 title = if (flow.step == 0) "Event details" else "Review",
                 onClose = { flow.closeCount++ },
+                state = sheetState,
                 bottomBar = {
                   Column(Modifier.padding(24.dp)) {
                     FormPrimaryButton(
@@ -224,6 +269,14 @@ class StepFlowSheetTest {
       swipe(start, start + Offset(0f, distance), durationMillis = 1_000)
     }
   }
+
+  /** A fast flick exercises the velocity threshold on a distance below the distance threshold. */
+  private fun flick(target: String, distanceDp: Int) {
+    val distance = with(compose.density) { distanceDp.dp.toPx() }
+    tag(target).performTouchInput {
+      swipe(center, center + Offset(0f, distance), durationMillis = 50)
+    }
+  }
 }
 
 private const val FORM = "FakeStepForm"
@@ -234,7 +287,6 @@ private const val REVIEW = "FakeStepReview"
 
 private class FakeFlow {
   var step by mutableIntStateOf(0)
-  var dark by mutableStateOf(false)
   var closeCount by mutableIntStateOf(0)
 }
 

@@ -38,8 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -79,11 +81,32 @@ private const val SHEET_ANIMATION_MS = 260
 private const val STEP_ANIMATION_MS = 280
 
 /**
+ * Lets the caller close a [StepFlowSheet] with its slide down, for example from system Back on the
+ * first step or after a confirmation. Remember one per sheet with [rememberStepFlowSheetState].
+ */
+@Stable
+class StepFlowSheetState {
+  /** Whether the sheet is sliding down, after which it calls its `onClose`. */
+  var isClosing by mutableStateOf(false)
+    private set
+
+  /** Slides the sheet down, then calls its `onClose`; does nothing once it is closing. */
+  fun close() {
+    isClosing = true
+  }
+}
+
+/** Remembers the [StepFlowSheetState] of a sheet across recompositions. */
+@Composable fun rememberStepFlowSheetState(): StepFlowSheetState = remember { StepFlowSheetState() }
+
+/**
  * Presents a full-height step of a flow. The caller owns the zero-based [currentStep], its [title],
  * the actions in [bottomBar], and removal of the sheet in [onClose] after the exit animation.
  *
- * Host it in a full-height destination. The caller handles system Back and, when hosting it over
- * another screen, blocks touch and accessibility on that screen. Use vertically scrollable
+ * Host it in a full-height destination. The caller handles system Back: on a later step it returns
+ * to the previous one, and on the first step it calls [StepFlowSheetState.close] on its [state], so
+ * the sheet slides down as it does from the close button or a pull. When hosting it over another
+ * screen, the caller blocks touch and accessibility on that screen. Use vertically scrollable
  * [content] (such as a Column with verticalScroll or a LazyColumn) to hand off a pull at its top.
  * Compose can then keep focused fields visible when the keyboard reduces the viewport. The sheet
  * applies the keyboard inset for both the body and the actions.
@@ -95,6 +118,7 @@ fun StepFlowSheet(
     title: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    state: StepFlowSheetState = rememberStepFlowSheetState(),
     bottomBar: @Composable ColumnScope.() -> Unit = {},
     content: @Composable (step: Int) -> Unit,
 ) {
@@ -104,16 +128,18 @@ fun StepFlowSheet(
   BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
     val height = with(density) { maxHeight.toPx() }
     val drag =
-        remember(scope, density) {
+        remember(scope, density, state) {
           StepSheetDrag(
               scope,
               dismissDistance = with(density) { DismissDistance.toPx() },
               dismissSpeed = with(density) { DismissSpeed.toPx() },
+              onDismiss = state::close,
           ) {
             latestOnClose()
           }
         }
     LaunchedEffect(drag) { drag.open() }
+    LaunchedEffect(drag, state.isClosing) { if (state.isClosing) drag.close() }
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
       Column(
@@ -133,7 +159,7 @@ fun StepFlowSheet(
             stepCount,
             currentStep,
             title,
-            drag::close,
+            state::close,
             Modifier.draggable(
                 state = rememberDraggableState { delta -> drag.move(delta, height) },
                 orientation = Orientation.Vertical,
@@ -222,6 +248,7 @@ private class StepSheetDrag(
     private val scope: CoroutineScope,
     private val dismissDistance: Float,
     private val dismissSpeed: Float,
+    private val onDismiss: () -> Unit,
     private val onClose: () -> Unit,
 ) {
   var fraction by mutableFloatStateOf(1f)
@@ -249,14 +276,21 @@ private class StepSheetDrag(
     return (next - previous) * height
   }
 
-  fun release(velocity: Float, height: Float) {
-    if (!ready || closing || fraction == 0f) return
-    if (fraction * height >= dismissDistance || velocity >= dismissSpeed) {
-      close()
+  /**
+   * Dismisses on a fast downward flick, or on a long pull unless it ends in a fast upward flick,
+   * and otherwise returns the sheet to the top. Returns whether it acted, so a fling the sheet
+   * ignores while it opens or closes still reaches the step.
+   */
+  fun release(velocity: Float, height: Float): Boolean {
+    if (!ready || closing || fraction == 0f) return false
+    val pulledFar = fraction * height >= dismissDistance && velocity > -dismissSpeed
+    if (velocity >= dismissSpeed || pulledFar) {
+      onDismiss()
     } else {
       animation?.cancel()
       animation = scope.launch { animateTo(0f) }
     }
+    return true
   }
 
   fun close() {
@@ -299,9 +333,6 @@ private class StepSheetNestedScroll(private val drag: StepSheetDrag, private val
         Offset.Zero
       }
 
-  override suspend fun onPreFling(available: Velocity): Velocity {
-    if (drag.fraction <= 0f) return Velocity.Zero
-    drag.release(available.y, height)
-    return Velocity(0f, available.y)
-  }
+  override suspend fun onPreFling(available: Velocity): Velocity =
+      if (drag.release(available.y, height)) Velocity(0f, available.y) else Velocity.Zero
 }
