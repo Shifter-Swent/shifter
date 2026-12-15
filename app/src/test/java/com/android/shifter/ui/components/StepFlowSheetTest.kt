@@ -76,6 +76,7 @@ class StepFlowSheetTest {
     assertTrue(openingTop > openTop)
 
     tag(StepFlowSheetTestTags.CLOSE).performClick()
+    compose.waitForIdle()
     compose.mainClock.advanceTimeBy(120)
     assertEquals(0, flow.closeCount)
     assertTrue(header.getUnclippedBoundsInRoot().top > openTop)
@@ -175,6 +176,7 @@ class StepFlowSheetTest {
     val header = tag(StepFlowSheetTestTags.HEADER)
     val openTop = header.getUnclippedBoundsInRoot().top
     compose.runOnIdle { sheetState.close() }
+    compose.waitForIdle()
     compose.mainClock.advanceTimeBy(120)
     assertTrue(sheetState.isClosing)
     assertEquals(0, flow.closeCount)
