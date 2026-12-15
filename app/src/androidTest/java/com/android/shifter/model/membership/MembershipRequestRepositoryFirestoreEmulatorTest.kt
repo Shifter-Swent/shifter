@@ -294,24 +294,6 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
-  fun acceptAndReject_ofARequestWithoutTeam_failWithoutWriting() = emulatorTest {
-    // A request may name no team (#1083), which cannot be decided yet.
-    val eventId = event()
-    val pending = apply(eventId, volunteer, teamId = null)
-    signIn(organizer)
-
-    assertUnknown { repository.accept(eventId, volunteer.uid) }
-    assertUnknown { repository.reject(eventId, volunteer.uid) }
-
-    assertNull(participantIds(eventId))
-    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
-    assertEquals(
-        pending,
-        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
-    )
-  }
-
-  @Test
   fun reject_requiresConsistentStatusAndParticipantRemoval() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer)
@@ -1252,6 +1234,55 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun accept_ofARequestWithoutTeam_addsTheParticipantAlone() = emulatorTest {
+    val eventId = event()
+    val pending = apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+
+    repository.accept(eventId, volunteer.uid)
+
+    assertEquals(listOf(volunteer.uid), participantIds(eventId))
+    assertEquals(emptyList<String>(), memberIds(eventId, TEAM_ID))
+    // Still of no team: the field is not written by the decision.
+    assertEquals(
+        pending.copy(status = MembershipRequestStatus.ACCEPTED),
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+    assertDecision(eventId, NotificationData.Value.ACCEPTED, inboxOf(volunteer).single())
+  }
+
+  @Test
+  fun reject_ofARequestWithoutTeam_takesTheParticipantOut() = emulatorTest {
+    val eventId = event()
+    val pending = apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+
+    repository.reject(eventId, volunteer.uid)
+
+    assertEquals(emptyList<String>(), participantIds(eventId))
+    assertEquals(
+        pending.copy(status = MembershipRequestStatus.REJECTED),
+        requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
+    )
+  }
+
+  @Test
+  fun withdraw_onceAcceptedWithoutTeam_takesTheParticipantOut() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    signIn(volunteer)
+
+    repository.withdraw(eventId, volunteer.uid)
+
+    assertFalse(requestRef(eventId, volunteer).get(Source.SERVER).await().exists())
+    signIn(organizer)
+    assertEquals(emptyList<String>(), participantIds(eventId))
+  }
+
+  @Test
   fun move_ofAVolunteerWithoutTeam_intoATeam_isAllowed_butNotBackToNone() = emulatorTest {
     val eventId = event()
     apply(eventId, volunteer, teamId = null)
@@ -1322,7 +1353,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   /**
    * Writes [status] on the volunteer's request with [participantIds] as the participants, in one
    * batch, as the organizer, who must be signed in: what a decision commits, without the
-   * repository, which does not decide a request of no team yet.
+   * repository, so the rules alone are checked.
    */
   private suspend fun setStatusWithParticipants(
       eventId: String,

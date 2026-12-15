@@ -110,6 +110,8 @@ class MembershipRequestRepositoryFirestore(
    * The request, the participants, the team and the notifications of its manager and of the
    * volunteer commit atomically: a failed write prevents the others from being applied.
    *
+   * A request of no team (#1083) joins no team, and so tells no manager.
+   *
    * A transaction, because whether the volunteer really joins the team, and so whether its manager
    * is told, depends on the members the write lands on. Unlike the batch it replaces, it needs a
    * connection, so an offline acceptance now fails instead of landing on reconnection. A request
@@ -128,15 +130,17 @@ class MembershipRequestRepositoryFirestore(
       val undecided =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                val teamId = snapshot.acceptableTeamId() ?: return@runTransaction snapshot
-                val status = snapshot.get(MembershipRequestSchema.STATUS)
-                val acceptedAlready = status == MembershipRequestStatus.ACCEPTED.name
+                // The whole document is mapped, so a request no screen could show is refused.
+                val stored =
+                    snapshot.takeIf { it.exists() }?.toRequestOrNull()
+                        ?: return@runTransaction snapshot
+                val acceptedAlready = stored.status == MembershipRequestStatus.ACCEPTED
                 // Every read before any write, as a transaction requires.
                 val eventTitle =
                     if (acceptedAlready) null else transaction.get(event(eventId)).eventTitle()
-                val team = team(eventId, teamId)
-                val teamSnapshot = transaction.get(team)
-                val rejected = status == MembershipRequestStatus.REJECTED.name
+                val team = stored.teamId?.let { team(eventId, it) }
+                val teamSnapshot = team?.let { transaction.get(it) }
+                val rejected = stored.status == MembershipRequestStatus.REJECTED
                 val shifts =
                     if (rejected) transaction.shiftsToRejoin(eventId, snapshot, userId)
                     else emptyList()
@@ -150,7 +154,9 @@ class MembershipRequestRepositoryFirestore(
                     mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
                     SetOptions.merge(),
                 )
-                transaction.joinTeam(team, teamSnapshot, userId, change)
+                if (team != null && teamSnapshot != null) {
+                  transaction.joinTeam(team, teamSnapshot, userId, change)
+                }
                 shifts.forEach { transaction.join(it, userId) }
                 eventTitle?.let {
                   decisionNotifications(
@@ -184,22 +190,19 @@ class MembershipRequestRepositoryFirestore(
       val undecided =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                val teamId =
-                    (snapshot.get(MembershipRequestSchema.TEAM_ID) as? String)?.takeIf {
-                      it.isNotBlank()
-                    }
-                if (!snapshot.exists() || teamId == null) return@runTransaction snapshot
+                if (!snapshot.canBeRejected()) return@runTransaction snapshot
                 val rejectedAlready =
                     snapshot.get(MembershipRequestSchema.STATUS) ==
                         MembershipRequestStatus.REJECTED.name
                 // Every read before any write, as a transaction requires.
                 val eventTitle =
                     if (rejectedAlready) null else transaction.get(event(eventId)).eventTitle()
-                val team = team(eventId, teamId)
-                val teamSnapshot = transaction.get(team)
+                val teamId = snapshot.get(MembershipRequestSchema.TEAM_ID) as? String
+                val team = teamId?.let { team(eventId, it) }
+                val teamSnapshot = team?.let { transaction.get(it) }
                 val shifts = transaction.shiftsToLeave(eventId, snapshot, listing)
                 // Only a volunteer really taken out of the team has its manager told.
-                if (teamSnapshot.hasMember(userId)) {
+                if (teamSnapshot?.hasMember(userId) == true) {
                   change.tell(transaction, teamSnapshot, NotificationData.Value.LEFT)
                 }
                 transaction.update(
@@ -218,7 +221,9 @@ class MembershipRequestRepositoryFirestore(
                 )
                 // Rejecting an accepted request takes the volunteer out of their team as well,
                 // unless the team was deleted meanwhile: then there is nothing to leave.
-                if (teamSnapshot.exists()) transaction.leaveTeam(team, teamSnapshot, userId)
+                if (team != null && teamSnapshot?.exists() == true) {
+                  transaction.leaveTeam(team, teamSnapshot, userId)
+                }
                 eventTitle?.let {
                   decisionNotifications(
                           eventId,
@@ -939,25 +944,21 @@ class MembershipRequestRepositoryFirestore(
   private fun DocumentSnapshot.eventTitle(): String? = get(EventSchema.TITLE) as? String
 
   /**
-   * Why the request in [snapshot] cannot be decided: it does not exist, it does not match the
-   * schema, or it names no team (#1083). All are reported as
-   * [MembershipRequestRepositoryException.Unknown].
+   * Why the request in [snapshot] cannot be decided: it does not exist, or it does not match the
+   * schema. Both are reported as [MembershipRequestRepositoryException.Unknown].
    */
   private fun undecidable(
       snapshot: DocumentSnapshot,
       eventId: String,
       userId: String,
-  ): MembershipRequestRepositoryException {
-    if (!snapshot.exists()) {
-      return MembershipRequestRepositoryException.Unknown(
-          NoSuchElementException("No request from '$userId' for event '$eventId'")
+  ): MembershipRequestRepositoryException =
+      MembershipRequestRepositoryException.Unknown(
+          if (!snapshot.exists()) {
+            NoSuchElementException("No request from '$userId' for event '$eventId'")
+          } else {
+            runCatching { snapshot.toMembershipRequest() }.exceptionOrNull()
+          }
       )
-    }
-    snapshot.toRequestOrThrow()
-    return MembershipRequestRepositoryException.Unknown(
-        IllegalStateException("Membership request '${snapshot.id}' has no team")
-    )
-  }
 
   companion object {
     /**
@@ -1036,20 +1037,15 @@ class MembershipRequestRepositoryFirestore(
     }
 
     /**
-     * The team an acceptable request names, or null when it is missing, malformed or names no team
-     * (#1083), which cannot be decided yet: [undecidable] tells them apart. The whole document is
-     * mapped, as [toRequestOrThrow] did before the decision read it in a transaction, so a request
-     * no screen could show is refused rather than accepted.
+     * Whether this request exists and names a team, or none (#1083), absent or null as the mapper
+     * reads it. A team of another type or blank is malformed, not none: the volunteer would be left
+     * in the team the document meant. Nothing else is checked, so a request no screen could show
+     * can still be rejected.
      */
-    private fun DocumentSnapshot.acceptableTeamId(): String? =
-        if (!exists()) null
-        else
-            try {
-              toMembershipRequest().teamId
-            } catch (_: IllegalStateException) {
-              // Only around this pure mapping: around an await() it would swallow cancellation.
-              null
-            }
+    private fun DocumentSnapshot.canBeRejected(): Boolean {
+      val teamId = get(MembershipRequestSchema.TEAM_ID)
+      return exists() && (teamId == null || (teamId is String && teamId.isNotBlank()))
+    }
 
     /**
      * This mission as one line of a notification, or null when its times are missing or of another

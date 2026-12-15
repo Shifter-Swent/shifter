@@ -40,10 +40,11 @@ interface MembershipRequestRepository {
   /**
    * Marks the request from [userId] for [eventId] as [MembershipRequestStatus.ACCEPTED] and adds
    * the user, without duplicates, to the event participants and to the members of the team they
-   * applied to ([MembershipRequest.teamId]), atomically. Fails with
-   * [MembershipRequestRepositoryException.Unknown] if the request or its team does not exist, or if
-   * the request names no team (#1083), which cannot be decided yet. Security rules may instead deny
-   * the operation with [MembershipRequestRepositoryException.PermissionDenied].
+   * applied to ([MembershipRequest.teamId]), atomically. A request of no team (#1083) adds them to
+   * the participants alone: they are in no team until [moveToTeam] puts them in one. Fails with
+   * [MembershipRequestRepositoryException.Unknown] if the request or the team it names does not
+   * exist. Security rules may instead deny the operation with
+   * [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation drops an APPLICATION_DECIDED (ACCEPTED) in the volunteer's
    * inbox in the same write, unless the request was accepted already or the event has no title,
@@ -55,13 +56,12 @@ interface MembershipRequestRepository {
 
   /**
    * Marks the request from [userId] for [eventId] as [MembershipRequestStatus.REJECTED] and removes
-   * the user from the event participants and from the members of the team they applied to,
+   * the user from the event participants and from the members of the team they applied to, if any,
    * atomically, without deleting the request. A manager who is rejected leaves their team without a
    * manager in the same write. Other participants are preserved; if the participants document is
    * absent, an empty list is created. A team deleted since the request was sent is left alone, so
    * the request can still be rejected. Fails with [MembershipRequestRepositoryException.Unknown] if
-   * the request does not exist or names no team (#1083), which cannot be decided yet. Security
-   * rules may instead deny the operation with
+   * the request does not exist. Security rules may instead deny the operation with
    * [MembershipRequestRepositoryException.PermissionDenied].
    *
    * A Firestore-backed implementation also deletes the position [userId] shared with that team, in
