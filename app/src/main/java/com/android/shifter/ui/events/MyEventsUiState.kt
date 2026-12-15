@@ -129,7 +129,10 @@ enum class WithdrawConsequence {
  *   [MyEventsViewModel.OFFLINE_GRACE_MILLIS], so they may be out of date or incomplete until they
  *   come from the backend again. Only said by the staff view.
  * @property lastSyncedAt when the cards were last known to be up to date on this phone, for the
- *   [offline] notice (#1055); null while they never were, or it cannot be read.
+ *   [offline] notice (#1055); null while they never were, or it cannot be read. It follows the read
+ *   of the membership requests, the only one that says whether it came from the cache: the events
+ *   and teams read to build the cards may fall back to the cache without saying so, so a connection
+ *   lost while the cards are built can make their details older than this time.
  */
 data class MyEventsUiState(
     val selectedTab: EventTab = EventTab.UPCOMING,
