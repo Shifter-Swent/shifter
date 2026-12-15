@@ -25,6 +25,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.mission.AssigneeOption
+import com.swent.shifter.ui.components.days.DayHeaderTestTags
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.mission.AssignDialogTestTags
 import com.swent.shifter.ui.mission.AssignState
@@ -175,6 +176,36 @@ class AutoScheduleScreenTest {
 
     compose.onNodeWithTag(AutoScheduleTestTags.mission("park")).assertExists()
     compose.onNodeWithTag(AutoScheduleTestTags.mission("stands")).assertDoesNotExist()
+  }
+
+  @Test
+  fun opening_showsTheDaysUnderTheirTitleWithoutBackToToday() {
+    showSchedule(proposal)
+
+    compose.onNodeWithTag(DayHeaderTestTags.TITLE).assertTextEquals("Missions")
+    compose.onNodeWithTag(DayStripTestTags.STRIP).assertExists()
+    compose.onNodeWithTag(DayHeaderTestTags.BACK_TO_TODAY).assertDoesNotExist()
+  }
+
+  @Test
+  fun pickingADay_offersBackToToday() {
+    showSchedule(proposal)
+
+    compose.onNodeWithTag(DayStripTestTags.day(friday.plusDays(2))).performClick()
+
+    compose.onNodeWithTag(DayHeaderTestTags.BACK_TO_TODAY).assertExists()
+  }
+
+  @Test
+  fun backToToday_showsTodayAgainAndGoes() {
+    showSchedule(proposal)
+    compose.onNodeWithTag(DayStripTestTags.day(friday.plusDays(2))).performClick()
+
+    compose.onNodeWithTag(DayHeaderTestTags.BACK_TO_TODAY).performClick()
+
+    compose.onNodeWithTag(AutoScheduleTestTags.mission("stands")).assertExists()
+    compose.onNodeWithTag(AutoScheduleTestTags.mission("park")).assertDoesNotExist()
+    compose.onNodeWithTag(DayHeaderTestTags.BACK_TO_TODAY).assertDoesNotExist()
   }
 
   @Test
@@ -584,11 +615,13 @@ class AutoScheduleScreenTest {
   }
 
   @Test
-  fun eventOfOneDay_hasNoStripAndIsAcceptedAsAWhole() {
+  fun eventOfOneDay_hasItsTitleWithoutStripAndIsAcceptedAsAWhole() {
     val saturday = at(1, "08:00")..at(1, "23:00")
     showSchedule(proposal.copy(eventPeriod = saturday, missions = listOf(stands, bar)))
 
     compose.onNodeWithTag(DayStripTestTags.STRIP).assertDoesNotExist()
+    compose.onNodeWithTag(DayHeaderTestTags.TITLE).assertTextEquals("Missions")
+    compose.onNodeWithTag(DayHeaderTestTags.BACK_TO_TODAY).assertDoesNotExist()
     compose.onNodeWithText("new assignments, its only day").assertExists()
     compose.onNodeWithTag(AutoScheduleTestTags.ACCEPT).assert(hasText("Accept"))
   }

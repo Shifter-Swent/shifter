@@ -59,6 +59,7 @@ import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.days.DayHeader
 import com.swent.shifter.ui.components.days.DayWithoutMissions
 import com.swent.shifter.ui.components.days.EventDayPicker
 import com.swent.shifter.ui.components.days.EventDayStrip
@@ -151,8 +152,10 @@ fun AutoScheduleScreen(
  * ignored while the proposal is saved, as Cancel is disabled. Only the day shown is kept here,
  * across a configuration change.
  *
- * The days are picked from a strip, as on the organizer's Overview: it opens on today (the first
- * day before the event, the last one after it), and an event of one day has no strip.
+ * The days are picked from a strip under the title of the missions, in the [DayHeader] of every
+ * screen listing missions by day: it opens on today (the first day before the event, the last one
+ * after it), "Back to today" shows it again once another day is picked, and an event of one day has
+ * the title alone.
  *
  * A mission still short of people offers to finish it by hand, in the assign dialog shown while
  * [AutoScheduleUiState.assigning] is set.
@@ -232,9 +235,9 @@ fun AutoScheduleContent(
 }
 
 /**
- * The summary, the day strip and the missions of the day shown. The strip marks every day with a
- * mission, as on the Overview, since a day can have missions to finish by hand without anyone
- * proposed.
+ * The summary, the header of the days and the missions of the day shown. The strip marks every day
+ * with a mission, as on the Overview, since a day can have missions to finish by hand without
+ * anyone proposed.
  */
 @Composable
 private fun Proposal(
@@ -246,9 +249,14 @@ private fun Proposal(
     onAssign: (String) -> Unit,
 ) {
   Summary(state, dayCount)
-  if (dayPicker.showsStrip) {
-    EventDayStrip(dayPicker, dayPicker.daysOf(starts))
-  }
+  DayHeader(
+      title = stringResource(R.string.schedule_missions_title),
+      onBackToToday = dayPicker.onBackToToday,
+      strip =
+          if (dayPicker.showsStrip) {
+            { EventDayStrip(dayPicker, dayPicker.daysOf(starts)) }
+          } else null,
+  )
   val missions = state.missions.filter { dayPicker.isShown(it.startAt) }
   if (missions.isEmpty()) {
     DayWithoutMissions(dayPicker.shown, Modifier.testTag(AutoScheduleTestTags.EMPTY_DAY))
