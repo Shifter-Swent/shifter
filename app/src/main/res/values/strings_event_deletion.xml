@@ -12,6 +12,9 @@
     <string name="event_deletion_keep">No, keep it</string>
     <string name="event_deletion_confirm">Yes, delete it</string>
     <string name="event_deletion_deleting">Deleting…</string>
+    <string name="event_deletion_needs_connection">Deleting an event needs a connection. Connect to the internet to delete it.</string>
+    <string name="event_deletion_slow">This is taking longer than expected. The deletion goes on in the background, so you can go back to your events.</string>
+    <string name="event_deletion_leave">Back to my events</string>
 
     <string name="event_deletion_failed_title">The event wasn\'t deleted</string>
     <string name="event_deletion_failed_message">Nothing was deleted. Check your connection and try again, or cancel the deletion.</string>

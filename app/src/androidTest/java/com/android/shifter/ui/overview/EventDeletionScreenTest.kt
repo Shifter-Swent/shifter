@@ -147,6 +147,91 @@ class EventDeletionScreenTest {
   }
 
   @Test
+  fun deleting_inTime_showsNeitherTheSlowMessageNorTheWayBack() {
+    show(EventDeletion.DELETING)
+
+    compose.onNodeWithTag(DeleteEventDialogTestTags.SLOW_MESSAGE).assertDoesNotExist()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.LEAVE_BUTTON).assertDoesNotExist()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun deleting_whenSlow_saysItAndOffersToGoBackToTheEvents() {
+    var left = 0
+    var kept = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.DELETING, deletionSlow = true) },
+        OrganizerOverviewActions(onLeave = { left++ }, onKeepEvent = { kept++ }),
+    )
+
+    compose
+        .onNodeWithTag(DeleteEventDialogTestTags.SLOW_MESSAGE)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    compose.onNodeWithText("Deleting…").assertIsDisplayed()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).assertIsNotEnabled()
+    // The way back replaces "No, keep it": a deletion running cannot be called off.
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).assertDoesNotExist()
+    pressBack()
+    compose.waitForIdle()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.DIALOG).assertIsDisplayed()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.LEAVE_BUTTON).performClick()
+
+    assertEquals(1, left)
+    assertEquals(0, kept)
+  }
+
+  @Test
+  fun confirming_offline_saysDeletingNeedsAConnection_andCannotBeConfirmed() {
+    var deleted = 0
+    var kept = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.CONFIRMING, offline = true) },
+        OrganizerOverviewActions(onDeleteEvent = { deleted++ }, onKeepEvent = { kept++ }),
+    )
+
+    compose
+        .onNodeWithTag(DeleteEventDialogTestTags.OFFLINE_MESSAGE)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).assertIsNotEnabled()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).assertIsEnabled()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CANCEL_BUTTON).performClick()
+
+    assertEquals(0, deleted)
+    assertEquals(1, kept)
+  }
+
+  @Test
+  fun confirming_online_hasNoOfflineMessage_andCanBeConfirmed() {
+    show(EventDeletion.CONFIRMING)
+
+    compose.onNodeWithTag(DeleteEventDialogTestTags.OFFLINE_MESSAGE).assertDoesNotExist()
+    compose.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun deleting_whileOffline_doesNotSayItNeedsAConnection() {
+    show({ loaded.copy(deletion = EventDeletion.DELETING, offline = true) })
+
+    compose.onNodeWithTag(DeleteEventDialogTestTags.OFFLINE_MESSAGE).assertDoesNotExist()
+    compose.onNodeWithText("Deleting…").assertIsDisplayed()
+  }
+
+  @Test
+  fun notDeleted_whileOffline_canStillTryAgain() {
+    var deleted = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.NOT_DELETED, offline = true) },
+        OrganizerOverviewActions(onDeleteEvent = { deleted++ }),
+    )
+
+    compose.onNodeWithText("Retry").assertIsEnabled().performClick()
+
+    assertEquals(1, deleted)
+  }
+
+  @Test
   fun notDeleted_offersToRetryOrCancel() {
     var deleted = 0
     var kept = 0
@@ -209,6 +294,46 @@ class EventDeletionScreenTest {
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
         .assertIsNotEnabled()
+  }
+
+  @Test
+  fun finishing_inTime_showsNeitherTheSlowMessageNorTheWayBack() {
+    show(EventDeletion.FINISHING)
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW).assertDoesNotExist()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun finishing_whenSlow_saysItAndOffersToGoBackToTheEvents() {
+    var left = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.FINISHING, deletionSlow = true) },
+        OrganizerOverviewActions(onLeave = { left++ }),
+    )
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+        .assertIsNotEnabled()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+        .performClick()
+
+    assertEquals(1, left)
+  }
+
+  @Test
+  fun unfinished_withALateFlag_doesNotShowTheSlowMessage() {
+    // The flag is only meant while the deletion is being finished.
+    show({ loaded.copy(deletion = EventDeletion.UNFINISHED, deletionSlow = true) })
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW).assertDoesNotExist()
   }
 
   @Test

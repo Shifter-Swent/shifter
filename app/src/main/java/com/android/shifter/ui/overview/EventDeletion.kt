@@ -64,6 +64,12 @@ object DeleteEventDialogTestTags {
   const val CONFIRM_BUTTON = "DeleteEventDialogConfirmButton"
   /** "No, keep it", then "Cancel" in the failure dialog. */
   const val CANCEL_BUTTON = "DeleteEventDialogCancelButton"
+  /** Says that deleting needs a connection, in the confirmation, while the phone is offline. */
+  const val OFFLINE_MESSAGE = "DeleteEventDialogOfflineMessage"
+  /** Says that the deletion takes longer than expected, while it is being deleted. */
+  const val SLOW_MESSAGE = "DeleteEventDialogSlowMessage"
+  /** "Back to my events", in place of "No, keep it" once the deletion is slow. */
+  const val LEAVE_BUTTON = "DeleteEventDialogLeaveButton"
 }
 
 /**
@@ -135,15 +141,23 @@ fun DeleteEventMenu(onDelete: () -> Unit) {
  * [EventDeletion.NOT_DELETED] (nothing was deleted: try again or cancel). It draws nothing in the
  * other states.
  *
+ * @param slow whether the deletion lasts longer than expected: the dialog says it goes on in the
+ *   background and offers [onLeave] in place of "No, keep it", which is disabled meanwhile.
+ * @param offline whether the phone is offline: the confirmation says that deleting needs a
+ *   connection and disables "Yes, delete it".
  * @param onConfirm called by "Yes, delete it" and by "Try again".
  * @param onKeep called by "No, keep it", by "Cancel", and when the dialog is dismissed.
+ * @param onLeave called by "Back to my events", which leaves the deletion running.
  */
 @Composable
 fun DeleteEventDialog(
     eventTitle: String,
     deletion: EventDeletion,
+    slow: Boolean,
+    offline: Boolean,
     onConfirm: () -> Unit,
     onKeep: () -> Unit,
+    onLeave: () -> Unit,
 ) {
   when (deletion) {
     EventDeletion.CONFIRMING,
@@ -151,8 +165,11 @@ fun DeleteEventDialog(
         ConfirmDeletionDialog(
             eventTitle,
             deleting = deletion == EventDeletion.DELETING,
+            slow = slow,
+            offline = offline,
             onConfirm,
             onKeep,
+            onLeave,
         )
     EventDeletion.NOT_DELETED -> DeletionFailedDialog(onConfirm, onKeep)
     else -> Unit
@@ -163,8 +180,11 @@ fun DeleteEventDialog(
 private fun ConfirmDeletionDialog(
     eventTitle: String,
     deleting: Boolean,
+    slow: Boolean,
+    offline: Boolean,
     onConfirm: () -> Unit,
     onKeep: () -> Unit,
+    onLeave: () -> Unit,
 ) {
   AlertDialog(
       // Once confirmed, the deletion cannot be called off: neither back nor a tap outside closes
@@ -178,28 +198,35 @@ private fun ConfirmDeletionDialog(
         )
       },
       title = { Text(stringResource(R.string.event_deletion_confirm_title, eventTitle)) },
-      text = { ConfirmationText(deleting) },
+      text = { ConfirmationText(deleting, slow, offline) },
       confirmButton = {
         DestructiveButton(
             text = stringResource(R.string.event_deletion_confirm),
             onClick = onConfirm,
-            enabled = !deleting,
+            enabled = !deleting && !offline,
         )
       },
       dismissButton = {
-        KeepButton(
-            text = stringResource(R.string.event_deletion_keep),
-            onClick = onKeep,
-            enabled = !deleting,
-        )
+        if (deleting && slow) {
+          LeaveButton(onLeave, DeleteEventDialogTestTags.LEAVE_BUTTON)
+        } else {
+          KeepButton(
+              text = stringResource(R.string.event_deletion_keep),
+              onClick = onKeep,
+              enabled = !deleting,
+          )
+        }
       },
       modifier = Modifier.testTag(DeleteEventDialogTestTags.DIALOG),
   )
 }
 
-/** What goes with the event, with its "can't be undone" in bold; "Deleting…" once confirmed. */
+/**
+ * What goes with the event, with its "can't be undone" in bold; "Deleting…" once confirmed, then
+ * that it takes longer than expected; before, that deleting needs a connection while offline.
+ */
 @Composable
-private fun ConfirmationText(deleting: Boolean) {
+private fun ConfirmationText(deleting: Boolean, slow: Boolean, offline: Boolean) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
         buildAnnotatedString {
@@ -226,7 +253,35 @@ private fun ConfirmationText(deleting: Boolean) {
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
       }
+      if (slow) SlowDeletionMessage(Modifier.testTag(DeleteEventDialogTestTags.SLOW_MESSAGE))
+    } else if (offline) {
+      Text(
+          stringResource(R.string.event_deletion_needs_connection),
+          color = MaterialTheme.colorScheme.error,
+          // Said by screen readers as it appears, as the focus stays on the dialog's title.
+          modifier =
+              Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                  .testTag(DeleteEventDialogTestTags.OFFLINE_MESSAGE),
+      )
     }
+  }
+}
+
+/** Says that a deletion takes longer than expected, and goes on if the organizer leaves. */
+@Composable
+private fun SlowDeletionMessage(modifier: Modifier = Modifier) {
+  Text(
+      stringResource(R.string.event_deletion_slow),
+      // Said by screen readers as it appears, as the focus stays on the disabled button.
+      modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+  )
+}
+
+/** The button that leaves a slow deletion running and goes back to the organizer's events. */
+@Composable
+private fun LeaveButton(onClick: () -> Unit, testTag: String) {
+  TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).testTag(testTag)) {
+    Text(stringResource(R.string.event_deletion_leave))
   }
 }
 
@@ -281,10 +336,17 @@ private fun KeepButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
 /**
  * Replaces the Overview of an event whose deletion did not finish: part of it may be gone, so the
  * only action left is to finish deleting it. While [EventDeletion.FINISHING] the button is disabled
- * with a spinner; after [EventDeletion.STILL_UNFINISHED] a line says it failed again.
+ * with a spinner, and once [slow] a line says it takes longer than expected, with [onLeave] to go
+ * back to the events and leave it running; after [EventDeletion.STILL_UNFINISHED] a line says it
+ * failed again.
  */
 @Composable
-fun DeletionUnfinishedPage(deletion: EventDeletion, onFinish: () -> Unit) {
+fun DeletionUnfinishedPage(
+    deletion: EventDeletion,
+    slow: Boolean,
+    onFinish: () -> Unit,
+    onLeave: () -> Unit,
+) {
   val colors = MaterialTheme.colorScheme
   val finishing = deletion == EventDeletion.FINISHING
   Column(
@@ -333,6 +395,10 @@ fun DeletionUnfinishedPage(deletion: EventDeletion, onFinish: () -> Unit) {
       )
     }
     FinishDeletionButton(finishing, onFinish)
+    if (finishing && slow) {
+      SlowDeletionMessage(Modifier.testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW))
+      LeaveButton(onLeave, OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
@@ -1856,6 +1857,17 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
   }
 
+  /**
+   * Like [confirmDeletion], but only runs what is due now: the virtual time stays before
+   * [OrganizerOverviewViewModel.DELETION_SLOW_MILLIS], which `advanceUntilIdle` would pass.
+   */
+  private fun TestScope.confirmDeletionNow() {
+    open()
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    runCurrent()
+  }
+
   @Test
   fun open_withAnEventDeletedHalfway_showsTheDeletionUnfinished() = runTest {
     eventReads.markDeleting(eventId)
@@ -1957,6 +1969,119 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
     assertEquals(EventDeletion.DELETED, deletion)
     assertEquals(1, eventReads.deletions)
+  }
+
+  @Test
+  fun deleteEvent_whenItLastsLongerThanExpected_saysSo_andGoesOn() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    confirmDeletionNow()
+    assertFalse(viewModel.uiState.value.deletionSlow)
+
+    advanceTimeBy(OrganizerOverviewViewModel.DELETION_SLOW_MILLIS - 1)
+    assertFalse("not before the wait is over", viewModel.uiState.value.deletionSlow)
+    advanceTimeBy(1)
+    runCurrent()
+    assertTrue(viewModel.uiState.value.deletionSlow)
+    assertEquals(EventDeletion.DELETING, deletion)
+
+    // Going back leaves it running: it still ends, and the message goes with it.
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertFalse(viewModel.uiState.value.deletionSlow)
+  }
+
+  @Test
+  fun deleteEvent_thatEndsInTime_neverSaysItIsSlow() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    confirmDeletionNow()
+    advanceTimeBy(OrganizerOverviewViewModel.DELETION_SLOW_MILLIS - 1)
+
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertFalse(viewModel.uiState.value.deletionSlow)
+  }
+
+  @Test
+  fun deleteEvent_thatFailsAfterBeingSlow_andIsTriedAgain_startsTheWaitAgain() = runTest {
+    eventReads.deletion = CompletableDeferred()
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    confirmDeletionNow()
+    advanceTimeBy(OrganizerOverviewViewModel.DELETION_SLOW_MILLIS)
+    runCurrent()
+    assertTrue(viewModel.uiState.value.deletionSlow)
+
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(EventDeletion.NOT_DELETED, deletion)
+    assertFalse("the failure dialog is not a slow deletion", viewModel.uiState.value.deletionSlow)
+
+    eventReads.deletion = CompletableDeferred()
+    eventReads.deletionFailure = null
+    viewModel.deleteEvent()
+    runCurrent()
+    assertFalse("the wait starts again", viewModel.uiState.value.deletionSlow)
+    advanceTimeBy(OrganizerOverviewViewModel.DELETION_SLOW_MILLIS)
+    runCurrent()
+    assertTrue(viewModel.uiState.value.deletionSlow)
+  }
+
+  @Test
+  fun deleteEvent_whenOffline_doesNotStart() = runTest {
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.offline)
+
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    // Not idle: the lists are followed again for ever while the connection is lost.
+    runCurrent()
+
+    assertEquals(EventDeletion.CONFIRMING, deletion)
+    assertEquals(0, eventReads.deletions)
+    // The test ends once the connection is back: until then the lists are followed again.
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+  }
+
+  @Test
+  fun deleteEvent_onceTheConnectionIsBack_canBeConfirmed() = runTest {
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    viewModel.askToDelete()
+    viewModel.deleteEvent()
+    assertEquals(EventDeletion.CONFIRMING, deletion)
+
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+    assertFalse(viewModel.uiState.value.offline)
+    viewModel.deleteEvent()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
+  @Test
+  fun deleteEvent_afterAFailureWhileOffline_canBeTriedAgain() = runTest {
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    confirmDeletion()
+    assertEquals(EventDeletion.NOT_DELETED, deletion)
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.offline)
+    eventReads.deletionFailure = null
+
+    viewModel.deleteEvent()
+    runCurrent()
+
+    // "Try again" is never a silent tap, even offline: it may well work, or becomes slow.
+    assertEquals(EventDeletion.DELETED, deletion)
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
   }
 
   @Test
@@ -2089,6 +2214,27 @@ class OrganizerOverviewViewModelTest {
     advanceUntilIdle()
     assertEquals(EventDeletion.DELETED, deletion)
     assertTrue(events.events.isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_whenItLastsLongerThanExpected_saysSo_andGoesOn() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    eventReads.deletion = CompletableDeferred()
+
+    viewModel.finishDeletion()
+    runCurrent()
+    advanceTimeBy(OrganizerOverviewViewModel.DELETION_SLOW_MILLIS - 1)
+    assertFalse("not before the wait is over", viewModel.uiState.value.deletionSlow)
+    advanceTimeBy(1)
+    runCurrent()
+    assertTrue(viewModel.uiState.value.deletionSlow)
+    assertEquals(EventDeletion.FINISHING, deletion)
+
+    eventReads.deletion!!.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+    assertFalse(viewModel.uiState.value.deletionSlow)
   }
 
   @Test
