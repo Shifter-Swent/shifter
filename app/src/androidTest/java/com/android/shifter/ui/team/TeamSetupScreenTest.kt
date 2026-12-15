@@ -245,10 +245,7 @@ class TeamSetupScreenTest {
     composeTestRule.onNodeWithText(saveFailed).assertIsDisplayed()
 
     inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
-    composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON)
-        .performScrollTo()
-        .performClick()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
 
     // The form given up on, and its failure with a Retry that would submit it, stay gone.
     composeTestRule.onNodeWithText(saveFailed).assertDoesNotExist()
