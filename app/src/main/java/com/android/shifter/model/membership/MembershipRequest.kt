@@ -14,7 +14,8 @@ import java.time.Instant
  * @property id the backend document id, empty until the request has been created.
  * @property teamId the team of the event the volunteer applies to, or null for none (#1083). A
  *   volunteer belongs to at most one team per event, so they apply to one at most, and accepting
- *   the request makes them a member of it. A request of no team cannot be decided yet.
+ *   the request makes them a member of it. Accepting a request of no team makes them a participant
+ *   of the event alone, until the organizer moves them into a team.
  * @property availability when the volunteer can work. Never empty: an organizer needs at least one
  *   declared time window before the request can be scheduled. With shifts, it is the slots of the
  *   chosen shifts, joined back to back.

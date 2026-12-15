@@ -61,7 +61,8 @@ data class ParticipantItem(val userId: String, val name: String?, val isManager:
 /**
  * The participants of one team, its manager first, or those of no team when [team] is null.
  *
- * A participant is in no team when their team was deleted after they were accepted.
+ * A participant is in no team when their request named none (#1083), or when their team was deleted
+ * after they were accepted.
  */
 data class ParticipantGroup(val team: Team?, val participants: List<ParticipantItem>)
 

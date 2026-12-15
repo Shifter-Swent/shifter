@@ -55,14 +55,12 @@ class FakeMembershipRequestRepository(
   }
 
   override suspend fun accept(eventId: String, userId: String) {
-    refuseWithoutTeam(eventId, userId)
     val request = decide(eventId, userId, MembershipRequestStatus.ACCEPTED)
     participants.getOrPut(eventId) { mutableSetOf() } += userId
-    teams?.addMember(eventId, checkNotNull(request.teamId), userId)
+    request.teamId?.let { teams?.addMember(eventId, it, userId) }
   }
 
   override suspend fun reject(eventId: String, userId: String) {
-    refuseWithoutTeam(eventId, userId)
     val request = decide(eventId, userId, MembershipRequestStatus.REJECTED)
     participants.getOrPut(eventId) { mutableSetOf() } -= userId
     leaveTeam(eventId, request.teamId, userId)
@@ -148,16 +146,6 @@ class FakeMembershipRequestRepository(
     requests.getValue(eventId)[userId] =
         request.copy(shiftIds = shiftIds, availability = availability)
     changed()
-  }
-
-  /**
-   * Like the backend, a request that names no team (#1083) cannot be decided yet. The injected
-   * [failure] comes first, as the backend's connection would fail before it reads the request.
-   */
-  private fun refuseWithoutTeam(eventId: String, userId: String) {
-    failure?.let { throw it }
-    val request = requests[eventId]?.get(userId) ?: return
-    if (request.teamId == null) throw MembershipRequestRepositoryException.Unknown()
   }
 
   /**

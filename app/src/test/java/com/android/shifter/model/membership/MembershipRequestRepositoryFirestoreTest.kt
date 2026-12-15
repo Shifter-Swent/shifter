@@ -670,21 +670,43 @@ class MembershipRequestRepositoryFirestoreTest {
   }
 
   @Test
-  fun decisions_onAMalformedRequest_reportUnknownWithoutWriting() = runTest {
-    val malformed = snapshot(request.copy(id = request.userId))
-    every { malformed.get("teamId") } returns null
-    every { ref.get() } returns Tasks.forResult(malformed)
-    every { transaction.get(ref) } returns malformed
-    for (operation in
-        listOf<suspend () -> Unit>(
-            { repository.accept("event", request.userId) },
-            { repository.reject("event", request.userId) },
-        )) {
-      val failure = runCatching { operation() }.exceptionOrNull()
-      assertTrue(failure is MembershipRequestRepositoryException.Unknown)
-      assertTrue(failure?.cause is IllegalStateException)
+  fun decisions_onARequestWhoseTeamIsMalformed_reportUnknownWithoutWriting() = runTest {
+    // Blank or of another type, the team is malformed, not none (#1083): decided as none, the
+    // volunteer would be left out of, or in, the team the document meant.
+    for (teamId in listOf("", 1)) {
+      val malformed = snapshot(request.copy(id = request.userId))
+      every { malformed.get("teamId") } returns teamId
+      every { transaction.get(ref) } returns malformed
+      for (operation in
+          listOf<suspend () -> Unit>(
+              { repository.accept("event", request.userId) },
+              { repository.reject("event", request.userId) },
+          )) {
+        val failure = runCatching { operation() }.exceptionOrNull()
+        assertTrue(failure is MembershipRequestRepositoryException.Unknown)
+        assertTrue(failure?.cause is IllegalStateException)
+      }
     }
     verify(exactly = 0) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+  }
+
+  @Test
+  fun decisions_onARequestWithoutTeam_writeNoTeamAndNotifyTheVolunteerAlone() = runTest {
+    every { transaction.get(ref) } returns
+        snapshot(request.copy(id = request.userId, teamId = null))
+
+    repository.accept("event", request.userId)
+    repository.reject("event", request.userId)
+
+    verify { transaction.update(ref, "status", "ACCEPTED") }
+    verify { transaction.update(ref, "status", "REJECTED") }
+    verify(exactly = 2) { transaction.set(participants, any(), SetOptions.merge()) }
+    verify { transaction.set(notification, match<Map<String, Any>> { it.isDecision("ACCEPTED") }) }
+    verify { transaction.set(notification, match<Map<String, Any>> { it.isDecision("REJECTED") }) }
+    // Nothing else is written: no team, no position, no one else's inbox.
+    verify(exactly = 2) { transaction.update(any<DocumentReference>(), any<String>(), any()) }
+    verify(exactly = 2) { transaction.set(any<DocumentReference>(), any()) }
+    verify(exactly = 0) { transaction.delete(any()) }
   }
 
   @Test

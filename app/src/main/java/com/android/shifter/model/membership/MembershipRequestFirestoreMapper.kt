@@ -106,6 +106,15 @@ private fun DocumentSnapshot.optionalTeamId(): String? =
     }
 
 /**
+ * Whether this request exists and its team, or that it has none, can be read by the same rule as
+ * [toMembershipRequest]. Nothing else is checked, so a request no screen could show can still be
+ * rejected, but never as one of no team when its team is malformed: the volunteer would be left in
+ * the team the document meant.
+ */
+internal fun DocumentSnapshot.hasReadableTeam(): Boolean =
+    exists() && runCatching { optionalTeamId() }.isSuccess
+
+/**
  * Required, and required to hold at least one slot: an organizer cannot schedule a volunteer who
  * declared no time window, so an absent, null or empty field is a malformed document rather than a
  * request with nothing to schedule.

@@ -730,7 +730,7 @@ The document id is the volunteer's uid, so a volunteer can send only one request
 | Field | Type | Notes |
 |---|---|---|
 | `userId` | string | Same as the document id |
-| `teamId` | string, optional | The team of the same event the volunteer applies to. Absent for a request of no team (#1083), sent while the event has no team: never null nor blank. Changes only when the organizer moves an accepted volunteer to another team, a volunteer of no team included; nobody is moved back to no team. Until the repository decides one (#1083), a request of no team cannot be accepted or rejected in the app |
+| `teamId` | string, optional | The team of the same event the volunteer applies to. Absent for a request of no team (#1083), sent while the event has no team: never null nor blank. Changes only when the organizer moves an accepted volunteer to another team, a volunteer of no team included; nobody is moved back to no team |
 | `availability` | list of maps | `startAt`, `endAt` (timestamp); at least one slot. With shifts, the slots of the chosen shifts joined back to back |
 | `shiftIds` | list of string | Ids of the shifts the volunteer chose. Absent reads as empty, as for the requests sent before shifts existed. At most 490. The app puts the volunteer in each listed shift's `volunteerIds` in the same commit, which the rules cannot require (see Known gaps) |
 | `status` | string | `PENDING`, then `ACCEPTED` or `REJECTED`. The organizer may set a `REJECTED` one back to `PENDING` (#200) |
@@ -744,11 +744,13 @@ The document id is the volunteer's uid, so a volunteer can send only one request
 
 Accepting or rejecting a request updates the request, this document and the `memberIds` of the
 requested team in the same transaction, which also tells the team's manager. The rules check that
-they agree (see below). A volunteer who withdraws deletes their request and leaves this document
+they agree (see below). Deciding a request of no team (#1083) changes no team and tells no manager.
+A volunteer who withdraws deletes their request and leaves this document
 and their team in the same transaction, so they can apply again later. The organizer moves an
 accepted volunteer to another team in one transaction too: their request names the new team, they
 join its `memberIds`, and they leave the old team, the position they shared with it, and its
-missions that are neither completed nor over.
+missions that are neither completed nor over. A volunteer of no team leaves neither a team nor a
+mission, so they stay on their General missions.
 
 #### What an account deletion leaves in an event
 
