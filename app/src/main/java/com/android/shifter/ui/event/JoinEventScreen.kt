@@ -363,7 +363,7 @@ private val CODE_BOX_SHAPE = RoundedCornerShape(12.dp)
 
 @Composable
 internal fun ErrorText(error: JoinEventError) =
-    // No Retry: Find, right above, looks the code up again.
+    // No Retry: the button next to it (Find or Apply) tries again.
     ErrorMessage(
         message = stringResource(error.messageRes()),
         testTag = JoinEventScreenTestTags.ERROR_MESSAGE,

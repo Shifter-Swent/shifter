@@ -434,6 +434,15 @@ class ParticipantsListTest {
   }
 
   @Test
+  fun permissionDenied_showsItsMessageWithoutRetry() {
+    setList(ParticipantsUiState(error = ParticipantsError.PERMISSION_DENIED))
+
+    node(ParticipantsListTestTags.ERROR).assertIsDisplayed()
+    // Reloading would only meet the same refusal.
+    node(ParticipantsListTestTags.RETRY_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
   fun noTeamsOrParticipants_showsTheEmptyMessage() {
     setList(ParticipantsUiState())
 

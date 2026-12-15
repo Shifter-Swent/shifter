@@ -285,7 +285,10 @@ class MembershipRequestsScreenTest {
   fun loadError_whileARequestIsDecided_disablesRetry() {
     setContent(
         state(item("alice"))
-            .copy(errorMsg = R.string.membership_requests_error_unknown, processingRequestIds = setOf("alice"))
+            .copy(
+                errorMsg = R.string.membership_requests_error_unknown,
+                processingRequestIds = setOf("alice"),
+            )
     )
 
     compose.onNodeWithTag(MembershipRequestsTestTags.RETRY).assertIsNotEnabled()

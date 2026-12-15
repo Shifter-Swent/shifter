@@ -147,7 +147,7 @@ class EventDeletionScreenTest {
   }
 
   @Test
-  fun notDeleted_offersToTryAgainOrCancel() {
+  fun notDeleted_offersToRetryOrCancel() {
     var deleted = 0
     var kept = 0
     show(
@@ -157,7 +157,7 @@ class EventDeletionScreenTest {
 
     compose.onNodeWithTag(DeleteEventDialogTestTags.FAILED_DIALOG).assertIsDisplayed()
     compose.onNodeWithTag(DeleteEventDialogTestTags.DIALOG).assertDoesNotExist()
-    compose.onNodeWithText("Try again").performClick()
+    compose.onNodeWithText("Retry").performClick()
     compose.onNodeWithText("Cancel").performClick()
 
     assertEquals(1, deleted)

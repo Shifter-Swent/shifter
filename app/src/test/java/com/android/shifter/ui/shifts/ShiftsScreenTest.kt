@@ -425,11 +425,12 @@ class ShiftsScreenTest {
   }
 
   @Test
-  fun periodNotFound_saysTheEventCouldNotBeFound_andStillOffersRetry() {
+  fun periodNotFound_saysTheEventCouldNotBeFound_withoutRetry() {
     show(periodFailed(PeriodError.NOT_FOUND))
 
     compose.onNodeWithText(PERIOD_NOT_FOUND).assertIsDisplayed()
-    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).assertIsEnabled()
+    // Reading a deleted event again would not find it either.
+    compose.onNodeWithTag(ShiftsScreenTestTags.PERIOD_RETRY).assertDoesNotExist()
   }
 
   @Test

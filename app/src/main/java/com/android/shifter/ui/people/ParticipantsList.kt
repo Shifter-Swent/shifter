@@ -214,9 +214,10 @@ fun ParticipantsList(
 }
 
 /**
- * The failure, in the words of the Requests tab, with a way to try again, except after a failed
- * move: reloading would not retry it, and the list is still there to tap again. A failed change of
- * manager is reported by the screen instead, in a Snackbar.
+ * The failure, in the words of the Requests tab, with a way to try again, except after a refused
+ * permission, which reloading would only meet again, and after a failed move: reloading would not
+ * retry it, and the list is still there to tap again. A failed change of manager is reported by the
+ * screen instead, in a Snackbar.
  */
 @Composable
 private fun LoadError(error: ParticipantsError, enabled: Boolean, onRetry: () -> Unit) =
@@ -224,10 +225,13 @@ private fun LoadError(error: ParticipantsError, enabled: Boolean, onRetry: () ->
         message = stringResource(error.message),
         testTag = ParticipantsListTestTags.ERROR,
         modifier = Modifier.fillMaxWidth(),
-        onRetry = onRetry.takeIf { error != ParticipantsError.MOVE_FAILED },
+        onRetry = onRetry.takeIf { error !in NO_RETRY },
         retryTestTag = ParticipantsListTestTags.RETRY_BUTTON,
         retryEnabled = enabled,
     )
+
+/** The failures [LoadError] offers no Retry for: trying again would not help. */
+private val NO_RETRY = setOf(ParticipantsError.PERMISSION_DENIED, ParticipantsError.MOVE_FAILED)
 
 /** A thin bar with the team's name and participant count set on it. */
 @Composable

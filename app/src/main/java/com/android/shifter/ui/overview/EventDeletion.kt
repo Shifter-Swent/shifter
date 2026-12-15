@@ -238,7 +238,7 @@ private fun DeletionFailedDialog(onTryAgain: () -> Unit, onCancel: () -> Unit) {
       text = { Text(stringResource(R.string.event_deletion_failed_message)) },
       confirmButton = {
         DestructiveButton(
-            text = stringResource(R.string.event_deletion_try_again),
+            text = stringResource(R.string.retry),
             onClick = onTryAgain,
         )
       },

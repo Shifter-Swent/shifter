@@ -229,7 +229,8 @@ private val ShiftsError.message: Int
 
 /**
  * Why the slots cannot be edited while the event is unknown, which stays until [onRetry] reads it;
- * its button shows a spinner while [retrying].
+ * its button shows a spinner while [retrying]. An event that no longer exists gets no Retry, as on
+ * the Map: reading it again would not find it either.
  */
 @Composable
 private fun PeriodErrorRow(error: PeriodError, retrying: Boolean, onRetry: () -> Unit) {
@@ -242,7 +243,7 @@ private fun PeriodErrorRow(error: PeriodError, retrying: Boolean, onRetry: () ->
                 PeriodError.NOT_FOUND -> R.string.shifts_period_not_found
               }
           ),
-      onRetry = onRetry,
+      onRetry = onRetry.takeIf { error != PeriodError.NOT_FOUND },
       testTag = ShiftsScreenTestTags.PERIOD_ERROR,
       retryTestTag = ShiftsScreenTestTags.PERIOD_RETRY,
       retrying = retrying,
