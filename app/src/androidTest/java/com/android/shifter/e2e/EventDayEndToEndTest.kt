@@ -27,7 +27,6 @@ import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
-import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.ManagerDialogTestTags
@@ -221,15 +220,7 @@ class EventDayEndToEndTest {
     // ── 3. The organizer accepts both, and appoints the manager of the team ──
     app.signInAs(organizer, enters = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.eventCard(event.id))
-    app.click(OrganizerTabs.People.testTag)
-    app.click(PeopleScreenTestTags.REQUESTS_TAB)
-    for (id in listOf(managerId, volunteerId)) {
-      app.click(MembershipRequestsTestTags.acceptButton(id))
-      composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-        app.textOrNull(MembershipRequestsTestTags.status(id), useUnmergedTree = true) ==
-            context.getString(R.string.membership_requests_status_accepted)
-      }
-    }
+    app.acceptRequests(managerId, volunteerId)
 
     app.click(PeopleScreenTestTags.PARTICIPANTS_TAB)
     app.click(ParticipantsListTestTags.participantCard(managerId))

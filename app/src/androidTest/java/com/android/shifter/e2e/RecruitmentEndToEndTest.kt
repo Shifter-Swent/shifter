@@ -18,9 +18,7 @@ import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
-import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
-import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
@@ -182,15 +180,7 @@ class RecruitmentEndToEndTest {
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
 
     // ── 4. The organizer accepts the request and finds the volunteer in the team ──
-    app.click(OrganizerTabs.People.testTag)
-    app.click(PeopleScreenTestTags.REQUESTS_TAB)
-
-    app.waitForNode(MembershipRequestsTestTags.acceptButton(volunteerId))
-    app.click(MembershipRequestsTestTags.acceptButton(volunteerId))
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      app.textOrNull(MembershipRequestsTestTags.status(volunteerId), useUnmergedTree = true) ==
-          context.getString(R.string.membership_requests_status_accepted)
-    }
+    app.acceptRequests(volunteerId)
 
     val accepted = requestOf(event.id, volunteerId)
     assertEquals(MembershipRequestStatus.ACCEPTED, accepted.status)
