@@ -217,10 +217,8 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
   // A mission that cannot be saved, completed or with a slot the form cannot show, has its fields
   // disabled too, so nothing invites changes that would be lost.
   val editable = !state.isSaving && !state.missionCompleted && !state.slotNotEditable
-  // The keyboard's Next goes from one text field to the next, over the team, volunteers and
-  // schedule between the description and the address.
+  // The keyboard's Next goes from the title to the description.
   val descriptionFocus = remember { FocusRequester() }
-  val addressFocus = remember { FocusRequester() }
   Scaffold(
       topBar = {
         ShifterTopBar(
@@ -291,9 +289,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           enabled = editable,
           testTag = AddMissionScreenTestTags.DESCRIPTION_FIELD,
           singleLine = false,
-          // Next rather than a new line, as on the title: the description is a short text.
-          imeAction = ImeAction.Next,
-          onImeAction = { addressFocus.requestFocus() },
+          // A new line rather than Next: the briefing holds lists, such as what to bring.
           focusRequester = descriptionFocus,
       )
       // The teams load with the event: until then, a manager would see "General" selected.
@@ -346,7 +342,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
         )
       }
       Schedule(state, editable, actions)
-      Location(state, editable, actions, addressFocus, onMapTouchChange = { mapTouched = it })
+      Location(state, editable, actions, onMapTouchChange = { mapTouched = it })
 
       // By the save, like the conflict: it comes from the picker and the schedule together.
       FieldError(state.errorFor(MissionFormField.ASSIGNEES))
@@ -694,15 +690,13 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
 /**
  * The optional place of the mission: an address, with an optional point chosen on the map, never
  * typed as numbers (#747). An address alone is a whole place, as an event's is; a point without one
- * is refused, and removing the point keeps the address. [addressFocus] lets the description's Next
- * reach the address.
+ * is refused, and removing the point keeps the address.
  */
 @Composable
 private fun Location(
     state: AddMissionUiState,
     enabled: Boolean,
     actions: AddMissionActions,
-    addressFocus: FocusRequester,
     onMapTouchChange: (Boolean) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -715,7 +709,6 @@ private fun Location(
         testTag = AddMissionScreenTestTags.ADDRESS_FIELD,
         // The last text field: Done closes the keyboard.
         imeAction = ImeAction.Done,
-        focusRequester = addressFocus,
     )
     // Under the error, if any: the error says what is missing, the rule says why.
     Hint(

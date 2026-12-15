@@ -145,16 +145,12 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun nextOnTheDescription_focusesTheAddress() {
+  fun theDescription_keepsTheNewLineKey() {
     setContent(loaded)
 
     node(AddMissionScreenTestTags.DESCRIPTION_FIELD)
         .performScrollTo()
-        .assert(hasImeAction(ImeAction.Next))
-        .performClick()
-        .performImeAction()
-
-    node(AddMissionScreenTestTags.ADDRESS_FIELD).assertIsFocused()
+        .assert(hasImeAction(ImeAction.Default))
   }
 
   @Test
