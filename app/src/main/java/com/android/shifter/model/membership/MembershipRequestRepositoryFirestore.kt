@@ -140,10 +140,6 @@ class MembershipRequestRepositoryFirestore(
                 val shifts =
                     if (rejected) transaction.shiftsToRejoin(eventId, snapshot, userId)
                     else emptyList()
-                // A volunteer already in the team joins nothing, so nothing is told.
-                if (!teamSnapshot.hasMember(userId)) {
-                  change.tell(transaction, teamSnapshot, NotificationData.Value.JOINED)
-                }
                 transaction.update(
                     request,
                     MembershipRequestSchema.STATUS,
@@ -154,7 +150,7 @@ class MembershipRequestRepositoryFirestore(
                     mapOf(EventParticipantsSchema.PARTICIPANT_IDS to FieldValue.arrayUnion(userId)),
                     SetOptions.merge(),
                 )
-                transaction.update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+                transaction.joinTeam(team, teamSnapshot, userId, change)
                 shifts.forEach { transaction.join(it, userId) }
                 eventTitle?.let {
                   decisionNotifications(
@@ -522,13 +518,10 @@ class MembershipRequestRepositoryFirestore(
           assigned.mapNotNull { it.toMissionLine() },
       )
     }
-    if (!targetSnapshot.hasMember(userId)) {
-      change.tell(this, targetSnapshot, NotificationData.Value.JOINED)
-    }
     if (previous != null && previousSnapshot?.exists() == true) {
       leaveTeam(previous, previousSnapshot, userId)
     }
-    update(target, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+    joinTeam(target, targetSnapshot, userId, change)
     update(request, MembershipRequestSchema.TEAM_ID, teamId)
     assigned.forEach {
       update(it.reference, MissionSchema.ASSIGNEE_IDS, FieldValue.arrayRemove(userId))
@@ -854,6 +847,22 @@ class MembershipRequestRepositoryFirestore(
   }
 
   /**
+   * Puts [userId] among the members of [team], read as [snapshot] earlier in this transaction, and
+   * tells its manager unless they are in it already: they then join nothing.
+   */
+  private fun Transaction.joinTeam(
+      team: DocumentReference,
+      snapshot: DocumentSnapshot,
+      userId: String,
+      change: TeamChange,
+  ) {
+    if (!snapshot.hasMember(userId)) {
+      change.tell(this, snapshot, NotificationData.Value.JOINED)
+    }
+    update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+  }
+
+  /**
    * Puts [userId] back among the members of [team], read as [snapshot] earlier in this transaction,
    * when their request names it but they are missing from its `memberIds`, and tells its manager of
    * the membership it really puts back. Nothing is written when they are in it already, or when
@@ -866,8 +875,7 @@ class MembershipRequestRepositoryFirestore(
       change: TeamChange,
   ) {
     if (snapshot.hasMember(userId) || snapshot.getString(TeamSchema.MANAGER_ID) == userId) return
-    change.tell(this, snapshot, NotificationData.Value.JOINED)
-    update(team, TeamSchema.MEMBER_IDS, FieldValue.arrayUnion(userId))
+    joinTeam(team, snapshot, userId, change)
   }
 
   /**
