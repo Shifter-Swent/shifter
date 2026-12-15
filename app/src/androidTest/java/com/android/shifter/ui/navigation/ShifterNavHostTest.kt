@@ -2215,6 +2215,25 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun organizerChat_reloadsTheChannelsWhenComingBackToTheList() {
+    val event = createEvent(signIn())
+    val bar = createTeam(event, "Bar")
+    openOrganizerEvent(event)
+    waitForNode(NavigationTestTags.CHAT_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    waitForNode(ChatChannelsTestTags.channel(bar.id))
+
+    // The team is created while a channel is open on top of the list.
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
+    waitForNode(TeamChatTestTags.INPUT)
+    val kitchen = createTeam(event, "Kitchen")
+    pressBack()
+
+    waitForNode(ChatChannelsTestTags.channel(kitchen.id))
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.channel(bar.id)).assertIsDisplayed()
+  }
+
+  @Test
   fun volunteerChat_withASingleTeam_listsItAndTheGeneralChannelButNotTheAdminOne() {
     val event = acceptedEvent(asManager = false)
     showApp()
