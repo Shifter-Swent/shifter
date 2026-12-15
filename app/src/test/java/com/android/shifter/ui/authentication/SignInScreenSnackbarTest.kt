@@ -23,9 +23,11 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.shadows.ShadowToast
 
 /**
  * How [SignInScreen] says how a sign-in ended, with the account picker answering at once. The
@@ -99,6 +101,7 @@ class SignInScreenSnackbarTest {
     // The next screen shows the user is in: no Toast nor Snackbar says it.
     assertEquals(1, newAccounts)
     composeTestRule.onAllNodesWithText("Signed in.").assertCountEquals(0)
+    assertNull(ShadowToast.getTextOfLatestToast())
   }
 
   private companion object {

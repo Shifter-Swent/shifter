@@ -29,4 +29,6 @@
     <string name="sign_in_error_failed">Sign-in failed. Check your connection and try again.</string>
     <string name="sign_in_error_profile">Couldn\'t load your profile. Check your connection and sign in again.</string>
     <string name="choose_mode_error_profile">Couldn\'t create your profile. Check your connection.</string>
+    <!-- A refusal, which would fail again: the user is signed out once it is said -->
+    <string name="choose_mode_error_refused">Couldn\'t create your profile. Please sign in again.</string>
 </resources>

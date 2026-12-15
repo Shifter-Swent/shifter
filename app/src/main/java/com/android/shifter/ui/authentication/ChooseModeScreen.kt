@@ -53,7 +53,7 @@ object ChooseModeTestTags {
  *
  * A profile that could not be created is said in the screen's Snackbar, whose Retry saves the mode
  * already confirmed again, without asking. The user stays here, signed in, and may pick another
- * mode instead.
+ * mode instead. A refusal has no Retry: the user is signed out once it is said, back to sign-in.
  */
 @Composable
 fun ChooseModeScreen(
@@ -74,7 +74,11 @@ fun ChooseModeScreen(
   LaunchedEffect(uiState.deleting) { if (uiState.deleting) onDeleting() }
   FailureSnackbar(
       failure = uiState.saveFailure,
-      message = stringResource(R.string.choose_mode_error_profile),
+      message =
+          stringResource(
+              if (uiState.saveFailure?.retryable == false) R.string.choose_mode_error_refused
+              else R.string.choose_mode_error_profile
+          ),
       hostState = snackbarHostState,
       onShown = viewModel::onErrorShown,
       onRetry = viewModel::save,

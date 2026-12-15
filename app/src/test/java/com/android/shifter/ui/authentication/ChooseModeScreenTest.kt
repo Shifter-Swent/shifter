@@ -210,9 +210,27 @@ class ChooseModeScreenTest {
     assertNull(entered)
   }
 
+  @Test
+  fun confirm_whenRefused_saysItWithoutRetryThenSignsOut() {
+    showChoice(FakeUserRepository().apply { failure = UserRepositoryException.PermissionDenied() })
+
+    chooseAndConfirm(ChooseModeTestTags.ORGANIZER)
+
+    composeTestRule.onNodeWithText(PROFILE_REFUSED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).assertDoesNotExist()
+    // Neither Retry nor another mode gets past a refusal: back to sign-in once it is said.
+    composeTestRule.mainClock.advanceTimeBy(SNACKBAR_SHORT_MILLIS)
+    composeTestRule.waitForIdle()
+    assertEquals(1, auth.signOutCalls)
+    assertNull(entered)
+  }
+
   private companion object {
     const val UID = "uid-1"
     const val PROFILE_FAILED = "Couldn't create your profile. Check your connection."
+    const val PROFILE_REFUSED = "Couldn't create your profile. Please sign in again."
+    /** Longer than a Snackbar without action stays. */
+    const val SNACKBAR_SHORT_MILLIS = 5_000L
     const val RETRY = "Retry"
   }
 }

@@ -119,6 +119,9 @@ fun SettingsRoute(
   // a picker closed by hand and not as a failure just answered.
   var wasRunning by remember { mutableStateOf(false) }
   val retry = stringResource(R.string.retry)
+  val deleting = deletionState is AccountDeletionState.Running
+  // The button and the Retry of a failed sign-out wait for the same actions to end.
+  val signOut = { if (canSignOut(uiState, deleting)) viewModel.signOut(credentialManager) }
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
@@ -132,7 +135,7 @@ fun SettingsRoute(
       message = stringResource(R.string.settings_sign_out_failed),
       hostState = snackbarHostState,
       onShown = viewModel::onErrorShown,
-      onRetry = { viewModel.signOut(credentialManager) },
+      onRetry = { signOut() },
   )
 
   LaunchedEffect(uiState.signedOut) {
@@ -182,13 +185,13 @@ fun SettingsRoute(
       state = uiState,
       onBack = onBack,
       onChangeMode = viewModel::changeMode,
-      onSignOut = { viewModel.signOut(credentialManager) },
+      onSignOut = signOut,
       onReplayTutorial = onReplayTutorial,
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onOpenBlockedPeople = onOpenBlockedPeople,
       onDeleteAccount = { asking = true },
-      deleting = deletionState is AccountDeletionState.Running,
+      deleting = deleting,
       snackbarHostState = snackbarHostState,
   )
 }
@@ -237,14 +240,20 @@ fun SettingsScreen(
           enabled = !state.changingMode && !deleting,
           onClick = onChangeMode,
       )
-      // Signing out while a change of location sharing is saved would make its remaining reads
-      // fail before anything is written, with the error shown on a screen already left. Waiting is
-      // bounded: once written, the change is either confirmed or queued by Firestore.
-      SignOutButton(enabled = !state.savingLocationSharing && !deleting, onClick = onSignOut)
+      SignOutButton(enabled = canSignOut(state, deleting), onClick = onSignOut)
       DeleteAccountButton(enabled = !deleting, onClick = onDeleteAccount)
     }
   }
 }
+
+/**
+ * Whether signing out may start, for the button and the Retry of a failed sign-out alike: not while
+ * a deletion runs, nor while a change of location sharing is saved, which would make its remaining
+ * reads fail before anything is written, with the error shown on a screen already left. Waiting is
+ * bounded: once written, the change is either confirmed or queued by Firestore.
+ */
+private fun canSignOut(state: SettingsUiState, deleting: Boolean): Boolean =
+    !state.savingLocationSharing && !deleting
 
 /** Switches to the mode other than [mode]. */
 @Composable

@@ -220,6 +220,30 @@ class ChooseModeViewModelTest {
   }
 
   @Test
+  fun onErrorShown_afterARefusal_signsOut() {
+    users.failure = UserRepositoryException.PermissionDenied()
+    choose(UserMode.ORGANIZER)
+
+    viewModel.onErrorShown()
+
+    // Neither Retry nor another mode gets past a refusal: back to sign-in.
+    assertNull(viewModel.uiState.value.saveFailure)
+    assertEquals(1, auth.signOutCalls)
+  }
+
+  @Test
+  fun onErrorShown_afterARefusal_whenSigningOutFails_staysHere() {
+    users.failure = UserRepositoryException.PermissionDenied()
+    auth.signOutResult = Result.failure(IllegalStateException("Unsynced writes"))
+    choose(UserMode.ORGANIZER)
+
+    viewModel.onErrorShown()
+
+    assertNull(viewModel.uiState.value.saveFailure)
+    assertEquals(ADA, auth.currentUser())
+  }
+
+  @Test
   fun save_afterAFailure_entersTheModeWithoutAskingAgain() {
     users.failure = UserRepositoryException.Unavailable()
     choose(UserMode.ORGANIZER)

@@ -34,6 +34,7 @@ class SettingsRouteSnackbarTest {
   private val deletion = mockk<AccountDeletionViewModel>(relaxed = true)
   private val uiState = MutableStateFlow(SettingsUiState())
   private val credentialManager = mockk<CredentialManager>(relaxed = true)
+  private val deletionState = MutableStateFlow<AccountDeletionState>(AccountDeletionState.Idle)
 
   /** Fails to open any link, as a phone without a browser does. */
   private val noBrowser =
@@ -52,8 +53,7 @@ class SettingsRouteSnackbarTest {
 
   init {
     every { settings.uiState } returns uiState
-    every { deletion.state } returns
-        MutableStateFlow<AccountDeletionState>(AccountDeletionState.Idle)
+    every { deletion.state } returns deletionState
     // As the ViewModel does: the failure is forgotten once said.
     every { settings.onErrorShown() } answers
         {
@@ -86,6 +86,31 @@ class SettingsRouteSnackbarTest {
       settings.signOut(credentialManager)
     }
     composeTestRule.onNodeWithText(SIGN_OUT_FAILED).assertDoesNotExist()
+  }
+
+  @Test
+  fun retry_whileLocationSharingIsSaved_doesNotSignOut() {
+    setRoute()
+    uiState.value =
+        SettingsUiState(signOutFailure = ActionFailure(Unit), savingLocationSharing = true)
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
+    composeTestRule.waitForIdle()
+
+    // As the Sign out button, disabled meanwhile.
+    verify(exactly = 0) { settings.signOut(any()) }
+  }
+
+  @Test
+  fun retry_whileTheAccountIsDeleted_doesNotSignOut() {
+    deletionState.value = AccountDeletionState.Running
+    setRoute()
+    uiState.value = SettingsUiState(signOutFailure = ActionFailure(Unit))
+
+    composeTestRule.onNodeWithText(RETRY).performClick()
+    composeTestRule.waitForIdle()
+
+    verify(exactly = 0) { settings.signOut(any()) }
   }
 
   @Test

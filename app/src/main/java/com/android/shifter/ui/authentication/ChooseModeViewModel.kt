@@ -30,8 +30,9 @@ import kotlinx.coroutines.launch
  * @property entered one-shot event: the mode to enter once the profile exists, reset once the
  *   screen has navigated.
  * @property saveFailure the profile could not be created with this mode, until the screen has said
- *   it. The user stays signed in, on this screen, to try again: Retry saves the same mode, already
- *   confirmed, and the choices stay offered meanwhile.
+ *   it. After a failure that may clear, the user stays signed in, on this screen, to try again:
+ *   Retry saves the same mode, already confirmed, and the choices stay offered meanwhile. After a
+ *   refusal, which fails the same way again, they are signed out once it is said.
  * @property deleting one-shot event: the account's deletion started, so no profile is created and
  *   the deletion is offered to be finished instead.
  */
@@ -125,9 +126,17 @@ class ChooseModeViewModel(
     _uiState.update { it.copy(entered = null) }
   }
 
-  /** Forgets the failed save once the screen has said it, so that it is said only once. */
+  /**
+   * Forgets the failed save once the screen has said it, so that it is said only once. After a
+   * refusal, which neither Retry nor another mode would get past, signs the user out, back to the
+   * sign-in, rather than leaving them on a screen with nothing that works.
+   */
   fun onErrorShown() {
+    val failure = _uiState.value.saveFailure
     _uiState.update { it.copy(saveFailure = null) }
+    if (failure?.retryable == false) {
+      authRepository.signOut().onFailure { Log.e(TAG, "Could not sign out after a refusal", it) }
+    }
   }
 
   companion object {
