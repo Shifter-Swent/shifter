@@ -247,7 +247,7 @@ private fun Detail(text: String) {
 private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   val message =
       when {
-        mission.hasPoint -> reason?.message
+        mission.hasPoint -> reason?.message(mission)
         mission.teamId == null -> R.string.now_card_no_place_organizer
         else -> R.string.now_card_no_place
       }
@@ -263,16 +263,18 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   )
 }
 
-@get:StringRes
-private val NotCheckedIn.message: Int
-  get() =
-      when (this) {
-        NotCheckedIn.OUTSIDE_ZONE -> R.string.now_card_outside_zone
-        NotCheckedIn.REFUSED -> R.string.auto_check_in_not_allowed
-        NotCheckedIn.OFFLINE -> R.string.auto_check_in_offline
-        NotCheckedIn.UNEXPECTED -> R.string.auto_check_in_unexpected
-        NotCheckedIn.WAITING_FOR_CONNECTION -> R.string.auto_check_in_waiting_for_connection
-      }
+/** Its message on [mission]: a refusal names who checks in, the other reasons name no one. */
+@StringRes
+private fun NotCheckedIn.message(mission: Mission): Int =
+    when (this) {
+      NotCheckedIn.OUTSIDE_ZONE -> R.string.now_card_outside_zone
+      NotCheckedIn.REFUSED ->
+          if (mission.teamId == null) R.string.auto_check_in_not_allowed_organizer
+          else R.string.auto_check_in_not_allowed
+      NotCheckedIn.OFFLINE -> R.string.auto_check_in_offline
+      NotCheckedIn.UNEXPECTED -> R.string.auto_check_in_unexpected
+      NotCheckedIn.WAITING_FOR_CONNECTION -> R.string.auto_check_in_waiting_for_connection
+    }
 
 /** When the volunteer was checked in, and that it was sent once back online when [body] says so. */
 @Composable

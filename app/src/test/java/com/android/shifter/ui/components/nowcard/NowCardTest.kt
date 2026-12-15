@@ -216,6 +216,19 @@ class NowCardTest {
   }
 
   @Test
+  fun late_refusedOnAMissionOfNoTeam_asksTheOrganizer() {
+    show(
+        NowState.Late(NO_TEAM, null),
+        START.plusSeconds(6 * 60),
+        notCheckedIn = NotCheckedIn.REFUSED,
+    )
+
+    composeTestRule
+        .onNodeWithTag(NowCardTestTags.REASON)
+        .assertTextEquals("The check-in was refused: ask the organizer to check you in.")
+  }
+
+  @Test
   fun late_ofNoTeam_tellsTheOrganizer() {
     show(NowState.Late(NO_TEAM, null), START.plusSeconds(6 * 60))
 
