@@ -22,10 +22,12 @@ import kotlinx.coroutines.tasks.await
  * AuthRepository implementation backed by Firebase Authentication.
  *
  * [auth] is injected explicitly. Current production construction is centralized in
- * [com.swent.shifter.model.RepositoryProviderFactory].
+ * [com.swent.shifter.model.RepositoryProviderFactory]. [sessionWrites] is told of every sign-out
+ * made here, so the accounts whose writes Firestore may still hold are known.
  */
 class AuthRepositoryFirebase(
     private val auth: FirebaseAuth,
+    private val sessionWrites: SessionWrites,
     private val helper: GoogleSignInHelper = DefaultGoogleSignInHelper(),
 ) : AuthRepository {
 
@@ -129,9 +131,13 @@ class AuthRepositoryFirebase(
     }
   }
 
-  /** Clears the current Firebase Authentication session. */
-  override fun signOut(): Result<Unit> {
-    return runCatching { auth.signOut() }
+  /**
+   * Clears the current Firebase Authentication session, once [sessionWrites] has marked the account
+   * whose writes Firestore may still hold. A mark the phone refuses fails the sign-out instead.
+   */
+  override fun signOut(): Result<Unit> = runCatching {
+    auth.currentUser?.uid?.let(sessionWrites::beforeSignOut)
+    auth.signOut()
   }
 
   /** The failure both Google calls answer for a credential that is not a Google ID token. */

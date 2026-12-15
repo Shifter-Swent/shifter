@@ -15,11 +15,13 @@ import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.model.authentication.AuthRepositoryFirebase
 import com.swent.shifter.model.authentication.DefaultGoogleSignInHelper
+import com.swent.shifter.model.authentication.FirestoreSessionWrites
 import com.swent.shifter.model.notification.AppNotification
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.notification.notificationTapIntent
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
+import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -60,7 +62,11 @@ class MainActivitySignedInTest {
           val firestore = FirestoreEmulator.firestore
           runBlocking {
             val user =
-                AuthRepositoryFirebase(AuthEmulator.auth, DefaultGoogleSignInHelper())
+                AuthRepositoryFirebase(
+                        AuthEmulator.auth,
+                        FirestoreSessionWrites(firestore, TestAccountLocalData()),
+                        DefaultGoogleSignInHelper(),
+                    )
                     .signInWithGoogle(googleCredential())
                     .getOrThrow()
             // An account that already chose Volunteer: without a profile, the app would ask.

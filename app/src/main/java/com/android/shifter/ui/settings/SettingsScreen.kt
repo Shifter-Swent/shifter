@@ -126,10 +126,11 @@ fun SettingsRoute(
     }
   }
 
-  LaunchedEffect(uiState.errorMsg) {
-    uiState.errorMsg?.let {
-      Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-      viewModel.clearErrorMsg()
+  val signOutFailed = stringResource(R.string.settings_sign_out_failed)
+  LaunchedEffect(uiState.signOutFailed) {
+    if (uiState.signOutFailed) {
+      Toast.makeText(context, signOutFailed, Toast.LENGTH_SHORT).show()
+      viewModel.onSignOutFailureShown()
     }
   }
 

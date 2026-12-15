@@ -62,7 +62,11 @@ enum class NotificationsNotice {
 data class SettingsUiState(
     /** The mode the user is in, which the change of mode leaves. */
     val mode: UserMode = UserMode.VOLUNTEER,
-    val errorMsg: String? = null,
+    /**
+     * One-shot event: the sign-out failed and the user is still signed in, reset once shown. The
+     * cause is only logged: it is technical, and the screen shows its own message.
+     */
+    val signOutFailed: Boolean = false,
     /** One-shot event: set once signed out, reset once the screen has navigated. */
     val signedOut: Boolean = false,
     /**
@@ -366,7 +370,8 @@ class SettingsViewModel(
       repository
           .signOut()
           .onFailure { error ->
-            _uiState.update { it.copy(errorMsg = error.localizedMessage ?: "Sign-out failed") }
+            Log.w(TAG, "Could not sign out", error)
+            _uiState.update { it.copy(signOutFailed = true) }
           }
           .onSuccess {
             try {
@@ -388,9 +393,9 @@ class SettingsViewModel(
     _uiState.update { it.copy(signedOut = false) }
   }
 
-  /** Clears the sign-out error once it has been shown. */
-  fun clearErrorMsg() {
-    _uiState.update { it.copy(errorMsg = null) }
+  /** Marks the sign-out failure as shown, so the screen does not show it again. */
+  fun onSignOutFailureShown() {
+    _uiState.update { it.copy(signOutFailed = false) }
   }
 
   companion object {

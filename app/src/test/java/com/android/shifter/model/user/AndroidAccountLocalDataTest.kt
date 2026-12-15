@@ -3,6 +3,8 @@
 package com.swent.shifter.model.user
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.swent.shifter.model.chat.ChatChannelId
@@ -15,6 +17,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class AndroidAccountLocalDataTest {
 
-  private val context = ApplicationProvider.getApplicationContext<Context>()
+  private val context = RefusingContext(ApplicationProvider.getApplicationContext())
   private val readMarkers = FakeReadMarkerRepository()
   private val syncTimes = FakeSyncTimeRepository()
   private val localData = fresh()
@@ -95,6 +99,101 @@ class AndroidAccountLocalDataTest {
     assertEquals(NOON, syncTimes.lastSynced(OTHER, event).first())
   }
 
+  @Test
+  fun unsyncedMark_isRememberedUntilThatMarkIsSynced() {
+    assertTrue(localData.unsyncedAccounts().isEmpty())
+
+    val mark = localData.markUnsynced(UID)
+
+    assertNotNull(mark)
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+    assertTrue(localData.markSynced(UID, mark!!)) // Just asserted not null.
+    assertTrue(fresh().unsyncedAccounts().isEmpty())
+    // Again, as a confirmation that comes twice: there is nothing left and it still succeeds.
+    assertTrue(localData.markSynced(UID, mark))
+  }
+
+  @Test
+  fun markSynced_withAnEarlierMark_keepsTheLaterOne() {
+    val earlier = localData.markUnsynced(UID)!! // Kept: Robolectric's commit succeeds.
+    val later = localData.markUnsynced(UID)
+
+    assertNotEquals(earlier, later)
+    assertTrue(localData.markSynced(UID, earlier))
+    assertEquals("the later sign-out is still owed", setOf(UID), fresh().unsyncedAccounts())
+  }
+
+  @Test
+  fun unsyncedMark_ofOneAccount_neverTouchesAnother() {
+    val mark = localData.markUnsynced(UID)!! // Kept: Robolectric's commit succeeds.
+    localData.markUnsynced(OTHER)
+
+    localData.markSynced(UID, mark)
+
+    assertEquals(setOf(OTHER), fresh().unsyncedAccounts())
+    assertEquals("a deletion is another file", emptySet<String>(), fresh().pendingDeletions())
+  }
+
+  @Test
+  fun markUnsynced_whenThePhoneRefusesTheWrite_keepsTheEarlierMark() {
+    val earlier = localData.markUnsynced(UID)!! // Kept: the phone still accepts writes.
+    context.refuse = true
+
+    assertNull(localData.markUnsynced(UID))
+
+    context.refuse = false
+    // Only the earlier mark is stored, so its confirmation forgets the account.
+    assertTrue(localData.markSynced(UID, earlier))
+    assertTrue(fresh().unsyncedAccounts().isEmpty())
+  }
+
+  @Test
+  fun markSynced_whenThePhoneRefusesTheWrite_keepsTheAccountOwed() {
+    val mark = localData.markUnsynced(UID)!! // Kept: the phone still accepts writes.
+    context.refuse = true
+
+    assertFalse(localData.markSynced(UID, mark))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+  }
+
+  @Test
+  fun endDeletion_keepsTheUnsyncedMark() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+
+    assertTrue(localData.endDeletion(UID))
+
+    assertEquals("the account can still send it", setOf(UID), fresh().unsyncedAccounts())
+    assertTrue(fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_forgetsTheUnsyncedMarkOfThatAccountAlone() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+    localData.markUnsynced(OTHER)
+
+    assertTrue(localData.finishDeletion(UID))
+
+    assertEquals("nobody can send what it left", setOf(OTHER), fresh().unsyncedAccounts())
+    assertTrue(fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_whenThePhoneRefusesToForgetTheMark_keepsTheDeletionOwed() {
+    localData.startDeletion(UID)
+    localData.markUnsynced(UID)
+    context.refuse = true
+
+    assertFalse(localData.finishDeletion(UID))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().unsyncedAccounts())
+    assertEquals(setOf(UID), fresh().pendingDeletions())
+  }
+
   /** A store over the same files, as a later launch builds. */
   private fun fresh() =
       AndroidAccountLocalData(context, readMarkers, syncTimes) { _, cleanup -> cleanup() }
@@ -104,6 +203,26 @@ class AndroidAccountLocalDataTest {
 
   private fun prefsFile(file: String, uid: String) =
       File(context.dataDir, "shared_prefs/${file}_$uid.xml")
+
+  /**
+   * A context whose preferences report every `commit` refused while [refuse] is set, after making
+   * the change, as Android does when the disk write fails after the change in memory.
+   */
+  private class RefusingContext(base: Context) : ContextWrapper(base) {
+    var refuse = false
+
+    override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+      val prefs = super.getSharedPreferences(name, mode)
+      return object : SharedPreferences by prefs {
+        override fun edit(): SharedPreferences.Editor {
+          val editor = prefs.edit()
+          return object : SharedPreferences.Editor by editor {
+            override fun commit(): Boolean = editor.commit() && !refuse
+          }
+        }
+      }
+    }
+  }
 
   private companion object {
     /** The files kept per account, which the cleanup deletes: notifications and tutorials. */

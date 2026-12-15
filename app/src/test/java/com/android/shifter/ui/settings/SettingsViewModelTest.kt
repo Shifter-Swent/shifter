@@ -84,7 +84,7 @@ class SettingsViewModelTest {
       credentialManager.clearCredentialState(any<ClearCredentialStateRequest>())
     }
     assertTrue(viewModel.uiState.value.signedOut)
-    assertNull(viewModel.uiState.value.errorMsg)
+    assertFalse(viewModel.uiState.value.signOutFailed)
   }
 
   @Test
@@ -98,7 +98,7 @@ class SettingsViewModelTest {
       credentialManager.clearCredentialState(any<ClearCredentialStateRequest>())
     }
     assertFalse(viewModel.uiState.value.signedOut)
-    assertEquals("Network down", viewModel.uiState.value.errorMsg)
+    assertTrue(viewModel.uiState.value.signOutFailed)
   }
 
   @Test
@@ -110,7 +110,7 @@ class SettingsViewModelTest {
     idle()
 
     assertTrue(viewModel.uiState.value.signedOut)
-    assertNull(viewModel.uiState.value.errorMsg)
+    assertFalse(viewModel.uiState.value.signOutFailed)
   }
 
   @Test
@@ -149,14 +149,14 @@ class SettingsViewModelTest {
   }
 
   @Test
-  fun clearErrorMsg_removesTheShownError() {
+  fun onSignOutFailureShown_removesTheShownFailure() {
     repository.signOutResult = Result.failure(IllegalStateException("Network down"))
     viewModel.signOut(credentialManager)
     idle()
 
-    viewModel.clearErrorMsg()
+    viewModel.onSignOutFailureShown()
 
-    assertNull(viewModel.uiState.value.errorMsg)
+    assertFalse(viewModel.uiState.value.signOutFailed)
   }
 
   @Test

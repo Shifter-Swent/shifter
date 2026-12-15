@@ -45,7 +45,14 @@ class AuthRepositoryFirebaseTest {
 
   private val auth = mockk<FirebaseAuth>()
   private val helper = mockk<GoogleSignInHelper>()
-  private val repository = AuthRepositoryFirebase(auth, helper)
+  /** The accounts marked before a sign-out, in order; [refusesMarks] makes the phone refuse. */
+  private val marked = mutableListOf<String>()
+  private var refusesMarks = false
+  private val sessionWrites = SessionWrites { uid ->
+    check(!refusesMarks) { "The phone could not mark the account" }
+    marked += uid
+  }
+  private val repository = AuthRepositoryFirebase(auth, sessionWrites, helper)
 
   @Test
   fun signInWithGoogle_rejectsUnsupportedCredential() = runBlocking {
@@ -251,7 +258,7 @@ class AuthRepositoryFirebaseTest {
 
   @Test
   fun signOut_returnsSuccessAndDelegatesToFirebase() {
-    // Mock the behavior of FirebaseAuth.signOut() to do nothing (just runs)
+    every { auth.currentUser } returns null
     every { auth.signOut() } just runs
 
     val result = repository.signOut()
@@ -263,12 +270,48 @@ class AuthRepositoryFirebaseTest {
   @Test
   fun signOut_returnsFailureWhenFirebaseThrows() {
     val failure = IllegalStateException("Sign-out failed")
+    every { auth.currentUser } returns null
     every { auth.signOut() } throws failure
 
     val result = repository.signOut()
 
     assertFalse(result.isSuccess)
     assertEquals(failure, result.exceptionOrNull())
+  }
+
+  @Test
+  fun signOut_marksTheSignedInAccountBeforeTheSessionEnds() {
+    val user = signedInUser()
+    every { auth.currentUser } returns user
+    // Signed in still when Firebase is asked to sign out: the mark came first.
+    every { auth.signOut() } answers { assertEquals(listOf(AUTH_USER.uid), marked) }
+
+    val result = repository.signOut()
+
+    assertTrue(result.isSuccess)
+    verify(exactly = 1) { auth.signOut() }
+  }
+
+  @Test
+  fun signOut_whenThePhoneRefusesTheMark_failsAndStaysSignedIn() {
+    refusesMarks = true
+    val user = signedInUser()
+    every { auth.currentUser } returns user
+
+    val result = repository.signOut()
+
+    assertTrue(result.isFailure)
+    verify(exactly = 0) { auth.signOut() }
+  }
+
+  @Test
+  fun signOut_withoutASession_marksNothing() {
+    every { auth.currentUser } returns null
+    every { auth.signOut() } just runs
+
+    repository.signOut()
+
+    assertTrue(marked.isEmpty())
   }
 
   @Test
