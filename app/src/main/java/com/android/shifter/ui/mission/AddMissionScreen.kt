@@ -56,12 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -215,6 +217,8 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
   // A mission that cannot be saved, completed or with a slot the form cannot show, has its fields
   // disabled too, so nothing invites changes that would be lost.
   val editable = !state.isSaving && !state.missionCompleted && !state.slotNotEditable
+  // The keyboard's Next goes from the title to the description.
+  val descriptionFocus = remember { FocusRequester() }
   Scaffold(
       topBar = {
         ShifterTopBar(
@@ -275,6 +279,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           error = state.errorFor(MissionFormField.TITLE),
           enabled = editable,
           testTag = AddMissionScreenTestTags.TITLE_FIELD,
+          onImeAction = { descriptionFocus.requestFocus() },
       )
       MissionTextField(
           value = state.description,
@@ -284,6 +289,8 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
           enabled = editable,
           testTag = AddMissionScreenTestTags.DESCRIPTION_FIELD,
           singleLine = false,
+          // A new line rather than Next: the briefing holds lists, such as what to bring.
+          focusRequester = descriptionFocus,
       )
       // The teams load with the event: until then, a manager would see "General" selected.
       if (state.event != null) {
@@ -449,7 +456,10 @@ private fun FieldError(error: MissionFormError?) {
   }
 }
 
-/** A [FormTextField] with the [error] of its field shown under it. */
+/**
+ * A [FormTextField] with the [error] of its field shown under it. [imeAction], [onImeAction] and
+ * [focusRequester] are passed on to it, to say where the keyboard's action leads.
+ */
 @Composable
 private fun MissionTextField(
     value: String,
@@ -459,6 +469,9 @@ private fun MissionTextField(
     enabled: Boolean,
     testTag: String,
     singleLine: Boolean = true,
+    imeAction: ImeAction? = null,
+    onImeAction: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     FormTextField(
@@ -469,6 +482,9 @@ private fun MissionTextField(
         enabled = enabled,
         testTag = testTag,
         singleLine = singleLine,
+        imeAction = imeAction,
+        onImeAction = onImeAction,
+        focusRequester = focusRequester,
     )
     FieldError(error)
   }
@@ -691,6 +707,8 @@ private fun Location(
         error = state.errorFor(MissionFormField.ADDRESS),
         enabled = enabled,
         testTag = AddMissionScreenTestTags.ADDRESS_FIELD,
+        // The last text field: Done closes the keyboard.
+        imeAction = ImeAction.Done,
     )
     // Under the error, if any: the error says what is missing, the rule says why.
     Hint(

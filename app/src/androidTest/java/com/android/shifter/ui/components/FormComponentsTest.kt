@@ -7,16 +7,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.input.ImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
@@ -69,6 +73,51 @@ class FormComponentsTest {
 
     composeTestRule.onNodeWithText("Required").assertIsDisplayed()
     composeTestRule.onNodeWithTag(FIELD).assertIsNotEnabled()
+  }
+
+  @Test
+  fun formTextField_byDefault_showsNextOnASingleLine() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        FormTextField(
+            value = "",
+            onValueChange = {},
+            label = "Title",
+            isError = false,
+            enabled = true,
+            testTag = FIELD,
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(FIELD).assert(hasImeAction(ImeAction.Next))
+  }
+
+  @Test
+  fun formTextField_withAnImeAction_showsItAndRunsIt() {
+    var actions = 0
+    composeTestRule.setContent {
+      ShifterTheme {
+        FormTextField(
+            value = "",
+            onValueChange = {},
+            label = "Address",
+            isError = false,
+            enabled = true,
+            testTag = FIELD,
+            imeAction = ImeAction.Done,
+            onImeAction = { actions++ },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(FIELD)
+        .assert(hasImeAction(ImeAction.Done))
+        .performClick()
+        .performImeAction()
+
+    assertEquals(1, actions)
   }
 
   @Test

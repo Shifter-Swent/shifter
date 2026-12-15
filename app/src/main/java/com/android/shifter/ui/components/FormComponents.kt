@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +15,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -30,11 +33,16 @@ fun FieldLabel(text: String) {
 }
 
 /**
- * A labelled text field of a form. A single-line field moves the focus to the next one on the IME
- * action.
+ * A labelled text field of a form. By default, a single-line field shows the keyboard's Next and
+ * leaves the move to Compose's focus order, which goes to the next focusable element, not always a
+ * field; a form that knows its next field passes [onImeAction] to go there (#1152).
  *
  * @param minLines lines shown when the field is empty, used only when [singleLine] is false.
  * @param supportingText shown under the field inside its frame, typically the error.
+ * @param imeAction the keyboard's action; by default Next on a single line, a new line on several.
+ * @param onImeAction what the keyboard's action does, e.g. focus the next field; when null,
+ *   Compose's default (Next moves the focus, Done hides the keyboard).
+ * @param focusRequester lets the form move the focus to this field, e.g. from the previous one.
  */
 @Composable
 fun FormTextField(
@@ -47,6 +55,9 @@ fun FormTextField(
     singleLine: Boolean = true,
     minLines: Int = 3,
     supportingText: (@Composable () -> Unit)? = null,
+    imeAction: ImeAction? = null,
+    onImeAction: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -71,8 +82,16 @@ fun FormTextField(
                 disabledBorderColor = colorScheme.outline,
             ),
         keyboardOptions =
-            KeyboardOptions(imeAction = if (singleLine) ImeAction.Next else ImeAction.Default),
-        modifier = Modifier.fillMaxWidth().testTag(testTag),
+            KeyboardOptions(
+                imeAction = imeAction ?: if (singleLine) ImeAction.Next else ImeAction.Default
+            ),
+        keyboardActions =
+            onImeAction?.let { action -> KeyboardActions(onAny = { action() }) }
+                ?: KeyboardActions.Default,
+        modifier =
+            Modifier.fillMaxWidth()
+                .testTag(testTag)
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
     )
   }
 }
