@@ -449,12 +449,18 @@ class AutoScheduleScreenTest {
   fun systemBars_keepTheTopBarAndTheActionsClear() {
     showSchedule(proposal)
     val bar = 120
+    val statusBar = Insets.of(0, bar, 0, 0)
+    val navigationBar = Insets.of(0, 0, 0, bar)
     compose.runOnIdle {
+      // Ignoring visibility too, as the system reports them: the top bar takes the status bar's
+      // height even while it is hidden (#1129).
       ViewCompat.dispatchApplyWindowInsets(
           view,
           WindowInsetsCompat.Builder()
-              .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0))
-              .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bar))
+              .setInsets(WindowInsetsCompat.Type.statusBars(), statusBar)
+              .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), statusBar)
+              .setInsets(WindowInsetsCompat.Type.navigationBars(), navigationBar)
+              .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), navigationBar)
               .build(),
       )
     }
