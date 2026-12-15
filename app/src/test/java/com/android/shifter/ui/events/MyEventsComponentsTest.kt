@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -83,6 +84,27 @@ class MyEventsComponentsTest {
         .performClick()
 
     assertEquals(1, clicks)
+  }
+
+  @Test
+  fun eventCard_withActionInProgress_disablesItAndSaysSo() {
+    var clicks = 0
+    composeTestRule.setContent {
+      ShifterTheme {
+        EventCard(
+            card("e1", EventBadge.CONFIRMED),
+            EventCardAction(EventCardActionType.WITHDRAW, inProgress = true) { clicks++ },
+        )
+      }
+    }
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.eventAction("e1"))
+        .assertIsNotEnabled()
+        .assertContentDescriptionEquals("Withdrawing…")
+        .performClick()
+
+    assertEquals(0, clicks)
   }
 
   @Test

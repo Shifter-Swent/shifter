@@ -139,7 +139,12 @@ fun StaffEventsContent(
       onRefresh = onRefresh,
       cardAction = { card ->
         card.withdrawConsequence?.let {
-          EventCardAction(EventCardActionType.WITHDRAW) { toWithdraw = card.id }
+          EventCardAction(
+              EventCardActionType.WITHDRAW,
+              inProgress = card.id in state.withdrawingIds,
+          ) {
+            toWithdraw = card.id
+          }
         }
       },
       // An event opens once the application to it has been accepted, past ones included.

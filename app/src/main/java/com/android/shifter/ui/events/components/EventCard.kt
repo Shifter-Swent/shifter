@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -38,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -62,8 +65,17 @@ enum class EventCardActionType {
   WITHDRAW,
 }
 
-/** The action link of an event card. Its label and color follow from [type]. */
-data class EventCardAction(val type: EventCardActionType, val onClick: () -> Unit)
+/**
+ * The action link of an event card. Its label and color follow from [type].
+ *
+ * @property inProgress the action was sent and waits for the backend: the button is disabled and
+ *   shows a progress in place of its label, e.g. while a withdrawal is pending (#271).
+ */
+data class EventCardAction(
+    val type: EventCardActionType,
+    val inProgress: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * One event of a My Events list, as in the Figma (Mockup, Event cover): its [EventCover] on top,
@@ -193,6 +205,8 @@ private fun CardBody(card: EventCardUi, action: EventCardAction?, onChangeShifts
                 },
             onClick = action.onClick,
             modifier = Modifier.testTag(MyEventsTestTags.eventAction(card.id)),
+            progressDescription =
+                if (action.inProgress) stringResource(action.type.progressRes) else null,
         )
       }
     }
@@ -212,6 +226,8 @@ private val BUTTON_TOUCH_MARGIN = (48.dp - BUTTON_HEIGHT) / 2
  *
  * @param description read instead of [label], when the label alone is too short to say what the
  *   button does.
+ * @param progressDescription when not null, the action is in progress: the button is disabled,
+ *   shows a progress in place of its label, keeping its width, and is read as this text.
  */
 @Composable
 private fun CardButton(
@@ -220,18 +236,22 @@ private fun CardButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     description: String? = null,
+    progressDescription: String? = null,
 ) {
   val presses = remember { MutableInteractionSource() }
+  val inProgress = progressDescription != null
+  val readAs = progressDescription ?: description
   Box(
       contentAlignment = Alignment.Center,
       modifier =
           modifier
               .then(
-                  if (description == null) Modifier
+                  if (readAs == null) Modifier
                   else
                       Modifier.clearAndSetSemantics {
-                        contentDescription = description
+                        contentDescription = readAs
                         role = Role.Button
+                        if (inProgress) disabled()
                         onClick(
                             action = {
                               onClick()
@@ -240,7 +260,13 @@ private fun CardButton(
                         )
                       }
               )
-              .clickable(presses, indication = null, role = Role.Button, onClick = onClick)
+              .clickable(
+                  presses,
+                  indication = null,
+                  enabled = !inProgress,
+                  role = Role.Button,
+                  onClick = onClick,
+              )
               .minimumInteractiveComponentSize()
               .height(BUTTON_HEIGHT)
               .clip(RoundedCornerShape(BUTTON_HEIGHT / 2))
@@ -248,7 +274,21 @@ private fun CardButton(
               .indication(presses, ripple())
               .padding(horizontal = 14.dp),
   ) {
-    Text(text = label, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    // Kept, but hidden, under the progress, so the button does not change width.
+    Text(
+        text = label,
+        color = color,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.alpha(if (inProgress) 0f else 1f),
+    )
+    if (inProgress) {
+      CircularProgressIndicator(
+          color = color,
+          strokeWidth = 2.dp,
+          modifier = Modifier.size(16.dp),
+      )
+    }
   }
 }
 
@@ -369,6 +409,14 @@ private val EventCardActionType.labelRes: Int
   get() =
       when (this) {
         EventCardActionType.WITHDRAW -> R.string.my_events_action_withdraw
+      }
+
+/** What the action button is read as while it waits for the backend. */
+@get:StringRes
+private val EventCardActionType.progressRes: Int
+  get() =
+      when (this) {
+        EventCardActionType.WITHDRAW -> R.string.my_events_action_withdrawing
       }
 
 @Preview

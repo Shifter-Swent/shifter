@@ -303,19 +303,19 @@ class StaffEventsViewModel(
         covers,
     ) {
 
-  /** Events whose withdrawal is still waiting for the backend. */
-  private val pendingWithdrawals = mutableSetOf<String>()
-
   /**
    * Withdraws from [eventId] and removes its card once the backend confirmed it.
    *
    * A second call for the same event while the first is pending is ignored, e.g. after a double
    * tap: the first request may already have reached the backend, so it is not cancelled, and the
-   * backend would refuse the second one once the user is no longer a participant.
+   * backend would refuse the second one once the user is no longer a participant. The event is in
+   * [MyEventsUiState.withdrawingIds] meanwhile, so its card shows the withdrawal in progress.
    */
   fun withdraw(eventId: String) {
-    if (!pendingWithdrawals.add(eventId)) return
-    mutableUiState.update { it.copy(failedWithdrawal = null) }
+    if (eventId in uiState.value.withdrawingIds) return
+    mutableUiState.update {
+      it.copy(failedWithdrawal = null, withdrawingIds = it.withdrawingIds + eventId)
+    }
     viewModelScope.launch {
       try {
         withdrawer.withdraw(eventId)
@@ -327,7 +327,7 @@ class StaffEventsViewModel(
         val failed = ActionFailure(eventId, retryable = e.mayClear())
         mutableUiState.update { it.copy(failedWithdrawal = failed) }
       } finally {
-        pendingWithdrawals.remove(eventId)
+        mutableUiState.update { it.copy(withdrawingIds = it.withdrawingIds - eventId) }
       }
     }
   }

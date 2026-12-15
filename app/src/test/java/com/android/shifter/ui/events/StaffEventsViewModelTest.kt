@@ -268,6 +268,51 @@ class StaffEventsViewModelTest {
   }
 
   @Test
+  fun withdraw_whilePending_marksTheEventUntilTheBackendAnswers() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    answer = CompletableDeferred()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    assertEquals(setOf("city-marathon"), viewModel.uiState.value.withdrawingIds)
+
+    answer?.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.withdrawingIds)
+  }
+
+  @Test
+  fun withdraw_failing_stopsMarkingTheEventAndKeepsItsCard() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    answer = CompletableDeferred()
+    failure = MembershipRequestRepositoryException.Unavailable()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    assertEquals(setOf("city-marathon"), viewModel.uiState.value.withdrawingIds)
+
+    answer?.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.withdrawingIds)
+    assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun withdraw_ofTwoEventsWhilePending_marksBoth() = runTest {
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    answer = CompletableDeferred()
+
+    viewModel.withdraw("city-marathon")
+    viewModel.withdraw("tech-summit")
+    advanceUntilIdle()
+
+    assertEquals(setOf("city-marathon", "tech-summit"), viewModel.uiState.value.withdrawingIds)
+  }
+
+  @Test
   fun withdraw_ofAnotherEventWhilePending_isSent() = runTest {
     val viewModel = viewModel()
     advanceUntilIdle()
