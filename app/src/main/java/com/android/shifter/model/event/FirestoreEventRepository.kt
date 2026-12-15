@@ -133,7 +133,8 @@ class FirestoreEventRepository(
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
    * 2. The notice of each accepted volunteer and pending applicant, unless the event is over
    *    (#802): the requests that find them go with the teams and the requests below, so this comes
-   *    before, and a notice already left by an interrupted attempt is written again.
+   *    before, and a notice already left by an interrupted attempt is written again. A deletion
+   *    never finished leaves its notices next to an event that is still there.
    * 3. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
    *    messages, shared positions and pending applications, then any card left without its team,
    *    then the organizer's position in the staff channel (#889), which has no team document to

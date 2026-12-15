@@ -167,6 +167,10 @@ request and a batch may read 20 documents. The user's app reads them with
 account sweeps them with the inbox and the blocked users; what a sweep cannot reach is left to the
 administrative cleanup (#817).
 
+A notice and its event can exist together: the notices are written before the event is gone, so a
+deletion interrupted and never finished leaves both. Whoever reads the notices must expect it (see
+"Known gaps").
+
 | Field | Type | Notes |
 |---|---|---|
 | `title` | string | The event's title when it was deleted |
@@ -1170,6 +1174,14 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   position at a time, never serves one from the local cache, and the map does not ask again about
   a person refused until its audience changes. And a block hides nothing from the team's manager
   or the event's organizer, nor a manager's own position from anyone (#888, #889).
+- **A notice can exist while its event does.** An event deletion writes the notices (step 2),
+  then deletes the rest. Interrupted and never called again, it leaves the notices next to an event
+  that is still there, marked `deleting` and closed to writes. The rules cannot tell, and the
+  screens that show the notices must not assume the event is gone (#802).
+- **An expired notice is deleted only by the app of its user.** The server deletes nothing at
+  `endAt`: the app removes the notices it reads past their end, so a user who never opens their
+  events again keeps theirs until they delete their account, or until the administrative cleanup
+  (#817) sweeps them. The privacy policies say so.
 - **A cover can be left without its event.** It is uploaded before its event is created, so an
   organizer who uploads a cover and then gives up creating the event, or whose creation fails, leaves
   a cover that no event marks with `hasCover`. Deleting the account sweeps them (#923), but nothing
