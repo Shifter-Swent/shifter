@@ -153,9 +153,12 @@ private fun Body(
       )
       OpenAction(state.next, onOpenMission)
       // Checked in early, the volunteer no longer needs to be told how the check-in works.
+      // Otherwise they learn who checks them in before the start, also when a point was added or
+      // removed at the same address since they were assigned (#1127).
       when {
         body.checkedInAt != null -> CheckedInLine(body, body.checkedInAt, zone)
-        state.next.hasPoint -> Hint()
+        state.next.hasPoint -> Hint(stringResource(R.string.auto_check_in_explanation))
+        else -> Hint(stringResource(state.next.checkedInByHand))
       }
     }
     is NowState.Late -> {
@@ -245,12 +248,7 @@ private fun Detail(text: String) {
 /** Why the volunteer is not checked in to [mission] yet, when the card knows it. */
 @Composable
 private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
-  val message =
-      when {
-        mission.hasPoint -> reason?.message(mission)
-        mission.checkedInByOrganizer -> R.string.now_card_no_place_organizer
-        else -> R.string.now_card_no_place
-      }
+  val message = if (mission.hasPoint) reason?.message(mission) else mission.checkedInByHand
   message ?: return
   Text(
       text = stringResource(message),
@@ -262,6 +260,15 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
           Modifier.testTag(NowCardTestTags.REASON).semantics { liveRegion = LiveRegionMode.Polite },
   )
 }
+
+/**
+ * Who checks the volunteer in to this mission, which is not on the map so GPS cannot: their
+ * manager, or the organizer for a mission of no team.
+ */
+@get:StringRes
+private val Mission.checkedInByHand: Int
+  get() =
+      if (checkedInByOrganizer) R.string.now_card_no_place_organizer else R.string.now_card_no_place
 
 /**
  * The string saying why the volunteer is not checked in to [mission]. An imprecise position and a
@@ -298,11 +305,11 @@ private fun CheckedInLine(body: NowCardBody, checkedInAt: Instant, zone: ZoneId)
   )
 }
 
-/** How the volunteer is checked in to a mission with a point. */
+/** How the volunteer will be checked in, by GPS or by hand: [text]. */
 @Composable
-private fun Hint() {
+private fun Hint(text: String) {
   Text(
-      text = stringResource(R.string.auto_check_in_explanation),
+      text = text,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 12.sp,
       lineHeight = 16.sp,

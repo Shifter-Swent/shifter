@@ -104,6 +104,39 @@ class NowCardTest {
     composeTestRule
         .onNodeWithText("checks you in automatically", substring = true)
         .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText("This mission is not on the map: your manager checks you in.")
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun soon_withoutPlaceNorTeam_saysTheOrganizerChecksThemIn() {
+    show(NowState.Soon(NO_PLACE_NOR_TEAM), START.minus(Duration.ofMinutes(20)))
+
+    composeTestRule
+        .onNodeWithText("This mission is not on the map: the organizer checks you in.")
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun soon_afterAPointIsRemovedAtTheSameAddress_saysTheManagerChecksThemIn() {
+    // #1127: the same place and hours, but GPS can no longer check them in.
+    show(NowState.Soon(ADDRESS_ONLY), START.minus(Duration.ofMinutes(20)))
+    composeTestRule.onNodeWithText("Hall B").assertExists()
+
+    composeTestRule
+        .onNodeWithText("This mission is not on the map: your manager checks you in.")
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun soon_afterAPointIsAddedAtTheSameAddress_saysGpsChecksThemIn() {
+    // #1127: the other way, the volunteer told before that their manager would.
+    show(NowState.Soon(BAR), START.minus(Duration.ofMinutes(20)))
+    composeTestRule.onNodeWithText("Hall B").assertExists()
+
+    composeTestRule.onNodeWithText("checks you in automatically", substring = true).assertExists()
+    composeTestRule.onNodeWithText("not on the map", substring = true).assertDoesNotExist()
   }
 
   @Test
