@@ -45,4 +45,6 @@
     <string name="location_sharing_turn_off_hint">You can turn sharing off in Settings.</string>
     <string name="location_sharing_turn_on_hint">You can turn sharing on in Settings.</string>
     <string name="location_sharing_open_settings">Open Settings</string>
+    <!-- Without the precise location permission: the app's page in the phone's settings (#984) -->
+    <string name="location_sharing_open_phone_settings">Open phone settings</string>
 </resources>

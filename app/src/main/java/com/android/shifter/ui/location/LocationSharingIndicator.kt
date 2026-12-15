@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationTarget
+import com.swent.shifter.ui.permission.openAppSettings
 import com.swent.shifter.ui.theme.shifterColors
 
 object LocationSharingTestTags {
@@ -95,7 +96,9 @@ val LocalLocationSharing = compositionLocalOf<LocationSharingUi?> { null }
  * nothing while no session runs, so the volunteer only sees it during a running event.
  *
  * Without location access but with the approximate location granted, it says that only the precise
- * location is missing, and how to allow it, rather than that the access is off (#850).
+ * location is missing, and how to allow it, rather than that the access is off (#850). When the
+ * access is missing because the precise location is not allowed, the sheet's button opens the app's
+ * page in the phone's settings, where it can be allowed, rather than Shifter's Settings (#984).
  */
 @Composable
 fun LocationSharingIndicator(modifier: Modifier = Modifier) {
@@ -112,9 +115,11 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
   // on any screen rather than "Location access is off".
   val context = LocalContext.current
   var approximateOnly by remember { mutableStateOf(context.hasOnlyApproximateLocation()) }
+  var preciseGranted by remember { mutableStateOf(context.hasPreciseLocation()) }
   val refreshStatus by rememberUpdatedState(sharing?.onRefreshStatus)
   LifecycleResumeEffect(context) {
     approximateOnly = context.hasOnlyApproximateLocation()
+    preciseGranted = context.hasPreciseLocation()
     refreshStatus?.invoke()
     onPauseOrDispose {}
   }
@@ -148,15 +153,19 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
     }
   }
   if (open) {
+    // With the permission, the access is missing because the location is off on the whole phone,
+    // which the app's page in the settings cannot turn on.
+    val needsPermission = state == LiveLocationSharingState.NO_LOCATION_ACCESS && !preciseGranted
     LocationSharingSheet(
         state = state,
         look = look,
         sharing = sharing,
         approximateOnly = approximateOnly,
+        needsPermission = needsPermission,
         onDismiss = { open = false },
         onOpenSettings = {
           open = false
-          sharing.onOpenSettings()
+          if (needsPermission) context.openAppSettings() else sharing.onOpenSettings()
         },
     )
   }
@@ -181,6 +190,10 @@ private fun LocationIcon(look: StateLook, contentDescription: String?) {
   }
 }
 
+/**
+ * What [state] means, the targets, and a button to the phone's settings when [needsPermission], to
+ * Shifter's otherwise.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LocationSharingSheet(
@@ -188,10 +201,18 @@ private fun LocationSharingSheet(
     look: StateLook,
     sharing: LocationSharingUi,
     approximateOnly: Boolean,
+    needsPermission: Boolean,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
+  val hint =
+      when {
+        // The hints are about Shifter's Settings: wrong above a button to the phone's.
+        needsPermission -> null
+        state == LiveLocationSharingState.OFF -> R.string.location_sharing_turn_on_hint
+        else -> R.string.location_sharing_turn_off_hint
+      }
   ModalBottomSheet(
       onDismissRequest = onDismiss,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -240,22 +261,19 @@ private fun LocationSharingSheet(
               }
         }
       }
-      Text(
-          text =
-              stringResource(
-                  if (state == LiveLocationSharingState.OFF) R.string.location_sharing_turn_on_hint
-                  else R.string.location_sharing_turn_off_hint
-              ),
-          color = colors.onSurfaceVariant,
-          fontSize = 14.sp,
-      )
+      hint?.let {
+        Text(text = stringResource(it), color = colors.onSurfaceVariant, fontSize = 14.sp)
+      }
       Button(
           onClick = onOpenSettings,
           modifier =
               Modifier.fillMaxWidth().height(48.dp).testTag(LocationSharingTestTags.OPEN_SETTINGS),
       ) {
         Text(
-            stringResource(R.string.location_sharing_open_settings),
+            stringResource(
+                if (needsPermission) R.string.location_sharing_open_phone_settings
+                else R.string.location_sharing_open_settings
+            ),
             fontWeight = FontWeight.SemiBold,
         )
       }
