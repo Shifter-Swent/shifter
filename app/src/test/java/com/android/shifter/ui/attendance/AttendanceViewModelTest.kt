@@ -948,6 +948,61 @@ class AttendanceViewModelTest {
     )
   }
 
+  /**
+   * Taps repeated while the screen's clock lags would stack the same message ahead of an "Undo".
+   */
+  @Test
+  fun checkIn_tappedAgainOutsideTheWindow_saysWhyOnce() = runTest {
+    val later = addMission("Clean up", "logistics", hour = 3, assigneeIds = listOf("ann", "bob"))
+    open("manager")
+
+    repeat(3) { viewModel.checkIn(later.id, "ann") }
+    viewModel.checkIn(later.id, "bob")
+    runCurrent()
+
+    assertEquals(
+        listOf(
+            ManualCheckInFailure(ManualCheckInError.OUTSIDE_WINDOW, "Ann"),
+            ManualCheckInFailure(ManualCheckInError.OUTSIDE_WINDOW, "Bob"),
+        ),
+        viewModel.uiState.value.checkInErrors,
+    )
+  }
+
+  @Test
+  fun checkIn_outsideTheWindowAgainOnceShown_saysWhyAgain() = runTest {
+    val later = addMission("Clean up", "logistics", hour = 3, assigneeIds = listOf("ann"))
+    open("manager")
+
+    viewModel.checkIn(later.id, "ann")
+    viewModel.onCheckInErrorShown()
+    viewModel.checkIn(later.id, "ann")
+
+    assertEquals(
+        listOf(ManualCheckInFailure(ManualCheckInError.OUTSIDE_WINDOW, "Ann")),
+        viewModel.uiState.value.checkInErrors,
+    )
+  }
+
+  /** Other failures of the same volunteer are each about a check-in sent, so each is told. */
+  @Test
+  fun checkIn_refusedTwiceForTheSameVolunteer_saysItTwice() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    open("manager")
+    checkIns.failure = CheckInRepositoryException.NotAllowed()
+
+    repeat(2) {
+      viewModel.checkIn(setUp.id, "ann")
+      viewModel.sendUndoableCheckIn()
+      runCurrent()
+    }
+
+    assertEquals(
+        List(2) { ManualCheckInFailure(ManualCheckInError.NOT_ALLOWED, "Ann") },
+        viewModel.uiState.value.checkInErrors,
+    )
+  }
+
   /** The name lets the whole app say who was refused, once this screen is gone (#391). */
   @Test
   fun checkIn_sent_namesTheVolunteerToTheRepository() = runTest {
@@ -959,6 +1014,29 @@ class AttendanceViewModelTest {
     runCurrent()
 
     assertEquals(listOf<String?>("Ann"), checkIns.volunteerNames)
+  }
+
+  /**
+   * Android's longest "Time to take action" keeps a snackbar 2 minutes, and the "Undo" may wait
+   * behind a failure as long: the fallback must not send the check-in while "Undo" may be offered.
+   */
+  @Test
+  fun checkIn_duringTwoOfTheLongestSnackbars_staysUndoable() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    open("manager")
+
+    viewModel.checkIn(setUp.id, "ann")
+    advanceTimeBy(2 * LONGEST_ACCESSIBLE_SNACKBAR_MILLIS)
+    runCurrent()
+
+    assertTrue(checkIns.checkIns.isEmpty())
+    assertEquals(
+        UndoableCheckIn(setUp.id, "ann", "Ann"),
+        viewModel.uiState.value.undoableCheckIn,
+    )
+    viewModel.undoCheckIn()
+    waitForTheUndoWindow()
+    assertTrue(checkIns.checkIns.isEmpty())
   }
 
   @Test
@@ -1691,5 +1769,10 @@ class AttendanceViewModelTest {
       followings++
       return missions.observeMissionsByEvent(eventId).onStart { active++ }.onCompletion { active-- }
     }
+  }
+
+  private companion object {
+    /** The longest a snackbar stays, with Android's accessibility "Time to take action" at most. */
+    const val LONGEST_ACCESSIBLE_SNACKBAR_MILLIS = 120_000L
   }
 }

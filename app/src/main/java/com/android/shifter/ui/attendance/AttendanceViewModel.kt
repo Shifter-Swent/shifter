@@ -622,8 +622,15 @@ class AttendanceViewModel(
   /** Takes the oldest of [AttendanceUiState.checkInErrors] out once the screen has shown it. */
   fun onCheckInErrorShown() = _uiState.update { it.copy(checkInErrors = it.checkInErrors.drop(1)) }
 
+  /**
+   * Queues the failure of a check-in of [displayName] for the screen. A tap outside the window that
+   * is already queued for the same volunteer is not queued again: taps repeated while the screen's
+   * clock lags would stack the same message, and hold back an "Undo" behind them.
+   */
   private fun fail(reason: ManualCheckInError, displayName: String?) = _uiState.update {
-    it.copy(checkInErrors = it.checkInErrors + ManualCheckInFailure(reason, displayName))
+    val failure = ManualCheckInFailure(reason, displayName)
+    if (reason == ManualCheckInError.OUTSIDE_WINDOW && failure in it.checkInErrors) it
+    else it.copy(checkInErrors = it.checkInErrors + failure)
   }
 
   private suspend fun send(checkIn: LocalCheckIn) {
@@ -713,10 +720,13 @@ class AttendanceViewModel(
 
   companion object {
     /**
-     * How long a manual check-in waits for the screen before it is sent anyway. Longer than a short
-     * snackbar, even one an accessibility setting has lengthened, so it never cuts an "Undo" short.
+     * How long a manual check-in waits for the screen before it is sent anyway, in case the screen
+     * never says its "Undo" is gone. Android's accessibility setting "Time to take action" can keep
+     * a snackbar up to 2 minutes, and the "Undo" may wait behind a failure shown before it, as
+     * long: 5 minutes covers both, so the fallback never cuts an "Undo" short. The screen sends the
+     * check-in well before, once its "Undo" is gone or the screen is left.
      */
-    const val UNDO_TIMEOUT_MILLIS = 30_000L
+    const val UNDO_TIMEOUT_MILLIS = 300_000L
 
     /**
      * How long the teams and missions may come from the phone's cache before the screen says it is
