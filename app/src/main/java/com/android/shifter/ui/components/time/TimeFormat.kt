@@ -6,8 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalResources
 import com.swent.shifter.R
+import com.swent.shifter.model.time.formatDay
+import com.swent.shifter.model.time.formatTime
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * The [duration] as the now card writes it: "25 min", "1 h", "1 h 05". Rounded down to the minute
@@ -39,6 +42,20 @@ fun minutesLeft(now: Instant, to: Instant): Duration {
   if (!left.isPositive) return Duration.ZERO
   val minutes = left.toMinutes()
   return Duration.ofMinutes(if (left == Duration.ofMinutes(minutes)) minutes else minutes + 1)
+}
+
+/**
+ * When data was last synced, as the offline notice says it: "Last synced at 09:12" when [at] is on
+ * the same day as [now] in [zone], "Last synced on 10 Dec at 09:12" on an earlier day, with the
+ * year when it is not [now]'s.
+ */
+fun formatLastSynced(resources: Resources, at: Instant, now: Instant, zone: ZoneId): String {
+  val time = at.formatTime(zone)
+  val day = at.atZone(zone).toLocalDate()
+  val today = now.atZone(zone).toLocalDate()
+  if (day == today) return resources.getString(R.string.offline_last_synced_today, time)
+  val date = day.formatDay(withYear = day.year != today.year)
+  return resources.getString(R.string.offline_last_synced_day, date, time)
 }
 
 private const val MINUTES_PER_HOUR = 60L

@@ -42,11 +42,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.model.checkin.CheckInRules
+import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.components.isIndeterminateSpinner
 import com.swent.shifter.ui.components.time.formatDuration
+import com.swent.shifter.ui.components.time.formatLastSynced
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
 import java.time.Instant
@@ -1348,6 +1350,27 @@ class ManagerOverviewContentTest {
     show(loaded)
 
     compose.onNodeWithTag(ManagerOverviewTestTags.OFFLINE_NOTICE).assertDoesNotExist()
+  }
+
+  @Test
+  fun offline_afterASync_saysWhenItLastSynced() {
+    val syncedAt = Instant.now().minus(Duration.ofDays(1))
+    show(loaded.copy(offline = true, lastSyncedAt = syncedAt))
+
+    compose
+        .onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+        .assertTextEquals(
+            formatLastSynced(resources, syncedAt, Instant.now(), ZoneId.systemDefault())
+        )
+  }
+
+  @Test
+  fun offline_neverSynced_saysNoTime() {
+    show(loaded.copy(offline = true))
+
+    compose
+        .onNodeWithTag(OfflineNoticeTestTags.LAST_SYNCED, useUnmergedTree = true)
+        .assertDoesNotExist()
   }
 
   @Test

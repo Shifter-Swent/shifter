@@ -302,7 +302,12 @@ fun ManagerOverviewContent(
       }
       if (state.loadFailed) item { LoadError(onRetry) }
       if (state.offline) {
-        item { OfflineNotice(Modifier.testTag(ManagerOverviewTestTags.OFFLINE_NOTICE)) }
+        item {
+          OfflineNotice(
+              Modifier.testTag(ManagerOverviewTestTags.OFFLINE_NOTICE),
+              lastSynced = state.lastSyncedAt,
+          )
+        }
       }
       if (state.pendingCheckInCount > 0) item { PendingBanner(state.pendingCheckInCount) }
       item {

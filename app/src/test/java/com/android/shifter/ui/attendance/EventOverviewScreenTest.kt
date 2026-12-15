@@ -31,6 +31,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -110,7 +111,17 @@ class EventOverviewScreenTest {
   ) {
     // Unconfined, so the load the ViewModel starts has answered by the time the screen is read.
     Dispatchers.setMain(UnconfinedTestDispatcher())
-    val viewModel = AttendanceViewModel("event-1", userId, events, missions, teams, users, checkIns)
+    val viewModel =
+        AttendanceViewModel(
+            "event-1",
+            userId,
+            events,
+            missions,
+            teams,
+            users,
+            checkIns,
+            FakeSyncTimeRepository(),
+        )
     compose.setContent {
       ShifterTheme {
         EventOverviewScreen(
@@ -213,7 +224,16 @@ class EventOverviewScreenTest {
     // The dispatcher is left paused, so the load has not come back yet.
     Dispatchers.setMain(StandardTestDispatcher())
     val viewModel =
-        AttendanceViewModel("event-1", "manager", events, missions, teams, users, checkIns)
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            checkIns,
+            FakeSyncTimeRepository(),
+        )
     compose.setContent {
       ShifterTheme {
         EventOverviewScreen(
@@ -261,7 +281,16 @@ class EventOverviewScreenTest {
           override fun observeTeamsByEvent(eventId: String) = cachedTeams
         }
     val viewModel =
-        AttendanceViewModel("event-1", "manager", events, missions, partial, users, checkIns)
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            partial,
+            users,
+            checkIns,
+            FakeSyncTimeRepository(),
+        )
     compose.setContent {
       ShifterTheme {
         EventOverviewScreen(
@@ -295,7 +324,16 @@ class EventOverviewScreenTest {
     var shown by mutableStateOf(true)
     Dispatchers.setMain(UnconfinedTestDispatcher())
     val viewModel =
-        AttendanceViewModel("event-1", "manager", events, missions, teams, users, checkIns)
+        AttendanceViewModel(
+            "event-1",
+            "manager",
+            events,
+            missions,
+            teams,
+            users,
+            checkIns,
+            FakeSyncTimeRepository(),
+        )
     compose.setContent {
       ShifterTheme {
         if (shown)

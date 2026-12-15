@@ -69,7 +69,12 @@ fun PlanningContent(
               modifier = Modifier.testTag(PlanningScreenTestTags.CHECK_INS_UNAVAILABLE),
           )
         }
-        if (state.offline) OfflineNotice(Modifier.testTag(PlanningScreenTestTags.OFFLINE_NOTICE))
+        if (state.offline) {
+          OfflineNotice(
+              Modifier.testTag(PlanningScreenTestTags.OFFLINE_NOTICE),
+              lastSynced = state.lastSyncedAt,
+          )
+        }
         if (state.missionsOutdated) {
           Text(
               text = stringResource(R.string.planning_missions_outdated),

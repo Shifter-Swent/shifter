@@ -16,6 +16,7 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.FakeMissionRepository
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
+import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.time.FakeMinuteClock
 import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
@@ -68,7 +69,16 @@ class VolunteerOverviewLifecycleTest {
           .value
     }
     val planning =
-        PlanningViewModel(EVENT, missions, checkIns, FakeEventRepository(), clock) { USER }
+        PlanningViewModel(
+            EVENT,
+            missions,
+            checkIns,
+            FakeEventRepository(),
+            clock,
+            FakeSyncTimeRepository(),
+        ) {
+          USER
+        }
     val autoCheckIn =
         AutoCheckInViewModel(
             missions,
