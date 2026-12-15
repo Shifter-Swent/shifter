@@ -447,6 +447,24 @@ class StaffEventsViewModelTest {
     )
   }
 
+  /** A refresh reads the cache again: the notice must not go away until that read is known. */
+  @Test
+  fun refresh_whileOffline_keepsTheNotice() = runTest {
+    val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
+    val viewModel = syncedViewModel(cards)
+    syncThenLoseTheConnection(cards)
+    advanceTimeBy(MyEventsViewModel.OFFLINE_GRACE_MILLIS + 1)
+    assertTrue(viewModel.uiState.value.offline)
+
+    viewModel.refresh()
+    assertTrue(viewModel.uiState.value.offline)
+    // Not past the grace: a reset of the notice would still show here.
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.offline)
+    assertEquals(LATER, viewModel.uiState.value.lastSyncedAt)
+  }
+
   @Test
   fun offlineAndNeverSynced_saysOfflineWithoutATime() = runTest {
     val cards = MutableSharedFlow<Synced<List<EventCardUi>>>(replay = 1)
