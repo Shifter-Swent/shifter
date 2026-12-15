@@ -209,8 +209,7 @@ class NotificationEngine(
   private fun cancelOver(kind: NotificationKind, keys: Set<String>) {
     if (keys.isEmpty()) return
     val active = notifier.activeIdentities()
-    val over =
-        keys.map { AppNotification.identityOf(kind, it) }.filterTo(mutableSetOf()) { it in active }
+    val over = keys.map { AppNotification.identityOf(kind, it) }.filter { it in active }.toSet()
     if (over.isNotEmpty()) notifier.cancel(over)
   }
 
