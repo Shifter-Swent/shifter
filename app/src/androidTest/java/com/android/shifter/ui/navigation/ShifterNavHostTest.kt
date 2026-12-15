@@ -2916,7 +2916,7 @@ class ShifterNavHostTest {
   /**
    * The location sharing indicator reads the location status again on resume (#850): a volunteer
    * who allowed the precise location in the settings sees their position shared on My Events, which
-   * never read the status itself, rather than "Location access is off".
+   * never read the status itself, rather than that the access is missing.
    */
   @Test
   fun locationSharingIndicator_afterTheLocationIsAllowed_refreshesTheStatusOnResume() {

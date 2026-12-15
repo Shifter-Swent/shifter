@@ -23,3 +23,15 @@ internal fun Context.openAppSettings() {
     // Nothing else can grant the permission: the screen stays as it is.
   }
 }
+
+/**
+ * Opens the phone's location settings, where the location is turned on for the whole phone, or this
+ * app's settings on the custom ROMs without such a screen, which still help.
+ */
+internal fun Context.openLocationSettings() {
+  try {
+    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+  } catch (_: ActivityNotFoundException) {
+    openAppSettings()
+  }
+}
