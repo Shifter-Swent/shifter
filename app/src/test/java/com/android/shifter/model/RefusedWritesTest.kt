@@ -52,4 +52,24 @@ class RefusedWritesTest {
 
     assertEquals(listOf(mission), refusedWrites.refused.value)
   }
+
+  @Test
+  fun clear_forgetsEveryWrite() {
+    refusedWrites.report(mission)
+    refusedWrites.report(slot)
+
+    refusedWrites.clear()
+
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun report_afterClear_isKept() {
+    refusedWrites.report(mission)
+    refusedWrites.clear()
+
+    refusedWrites.report(slot)
+
+    assertEquals(listOf(slot), refusedWrites.refused.value)
+  }
 }

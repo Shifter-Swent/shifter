@@ -26,6 +26,14 @@ enum class WriteKind {
 data class RefusedWrite(val kind: WriteKind, val label: String? = null)
 
 /**
+ * A refused [write] the user is being told about. [number] counts the ones told before it, so the
+ * same write refused twice in a row is still told twice, as two different refusals. The state the
+ * screens read: kept here, next to [RefusedWrite], so the ViewModel that exposes it and the
+ * component that shows it both depend on the model rather than on each other.
+ */
+data class ShownRefusal(val write: RefusedWrite, val number: Int)
+
+/**
  * The writes the backend refused after they were reported [Saved.pending], until the user has been
  * told (#1058). One instance for the process, filled by the repositories and read by the screen
  * that tells the user. Plain Kotlin, with no backend, so a ViewModel may depend on it, and safe to
@@ -52,5 +60,13 @@ class RefusedWrites {
    */
   fun dismiss(write: RefusedWrite) {
     writes.update { it - write }
+  }
+
+  /**
+   * Forgets every write not told yet, once the user is signed out, so the next account to sign in
+   * on the phone is never told about the previous one's.
+   */
+  fun clear() {
+    writes.value = emptyList()
   }
 }
