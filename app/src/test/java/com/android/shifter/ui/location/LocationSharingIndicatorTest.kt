@@ -3,6 +3,7 @@ package com.swent.shifter.ui.location
 
 import android.Manifest
 import android.app.Application
+import android.content.Intent
 import android.provider.Settings
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -202,7 +203,7 @@ class LocationSharingIndicatorTest {
   fun openSettings_withoutAnyLocationPermission_opensTheAppsPageInThePhonesSettings() {
     show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
 
-    assertTheButtonOpensThePhonesSettings()
+    assertTheButtonOpensTheAppsPage()
   }
 
   @Test
@@ -210,7 +211,7 @@ class LocationSharingIndicatorTest {
     shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
     show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
 
-    assertTheButtonOpensThePhonesSettings()
+    assertTheButtonOpensTheAppsPage()
   }
 
   @Test
@@ -229,21 +230,18 @@ class LocationSharingIndicatorTest {
   }
 
   @Test
-  fun openSettings_withTheLocationOffOnThePhone_asksForShiftersSettings() {
+  fun openSettings_withTheLocationOffOnThePhone_opensThePhonesLocationSettings() {
     // The permission is granted: the app's page in the phone's settings would change nothing.
     grantPreciseLocation()
     show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
-    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
 
-    compose.onNodeWithText("You can turn sharing off in Settings.").assertIsDisplayed()
-    compose.onNodeWithTag(LocationSharingTestTags.OPEN_SETTINGS).performClick()
+    val started = tapTheButtonToThePhonesSettings("Turn on location")
 
-    assertEquals(1, settingsOpened)
-    assertNull(shadowOf(app).nextStartedActivity)
+    assertEquals(Settings.ACTION_LOCATION_SOURCE_SETTINGS, started.action)
   }
 
   @Test
-  fun resume_afterThePreciseLocationIsAllowed_offersShiftersSettingsAgain() {
+  fun resume_afterThePreciseLocationIsAllowed_saysThePhonesLocationIsOff() {
     val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
     compose.setContent {
       ShifterTheme {
@@ -259,9 +257,8 @@ class LocationSharingIndicatorTest {
     compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
     grantPreciseLocation()
     compose.runOnIdle { owner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
-    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
 
-    compose.onNodeWithTag(LocationSharingTestTags.OPEN_SETTINGS).assertTextEquals("Open Settings")
+    compose.onNodeWithContentDescription("Your phone's location is off").assertIsDisplayed()
   }
 
   private fun grantPreciseLocation() =
@@ -271,22 +268,30 @@ class LocationSharingIndicatorTest {
               Manifest.permission.ACCESS_FINE_LOCATION,
           )
 
-  /** Opens the sheet and taps its button, which leads out of Shifter and says so. */
-  private fun assertTheButtonOpensThePhonesSettings() {
+  private fun assertTheButtonOpensTheAppsPage() {
+    val started = tapTheButtonToThePhonesSettings("Open phone settings")
+
+    assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.action)
+    assertEquals("package:${app.packageName}", started.dataString)
+  }
+
+  /**
+   * Opens the sheet and taps its button, which says [label] and leads out of Shifter: returns the
+   * screen of the phone it opened.
+   */
+  private fun tapTheButtonToThePhonesSettings(label: String): Intent {
     compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
     // The hint is about Shifter's Settings, which this button does not open.
     compose.onNodeWithText("You can turn sharing off in Settings.").assertDoesNotExist()
 
     compose
         .onNodeWithTag(LocationSharingTestTags.OPEN_SETTINGS)
-        .assertTextEquals("Open phone settings")
+        .assertTextEquals(label)
         .performClick()
 
-    val started = shadowOf(app).nextStartedActivity
-    assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.action)
-    assertEquals("package:${app.packageName}", started.dataString)
     assertEquals(0, settingsOpened)
     compose.onNodeWithTag(LocationSharingTestTags.SHEET).assertDoesNotExist()
+    return shadowOf(app).nextStartedActivity
   }
 
   @Test
@@ -340,12 +345,19 @@ class LocationSharingIndicatorTest {
   }
 
   @Test
-  fun withThePreciseLocation_andNoAccess_saysLocationAccessIsOff() {
+  fun withThePreciseLocation_andNoAccess_saysThePhonesLocationIsOff() {
     // The precise location is granted: without access, the location is off on the phone.
     grantPreciseLocation()
     show(mapOf(HYDRATION to NO_LOCATION_ACCESS))
 
-    compose.onNodeWithContentDescription("Location access is off").assertIsDisplayed()
+    compose.onNodeWithContentDescription("Your phone's location is off").assertIsDisplayed()
+    compose.onNodeWithTag(LocationSharingTestTags.INDICATOR).performClick()
+    compose
+        .onNodeWithTag(LocationSharingTestTags.SHEET_TITLE)
+        .assertTextEquals("Your phone's location is off")
+    compose
+        .onNodeWithText("while your phone's location is off. Turn it on", substring = true)
+        .assertIsDisplayed()
   }
 
   @Test

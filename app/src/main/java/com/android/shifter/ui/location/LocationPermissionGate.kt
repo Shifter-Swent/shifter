@@ -106,7 +106,3 @@ internal fun Context.hasApproximateLocation() =
     hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
 
 internal fun Context.hasPreciseLocation() = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-
-/** Whether the approximate location is granted but not the precise one (#850). */
-internal fun Context.hasOnlyApproximateLocation() =
-    hasApproximateLocation() && !hasPreciseLocation()

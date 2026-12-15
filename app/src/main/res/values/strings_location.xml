@@ -32,6 +32,10 @@
     <string name="location_sharing_approximate_description">Only your approximate location is allowed</string>
     <string name="location_sharing_approximate_title">Only your approximate location is allowed</string>
     <string name="location_sharing_approximate_body">Sharing is on, but your team needs your precise location. Turn on “Use precise location” in Shifter\'s location permission, in your phone\'s settings.</string>
+    <!-- Sharing on and the precise location allowed, but the location is off on the whole phone (#1189). -->
+    <string name="location_sharing_phone_off_description">Your phone\'s location is off</string>
+    <string name="location_sharing_phone_off_title">Your phone\'s location is off</string>
+    <string name="location_sharing_phone_off_body">Sharing is on, but Shifter cannot read your position while your phone\'s location is off. Turn it on in your phone\'s settings.</string>
     <string name="location_sharing_off_title">Location sharing is off</string>
     <string name="location_sharing_off_body">Nobody can see where you are during this event.</string>
     <string name="location_sharing_targets_header">Shared with right now</string>

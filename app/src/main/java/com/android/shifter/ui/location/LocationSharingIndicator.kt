@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.location
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +55,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.location.LiveLocationSharingState
 import com.swent.shifter.model.location.LiveLocationTarget
 import com.swent.shifter.ui.permission.openAppSettings
+import com.swent.shifter.ui.permission.openLocationSettings
 import com.swent.shifter.ui.theme.shifterColors
 
 object LocationSharingTestTags {
@@ -95,10 +97,8 @@ val LocalLocationSharing = compositionLocalOf<LocationSharingUi?> { null }
  * the targets (see [LiveLocationSharingState]), and a sheet explaining it when tapped. It draws
  * nothing while no session runs, so the volunteer only sees it during a running event.
  *
- * Without location access but with the approximate location granted, it says that only the precise
- * location is missing, and how to allow it, rather than that the access is off (#850). When the
- * access is missing because the precise location is not allowed, the sheet's button opens the app's
- * page in the phone's settings, where it can be allowed, rather than Shifter's Settings (#984).
+ * Without location access, it says what is missing (see [MissingAccess]), and the sheet's button
+ * opens the phone's settings where it can be given, rather than Shifter's Settings (#984).
  */
 @Composable
 fun LocationSharingIndicator(modifier: Modifier = Modifier) {
@@ -109,23 +109,21 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
   var open by remember { mutableStateOf(false) }
   // Once no session runs, the sheet closes, and does not reopen with the next event.
   LaunchedEffect(state == null) { if (state == null) open = false }
-  // Read again on each resume: allowing the approximate location in the settings leaves the state
-  // without location access, so nothing else would show the change. The location status is read
-  // again too, as only the Overview and the Map did, so that allowing the precise location shows
-  // on any screen rather than "Location access is off".
+  // Read again on each resume: allowing only the approximate location, or the precise one with the
+  // phone's location off, leaves the state without access, so nothing else would show the change.
+  // The location status is read again too, as only the Overview and the Map did, so that giving the
+  // access shows on any screen.
   val context = LocalContext.current
-  var approximateOnly by remember { mutableStateOf(context.hasOnlyApproximateLocation()) }
-  var preciseGranted by remember { mutableStateOf(context.hasPreciseLocation()) }
+  var missing by remember { mutableStateOf(context.missingAccess()) }
   val refreshStatus by rememberUpdatedState(sharing?.onRefreshStatus)
   LifecycleResumeEffect(context) {
-    approximateOnly = context.hasOnlyApproximateLocation()
-    preciseGranted = context.hasPreciseLocation()
+    missing = context.missingAccess()
     refreshStatus?.invoke()
     onPauseOrDispose {}
   }
   if (sharing == null || state == null) return
 
-  val look = state.look(approximateOnly)
+  val look = state.look(missing)
   // 48 dp to touch, like the back button, around a 40 dp circle.
   Box(
       contentAlignment = Alignment.Center,
@@ -153,19 +151,19 @@ fun LocationSharingIndicator(modifier: Modifier = Modifier) {
     }
   }
   if (open) {
-    // With the permission, the access is missing because the location is off on the whole phone,
-    // which the app's page in the settings cannot turn on.
-    val needsPermission = state == LiveLocationSharingState.NO_LOCATION_ACCESS && !preciseGranted
     LocationSharingSheet(
         state = state,
         look = look,
         sharing = sharing,
-        approximateOnly = approximateOnly,
-        needsPermission = needsPermission,
+        missing = missing,
         onDismiss = { open = false },
         onOpenSettings = {
           open = false
-          if (needsPermission) context.openAppSettings() else sharing.onOpenSettings()
+          when {
+            state != LiveLocationSharingState.NO_LOCATION_ACCESS -> sharing.onOpenSettings()
+            missing == MissingAccess.PHONE_LOCATION -> context.openLocationSettings()
+            else -> context.openAppSettings()
+          }
         },
     )
   }
@@ -190,29 +188,18 @@ private fun LocationIcon(look: StateLook, contentDescription: String?) {
   }
 }
 
-/**
- * What [state] means, the targets, and a button to the phone's settings when [needsPermission], to
- * Shifter's otherwise.
- */
+/** What [state] means, the targets, and a button to the settings [look] names. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LocationSharingSheet(
     state: LiveLocationSharingState,
     look: StateLook,
     sharing: LocationSharingUi,
-    approximateOnly: Boolean,
-    needsPermission: Boolean,
+    missing: MissingAccess,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
-  val hint =
-      when {
-        // The hints are about Shifter's Settings: wrong above a button to the phone's.
-        needsPermission -> null
-        state == LiveLocationSharingState.OFF -> R.string.location_sharing_turn_on_hint
-        else -> R.string.location_sharing_turn_off_hint
-      }
   ModalBottomSheet(
       onDismissRequest = onDismiss,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -257,11 +244,11 @@ private fun LocationSharingSheet(
           sharing.states.entries
               .sortedWith(compareBy({ it.key.eventId }, { it.key.teamId }))
               .forEach { (target, targetState) ->
-                TargetRow(target, targetState, sharing.labels[target], approximateOnly)
+                TargetRow(target, targetState, sharing.labels[target], missing)
               }
         }
       }
-      hint?.let {
+      look.hint?.let {
         Text(text = stringResource(it), color = colors.onSurfaceVariant, fontSize = 14.sp)
       }
       Button(
@@ -269,13 +256,7 @@ private fun LocationSharingSheet(
           modifier =
               Modifier.fillMaxWidth().height(48.dp).testTag(LocationSharingTestTags.OPEN_SETTINGS),
       ) {
-        Text(
-            stringResource(
-                if (needsPermission) R.string.location_sharing_open_phone_settings
-                else R.string.location_sharing_open_settings
-            ),
-            fontWeight = FontWeight.SemiBold,
-        )
+        Text(stringResource(look.button), fontWeight = FontWeight.SemiBold)
       }
     }
   }
@@ -290,10 +271,10 @@ private fun TargetRow(
     target: LiveLocationTarget,
     state: LiveLocationSharingState,
     label: SharingTargetLabel?,
-    approximateOnly: Boolean,
+    missing: MissingAccess,
 ) {
   val colors = MaterialTheme.colorScheme
-  val look = state.look(approximateOnly)
+  val look = state.look(missing)
   Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier =
@@ -340,11 +321,52 @@ private fun TargetRow(
 }
 
 /**
+ * What Shifter lacks to read the position in [LiveLocationSharingState.NO_LOCATION_ACCESS], with
+ * the words of the icon and of the sheet, and the sheet's button to the phone's settings.
+ */
+private enum class MissingAccess(
+    @StringRes val description: Int,
+    @StringRes val title: Int,
+    @StringRes val body: Int,
+    @StringRes val button: Int,
+) {
+  /** Shifter has no location permission. */
+  PERMISSION(
+      description = R.string.location_sharing_no_access_description,
+      title = R.string.location_sharing_no_access_title,
+      body = R.string.location_sharing_no_access_body,
+      button = R.string.location_sharing_open_phone_settings,
+  ),
+
+  /** Shifter has only the approximate location (#850). */
+  PRECISE_LOCATION(
+      description = R.string.location_sharing_approximate_description,
+      title = R.string.location_sharing_approximate_title,
+      body = R.string.location_sharing_approximate_body,
+      button = R.string.location_sharing_open_phone_settings,
+  ),
+
+  /** Shifter has the precise location, but the location is off on the whole phone (#1189). */
+  PHONE_LOCATION(
+      description = R.string.location_sharing_phone_off_description,
+      title = R.string.location_sharing_phone_off_title,
+      body = R.string.location_sharing_phone_off_body,
+      button = R.string.location_open_location_settings,
+  ),
+}
+
+/** What is missing if the position cannot be read: the phone's location once all is granted. */
+private fun Context.missingAccess(): MissingAccess =
+    when {
+      hasPreciseLocation() -> MissingAccess.PHONE_LOCATION
+      hasApproximateLocation() -> MissingAccess.PRECISE_LOCATION
+      else -> MissingAccess.PERMISSION
+    }
+
+/**
  * How a state is shown: the dot of the icon (`null` for the crossed-out pin), the words of the icon
- * and of the sheet, and the label of a target in that state.
- *
- * [approximateOnly] says, for [LiveLocationSharingState.NO_LOCATION_ACCESS], that the approximate
- * location is granted: only the precise one is missing.
+ * and of the sheet, and the label of a target in that state. The [hint] is about Shifter's
+ * Settings, so there is none above a [button] to the phone's.
  */
 private class StateLook(
     val dot: Color?,
@@ -352,10 +374,12 @@ private class StateLook(
     @StringRes val title: Int,
     @StringRes val body: Int,
     @StringRes val targetLabel: Int,
+    @StringRes val hint: Int? = R.string.location_sharing_turn_off_hint,
+    @StringRes val button: Int = R.string.location_sharing_open_settings,
 )
 
 @Composable
-private fun LiveLocationSharingState.look(approximateOnly: Boolean): StateLook =
+private fun LiveLocationSharingState.look(missing: MissingAccess): StateLook =
     when (this) {
       LiveLocationSharingState.SHARED ->
           StateLook(
@@ -381,28 +405,16 @@ private fun LiveLocationSharingState.look(approximateOnly: Boolean): StateLook =
               body = R.string.location_sharing_refused_body,
               targetLabel = R.string.location_sharing_target_refused,
           )
-      LiveLocationSharingState.NO_LOCATION_ACCESS -> {
-        val (description, title, body) =
-            if (approximateOnly)
-                Triple(
-                    R.string.location_sharing_approximate_description,
-                    R.string.location_sharing_approximate_title,
-                    R.string.location_sharing_approximate_body,
-                )
-            else
-                Triple(
-                    R.string.location_sharing_no_access_description,
-                    R.string.location_sharing_no_access_title,
-                    R.string.location_sharing_no_access_body,
-                )
-        StateLook(
-            dot = null,
-            description = description,
-            title = title,
-            body = body,
-            targetLabel = R.string.location_sharing_target_not_shared,
-        )
-      }
+      LiveLocationSharingState.NO_LOCATION_ACCESS ->
+          StateLook(
+              dot = null,
+              description = missing.description,
+              title = missing.title,
+              body = missing.body,
+              targetLabel = R.string.location_sharing_target_not_shared,
+              hint = null,
+              button = missing.button,
+          )
       LiveLocationSharingState.OFF ->
           StateLook(
               dot = null,
@@ -410,5 +422,6 @@ private fun LiveLocationSharingState.look(approximateOnly: Boolean): StateLook =
               title = R.string.location_sharing_off_title,
               body = R.string.location_sharing_off_body,
               targetLabel = R.string.location_sharing_target_not_shared,
+              hint = R.string.location_sharing_turn_on_hint,
           )
     }
