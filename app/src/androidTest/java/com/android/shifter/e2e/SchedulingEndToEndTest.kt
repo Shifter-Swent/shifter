@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
@@ -19,10 +18,8 @@ import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
-import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
-import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDate
@@ -52,7 +49,6 @@ class SchedulingEndToEndTest {
 
   private val app = EndToEndDriver(composeTestRule)
   private val repositories = app.repositories
-  private val context = app.context
 
   private val organizer = GoogleAccount("Olga")
   private val volunteer = GoogleAccount("Victor")
@@ -131,13 +127,7 @@ class SchedulingEndToEndTest {
     // ── 4. The organizer accepts the volunteer, then adds a mission in each shift ──
     app.signInAs(organizer, enters = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.eventCard(event.id))
-    app.click(OrganizerTabs.People.testTag)
-    app.click(PeopleScreenTestTags.REQUESTS_TAB)
-    app.click(MembershipRequestsTestTags.acceptButton(volunteerId))
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      app.textOrNull(MembershipRequestsTestTags.status(volunteerId), useUnmergedTree = true) ==
-          context.getString(R.string.membership_requests_status_accepted)
-    }
+    app.acceptRequests(volunteerId)
 
     app.click(OrganizerTabs.Overview.testTag)
     app.click(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON)
