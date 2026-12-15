@@ -37,6 +37,11 @@
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>
     </plurals>
+    <!-- The divider above the first message the user had not read when they opened the channel. -->
+    <plurals name="chat_unread_divider">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
     <!-- The badge of a channel with more unread messages than it counts: %1$d is that most, 99. -->
     <string name="chat_channels_unread_max">%1$d+</string>
     <string name="chat_channels_error_offline">You are offline. The channels will show once you are back online.</string>

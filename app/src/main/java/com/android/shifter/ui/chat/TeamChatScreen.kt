@@ -49,6 +49,7 @@ object TeamChatTestTags {
   const val STICKY_ANNOUNCEMENT = "teamChatStickyAnnouncement"
   const val SCROLL_TO_BOTTOM = "teamChatScrollToBottom"
   const val SCROLL_TO_BOTTOM_COUNT = "teamChatScrollToBottomCount"
+  const val UNREAD_DIVIDER = "teamChatUnreadDivider"
 
   fun message(id: String) = "teamChatMessage_$id"
 
@@ -153,7 +154,15 @@ fun TeamChatContent(
     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
       when {
         keepsMessages ->
-            ChatMessageList(state.messages, zone, today, actions.onOpen, onBottomVisibleChange)
+            ChatMessageList(
+                state.messages,
+                zone,
+                today,
+                readUpTo = state.readUpTo,
+                unreadCount = state.unreadOnOpen,
+                onLongPress = actions.onOpen,
+                onBottomVisibleChange = onBottomVisibleChange,
+            )
         state.isLoading ->
             ShifterLoadingIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
         state.error != null -> LoadError(state.error, onRetry)

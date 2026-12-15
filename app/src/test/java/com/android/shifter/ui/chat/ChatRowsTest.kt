@@ -17,15 +17,24 @@ class ChatRowsTest {
         Triple(it.message.id, it.startsGroup, it.endsGroup)
       }
 
-  /** Each row, a day as its date and a message as its id with where it starts and ends a group. */
-  private fun rows(vararg messages: ChatMessageItem, zone: ZoneId = ZoneOffset.UTC) =
-      chatRows(messages.toList(), zone, TODAY).map {
+  /**
+   * Each row, a day as its date, a message as its id with where it starts and ends a group, and the
+   * divider of the messages unread since [readUpTo] as their [unreadCount].
+   */
+  private fun rows(
+      vararg messages: ChatMessageItem,
+      zone: ZoneId = ZoneOffset.UTC,
+      readUpTo: Instant? = null,
+      unreadCount: Int = 0,
+  ) =
+      chatRows(messages.toList(), zone, TODAY, readUpTo, unreadCount).map {
         when (it) {
           is ChatRow.Day -> "${it.day}"
           is ChatRow.Message ->
               it.message.id +
                   (if (it.startsGroup) " starts" else "") +
                   (if (it.endsGroup) " ends" else "")
+          is ChatRow.Unread -> "${it.count} unread"
         }
       }
 
@@ -225,6 +234,87 @@ class ChatRowsTest {
   @Test
   fun newMessagesSince_withNothingNew_isZero() {
     assertEquals(0, newMessagesSince(listOf(from(ALICE, "1")), setOf("1")))
+  }
+
+  @Test
+  fun chatRows_withUnreadMessages_putsTheDividerBeforeTheFirstWithItsCount() {
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends", "3 unread", "2 starts", "3 ends"),
+        rows(
+            from(ALICE, "1", AT.minusSeconds(120)),
+            from(ALICE, "2"),
+            from(ALICE, "3", AT.plusSeconds(10)),
+            readUpTo = AT.minusSeconds(60),
+            unreadCount = 3,
+        ),
+    )
+  }
+
+  @Test
+  fun chatRows_firstUnreadInTheRunOfTheLastRead_endsTheRun() {
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends", "1 unread", "2 starts ends"),
+        rows(
+            from(ALICE, "1", AT),
+            from(ALICE, "2", AT.plusSeconds(30)),
+            readUpTo = AT,
+            unreadCount = 1,
+        ),
+    )
+  }
+
+  @Test
+  fun chatRows_ownAndRemovedMessages_neverStartTheDivider() {
+    val removed = from(ALICE, "2", AT.plusSeconds(60)).copy(isRemoved = true)
+
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends", "2 starts ends", "1 unread", "3 starts ends"),
+        rows(
+            from(ME, "1", AT),
+            removed,
+            from(ALICE, "3", AT.plusSeconds(120)),
+            readUpTo = AT.minusSeconds(60),
+            unreadCount = 1,
+        ),
+    )
+  }
+
+  @Test
+  fun chatRows_firstUnreadOpeningItsDay_putsTheChipBeforeTheDivider() {
+    assertEquals(
+        listOf("2027-06-19", "1 starts ends", "2027-06-20", "1 unread", "2 starts ends"),
+        rows(
+            from(ALICE, "1", AT.minus(1, ChronoUnit.DAYS)),
+            from(ALICE, "2"),
+            readUpTo = AT.minus(1, ChronoUnit.DAYS),
+            unreadCount = 1,
+        ),
+    )
+  }
+
+  @Test
+  fun chatRows_withoutReadUpTo_hasNoDivider() {
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends"),
+        rows(from(ALICE, "1"), readUpTo = null, unreadCount = 1),
+    )
+  }
+
+  @Test
+  fun chatRows_withNothingUnreadOnOpen_hasNoDivider() {
+    // A message that arrived once the chat was open is not unread from when it opened.
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends"),
+        rows(from(ALICE, "1"), readUpTo = AT.minusSeconds(60), unreadCount = 0),
+    )
+  }
+
+  @Test
+  fun chatRows_withEverythingRead_hasNoDivider() {
+    assertEquals(
+        listOf("2027-06-20", "1 starts ends"),
+        rows(from(ALICE, "1"), readUpTo = AT, unreadCount = 1),
+    )
   }
 
   private companion object {

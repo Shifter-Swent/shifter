@@ -14,6 +14,7 @@ import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
 import com.swent.shifter.model.chat.ReadMarkerRepository
+import com.swent.shifter.model.chat.countUnread
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.report.ReportRules
@@ -155,6 +156,11 @@ sealed interface ChatNotice {
  *   [ReadMarkerRepository] read before anything is marked as read; null when they never read it on
  *   this phone, or when it could not be read. It stays the same while the channel is open, so the
  *   unread messages keep their place even once marked as read.
+ * @property unreadOnOpen how many messages were unread when the channel opened, as [countUnread]
+ *   counts them from [readUpTo] among those sent before it opened: 0 without a [readUpTo], and
+ *   until it is read. It does not grow with the messages that arrive while the user reads, but a
+ *   message sent before the channel opened still counts when it is listed late, after a list from
+ *   the phone's cache.
  */
 data class TeamChatUiState(
     val messages: List<ChatMessageItem> = emptyList(),
@@ -169,6 +175,7 @@ data class TeamChatUiState(
     val action: MessageAction? = null,
     val notice: ChatNotice? = null,
     val readUpTo: Instant? = null,
+    val unreadOnOpen: Int = 0,
 ) {
   /**
    * Whether [draft] can be sent: not blank, not too long, once the channel is listed and while the
@@ -209,10 +216,12 @@ data class TeamChatUiState(
  * message that arrives while the app is in the background, while another screen covers the chat or
  * while the user has scrolled up is not seen yet, and is marked as read once they see it. A pending
  * message only has an estimated `sentAt`, so it never moves the marker. Before marking anything,
- * the marker is read once into [TeamChatUiState.readUpTo], which says where the user had stopped.
+ * the marker is read once into [TeamChatUiState.readUpTo], which says where the user had stopped,
+ * and the messages unread then are counted into [TeamChatUiState.unreadOnOpen].
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
+ * @param clock gives the time the channel is opened at, which ends the messages counted as unread.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  */
 class TeamChatViewModel(
@@ -224,6 +233,7 @@ class TeamChatViewModel(
     private val blockRepository: BlockRepository,
     private val reportRepository: ReportRepository,
     private val readMarkerRepository: ReadMarkerRepository,
+    clock: () -> Instant = Instant::now,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
 
@@ -256,14 +266,27 @@ class TeamChatViewModel(
 
   private var loading: Job? = null
 
-  /** Whether the bottom of the list is visible, as the screen says; until it does, it is. */
-  private var bottomVisible = true
+  /**
+   * Whether the bottom of the list is visible, as the screen says; null until it does, and again
+   * once messages are found unread, since the list then moves up to the divider above them.
+   */
+  private var bottomVisible: Boolean? = null
 
   /** Whether the chat is on screen, as the screen says; until it does, it is. */
   private var shown = true
 
   /** The marker last moved by this screen, so the same one is not written again. */
   private var marked: Instant? = null
+
+  /**
+   * When the channel was opened: the messages sent after it are not counted as unread. It is the
+   * phone's time, while a message is dated by the server's, so a phone ahead or behind moves the
+   * cut by as much.
+   */
+  private val openedAt: Instant = clock()
+
+  /** Whether the marker was read into [TeamChatUiState.readUpTo], or found unreadable. */
+  private var readUpToKnown = false
 
   /**
    * Reads the marker once, before anything is marked as read: afterwards it no longer says where
@@ -275,6 +298,8 @@ class TeamChatViewModel(
           readMarkerRepository.lastRead(me, channel).catch { emit(null) }.first()
         }
     _uiState.update { it.copy(readUpTo = upTo) }
+    readUpToKnown = true
+    countUnreadOnOpen()
   }
 
   init {
@@ -301,6 +326,7 @@ class TeamChatViewModel(
               val listed = listed(currentUserId())
               sending = sending.filterNot { listed[it]?.pending == false }
               show(isLoading = false)
+              countUnreadOnOpen()
               markRead()
               loadNames(messages.filter { it.senderId !in ids })
             }
@@ -326,6 +352,23 @@ class TeamChatViewModel(
   }
 
   /**
+   * Counts the messages that were unread when the channel opened, once the marker is read, and
+   * again on each list: the first one may come from the phone's cache, without the messages the
+   * server lists next. Only those sent before [openedAt] count, so the count does not grow while
+   * the user reads.
+   */
+  private fun countUnreadOnOpen() {
+    if (!readUpToKnown) return
+    val upTo = _uiState.value.readUpTo ?: return
+    val me = currentUserId() ?: return
+    val beforeOpening = received.filterNot { it.sentAt.isAfter(openedAt) }
+    val count = countUnread(beforeOpening, me, upTo, blocked)
+    // What the screen said before is from before the move to the divider: it says it again after.
+    if (count > 0 && _uiState.value.unreadOnOpen == 0) bottomVisible = null
+    _uiState.update { it.copy(unreadOnOpen = count) }
+  }
+
+  /**
    * Tells whether the bottom of the list is [visible]. Going back to it marks the channel as read,
    * up to the messages that arrived meanwhile.
    */
@@ -346,15 +389,18 @@ class TeamChatViewModel(
 
   /**
    * Marks the channel as read up to its latest confirmed message, while the chat is shown and the
-   * bottom of the list is visible. A failure is ignored: the chat goes on, and the next call moves
-   * the marker.
+   * bottom of the list is visible. Until the screen says whether it is, it is taken as visible,
+   * unless messages were unread: the chat then opens on the divider above them, and the user has
+   * not read them yet. A failure is ignored: the chat goes on, and the next call moves the marker.
    */
   private fun markRead() {
     val me = currentUserId() ?: return
     val upTo = received.filterNot { it.pending }.maxOfOrNull { it.sentAt } ?: return
-    if (!shown || !bottomVisible || upTo == marked) return
+    if (!shown || bottomVisible == false || upTo == marked) return
     viewModelScope.launch {
+      // The unread messages are counted once the marker is read.
       markerRead.join()
+      if (!(bottomVisible ?: (_uiState.value.unreadOnOpen == 0))) return@launch
       try {
         readMarkerRepository.markRead(me, channel, upTo)
         marked = upTo
@@ -707,7 +753,7 @@ class TeamChatViewModel(
             repositories.blockRepository,
             repositories.reportRepository,
             repositories.readMarkerRepository,
-            currentUserId,
+            currentUserId = currentUserId,
         )
       }
     }
