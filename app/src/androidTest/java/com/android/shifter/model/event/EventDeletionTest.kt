@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -174,6 +175,115 @@ class EventDeletionTest {
         assertFalse(FirestoreEmulatorAdmin.documentExists("events/$eventId"))
       }
 
+  @Test
+  fun deleteEvent_ofAnUpcomingEvent_leavesANoticeToEachAcceptedAndPendingMember() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        // More members than the 10 notices of a batch, so the deletion must write several.
+        val event = storeEvent()
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.notices.forEach {
+          assertTrue("$it must be left", FirestoreEmulatorAdmin.documentExists(it))
+        }
+        assertFalse(
+            FirestoreEmulatorAdmin.documentExists("users/rejected/deletedEvents/${event.id}")
+        )
+        signIn(volunteer)
+        val notice = events.getDeletedEvents(volunteer.uid).single()
+        assertEquals(event.id, notice.eventId)
+        assertEquals(EVENT_TITLE, notice.title)
+      }
+
+  @Test
+  fun deleteEvent_ofAnEventThatIsOver_leavesNoNotice() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent(over = true)
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
+        event.notices.forEach { assertGone(it) }
+      }
+
+  @Test
+  fun deleteEvent_ofAnEventWithoutATitle_stillDeletesItAndLeavesNoNotice() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent(titled = false)
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
+        event.notices.forEach { assertGone(it) }
+      }
+
+  /** A notice left by an attempt that was interrupted is written again, not refused or doubled. */
+  @Test
+  fun deleteEvent_withANoticeAlreadyLeft_writesItAgain() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent()
+        val notice = event.notices.first()
+        FirestoreEmulatorAdmin.createDocuments(
+            mapOf(
+                notice to
+                    mapOf(
+                        DeletedEventSchema.TITLE to "Old title",
+                        DeletedEventSchema.START_AT to Instant.EPOCH,
+                        DeletedEventSchema.END_AT to Instant.EPOCH,
+                    )
+            )
+        )
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        signIn(volunteer)
+        assertEquals(EVENT_TITLE, events.getDeletedEvents(volunteer.uid).single().title)
+      }
+
+  @Test
+  fun removeDeletedEvent_removesOnlyThatNotice() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val first = storeEvent()
+        val second = storeEvent()
+        signIn(organizer)
+        events.deleteEvent(first.id)
+        events.deleteEvent(second.id)
+
+        signIn(volunteer)
+        events.removeDeletedEvent(volunteer.uid, first.id)
+
+        assertEquals(listOf(second.id), events.getDeletedEvents(volunteer.uid).map { it.eventId })
+      }
+
+  @Test
+  fun removeAllDeletedEvents_removesEveryNotice() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+        repeat(2) { events.deleteEvent(storeEvent().id) }
+
+        signIn(volunteer)
+        events.removeAllDeletedEvents(volunteer.uid)
+
+        assertEquals(emptyList<DeletedEvent>(), events.getDeletedEvents(volunteer.uid))
+      }
+
+  @Test
+  fun removeAllDeletedEvents_ofSomeoneElse_isNotAllowedAndDeletesNothing() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent()
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        val failure = runCatching { events.removeAllDeletedEvents(volunteer.uid) }.exceptionOrNull()
+
+        assertTrue("Got $failure", failure is EventRepositoryException.PermissionDenied)
+        assertTrue(FirestoreEmulatorAdmin.documentExists(event.notices.first()))
+      }
+
   /** No check-in of [volunteer] in [event] is found by the query of their history. */
   private suspend fun assertNoCheckInLeftOf(event: StoredEvent) {
     signIn(volunteer)
@@ -202,9 +312,14 @@ class EventDeletionTest {
    * [STRANDED_REQUESTS] pending to teams already gone; its managers index, its participants and its
    * join code; a team the current rules refuse, led by one of its members, with a shared position;
    * the organizer's position in the staff channel (#889), under no team document; and, unless
-   * [withCover] is false, its cover (#923).
+   * [withCover] is false, its cover (#923). It ends an hour from now, or an hour ago when [over],
+   * and has a title unless [titled] is false.
    */
-  private suspend fun storeEvent(withCover: Boolean = true): StoredEvent {
+  private suspend fun storeEvent(
+      withCover: Boolean = true,
+      over: Boolean = false,
+      titled: Boolean = true,
+  ): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
     val joinCode = "CODE-${UUID.randomUUID()}"
     val manager = "manager-${UUID.randomUUID()}"
@@ -214,15 +329,18 @@ class EventDeletionTest {
     val teamMission = "$event/$MISSIONS/team-mission"
     val generalMission = "$event/$MISSIONS/$GENERAL_MISSION_ID"
     val now = Instant.now()
+    val title = if (titled) mapOf(EventSchema.TITLE to EVENT_TITLE) else emptyMap()
     val owned =
         mapOf(
             event to
-                mapOf(
-                    EventSchema.ORGANIZER_ID to organizer.uid,
-                    EventSchema.START_AT to now.minusSeconds(3600),
-                    EventSchema.END_AT to now.plusSeconds(3600),
-                    EventSchema.JOIN_CODE to joinCode,
-                ),
+                title +
+                    mapOf(
+                        EventSchema.ORGANIZER_ID to organizer.uid,
+                        EventSchema.START_AT to now.minusSeconds(7200),
+                        EventSchema.END_AT to
+                            if (over) now.minusSeconds(3600) else now.plusSeconds(3600),
+                        EventSchema.JOIN_CODE to joinCode,
+                    ),
             team to
                 Team(
                         eventId = eventId,
@@ -309,9 +427,13 @@ class EventDeletionTest {
         if (withCover) mapOf("$event/cover/image" to mapOf("organizerId" to organizer.uid))
         else emptyMap()
     val documents = owned + stranded + cover
-    paths += documents.keys
+    // The notices its deletion leaves: a request each, but the rejected one's.
+    val notices =
+        (listOf(volunteer.uid, "applicant") + stranded.keys.map { it.substringAfterLast('/') })
+            .map { "users/$it/deletedEvents/$eventId" }
+    paths += documents.keys + notices
     step("store event") { FirestoreEmulatorAdmin.createDocuments(documents) }
-    return StoredEvent(eventId, documents.keys.toList())
+    return StoredEvent(eventId, documents.keys.toList(), notices)
   }
 
   private fun mission(teamId: String?): Map<String, Any?> =
@@ -351,9 +473,14 @@ class EventDeletionTest {
   }
 
   /**
-   * An event [id] stored by [storeEvent], and the paths of everything it holds, itself included.
+   * An event [id] stored by [storeEvent], the paths of everything it holds, itself included, and
+   * those of the [notices] its deletion leaves while it is not over.
    */
-  private data class StoredEvent(val id: String, val documents: List<String>)
+  private data class StoredEvent(
+      val id: String,
+      val documents: List<String>,
+      val notices: List<String>,
+  )
 
   private data class Account(val uid: String, val credential: AuthCredential)
 
@@ -361,6 +488,7 @@ class EventDeletionTest {
     /** Room for a deletion of a dozen commits, between sign-ins. */
     const val TEST_TIMEOUT_MILLIS = 60_000L
     const val TEAM_ID = "team-bar"
+    const val EVENT_TITLE = "Summer fair"
     const val GENERAL_MISSION_ID = "general-mission"
 
     /** 10:00 UTC on 1 January 2100. */

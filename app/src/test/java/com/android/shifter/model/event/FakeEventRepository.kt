@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import kotlinx.coroutines.awaitCancellation
@@ -49,5 +50,23 @@ class FakeEventRepository(
   override suspend fun deleteEvent(eventId: String) {
     failure?.let { throw it }
     events.removeAll { it.id == eventId }
+  }
+
+  /** The notices per user, in the order they were left. */
+  val deletedEvents = mutableMapOf<String, MutableList<DeletedEvent>>()
+
+  override suspend fun getDeletedEvents(userId: String): List<DeletedEvent> {
+    failure?.let { throw it }
+    return deletedEvents[userId].orEmpty()
+  }
+
+  override suspend fun removeDeletedEvent(userId: String, eventId: String) {
+    failure?.let { throw it }
+    deletedEvents[userId]?.removeAll { it.eventId == eventId }
+  }
+
+  override suspend fun removeAllDeletedEvents(userId: String) {
+    failure?.let { throw it }
+    deletedEvents.remove(userId)
   }
 }

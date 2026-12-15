@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import com.google.firebase.firestore.DocumentReference
@@ -25,6 +26,8 @@ import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.user.USERS_COLLECTION
+import java.time.Instant
 import kotlin.random.Random
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,16 +131,20 @@ class FirestoreEventRepository(
    * 1. The event is marked [EventSchema.DELETING], which closes every write under it but those of
    *    its deletion, so nothing arrives once a collection was read. Every collection is read after
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
-   * 2. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
+   * 2. The notice of each accepted volunteer and pending applicant, unless the event is over
+   *    (#802): the requests that find them go with the teams and the requests below, so this comes
+   *    before, and a notice already left by an interrupted attempt is written again. A deletion
+   *    never finished leaves its notices next to an event that is still there.
+   * 3. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
    *    messages, shared positions and pending applications, then any card left without its team,
    *    then the organizer's position in the staff channel (#889), which has no team document to
    *    list it.
-   * 3. The missions left, which belong to no team by then, each in one commit with its check-ins.
-   * 4. The shifts: emptied first, since the rules only delete a shift nobody is in before the
+   * 4. The missions left, which belong to no team by then, each in one commit with its check-ins.
+   * 5. The shifts: emptied first, since the rules only delete a shift nobody is in before the
    *    commit, then deleted, each with its public slot, then any slot left without its shift.
-   * 5. The messages of the general and admin channels, the reports, the requests left, whatever
+   * 6. The messages of the general and admin channels, the reports, the requests left, whatever
    *    their status, and the managers index.
-   * 6. The participants and the join code, in one batch with the event itself: their rules read the
+   * 7. The participants and the join code, in one batch with the event itself: their rules read the
    *    event to find its organizer, so nobody could delete them once it is gone. Its cover goes in
    *    the same batch (#923): a Firestore delete leaves the subcollections, and a cover already
    *    gone, or never uploaded, deletes nothing.
@@ -168,10 +175,61 @@ class FirestoreEventRepository(
     }
   }
 
+  /** The `deletedEvents` collection of the user [userId]. */
+  private fun noticesOf(userId: String) =
+      firestore
+          .collection(USERS_COLLECTION)
+          .document(userId)
+          .collection(DeletedEventSchema.COLLECTION)
+
+  override suspend fun getDeletedEvents(userId: String): List<DeletedEvent> = translatingErrors {
+    noticesOf(userId).get().await().documents.map { it.toDeletedEvent() }
+  }
+
+  override suspend fun removeDeletedEvent(userId: String, eventId: String) {
+    translatingErrors { noticesOf(userId).document(eventId).delete().await() }
+  }
+
+  override suspend fun removeAllDeletedEvents(userId: String) = translatingErrors {
+    noticesOf(userId).deleteAllOnServer()
+  }
+
+  /**
+   * Leaves a notice to each accepted volunteer and pending applicant of [event], whose requests the
+   * deletion is about to remove, unless it is over: nobody needs to be told about an event that
+   * already ended, nor about one too malformed to say what it was. The event is read again, now
+   * that it is marked and no longer changes: the rules compare each notice to it, so one read
+   * before the mark could be refused after an edit from another device. Each notice is keyed by the
+   * event's id, so writing it again lands on the same document, and goes by a few per batch, since
+   * the rules of each read its request.
+   */
+  private suspend fun leaveDeletedEventNotices(event: DocumentReference) {
+    val notice = event.get(Source.SERVER).await().toNoticeOrNull() ?: return
+    if (!notice.endAt.isAfter(Instant.now())) return
+    val fields = notice.toFirestoreMap()
+    val memberIds =
+        event
+            .collection(MembershipRequestSchema.COLLECTION)
+            .whereIn(
+                MembershipRequestSchema.STATUS,
+                listOf(MembershipRequestStatus.ACCEPTED.name, MembershipRequestStatus.PENDING.name),
+            )
+            .get(Source.SERVER)
+            .await()
+            .documents
+            .map { it.id }
+    for (chunk in memberIds.chunked(NOTICES_PER_BATCH)) {
+      val batch = firestore.batch()
+      chunk.forEach { batch.set(noticesOf(it).document(event.id), fields) }
+      batch.commit().await()
+    }
+  }
+
   private suspend fun deleteWithEverythingUnder(event: DocumentReference) {
     val found = event.get(Source.SERVER).await()
     if (!found.exists()) return
     event.update(EventSchema.DELETING, true).await()
+    leaveDeletedEventNotices(event)
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
     // as deleteAllOnServer does for the collections it empties.
@@ -338,6 +396,13 @@ class FirestoreEventRepository(
      * so this is a precaution for the production rules.
      */
     private const val PENDING_REQUESTS_PER_BATCH = 10
+
+    /**
+     * The notices written in one batch. The rules of each read its request, and all of them the
+     * event, out of the 20 documents a batch may read: 10 notices read 11. The emulator does not
+     * enforce it, so this is a precaution for the production rules.
+     */
+    private const val NOTICES_PER_BATCH = 10
 
     /**
      * The shifts deleted in one batch, each with its public slot (#474). The rules of each read the

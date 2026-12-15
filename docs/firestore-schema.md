@@ -15,7 +15,8 @@ field names, next to its mapper in `model/<entity>/`. This page explains how the
 ```
 users/{uid}
   ├── notifications/{id}
-  └── blockedUsers/{blockedUid}
+  ├── blockedUsers/{blockedUid}
+  └── deletedEvents/{eventId}
 publicProfiles/{uid}
 deletionRequests/{uid}
 events/{eventId}
@@ -38,6 +39,7 @@ joinCodes/{code}
 | `users/{uid}` | A user's private profile, keyed by their Firebase Auth uid | `UserRepositoryFirestore` |
 | `users/{uid}/notifications/{id}` | The user's inbox: a notification waiting for their phone | `InboxSchema` |
 | `users/{uid}/blockedUsers/{blockedUid}` | Someone the user blocked, keyed by their uid | `BlockSchema` |
+| `users/{uid}/deletedEvents/{eventId}` | The notice an event's deletion leaves to a member, keyed by the event | `DeletedEventSchema` |
 | `publicProfiles/{uid}` | What any signed-in user may see of a user | `UserRepositoryFirestore` |
 | `deletionRequests/{uid}` | What the administrative cleanup still has to remove for a deleted account | `UserRepositoryFirestore` |
 | `events/{eventId}` | An event created by an organizer | `EventSchema` |
@@ -153,6 +155,28 @@ reads from the server and waits for every delete.
 |---|---|---|
 | `blockedAt` | timestamp | Server timestamp, equal to `request.time`. Read as an estimate while the write is pending. Blocking someone again renews it |
 
+### `users/{uid}/deletedEvents/{eventId}`
+
+What the deletion of an event leaves to those who were in it (#802), so it does not vanish from
+their events without a reason. The organizer's app writes one for each accepted volunteer and
+pending applicant, right after marking the event as being deleted and before its requests go,
+and none when the event is over. The document id is the event's, so a retried deletion writes the
+same document. Notices go a few at a time (`NOTICES_PER_BATCH`), as the rules of each read its
+request and a batch may read 20 documents. The user's app reads them with
+`EventRepository.getDeletedEvents` and removes one with `removeDeletedEvent`. Deleting the
+account sweeps them with the inbox and the blocked users; what a sweep cannot reach is left to the
+administrative cleanup (#817).
+
+A notice and its event can exist together: the notices are written before the event is gone, so a
+deletion interrupted and never finished leaves both. Whoever reads the notices must expect it (see
+"Known gaps").
+
+| Field | Type | Notes |
+|---|---|---|
+| `title` | string | The event's title when it was deleted |
+| `startAt` | timestamp | When the event was to start |
+| `endAt` | timestamp | When it was to end; the notice is of no use after it |
+
 ### `publicProfiles/{uid}`
 
 Created on sign-in, in the same transaction as `users/{uid}`, and on the next sign-in for a profile
@@ -267,18 +291,22 @@ What it costs:
 once the mark is acknowledged, so a deletion interrupted halfway is completed by calling it again:
 
 1. The event is marked `deleting: true`.
-2. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
+2. The notice of each accepted volunteer and pending applicant, unless the event is over (#802): the
+   requests that find them go with the teams and the requests below, so this comes before. A
+   notice left by an interrupted attempt is written again, and may outlive the event if the
+   deletion is never finished.
+3. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
    check-ins, messages, shared positions and pending applications.
-3. The missions left, which belong to no team by then, each in one commit with its check-ins.
-4. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
+4. The missions left, which belong to no team by then, each in one commit with its check-ins.
+5. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
    delete a shift that nobody is in before the commit. Each goes with its public slot, 8 shifts per
    batch: the rules of each read the other after the commit, and a batch may read at most 20
    documents. Then any slot left without its shift.
-5. The messages of the general and admin channels, the reports, the requests left, whatever their
+6. The messages of the general and admin channels, the reports, the requests left, whatever their
    status, and the managers index. The `PENDING` requests go first, 10 per batch: the rules may
    read the team of each one, and a batch may read at most 20 documents. The emulator does not
    enforce that limit, so this is a precaution. The others go 500 per batch.
-6. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
+7. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
    (#923): a Firestore delete leaves the subcollections, so the cover would otherwise outlive the
    event. Its rules need no event and let its `organizerId` delete it even once it is gone, and a
    cover that is not there deletes nothing, so an event without one is deleted the same way.
@@ -781,6 +809,7 @@ every access to it is denied.
 | `users/{uid}` | The user | Create and update by the user. Only `displayName`, `locationSharingEnabled`, `mode`, `notificationSettings`, `acceptedTermsVersion` and `termsAcceptedAt` can change; a new `displayName` must be written to the public profile in the same commit, a `mode` must be a known one, `notificationSettings` changes on its own, with every value a boolean and every key it changes a known `NotificationKind` name (a key already stored may stay, even one the app no longer knows), and the acceptance of the terms changes on its own too (or with the `mode` of a profile that takes one), with a version of 1 to 32 characters and `termsAcceptedAt` equal to the request time. A create must hold such an acceptance. No create once the public profile is a tombstone, read as the commit leaves it. Delete by the user only as one of the three writes that start a deletion |
 | `users/{uid}/notifications/{id}` | The user | Create only, by any signed-in user but the owner, with only `kind` (a kind of the inbox), `eventId` and `eventTitle` strings, `senderId` equal to the signed-in user, `data` with known keys and string values, and `createdAt` equal to the request time. No update. Delete by the user |
 | `users/{uid}/blockedUsers/{blockedUid}` | The user | Create and update by the user, never for their own uid, with only `blockedAt` equal to the request time. Delete by the user, even of someone not blocked |
+| `users/{uid}/deletedEvents/{eventId}` | The user | Create and update by the organizer of the event, only while it is being deleted, for a user who has a request in it, with only `title`, `startAt` and `endAt`, each equal to the event's. Delete by the user. No update by the user |
 | `publicProfiles/{uid}` | Any signed-in user, one document at a time (`get`): listing the collection is denied | Create and update by the user, with only `displayName`, equal to the one of `users/{uid}` after the same commit; or the tombstone, as one of the three writes that start a deletion. A stored tombstone refuses every later write, so the deletion is never taken back. No delete |
 | `deletionRequests/{uid}` | Nobody: the cleanup reads it with the Admin SDK | Create by the user, with only `requestedAt` equal to the request time, and only in the commit that deletes their private profile, so a uid whose request the cleanup already handled writes no second one. No update, no delete |
 | `events/{eventId}` | `get`: any signed-in user, by id. `list`: the organizer, for their own events only, so nobody collects every event and its join code | Create with yourself as `organizerId`, unless the same commit leaves your public profile a tombstone, so a deletion cannot open an event beside itself, and never with `deleting` other than `false`. Update and delete by the organizer only, never changing `joinCode`, with `deleting` a boolean when present. No update once `deleting` is `true`, except one that changes nothing. Delete only once `deleting` is `true` in an earlier commit, or once it is gone, so deleting it again succeeds |
@@ -1145,6 +1174,14 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   position at a time, never serves one from the local cache, and the map does not ask again about
   a person refused until its audience changes. And a block hides nothing from the team's manager
   or the event's organizer, nor a manager's own position from anyone (#888, #889).
+- **A notice can exist while its event does.** An event deletion writes the notices (step 2),
+  then deletes the rest. Interrupted and never called again, it leaves the notices next to an event
+  that is still there, marked `deleting` and closed to writes. The rules cannot tell, and the
+  screens that show the notices must not assume the event is gone (#802).
+- **An expired notice is deleted only by the app of its user.** The server deletes nothing at
+  `endAt`: the app removes the notices it reads past their end, so a user who never opens their
+  events again keeps theirs until they delete their account, or until the administrative cleanup
+  (#817) sweeps them. The privacy policies say so.
 - **A cover can be left without its event.** It is uploaded before its event is created, so an
   organizer who uploads a cover and then gives up creating the event, or whose creation fails, leaves
   a cover that no event marks with `hasCover`. Deleting the account sweeps them (#923), but nothing

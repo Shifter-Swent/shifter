@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import java.util.UUID
@@ -63,4 +64,23 @@ interface EventRepository {
    * but its organizer gets [EventRepositoryException.PermissionDenied].
    */
   suspend fun deleteEvent(eventId: String)
+
+  /**
+   * The notices the deletion of an event left to [userId], in no order: one for each event that was
+   * deleted while it was not over and the user was in or had applied to. Offline, it answers from
+   * what the phone has cached.
+   */
+  suspend fun getDeletedEvents(userId: String): List<DeletedEvent>
+
+  /**
+   * Deletes the notice of [eventId] from [userId]'s events, as the user does once they have seen
+   * it. A notice already gone is not an error.
+   */
+  suspend fun removeDeletedEvent(userId: String, eventId: String)
+
+  /**
+   * Deletes every notice [userId] holds, for the deletion of their account: it reads them from the
+   * server and waits for each delete, so a failure is reported rather than left behind.
+   */
+  suspend fun removeAllDeletedEvents(userId: String)
 }

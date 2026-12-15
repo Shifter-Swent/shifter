@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -50,6 +51,10 @@ class EventDeletionRulesTest {
 
   /** Paths deleted in [cleanUp] through the emulator's admin API, whatever the rules allow. */
   private val paths = mutableSetOf<String>()
+
+  // The event's dates, taken once: a notice must carry exactly these.
+  private val eventStart = minutesFromNow(-60)
+  private val eventEnd = minutesFromNow(60)
 
   /** Auth accounts deleted in [cleanUp], so the emulator does not keep them between tests. */
   private val accounts = mutableListOf<Account>()
@@ -252,6 +257,82 @@ class EventDeletionRulesTest {
         db.batch().apply { stranded.forEach { delete(it) } }.commit().await()
 
         stranded.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
+      }
+
+  @Test
+  fun notice_whileTheEventIsBeingDeleted_isLeftByTheOrganizerToAnyoneWithARequest() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        markAsBeingDeleted()
+
+        listOf(volunteer, applicant).forEach { noticeRef(it).set(notice()).await() }
+        // As a deletion tried again does: the notice is there already.
+        noticeRef(volunteer).set(notice()).await()
+
+        listOf(volunteer, applicant).forEach {
+          assertTrue(FirestoreEmulatorAdmin.documentExists(noticeRef(it).path))
+        }
+      }
+
+  @Test
+  fun notice_beforeTheEventIsBeingDeleted_isRefused() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+
+        assertDenied { noticeRef(volunteer).set(notice()).await() }
+      }
+
+  @Test
+  fun notice_leftByAnyoneButTheOrganizer_isRefused() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        markAsBeingDeleted()
+
+        // Not by the member either, for themself.
+        listOf(outsider, volunteer).forEach {
+          signIn(it)
+          assertDenied { noticeRef(volunteer).set(notice()).await() }
+        }
+      }
+
+  @Test
+  fun notice_forSomeoneWithoutARequest_isRefused() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        markAsBeingDeleted()
+
+        assertDenied { noticeRef(outsider).set(notice()).await() }
+      }
+
+  @Test
+  fun notice_withAnotherShape_isRefused() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        markAsBeingDeleted()
+        val ref = noticeRef(volunteer)
+
+        assertDenied { ref.set(notice() + ("extra" to "x")).await() }
+        assertDenied { ref.set(notice() - "endAt").await() }
+        assertDenied { ref.set(notice() + ("title" to 1)).await() }
+        // The title is the event's: the organizer writes nothing else in someone's space.
+        assertDenied { ref.set(notice() + ("title" to "Win a prize")).await() }
+        assertDenied { ref.set(notice() + ("startAt" to "soon")).await() }
+        // The dates too: the end decides when the notice stops showing.
+        assertDenied { ref.set(notice() + ("startAt" to minutesFromNow(-120))).await() }
+        assertDenied { ref.set(notice() + ("endAt" to minutesFromNow(60 * 24 * 365))).await() }
+      }
+
+  @Test
+  fun notice_isReadAndDeletedByItsUserOnly() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        markAsBeingDeleted()
+        noticeRef(volunteer).set(notice()).await()
+
+        signIn(outsider)
+        assertDenied { noticeRef(volunteer).get().await() }
+        assertDenied { noticeRef(volunteer).delete().await() }
+        signIn(volunteer)
+        assertTrue(noticeRef(volunteer).get().await().exists())
+        // The user never changes it.
+        assertDenied { noticeRef(volunteer).update("title", "Mine").await() }
+        noticeRef(volunteer).delete().await()
+        assertFalse(FirestoreEmulatorAdmin.documentExists(noticeRef(volunteer).path))
       }
 
   @Test
@@ -593,8 +674,9 @@ class EventDeletionRulesTest {
       ref.set(
               mapOf(
                   "organizerId" to organizer.uid,
-                  "startAt" to minutesFromNow(-60),
-                  "endAt" to minutesFromNow(60),
+                  "title" to "Summer fair",
+                  "startAt" to eventStart,
+                  "endAt" to eventEnd,
                   "joinCode" to joinCode,
               )
           )
@@ -745,6 +827,18 @@ class EventDeletionRulesTest {
   private fun requestRef(user: Account): DocumentReference =
       eventRef().collection(REQUESTS).document(user.uid)
 
+  private fun noticeRef(user: Account): DocumentReference =
+      db.collection(USERS).document(user.uid).collection(DELETED_EVENTS).document(eventId).also {
+        paths += it.path
+      }
+
+  private fun notice(): Map<String, Any> =
+      mapOf(
+          "title" to "Summer fair",
+          "startAt" to eventStart,
+          "endAt" to eventEnd,
+      )
+
   private fun minutesFromNow(minutes: Long) = Timestamp(Instant.now().epochSecond + minutes * 60, 0)
 
   private fun location(): Map<String, Any> =
@@ -824,6 +918,7 @@ class EventDeletionRulesTest {
     const val USERS = "users"
     const val LOCATION_SHARING_ENABLED = "locationSharingEnabled"
     const val DELETING = "deleting"
+    const val DELETED_EVENTS = "deletedEvents"
     const val GENEVA_LATITUDE = 46.2044
     const val GENEVA_LONGITUDE = 6.1432
     val AVAILABILITY = AvailabilitySlot(Instant.EPOCH, Instant.EPOCH.plusSeconds(60))

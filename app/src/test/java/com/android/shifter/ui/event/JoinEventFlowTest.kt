@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
 import androidx.compose.material3.SnackbarHostState
@@ -76,6 +77,12 @@ class JoinEventFlowTest {
         override suspend fun getEventsByOrganizer(organizerId: String) = error("unused")
 
         override suspend fun deleteEvent(eventId: String) = error("unused")
+
+        override suspend fun getDeletedEvents(userId: String) = error("unused")
+
+        override suspend fun removeDeletedEvent(userId: String, eventId: String) = error("unused")
+
+        override suspend fun removeAllDeletedEvents(userId: String) = error("unused")
       }
 
   private val requests =
