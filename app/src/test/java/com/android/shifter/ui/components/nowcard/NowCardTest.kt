@@ -90,7 +90,7 @@ class NowCardTest {
     composeTestRule
         .onNodeWithTag(NowCardTestTags.TIME_BAR)
         .assert(hasText("Starts 14:00", substring = true))
-    composeTestRule.onNodeWithText("checks you in automatically", substring = true).assertExists()
+    composeTestRule.onNodeWithTag(NowCardTestTags.HINT).assertTextEquals(GPS_CHECKS_IN)
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).assertTextEquals("View on map")
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).performClick()
     assertEquals(listOf(BAR), opened)
@@ -104,9 +104,7 @@ class NowCardTest {
     composeTestRule
         .onNodeWithText("checks you in automatically", substring = true)
         .assertDoesNotExist()
-    composeTestRule
-        .onNodeWithText("This mission is not on the map: your manager checks you in.")
-        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(NowCardTestTags.HINT).assertTextEquals(MANAGER_CHECKS_IN)
   }
 
   @Test
@@ -114,29 +112,39 @@ class NowCardTest {
     show(NowState.Soon(NO_PLACE_NOR_TEAM), START.minus(Duration.ofMinutes(20)))
 
     composeTestRule
-        .onNodeWithText("This mission is not on the map: the organizer checks you in.")
-        .assertIsDisplayed()
+        .onNodeWithTag(NowCardTestTags.HINT)
+        .assertTextEquals("This mission is not on the map: the organizer checks you in.")
   }
 
   @Test
-  fun soon_afterAPointIsRemovedAtTheSameAddress_saysTheManagerChecksThemIn() {
-    // #1127: the same place and hours, but GPS can no longer check them in.
-    show(NowState.Soon(ADDRESS_ONLY), START.minus(Duration.ofMinutes(20)))
-    composeTestRule.onNodeWithText("Hall B").assertExists()
+  fun soon_whenAPointIsAddedOrRemovedAtTheSameAddress_saysWhoChecksThemIn() {
+    // #1127: the same place and hours, but who checks them in changes with the point.
+    var mission by mutableStateOf(ADDRESS_ONLY)
+    composeTestRule.setContent {
+      ShifterTheme {
+        NowCard(
+            state = NowState.Soon(mission),
+            now = START.minus(Duration.ofMinutes(20)),
+            checkedInAt = null,
+            notCheckedIn = null,
+            onOpenMission = {},
+            onContact = {},
+            zone = ZoneOffset.UTC,
+        )
+      }
+    }
 
-    composeTestRule
-        .onNodeWithText("This mission is not on the map: your manager checks you in.")
-        .assertIsDisplayed()
-  }
-
-  @Test
-  fun soon_afterAPointIsAddedAtTheSameAddress_saysGpsChecksThemIn() {
-    // #1127: the other way, the volunteer told before that their manager would.
-    show(NowState.Soon(BAR), START.minus(Duration.ofMinutes(20)))
-    composeTestRule.onNodeWithText("Hall B").assertExists()
-
-    composeTestRule.onNodeWithText("checks you in automatically", substring = true).assertExists()
-    composeTestRule.onNodeWithText("not on the map", substring = true).assertDoesNotExist()
+    listOf(
+            ADDRESS_ONLY to MANAGER_CHECKS_IN,
+            BAR to GPS_CHECKS_IN,
+            ADDRESS_ONLY to MANAGER_CHECKS_IN,
+        )
+        .forEach { (shown, hint) ->
+          mission = shown
+          composeTestRule.waitForIdle()
+          composeTestRule.onNodeWithText("Hall B").assertExists()
+          composeTestRule.onNodeWithTag(NowCardTestTags.HINT).assertTextEquals(hint)
+        }
   }
 
   @Test
@@ -146,9 +154,7 @@ class NowCardTest {
     // The address is still what tells the volunteer where to go.
     composeTestRule.onNodeWithText("Hall B").assertExists()
     composeTestRule.onNodeWithTag(NowCardTestTags.ACTION).assertTextEquals("View details")
-    composeTestRule
-        .onNodeWithText("checks you in automatically", substring = true)
-        .assertDoesNotExist()
+    composeTestRule.onNodeWithTag(NowCardTestTags.HINT).assertTextEquals(MANAGER_CHECKS_IN)
   }
 
   @Test
@@ -409,6 +415,9 @@ class NowCardTest {
                 place?.let { MissionLocation(it, if (onMap) GeoPosition(46.52, 6.57) else null) },
             createdAt = START,
         )
+
+    const val GPS_CHECKS_IN = "Enter the event zone and the app checks you in automatically."
+    const val MANAGER_CHECKS_IN = "This mission is not on the map: your manager checks you in."
 
     val BAR = mission("Bar")
     val NO_PLACE = mission("Stage", place = null)

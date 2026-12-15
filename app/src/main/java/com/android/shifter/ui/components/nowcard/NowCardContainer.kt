@@ -88,6 +88,8 @@ object NowCardTestTags {
   const val ACTION = "nowCardAction"
   /** Why the volunteer is not checked in yet, on the volunteer's card. */
   const val REASON = "nowCardReason"
+  /** Who checks the volunteer in, before the start: GPS, or by hand (#1127). */
+  const val HINT = "nowCardHint"
 }
 
 /**

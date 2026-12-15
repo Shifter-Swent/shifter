@@ -153,8 +153,7 @@ private fun Body(
       )
       OpenAction(state.next, onOpenMission)
       // Checked in early, the volunteer no longer needs to be told how the check-in works.
-      // Otherwise they learn who checks them in before the start, also when a point was added or
-      // removed at the same address since they were assigned (#1127).
+      // Otherwise, who checks them in: GPS, or their manager for a mission not on the map (#1127).
       when {
         body.checkedInAt != null -> CheckedInLine(body, body.checkedInAt, zone)
         state.next.hasPoint -> Hint(stringResource(R.string.auto_check_in_explanation))
@@ -313,6 +312,7 @@ private fun Hint(text: String) {
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 12.sp,
       lineHeight = 16.sp,
+      modifier = Modifier.testTag(NowCardTestTags.HINT),
   )
 }
 
