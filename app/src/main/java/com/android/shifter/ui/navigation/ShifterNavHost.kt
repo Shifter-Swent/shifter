@@ -1106,9 +1106,7 @@ private fun ShifterNavGraph(
             tabsHost,
             pages,
             onlyTab = { entry, event ->
-              val viewModel =
-                  organizerOverviewViewModel(navController, entry, event.eventId, repositories)
-              if (viewModel.deletionHidesTheOverview()) OrganizerTabs.Overview else null
+              organizerOnlyTab(navController, entry, event.eventId, repositories)
             },
         )
       }
@@ -1527,6 +1525,22 @@ private fun OrganizerOverviewViewModel.deletionHidesTheOverview(): Boolean {
   val state = uiState.collectAsState()
   val hidden by remember(state) { derivedStateOf { state.value.deletion.hidesTheOverview } }
   return hidden
+}
+
+/**
+ * The only tab the organizer's pager shows, given its back stack [entry]: the Overview while a
+ * deletion of the event [eventId] hides it, or null to show every tab. Kept out of the graph to
+ * keep its complexity under Sonar's limit.
+ */
+@Composable
+private fun organizerOnlyTab(
+    navController: NavHostController,
+    entry: NavBackStackEntry,
+    eventId: String,
+    repositories: RepositoryProvider,
+): Tab? {
+  val viewModel = organizerOverviewViewModel(navController, entry, eventId, repositories)
+  return if (viewModel.deletionHidesTheOverview()) OrganizerTabs.Overview else null
 }
 
 /** Stand-in for a screen that is not built yet: the padded page of its [content], if any. */
