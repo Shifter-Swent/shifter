@@ -1,0 +1,381 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.event
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.event.CoverPhotoCompressor
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.event.FakeEventCoverRepository
+import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.FailureSnackbarChecks
+import com.swent.shifter.ui.components.PhotoPicker
+import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** The event creation in steps, over its real ViewModels and a stand-in for the map. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "w393dp-h852dp-xxhdpi")
+class CreateEventFlowScreenTest {
+
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+  /** 1 June 2027, 12:00 in Zurich. */
+  private val clock = Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), ZoneId.of("Europe/Zurich"))
+
+  private val repository = FakeEventRepository()
+  private val savedState = SavedStateHandle()
+  private val coverPhotos =
+      object : CoverPhotoCompressor {
+        override suspend fun compress(photoUri: String) = byteArrayOf(1)
+
+        override fun keep(photoUri: String) = Unit
+
+        override fun release(photoUri: String) = Unit
+      }
+  private val form =
+      CreateEventViewModel(
+          repository,
+          FakeEventCoverRepository(),
+          coverPhotos,
+          { "organizer-1" },
+          clock,
+          savedState,
+      )
+  private val flow = CreateEventFlowViewModel(form, savedState)
+  private val snackbar by lazy {
+    FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
+  }
+  private val created = mutableListOf<Event>()
+  private var closes = 0
+
+  private fun show() {
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowScreen(
+            flow = flow,
+            form = form,
+            onEventCreated = { created += it },
+            onClose = { closes++ },
+            photoPicker = { onPicked -> PhotoPicker { onPicked("content://photo/1") } },
+            placePicker = { _, onPick, modifier ->
+              Box(modifier) {
+                Button(onClick = { onPick(OUCHY) }, Modifier.testTag(MAP)) { Text("Map") }
+              }
+            },
+        )
+      }
+    }
+  }
+
+  private fun node(tag: String) = compose.onNodeWithTag(tag)
+
+  private fun next() {
+    node(CreateEventFlowTestTags.NEXT_BUTTON).performClick()
+    compose.waitForIdle()
+  }
+
+  private fun fillDetails() {
+    node(CreateEventScreenTestTags.TITLE_FIELD).performTextInput("Paléo Festival")
+    node(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD).performScrollTo().performTextInput("Music")
+  }
+
+  /** Fills every step, the dates through the form as the pickers would, and opens Review. */
+  private fun reachReview() {
+    fillDetails()
+    next()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
+    next()
+    compose.runOnIdle {
+      form.onStartAtChange("21/07/2027 14:00")
+      form.onEndAtChange("26/07/2027 23:30")
+    }
+    next()
+  }
+
+  @Test
+  fun opening_showsTheDetailsWithoutBack() {
+    show()
+
+    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    node(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.COVER).assertExists()
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun next_withEmptyTitle_staysAndShowsTheErrorUnderTheField() {
+    show()
+
+    next()
+
+    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    // The error is merged into its field, so it is only found in the unmerged tree.
+    compose
+        .onNodeWithTag(
+            CreateEventScreenTestTags.error(EventFormField.TITLE),
+            useUnmergedTree = true,
+        )
+        .assertTextContains("Enter a title")
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertDoesNotExist()
+  }
+
+  @Test
+  fun next_withValidDetails_opensTheLocation() {
+    show()
+    fillDetails()
+
+    next()
+
+    compose.onNodeWithContentDescription("Location selection, step 2 of 4").assertExists()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.LOCATION_MAP).assertExists()
+  }
+
+  @Test
+  fun back_keepsWhatWasEntered() {
+    show()
+    fillDetails()
+    next()
+
+    node(CreateEventFlowTestTags.BACK_BUTTON).performClick()
+
+    node(CreateEventScreenTestTags.TITLE_FIELD).assertTextContains("Paléo Festival")
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun systemBack_onALaterStep_goesBackAndOnTheFirstClosesTheSheet() {
+    show()
+    fillDetails()
+    next()
+
+    compose.activity.onBackPressedDispatcher.onBackPressed()
+    compose.waitForIdle()
+    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    assertEquals(0, closes)
+
+    compose.activity.onBackPressedDispatcher.onBackPressed()
+    compose.waitForIdle()
+    assertEquals(1, closes)
+  }
+
+  @Test
+  fun pickingThePlace_offersToRemoveItAndIsShownOnTheReview() {
+    show()
+    fillDetails()
+    next()
+    node(MAP).performClick()
+
+    node(CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON).assertExists()
+    assertEquals(OUCHY, form.uiState.value.position)
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Ouchy")
+    next()
+    compose.runOnIdle {
+      form.onStartAtChange("21/07/2027 14:00")
+      form.onEndAtChange("26/07/2027 23:30")
+    }
+    next()
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
+        .assertTextContains("Placed on the map")
+  }
+
+  @Test
+  fun review_listsEveryPartAndNothingIsWrittenBeforeCreate() {
+    show()
+
+    reachReview()
+
+    compose.onNodeWithContentDescription("Review, step 4 of 4").assertExists()
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DETAILS))
+        .assertTextContains("Paléo Festival", substring = true)
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
+        .assertTextContains("Nyon", substring = true)
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DATES))
+        .assertTextContains("21/07/2027 14:00 → 26/07/2027 23:30", substring = true)
+    node(CreateEventFlowTestTags.REVIEW_COVER).assertExists()
+    assertTrue(repository.events.isEmpty())
+  }
+
+  @Test
+  fun reviewEdit_namesThePartItOpens() {
+    showContent(CreateEventStep.REVIEW, CreateEventUiState())
+
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DATES))
+        .assertContentDescriptionEquals("Edit Dates")
+  }
+
+  @Test
+  fun reviewEdit_opensTheStepItNames() {
+    show()
+    reachReview()
+
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.LOCATION))
+        .performScrollTo()
+        .performClick()
+
+    compose.onNodeWithContentDescription("Location selection, step 2 of 4").assertExists()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertTextContains("Nyon")
+  }
+
+  @Test
+  fun create_writesTheEventAndReportsItOnce() {
+    show()
+    reachReview()
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { created.isNotEmpty() }
+    compose.waitForIdle()
+
+    assertEquals(listOf("Paléo Festival"), created.map { it.title })
+    assertEquals(created, repository.events)
+  }
+
+  /** Fills every step and taps Create, which fails while [repository] does. */
+  private fun createFailing() {
+    repository.failure = IllegalStateException("server down")
+    show()
+    reachReview()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { form.uiState.value.saveFailure != null }
+  }
+
+  @Test
+  fun createFailing_showsTheSnackbarOnTheReview() {
+    createFailing()
+
+    snackbar.assertShown()
+    node(CreateEventFlowTestTags.step(CreateEventStep.REVIEW)).assertIsDisplayed()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
+    assertTrue(created.isEmpty())
+  }
+
+  @Test
+  fun createFailing_retryCreatesTheEvent() {
+    createFailing()
+
+    repository.failure = null
+    snackbar.retry()
+    compose.waitUntil { created.isNotEmpty() }
+
+    assertEquals(listOf("Paléo Festival"), created.map { it.title })
+    assertEquals(created, repository.events)
+    snackbar.assertGone()
+  }
+
+  @Test
+  fun createFailing_retryFailingAgain_showsTheSnackbarAgain() {
+    createFailing()
+
+    snackbar.retryAndAssertShownAgain()
+  }
+
+  @Test
+  fun choosingAPhoto_showsItOnTheDetails() {
+    show()
+
+    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
+
+    compose.waitUntil { form.uiState.value.cover != null }
+    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).assertExists()
+  }
+
+  /** Shows [step] of [state] in the stateless sheet, with no ViewModel. */
+  private fun showContent(step: CreateEventStep, state: CreateEventUiState) {
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(step, state, CreateEventActions(), CreateEventFlowActions())
+      }
+    }
+  }
+
+  @Test
+  fun review_whileSaving_disablesBackEditAndCreate() {
+    showContent(CreateEventStep.REVIEW, CreateEventUiState(title = "Paléo", isSaving = true))
+
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS)).assertIsNotEnabled()
+  }
+
+  @Test
+  fun review_whileAPhotoIsPrepared_holdsCreate() {
+    showContent(CreateEventStep.REVIEW, CreateEventUiState(isPreparingCover = true))
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun review_showsWhyTheLastCreateFailed() {
+    showContent(
+        CreateEventStep.REVIEW,
+        CreateEventUiState(
+            offline = true,
+            notSignedIn = true,
+            coverUploadFailed = true,
+            saveUnconfirmed = true,
+        ),
+    )
+
+    node(CreateEventScreenTestTags.OFFLINE_ERROR).assertExists()
+    node(CreateEventScreenTestTags.NOT_SIGNED_IN_ERROR).assertExists()
+    node(CreateEventScreenTestTags.COVER_UPLOAD_ERROR).assertExists()
+    node(CreateEventScreenTestTags.SAVE_UNCONFIRMED).assertExists()
+    node(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON).assertExists()
+  }
+
+  @Test
+  fun review_withAPoint_saysItIsOnTheMap() {
+    showContent(
+        CreateEventStep.REVIEW,
+        CreateEventUiState(type = EventType.SPORT, address = "Ouchy", position = OUCHY),
+    )
+
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
+        .assertTextContains("Placed on the map")
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DETAILS)).assertTextContains("Sport")
+  }
+
+  @Test
+  fun dates_showTheirCards() {
+    showContent(CreateEventStep.DATES, CreateEventUiState(startAt = "21/07/2027 14:00"))
+
+    node(CreateEventScreenTestTags.START_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.END_FIELD).assertIsDisplayed()
+    compose.onNodeWithContentDescription("Dates, step 3 of 4").assertExists()
+  }
+
+  private companion object {
+    const val MAP = "StandInMap"
+    const val SAVE_FAILED = "Could not create the event"
+    val OUCHY = GeoPosition(46.5069, 6.6266)
+  }
+}

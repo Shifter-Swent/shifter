@@ -70,8 +70,9 @@ class ChosenCover(val jpeg: ByteArray)
  * The dates are kept as the text the date cards show, written by the pickers in
  * [EVENT_DATE_TIME_FORMATTER]; they are only parsed when the form is validated.
  *
- * @property errors the current validation errors. Empty until the organizer first tries to submit,
- *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
+ * @property errors the current validation errors, of the fields already checked: by a step's Next
+ *   ([CreateEventViewModel.checkFields]) or by a submit, which checks them all. Empty until then,
+ *   so an untouched field is not shown in red; from then on they are kept up to date on every edit.
  * @property saveFailure the backend refused or failed the last save, so the event was not created;
  *   a refusal offers no Retry. Kept, with everything typed, until the screen has said it
  *   ([CreateEventViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
@@ -151,8 +152,11 @@ class CreateEventViewModel(
   private val _uiState = MutableStateFlow(savedState.savedForm())
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
-  /** Becomes true on the first submit, after which errors follow every edit. */
-  private var submitAttempted = false
+  /**
+   * The fields checked so far, by a step's Next or by a submit, whose errors from then on follow
+   * every edit. Only these are ever shown, so a step does not show the errors of one not reached.
+   */
+  private var checkedFields: Set<EventFormField> = emptySet()
 
   /**
    * Id of the event this form creates, kept across retries: a save that timed out may still reach
@@ -329,7 +333,7 @@ class CreateEventViewModel(
       submitOnceCoverReady = true
       return
     }
-    submitAttempted = true
+    checkedFields = EventFormField.entries.toSet()
     val errors = validate(form)
     if (errors.isNotEmpty()) {
       _uiState.update {
@@ -446,6 +450,18 @@ class CreateEventViewModel(
     _uiState.update { it.copy(createdEventHandled = true) }
   }
 
+  /**
+   * Checks [fields], the ones of a step of the creation, and shows their errors, along with those
+   * of the fields checked before, which still follow every edit. Returns whether [fields] are all
+   * valid, for the flow to go on to the next step; nothing is saved.
+   */
+  fun checkFields(fields: Set<EventFormField>): Boolean {
+    checkedFields = checkedFields + fields
+    val errors = shownErrors(_uiState.value)
+    _uiState.update { it.copy(errors = errors) }
+    return errors.none { it.field in fields }
+  }
+
   private fun edit(change: (CreateEventUiState) -> CreateEventUiState) {
     savedState.putForm(
         _uiState.updateAndGet { state ->
@@ -456,10 +472,14 @@ class CreateEventViewModel(
                       offline = false,
                       coverUploadFailed = false,
                   )
-          if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+          if (checkedFields.isEmpty()) edited else edited.copy(errors = shownErrors(edited))
         }
     )
   }
+
+  /** The errors of [form] on the fields checked so far, the only ones shown. */
+  private fun shownErrors(form: CreateEventUiState): Set<EventFormError> =
+      validate(form).filterTo(mutableSetOf()) { it.field in checkedFields }
 
   private fun validate(form: CreateEventUiState): Set<EventFormError> = buildSet {
     when {

@@ -29,6 +29,16 @@
     <string name="create_event_date_time_hint">DD/MM/YYYY HH:MM</string>
     <string name="create_event_pick_date_time">Pick the %1$s date and time</string>
     <string name="create_event_submit">Create my event</string>
+    <string name="create_event_step_details">Event details</string>
+    <string name="create_event_step_location">Location selection</string>
+    <string name="create_event_step_dates">Dates</string>
+    <string name="create_event_step_review">Review</string>
+    <string name="create_event_review_intro">Check your event before creating it. Edit opens the step to change.</string>
+    <string name="create_event_review_edit">Edit</string>
+    <string name="create_event_review_edit_part">Edit %1$s</string>
+    <string name="create_event_review_on_map">Placed on the map</string>
+    <string name="create_event_review_not_on_map">Not placed on the map</string>
+    <string name="create_event_review_period">%1$s → %2$s</string>
     <string name="create_event_error_title_empty">Enter a title</string>
     <string name="create_event_error_title_too_long">The title is too long</string>
     <string name="create_event_error_description_empty">Enter a description</string>
