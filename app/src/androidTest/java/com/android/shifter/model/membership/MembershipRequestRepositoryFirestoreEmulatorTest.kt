@@ -1283,6 +1283,22 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun moveToTeam_ofAVolunteerWithoutTeam_keepsThemOnTheirGeneralMissions() = emulatorTest {
+    val eventId = event()
+    apply(eventId, volunteer, teamId = null)
+    signIn(organizer)
+    repository.accept(eventId, volunteer.uid)
+    val generalMission = mission(eventId, null, volunteer)
+
+    repository.moveToTeam(eventId, volunteer.uid, TEAM_ID)
+
+    assertEquals(listOf(volunteer.uid), memberIds(eventId, TEAM_ID))
+    assertEquals(TEAM_ID, repository.getMembershipRequest(eventId, volunteer.uid)?.teamId)
+    // A General mission is of no team, as they were, but it is not a team's they leave.
+    assertEquals(listOf(volunteer.uid), assigneeIds(generalMission))
+  }
+
+  @Test
   fun move_ofAVolunteerWithoutTeam_intoATeam_isAllowed_butNotBackToNone() = emulatorTest {
     val eventId = event()
     apply(eventId, volunteer, teamId = null)

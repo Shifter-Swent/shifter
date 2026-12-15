@@ -430,7 +430,8 @@ class MembershipRequestRepositoryFirestore(
    * the old team that [userId] is assigned to. A mission assigned to them meanwhile keeps them, as
    * it would if it were assigned right after the move. If their request changed team meanwhile,
    * that list is outdated, so the move is refused rather than leaving them on the missions of their
-   * old team.
+   * old team. A volunteer of no team (#1083) leaves no mission: those of no team, the General ones,
+   * are not a team's they leave.
    *
    * A refusal is returned by the transaction and thrown after it: thrown inside, a
    * [FirebaseFirestoreException] would make the SDK run the transaction again, up to five times.
@@ -446,7 +447,7 @@ class MembershipRequestRepositoryFirestore(
               .get()
               .await()
               .getString(MembershipRequestSchema.TEAM_ID)
-      val missions = openMissions(eventId, userId, previousTeamId, now)
+      val missions = previousTeamId?.let { openMissions(eventId, userId, it, now) }.orEmpty()
       val change = teamChangeOf(db, eventId, senderId, userId)
       val refusal: String? =
           db.runTransaction { transaction ->
@@ -461,7 +462,7 @@ class MembershipRequestRepositoryFirestore(
   private suspend fun openMissions(
       eventId: String,
       userId: String,
-      teamId: String?,
+      teamId: String,
       now: Instant,
   ): List<DocumentReference> =
       db.collection(EventSchema.COLLECTION)

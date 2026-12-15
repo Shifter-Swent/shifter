@@ -749,7 +749,8 @@ A volunteer who withdraws deletes their request and leaves this document
 and their team in the same transaction, so they can apply again later. The organizer moves an
 accepted volunteer to another team in one transaction too: their request names the new team, they
 join its `memberIds`, and they leave the old team, the position they shared with it, and its
-missions that are neither completed nor over.
+missions that are neither completed nor over. A volunteer of no team leaves neither a team nor a
+mission, so they stay on their General missions.
 
 #### What an account deletion leaves in an event
 

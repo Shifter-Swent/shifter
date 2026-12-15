@@ -136,9 +136,11 @@ interface MembershipRequestRepository {
    * Moves [userId], an accepted volunteer of [eventId], into the team [teamId], in one write: they
    * leave the team their request names, when it still exists, and the missions of that team they
    * are assigned to that are neither completed nor over, so the missions they already worked keep
-   * their attendance. Their request names [teamId] from then on, so a later withdrawal leaves the
-   * new team. When their request names [teamId] already, they are only put back among its members
-   * if they are missing from them, e.g. after a member was removed from the team directly.
+   * their attendance. A volunteer of no team (#1083) leaves neither a team nor a mission, so they
+   * stay on the General missions they were given. Their request names [teamId] from then on, so a
+   * later withdrawal leaves the new team. When their request names [teamId] already, they are only
+   * put back among its members if they are missing from them, e.g. after a member was removed from
+   * the team directly.
    *
    * Only the organizer can move a volunteer: security rules deny anyone else with
    * [MembershipRequestRepositoryException.PermissionDenied]. A request that is missing or not
