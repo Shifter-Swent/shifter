@@ -606,8 +606,9 @@ class AttendanceViewModel(
    * is gone, and when it is left or goes to the background, so a check-in is not lost with it.
    *
    * The write is started before this returns: once started, Firestore keeps it queued until the
-   * device is back online, even if the screen and this ViewModel are gone by then. A check-in still
-   * in its undo window when the system kills the app is lost, though: nothing has been written yet.
+   * device is back online, even if the screen and this ViewModel are gone by then; the backend
+   * refusing it then is told by the whole app, through the repository (#391). A check-in still in
+   * its undo window when the system kills the app is lost, though: nothing has been written yet.
    */
   fun sendUndoableCheckIn() {
     val checkIn = undoable ?: return
@@ -636,6 +637,8 @@ class AttendanceViewModel(
           checkIn.userId,
           CheckInMethod.MANAGER,
           checkIn.at,
+          // Named if the backend refuses it once this screen is gone, and told by the whole app.
+          volunteerName = checkIn.displayName,
       )
     } catch (e: CancellationException) {
       throw e

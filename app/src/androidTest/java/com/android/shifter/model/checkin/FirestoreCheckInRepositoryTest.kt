@@ -11,16 +11,22 @@ import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
 import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -384,6 +390,45 @@ class FirestoreCheckInRepositoryTest {
   }
 
   /**
+   * A manager's check-in kept offline, whose screen is left before the connection comes back: the
+   * rules refuse it once it is sent, with nobody waiting for it, so the whole app is told, naming
+   * the volunteer (#391).
+   */
+  @Test
+  fun checkIn_byAManagerLeftOfflineThenRefused_isReportedWithTheVolunteersName() = emulatorTest {
+    val refusedWrites = RefusedWrites()
+    val reporting = FirestoreCheckInRepository(db, auth, refusedWrites)
+    signIn(manager)
+    paths += checkInPath(outsider, MISSION_ID, eventId)
+    try {
+      coroutineScope {
+        db.disableNetwork().await()
+        // The outsider is not assigned to the mission: the rules refuse their check-in.
+        val leftScreen =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+              reporting.checkIn(
+                  eventId,
+                  MISSION_ID,
+                  outsider.uid,
+                  CheckInMethod.MANAGER,
+                  Instant.now(),
+                  volunteerName = "Ann",
+              )
+            }
+        leftScreen.cancelAndJoin()
+        db.enableNetwork().await()
+      }
+      val refused =
+          step("refusal reported") {
+            withTimeout(REFUSAL_TIMEOUT_MILLIS) { refusedWrites.refused.first { it.isNotEmpty() } }
+          }
+      assertEquals(listOf(RefusedWrite(WriteKind.MANUAL_CHECK_IN, "Ann")), refused)
+    } finally {
+      db.enableNetwork().await()
+    }
+  }
+
+  /**
    * Creates an event of [organizer] with the team [TEAM_ID] led by [manager], a mission of that
    * team and a mission of no team, both with [volunteer] and [otherVolunteer] assigned and
    * participants.
@@ -438,6 +483,9 @@ class FirestoreCheckInRepositoryTest {
     const val TEAM_ID = "team-bar"
     const val MISSION_ID = "mission-bar"
     const val GENERAL_MISSION_ID = "mission-general"
+
+    /** How long the emulator may take to refuse a check-in sent once back online. */
+    const val REFUSAL_TIMEOUT_MILLIS = 20_000L
 
     /** The device and the emulator host keep their own clocks, so a little drift is allowed. */
     val CLOCK_TOLERANCE: Duration = Duration.ofMinutes(2)

@@ -948,6 +948,19 @@ class AttendanceViewModelTest {
     )
   }
 
+  /** The name lets the whole app say who was refused, once this screen is gone (#391). */
+  @Test
+  fun checkIn_sent_namesTheVolunteerToTheRepository() = runTest {
+    val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann"))
+    open("manager")
+
+    viewModel.checkIn(setUp.id, "ann")
+    viewModel.sendUndoableCheckIn()
+    runCurrent()
+
+    assertEquals(listOf<String?>("Ann"), checkIns.volunteerNames)
+  }
+
   @Test
   fun checkIn_twoRefusedOnceBackOnline_reportsBothInTurn() = runTest {
     val setUp = addMission("Set up", "logistics", hour = 1, assigneeIds = listOf("ann", "bob"))

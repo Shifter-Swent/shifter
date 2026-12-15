@@ -100,6 +100,20 @@ class RefusedWriteSnackbarTest {
       assertShows(RefusedWrite(WriteKind.SLOT_CLOSED), string(R.string.refused_write_slot_closed))
 
   @Test
+  fun aManualCheckInRefused_namesTheVolunteer() =
+      assertShows(
+          RefusedWrite(WriteKind.MANUAL_CHECK_IN, "Ann"),
+          string(R.string.refused_write_manual_check_in, "Ann"),
+      )
+
+  @Test
+  fun aManualCheckInRefusedWithoutAName_saysAVolunteer() =
+      assertShows(
+          RefusedWrite(WriteKind.MANUAL_CHECK_IN),
+          string(R.string.refused_write_manual_check_in_unnamed),
+      )
+
+  @Test
   fun aLabelOnAKindWithoutOne_isLeftOut() =
       assertShows(
           RefusedWrite(WriteKind.SLOT_CLOSED, "Morning"),

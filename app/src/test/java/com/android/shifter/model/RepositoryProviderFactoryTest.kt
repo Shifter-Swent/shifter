@@ -20,7 +20,10 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.checkin.CheckInMethod
+import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.location.LiveLocation
 import com.swent.shifter.model.location.LiveLocationRepositoryException
@@ -43,7 +46,10 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
+import java.time.Instant
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -231,8 +237,9 @@ class RepositoryProviderFactoryTest {
   }
 
   /**
-   * The three repositories whose writes may be kept on the phone report a later refusal to the
-   * provider's own list, the one the screen that tells the user reads (#1058).
+   * The repositories whose writes may be kept on the phone report a later refusal to the provider's
+   * own list, the one the screen that tells the user reads (#1058): a manager's check-in too, once
+   * the screen that made it stopped waiting for it (#391).
    */
   @Test
   fun create_reportsTheRefusedWritesToTheProvidersList() = runTest {
@@ -251,10 +258,28 @@ class RepositoryProviderFactoryTest {
     every { batch.set(any(), any(), any<SetOptions>()) } returns batch
     every { batch.delete(any()) } returns batch
     every { batch.commit() } returns write.task
+    val checkIn = mockk<DocumentReference>()
+    every { mission.collection(CheckInSchema.COLLECTION).document(USER_ID) } returns checkIn
+    every { checkIn.set(any()) } returns write.task
+    every { checkIn.get(Source.SERVER) } returns Tasks.forResult(absent)
+    every { auth.currentUser?.uid } returns "manager-1"
 
     provider.missionRepository.markCompleted(EVENT_ID, MISSION_ID)
     provider.teamRepository.updateTeam(EVENT_ID, TEAM_ID, name = "Bar")
     provider.shiftRepository.closeSlot(EVENT_ID, SHIFT_ID)
+    val checkingIn = launch {
+      provider.checkInRepository.checkIn(
+          EVENT_ID,
+          MISSION_ID,
+          USER_ID,
+          CheckInMethod.MANAGER,
+          Instant.EPOCH,
+          volunteerName = "Ann",
+      )
+    }
+    runCurrent()
+    checkingIn.cancel()
+    runCurrent()
     write.setException(FirebaseFirestoreException("refused", PERMISSION_DENIED))
 
     assertEquals(
@@ -262,8 +287,10 @@ class RepositoryProviderFactoryTest {
             RefusedWrite(WriteKind.MISSION_COMPLETED),
             RefusedWrite(WriteKind.TEAM_UPDATED, "Bar"),
             RefusedWrite(WriteKind.SLOT_CLOSED),
+            RefusedWrite(WriteKind.MANUAL_CHECK_IN, "Ann"),
         ),
-        provider.refusedWrites.refused.value,
+        // In any order: each repository adds its own listener to the one failed write.
+        provider.refusedWrites.refused.value.sortedBy { it.kind },
     )
   }
 
