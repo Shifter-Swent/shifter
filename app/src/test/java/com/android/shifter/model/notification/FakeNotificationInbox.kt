@@ -211,12 +211,14 @@ class FakeNotificationTexts(override val zone: ZoneId) : NotificationTexts {
 
 /**
  * A [Notifier] that keeps what it shows: [shown] holds every notification in order, and [active]
- * the ones still on the phone, by identity, a new one replacing the one with its identity. A test
- * dismisses one with [dismiss], as a user swiping it away, and sets [permitted] and [failure].
+ * the ones still on the phone, by identity, a new one replacing the one with its identity, and
+ * [cancelled] each set of identities [cancel] was asked for. A test dismisses one with [dismiss],
+ * as a user swiping it away, and sets [permitted] and [failure].
  */
 class FakeNotifier : Notifier {
   val shown = mutableListOf<AppNotification>()
   val active = linkedMapOf<String, AppNotification>()
+  val cancelled = mutableListOf<Set<String>>()
 
   /** What [canShow] returns, false as without the permission. */
   var permitted = true
@@ -235,6 +237,11 @@ class FakeNotifier : Notifier {
   override fun activeIdentities(): Set<String> = active.keys.toSet()
 
   override fun clear() = active.clear()
+
+  override fun cancel(identities: Set<String>) {
+    cancelled += identities
+    active.keys.removeAll(identities)
+  }
 
   fun dismiss(identity: String) {
     active -= identity

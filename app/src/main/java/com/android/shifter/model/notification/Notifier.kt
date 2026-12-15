@@ -20,6 +20,13 @@ interface Notifier {
   fun activeIdentities(): Set<String>
 
   /**
+   * Removes the notifications still shown with these [AppNotification.identity]s, and only them,
+   * once what they tell is over, such as a volunteer who has checked in since. An identity no
+   * longer shown is skipped.
+   */
+  fun cancel(identities: Set<String>)
+
+  /**
    * Whether what [show] shows reaches the user: false without the permission to notify, when
    * Android drops every notification without a word, so the engine consumes nothing until then.
    */

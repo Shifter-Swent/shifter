@@ -295,6 +295,59 @@ class AndroidNotifierTest {
     assertEquals(emptyList<Notification>(), manager.activeNotifications.map { it.notification })
   }
 
+  @Test
+  fun cancel_removesOnlyThoseNotifications() {
+    notifier.show(
+        listOf(
+            notification(NotificationKind.MISSED_CHECK_IN, "m1:bob"),
+            notification(NotificationKind.MISSED_CHECK_IN, "m1:carol"),
+            notification(NotificationKind.MISSION_CHANGED, "m1:bob"),
+        )
+    )
+
+    notifier.cancel(setOf("MISSED_CHECK_IN:m1:bob"))
+
+    assertEquals(
+        setOf("MISSED_CHECK_IN:m1:carol", "MISSION_CHANGED:m1:bob"),
+        notifier.activeIdentities(),
+    )
+    assertNotNull(postedOrNull("e1"))
+  }
+
+  @Test
+  fun cancel_theLastNotificationOfAGroup_removesItsSummary() {
+    notifier.show(listOf(notification(NotificationKind.OPEN_SPOTS, "m1")))
+    notifier.show(listOf(myEvents("e2")))
+
+    notifier.cancel(setOf("OPEN_SPOTS:m1"))
+
+    assertNull(postedOrNull("OPEN_SPOTS:m1"))
+    assertNull(postedOrNull("e1"))
+    assertNotNull(postedOrNull("APPLICATION_DECIDED:e2"))
+  }
+
+  @Test
+  fun cancel_inAGroupTheLastShowPostedInto_keepsItsSummary() {
+    // What the last show posted may not be listed yet: removing the summary would remove it.
+    notifier.show(listOf(notification(NotificationKind.OPEN_SPOTS, "m1")))
+
+    notifier.cancel(setOf("OPEN_SPOTS:m1"))
+
+    assertNull(postedOrNull("OPEN_SPOTS:m1"))
+    assertNotNull(postedOrNull("e1"))
+  }
+
+  @Test
+  fun cancel_anIdentityNoLongerShown_changesNothing() {
+    notifier.show(listOf(notification(NotificationKind.OPEN_SPOTS, "m1")))
+
+    notifier.cancel(setOf("OPEN_SPOTS:m2"))
+    notifier.cancel(emptySet())
+
+    assertEquals(setOf("OPEN_SPOTS:m1"), notifier.activeIdentities())
+    assertEquals(2, shadowOf(manager).allNotifications.size)
+  }
+
   /** Turns the channel of [kind] off, as the user does in the phone's settings. */
   private fun turnOff(kind: NotificationKind) {
     manager.createNotificationChannel(

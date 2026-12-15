@@ -34,7 +34,15 @@ data class AppNotification(
    * notification still shown replaces it, and two kinds never share one.
    */
   val identity: String
-    get() = "${kind.name}:$key"
+    get() = identityOf(kind, key)
+
+  companion object {
+    /**
+     * The [identity] of a notification of [kind] about [key], for a caller that has only its key,
+     * such as a [TimedCheck] that forgot it.
+     */
+    fun identityOf(kind: NotificationKind, key: String) = "${kind.name}:$key"
+  }
 }
 
 /**

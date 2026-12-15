@@ -27,9 +27,10 @@ import org.junit.Test
 
 /**
  * Covers, through [OpenSpots.run], which missions are short (the 24 h window, started, full,
- * completed), and what is shown: each short mission once, again once it was full then short again,
- * the other events' missions when one event's cannot be read, every failure reported when several
- * cannot, and nothing marked when a text fails.
+ * completed), and what is shown: each short mission once, forgotten once it is full again or has
+ * started, so its notification is removed, again once it was full then short again, the other
+ * events' missions when one event's cannot be read, every failure reported when several cannot, and
+ * nothing marked when a text fails.
  */
 class OpenSpotsTest {
 
@@ -178,6 +179,31 @@ class OpenSpotsTest {
     missionRepository.updateAssignees(event.id, created.id, emptyList())
 
     assertEquals(listOf(created.id), openSpots.run("organizer", now, seen).map { it.key })
+  }
+
+  @Test
+  fun run_withAMissionFullAgain_forgetsIt() = runTest {
+    val event = createEvent()
+    val created = missionRepository.createMission(mission(volunteersNeeded = 1)).value
+    openSpots.run("organizer", now, seen)
+    missionRepository.updateAssignees(event.id, created.id, listOf("alice"))
+
+    openSpots.run("organizer", now, seen)
+
+    assertFalse(seen.wasShown(created.id))
+  }
+
+  @Test
+  fun run_withAMissionStartedSinceItWasShown_forgetsIt() = runTest {
+    createEvent()
+    val created = missionRepository.createMission(mission(startAt = now)).value
+    openSpots.run("organizer", now, seen)
+
+    assertEquals(
+        emptyList<AppNotification>(),
+        openSpots.run("organizer", now + Duration.ofMinutes(1), seen),
+    )
+    assertFalse(seen.wasShown(created.id))
   }
 
   @Test

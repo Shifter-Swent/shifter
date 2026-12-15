@@ -16,6 +16,13 @@ internal class PendingSeenStore(private val stored: SeenStore) : SeenStore {
 
   private val marked = mutableSetOf<String>()
 
+  /**
+   * The keys forgotten since it was made and not marked again: what their notifications tell is
+   * over, so the [NotificationEngine] removes those still shown.
+   */
+  val over: Set<String>
+    get() = forgotten - marked
+
   override fun wasShown(key: String) = key in marked || (key !in forgotten && stored.wasShown(key))
 
   override fun markShown(key: String) {

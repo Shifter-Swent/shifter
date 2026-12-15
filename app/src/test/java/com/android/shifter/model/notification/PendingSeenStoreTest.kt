@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,5 +80,15 @@ class PendingSeenStoreTest {
 
     assertFalse(pending.wasShown("new"))
     assertFalse(stored.wasShown("new"))
+  }
+
+  @Test
+  fun over_isTheKeysForgotten_andNotMarkedAgain() {
+    pending.forget("old")
+    pending.forget("back")
+    pending.markShown("back")
+    pending.markShown("new")
+
+    assertEquals(setOf("old"), pending.over)
   }
 }

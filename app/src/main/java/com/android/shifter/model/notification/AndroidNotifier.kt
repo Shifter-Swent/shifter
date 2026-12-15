@@ -119,6 +119,26 @@ class AndroidNotifier(context: Context) : Notifier {
 
   override fun clear() = manager.cancelAll()
 
+  /**
+   * Removes the notifications of [identities], then the summary of each group they leave without a
+   * notification, as a summary alone opens nothing on a tap. A group the last [show] posted into
+   * keeps its summary, as in [summariesKept]: what it posted may not be listed yet, and removing
+   * the summary would remove it.
+   */
+  override fun cancel(identities: Set<String>) {
+    if (identities.isEmpty()) return
+    val (cancelled, kept) =
+        manager.activeNotifications
+            .filter { it.id == NOTIFICATION_ID }
+            .partition { it.tag in identities }
+    identities.forEach { manager.cancel(it, NOTIFICATION_ID) }
+    val groupsLeft = kept.mapNotNull { it.notification.group }.toSet() + previouslyPostedInto
+    cancelled
+        .mapNotNull { it.notification.group }
+        .filterTo(mutableSetOf()) { it !in groupsLeft }
+        .forEach { manager.cancel(it, SUMMARY_ID) }
+  }
+
   override fun activeIdentities(): Set<String> =
       manager.activeNotifications
           .filter { it.id == NOTIFICATION_ID && it.tag != null }
