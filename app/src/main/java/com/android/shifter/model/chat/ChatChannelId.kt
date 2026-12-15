@@ -32,6 +32,18 @@ sealed interface ChatChannelId {
    * once, as a new manager gets it. Only the organizer sends announcements, not the managers.
    */
   data class Admin(override val eventId: String) : ChatChannelId
+
+  /**
+   * The direct conversation of the signed-in user with [otherUserId] in [eventId] (#31). Only the
+   * two of them read it and write in it, and anyone in the event may write to anyone else in it
+   * (decided for #31, stored by #401). Two people have at most one conversation per event, and two
+   * separate ones in two events. Nobody heads it, so it has no announcements.
+   *
+   * It is named from the signed-in user's side: the same conversation is `Direct(e, "bob")` for
+   * Alice and `Direct(e, "alice")` for Bob. Nothing exists before the first message: sending it
+   * opens the conversation.
+   */
+  data class Direct(override val eventId: String, val otherUserId: String) : ChatChannelId
 }
 
 /**
@@ -42,6 +54,7 @@ enum class ChannelKind {
   TEAM,
   GENERAL,
   ADMIN,
+  DIRECT,
 }
 
 /** The kind of this channel, without its ids, as a route or a notification names it. */
@@ -51,4 +64,5 @@ internal val ChatChannelId.kind: ChannelKind
         is ChatChannelId.Team -> ChannelKind.TEAM
         is ChatChannelId.General -> ChannelKind.GENERAL
         is ChatChannelId.Admin -> ChannelKind.ADMIN
+        is ChatChannelId.Direct -> ChannelKind.DIRECT
       }

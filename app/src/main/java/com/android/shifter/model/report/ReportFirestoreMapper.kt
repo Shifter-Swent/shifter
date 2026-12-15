@@ -89,6 +89,8 @@ private fun DocumentSnapshot.toMessageSubject(): ReportSubject.Message {
         ChannelKind.TEAM -> ChatChannelId.Team(eventId, requireString(ENTITY, ReportSchema.TEAM_ID))
         ChannelKind.GENERAL -> ChatChannelId.General(eventId)
         ChannelKind.ADMIN -> ChatChannelId.Admin(eventId)
+        // Not stored before #401, which says how a report names the conversation.
+        ChannelKind.DIRECT -> invalidField(ENTITY, ReportSchema.CHANNEL)
       }
   return ReportSubject.Message(
       channel = channel,

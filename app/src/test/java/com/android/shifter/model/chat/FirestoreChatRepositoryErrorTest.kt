@@ -12,9 +12,11 @@ import com.google.firebase.firestore.WriteBatch
 import io.mockk.every
 import io.mockk.mockk
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +64,23 @@ class FirestoreChatRepositoryErrorTest {
         .exceptionOrNull()
 
     assertTrue("Expected NotAllowed, got $thrown", thrown is ChatRepositoryException.NotAllowed)
+  }
+
+  @Test
+  fun directConversation_isRefusedUntilItIsStored() = runTest {
+    // #401 stores them: until then, nothing is read from or written to Firestore.
+    val auth = mockk<FirebaseAuth> { every { currentUser?.uid } returns "user-1" }
+    val repository = FirestoreChatRepository(mockk<FirebaseFirestore>(), auth)
+    val direct = ChatChannelId.Direct("event-1", "user-2")
+
+    val read = runCatching { repository.messages(direct).first() }.exceptionOrNull()
+    val sent = runCatching { repository.send(direct, "Hello") }.exceptionOrNull()
+    val removed = runCatching { repository.remove(direct, "message-1") }.exceptionOrNull()
+
+    listOf(read, sent, removed).forEach {
+      assertTrue("Expected NotAllowed, got $it", it is ChatRepositoryException.NotAllowed)
+    }
+    assertEquals(emptyList<DirectConversation>(), repository.conversations("event-1").first())
   }
 
   /** The backend refuses the message in time: its refusal is thrown, translated. */

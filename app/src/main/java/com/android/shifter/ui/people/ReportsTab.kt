@@ -401,13 +401,17 @@ private fun QuotedMessage(
   }
 }
 
-/** "General", "Admin", or the team's name, as the chat names the channel. */
+/**
+ * "General", "Admin", the team's name, as the chat names the channel, or "Direct message" for a
+ * conversation between two people.
+ */
 @Composable
 private fun channelName(message: ReportedMessage): String =
     when (message.message.channel) {
       is ChatChannelId.General -> stringResource(R.string.chat_channel_general)
       is ChatChannelId.Admin -> stringResource(R.string.chat_channel_admin)
       is ChatChannelId.Team -> message.teamName ?: stringResource(R.string.reports_team_gone)
+      is ChatChannelId.Direct -> stringResource(R.string.chat_channel_direct)
     }
 
 /**

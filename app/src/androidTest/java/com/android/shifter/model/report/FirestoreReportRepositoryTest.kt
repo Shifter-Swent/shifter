@@ -256,6 +256,7 @@ class FirestoreReportRepositoryTest {
         is ChatChannelId.Team -> "TEAM"
         is ChatChannelId.General -> "GENERAL"
         is ChatChannelId.Admin -> "ADMIN"
+        is ChatChannelId.Direct -> error("No direct conversation in these tests before #401")
       }
 
   private fun teamOf(message: ReportSubject.Message): Map<String, Any> =

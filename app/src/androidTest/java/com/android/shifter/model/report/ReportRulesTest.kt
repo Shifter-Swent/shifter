@@ -331,6 +331,7 @@ class ReportRulesTest {
           }
           is ChatChannelId.General -> put(ReportSchema.CHANNEL, "GENERAL")
           is ChatChannelId.Admin -> put(ReportSchema.CHANNEL, "ADMIN")
+          is ChatChannelId.Direct -> error("No direct conversation in these tests before #401")
         }
         put(ReportSchema.MESSAGE_ID, message.messageId)
         put(ReportSchema.SENDER_ID, message.senderId)

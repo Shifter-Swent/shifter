@@ -92,6 +92,7 @@ class DataStoreReadMarkerRepository(private val dataStore: DataStore<Preferences
             is ChatChannelId.Team -> listOf("team", channel.eventId, channel.teamId)
             is ChatChannelId.General -> listOf("general", channel.eventId)
             is ChatChannelId.Admin -> listOf("admin", channel.eventId)
+            is ChatChannelId.Direct -> listOf("direct", channel.eventId, channel.otherUserId)
           }
       return stringPreferencesKey(
           (listOf(userId) + channelParts).joinToString("/") { URLEncoder.encode(it, "UTF-8") }

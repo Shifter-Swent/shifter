@@ -97,6 +97,8 @@ sealed interface ChannelScreen : Destination {
         ChannelKind.TEAM -> ChatChannelId.Team(eventId, checkNotNull(teamId))
         ChannelKind.GENERAL -> ChatChannelId.General(eventId)
         ChannelKind.ADMIN -> ChatChannelId.Admin(eventId)
+        // Opened from its own screen (#402), which names the other person, not from a channel.
+        ChannelKind.DIRECT -> error("A direct conversation has no channel screen")
       }
 }
 
@@ -578,6 +580,8 @@ open class NavigationActions(private val navController: NavHostController) {
               ChannelKind.TEAM -> null
               ChannelKind.GENERAL -> channelNames.general
               ChannelKind.ADMIN -> channelNames.admin
+              // Never a target: a direct conversation has no announcements to notify.
+              ChannelKind.DIRECT -> error("A direct conversation has no announcements")
             }
         when (event) {
           is VolunteerEvent ->

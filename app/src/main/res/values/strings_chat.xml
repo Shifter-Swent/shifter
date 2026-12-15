@@ -18,6 +18,8 @@
     <string name="chat_send">Send</string>
     <string name="chat_channel_general">General</string>
     <string name="chat_channel_admin">Admin</string>
+    <!-- Names a direct conversation between two people, e.g. in the reports of a message (#400). -->
+    <string name="chat_channel_direct">Direct message</string>
     <string name="chat_channel_team">Team channel</string>
     <string name="chat_channels_title">Chat</string>
     <string name="chat_channels_event">Event</string>

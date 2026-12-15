@@ -60,6 +60,12 @@ class AnnouncementFormatTest {
       texts.string(R.string.notification_announcement_text, senderName, preview)
 
   @Test
+  fun format_ofADirectConversation_showsNothing() {
+    // A direct conversation has no announcements (#400): such an item is malformed.
+    assertEquals(emptyList<AppNotification>(), format.format(listOf(item("DIRECT")), texts))
+  }
+
+  @Test
   fun format_ofTheGeneralChannel_namesTheEventTheChannelAndTheSender() {
     val shown = format.format(listOf(item()), texts).single()
 

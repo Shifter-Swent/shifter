@@ -33,8 +33,9 @@ interface ReportRepository {
    * backend refuses afterwards, such as a second one of the same subject or one of a message the
    * user can no longer see, is not reported.
    *
-   * @throws IllegalArgumentException if [subject] is about the signed-in user, or if [details] are
-   *   too long; nothing is recorded.
+   * @throws IllegalArgumentException if [subject] is about the signed-in user, is a direct message,
+   *   which cannot be reported before #401 stores them, or if [details] are too long; nothing is
+   *   recorded.
    * @throws ReportRepositoryException.NotAllowed when nobody is signed in.
    * @throws ReportRepositoryException.Unknown for an id no document can have, such as an empty one.
    */

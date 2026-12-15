@@ -84,4 +84,12 @@ interface ChatRepository {
    *   nothing is removed.
    */
   suspend fun remove(channel: ChatChannelId, messageId: String)
+
+  /**
+   * Emits the signed-in user's direct conversations in [eventId], the latest message first, then
+   * again each time a message is sent in one of them or one is opened. Emits an empty list when
+   * there are none: a conversation exists only once its first message was sent, through [send] to a
+   * [ChatChannelId.Direct]. Offline, it is read from what this device has cached.
+   */
+  fun conversations(eventId: String): Flow<List<DirectConversation>>
 }

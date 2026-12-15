@@ -96,6 +96,18 @@ class FirestoreReportRepositoryUnitTest {
   }
 
   @Test
+  fun report_ofADirectMessage_throwsWithoutWriting() = runTest {
+    // Not stored before #401, which says how a report names the conversation.
+    val direct = ChatChannelId.Direct(EVENT_ID, SENDER)
+    val subject = ReportSubject.Message(direct, MESSAGE_ID, SENDER, "Hi", SENT_AT)
+
+    val thrown = runCatching { repository.report(subject, ReportReason.SPAM) }
+
+    assertTrue("Got $thrown", thrown.exceptionOrNull() is IllegalArgumentException)
+    verify(exactly = 0) { reports.document(any()) }
+  }
+
+  @Test
   fun report_ofMyOwnMessage_throwsWithoutWriting() = runTest {
     every { auth.currentUser?.uid } returns SENDER
 
@@ -162,7 +174,8 @@ class FirestoreReportRepositoryUnitTest {
             stored("r-team-b", createdAt = 10),
             stored("r-team", createdAt = 10),
             stored("r-general", createdAt = 30, channel = "GENERAL"),
-            stored("r-unknown-channel", channel = "DIRECT"),
+            // Not readable before #401, which says how a report names a direct conversation.
+            stored("r-direct", channel = "DIRECT"),
             stored("r-admin", createdAt = 20, channel = "ADMIN", reason = "IMPERSONATION"),
             stored("r-team-without-team", without = ReportSchema.TEAM_ID),
             stored("r-without-date", without = ReportSchema.CREATED_AT),

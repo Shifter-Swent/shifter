@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import com.swent.shifter.model.firestore.listen
@@ -77,6 +78,10 @@ class FirestoreReportRepository(
     val trimmed = reportDetails(details)
     val reporterId = auth.currentUser?.uid ?: throw ReportRepositoryException.NotAllowed()
     require(subject.reportedUserId != reporterId) { "A user cannot report themself" }
+    // #401 says how a report names a direct conversation, which a reader could not rebuild yet.
+    require((subject as? ReportSubject.Message)?.channel !is ChatChannelId.Direct) {
+      "A direct message is reported once direct conversations are stored"
+    }
     reportOf(subject.eventId, reportId(subject, reporterId))
         .set(newReportFields(subject, reporterId, reason, trimmed))
         .addOnFailureListener { e -> Log.w(TAG, "The server refused a report", e) }

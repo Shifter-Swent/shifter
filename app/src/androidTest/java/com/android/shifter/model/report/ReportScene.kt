@@ -113,6 +113,7 @@ private constructor(
           is ChatChannelId.Team -> "teams/${id.teamId}"
           is ChatChannelId.General -> "channels/general"
           is ChatChannelId.Admin -> "channels/admin"
+          is ChatChannelId.Direct -> error("No direct conversation in these tests before #401")
         }
     return "events/$eventId/$channel/messages/${message.messageId}"
   }

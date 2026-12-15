@@ -207,6 +207,14 @@ class ReportsTabTest {
   }
 
   @Test
+  fun aReportedDirectMessage_namesTheConversation() {
+    val direct = IN_BAR.copy(channel = ChatChannelId.Direct(EVENT, "maya"))
+    showMessages(reported(direct, entry("r1", "Sam")))
+
+    text("Maya Bernard · Direct message · 09:30").assertIsDisplayed()
+  }
+
+  @Test
   fun twoMessagesWithTheSameIdInTwoChannels_showBoth() {
     val inGeneral = IN_BAR.copy(channel = ChatChannelId.General(EVENT), text = "Same id elsewhere")
     showMessages(reported(IN_BAR, entry("r1", "Sam")), reported(inGeneral, entry("r2", "Léa")))

@@ -163,6 +163,27 @@ class FakeChatRepository(
     }
   }
 
+  /**
+   * The direct conversations of [eventId] that hold a message, each with its latest one, the latest
+   * first, as [currentUserId] sees them: the fake does not know who sent to whom, so every
+   * [ChatChannelId.Direct] stored is one of theirs.
+   */
+  override fun conversations(eventId: String): Flow<List<DirectConversation>> =
+      state
+          .map { (stored, failure) ->
+            failure?.let { throw it }
+            stored
+                .mapNotNull { (channel, message) ->
+                  (channel as? ChatChannelId.Direct)?.takeIf { it.eventId == eventId }?.to(message)
+                }
+                .groupBy({ it.first }, { it.second })
+                .map { (channel, messages) ->
+                  DirectConversation(channel, messages.maxBy { it.sentAt })
+                }
+                .sortedByDescending { it.lastMessage.sentAt }
+          }
+          .distinctUntilChanged()
+
   private data class State(val stored: List<Stored>, val failure: ChatRepositoryException?)
 
   private data class Stored(val channel: ChatChannelId, val message: ChatMessage) {

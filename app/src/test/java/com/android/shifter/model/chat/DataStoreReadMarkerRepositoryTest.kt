@@ -69,6 +69,18 @@ class DataStoreReadMarkerRepositoryTest {
   }
 
   @Test
+  fun markRead_inADirectConversation_keepsEachConversationApart() = runTest {
+    val withBob = ChatChannelId.Direct("event-1", "bob")
+    val withCarol = ChatChannelId.Direct("event-1", "carol")
+
+    repository.markRead(ALICE, withBob, NOON)
+
+    assertEquals(NOON, repository.lastRead(ALICE, withBob).first())
+    assertNull(repository.lastRead(ALICE, withCarol).first())
+    assertNull(repository.lastRead(ALICE, ChatChannelId.Direct("event-2", "bob")).first())
+  }
+
+  @Test
   fun lastRead_withNoMarker_isNull() = runTest {
     assertNull(repository.lastRead(ALICE, TEAM).first())
   }

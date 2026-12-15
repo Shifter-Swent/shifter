@@ -454,6 +454,23 @@ class NavigationActionsTest {
   }
 
   @Test
+  fun openTarget_directConversation_isRefused() {
+    // A direct conversation has no announcements, so no notification opens one (#400).
+    val target =
+        NotificationTarget.Channel("e1", "Fest", UserMode.ORGANIZER, ChannelKind.DIRECT, null)
+
+    assertThrows(IllegalStateException::class.java) { nav.openTarget(target, names) }
+  }
+
+  @Test
+  fun channelScreen_ofADirectConversation_hasNoChannel() {
+    // A conversation opens from its own screen, which names the other person (#402).
+    val screen = OrganizerEventScreen.Channel(ChannelKind.DIRECT, null, null)
+
+    assertThrows(IllegalStateException::class.java) { screen.channelId("e1") }
+  }
+
+  @Test
   fun openTarget_requests_opensPeopleOnTheRequests() {
     val handle = SavedStateHandle()
     val event = mockk<NavBackStackEntry>()

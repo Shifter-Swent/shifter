@@ -12,6 +12,7 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
+import com.swent.shifter.model.chat.DirectConversation
 import com.swent.shifter.model.chat.FakeChatRepository
 import com.swent.shifter.model.chat.FakeReadMarkerRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
@@ -148,6 +149,37 @@ class TeamChatViewModelTest {
         viewModel.uiState.value.messages.map { it.text },
     )
     assertEquals(listOf("Bar team only"), chat.messages(CHANNEL).first().map { it.text })
+  }
+
+  @Test
+  fun directConversation_showsAndSendsItsOwnMessages() = runTest {
+    val direct = ChatChannelId.Direct(EVENT, OTHER)
+    receive("1", OTHER, "Can you cover the bar at 14:00?", channel = direct)
+    receive("2", OTHER, "Bar team only")
+    val viewModel = viewModel(direct)
+
+    viewModel.onDraftChange("Yes, I'll be there")
+    viewModel.send()
+
+    assertEquals(
+        listOf("Can you cover the bar at 14:00?", "Yes, I'll be there"),
+        viewModel.uiState.value.messages.map { it.text },
+    )
+    assertEquals(
+        listOf(DirectConversation(direct, chat.messages(direct).first().last())),
+        chat.conversations(EVENT).first(),
+    )
+  }
+
+  @Test
+  fun canAnnounce_asTheOrganizerInADirectConversation_isFalse() = runTest {
+    // Nobody heads a direct conversation, so it has no announcements, even from the organizer.
+    val viewModel = organizerViewModel(ChatChannelId.Direct(EVENT, OTHER))
+
+    viewModel.onAnnouncementChange(true)
+
+    assertFalse(viewModel.uiState.value.canAnnounce)
+    assertFalse(viewModel.uiState.value.asAnnouncement)
   }
 
   @Test

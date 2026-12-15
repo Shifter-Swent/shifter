@@ -36,7 +36,8 @@ class AnnouncementFormat : NotificationFormat {
     val data = item.data
     val kind = ChannelKind.entries.firstOrNull { it.name == data[Key.CHANNEL] }
     return when {
-      kind == null || data[Key.PREVIEW].isNullOrBlank() -> null
+      // A direct conversation has no announcements: an item claiming one is malformed.
+      kind == null || kind == ChannelKind.DIRECT || data[Key.PREVIEW].isNullOrBlank() -> null
       kind != ChannelKind.TEAM -> Channel(item.eventId, kind, teamId = null)
       data[Key.TEAM_ID].isNullOrBlank() || data[Key.TEAM_NAME].isNullOrBlank() -> null
       else -> Channel(item.eventId, kind, data[Key.TEAM_ID])
@@ -55,6 +56,7 @@ class AnnouncementFormat : NotificationFormat {
           ChannelKind.GENERAL -> texts.string(R.string.chat_channel_general)
           ChannelKind.ADMIN -> texts.string(R.string.chat_channel_admin)
           ChannelKind.TEAM -> latest.data.getValue(Key.TEAM_NAME)
+          ChannelKind.DIRECT -> error("A direct conversation has no announcements")
         }
     return AppNotification(
         kind = kind,

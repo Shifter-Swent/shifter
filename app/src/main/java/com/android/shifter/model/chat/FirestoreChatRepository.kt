@@ -34,6 +34,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -61,14 +63,20 @@ class FirestoreChatRepository(
 
   /** The collection holding the messages of [channel]. */
   private fun messagesOf(channel: ChatChannelId): CollectionReference {
-    val event = eventOf(channel.eventId)
     val parent =
         when (channel) {
-          is ChatChannelId.Team -> event.collection(TeamSchema.COLLECTION).document(channel.teamId)
+          is ChatChannelId.Team ->
+              eventOf(channel.eventId).collection(TeamSchema.COLLECTION).document(channel.teamId)
           is ChatChannelId.General ->
-              event.collection(ChatMessageSchema.CHANNELS).document(ChatMessageSchema.GENERAL)
+              eventOf(channel.eventId)
+                  .collection(ChatMessageSchema.CHANNELS)
+                  .document(ChatMessageSchema.GENERAL)
           is ChatChannelId.Admin ->
-              event.collection(ChatMessageSchema.CHANNELS).document(ChatMessageSchema.ADMIN)
+              eventOf(channel.eventId)
+                  .collection(ChatMessageSchema.CHANNELS)
+                  .document(ChatMessageSchema.ADMIN)
+          // Before reading anything, so nothing is read or written for it.
+          is ChatChannelId.Direct -> throw directNotStored()
         }
     return parent.collection(ChatMessageSchema.COLLECTION)
   }
@@ -84,18 +92,20 @@ class FirestoreChatRepository(
    * collector.
    */
   override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
-      messagesOf(channel)
-          .orderBy(ChatMessageSchema.SENT_AT)
-          .limitToLast(ChatRules.MAX_MESSAGES.toLong())
-          .listen(
-              ::toRepositoryException,
-              ChatRepositoryException::Unknown,
-              includeMetadataChanges = true,
-          ) { snapshot ->
-            snapshot.documents.map { it.toChatMessage() }
-          }
-          .conflate()
-          .distinctUntilChanged()
+      if (channel is ChatChannelId.Direct) flow { throw directNotStored() }
+      else
+          messagesOf(channel)
+              .orderBy(ChatMessageSchema.SENT_AT)
+              .limitToLast(ChatRules.MAX_MESSAGES.toLong())
+              .listen(
+                  ::toRepositoryException,
+                  ChatRepositoryException::Unknown,
+                  includeMetadataChanges = true,
+              ) { snapshot ->
+                snapshot.documents.map { it.toChatMessage() }
+              }
+              .conflate()
+              .distinctUntilChanged()
 
   /**
    * Writes the message, then waits for the backend to accept it, with the shared [confirmedWithin]
@@ -116,9 +126,11 @@ class FirestoreChatRepository(
   ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     val senderId = auth.currentUser?.uid ?: throw ChatRepositoryException.NotAllowed()
+    // First, so a channel with no messages, such as a direct conversation, writes nothing.
+    val messages = messagesOf(channel)
     val deadline = TimeSource.Monotonic.markNow() + WRITE_CONFIRMATION_TIMEOUT
     val batch = firestore.batch()
-    batch.set(messagesOf(channel).document(), newMessageFields(senderId, trimmed, announce))
+    batch.set(messages.document(), newMessageFields(senderId, trimmed, announce))
     if (announce) {
       notificationsOf(channel, senderId, trimmed, deadline).forEach { (document, fields) ->
         batch.set(document, fields)
@@ -263,8 +275,23 @@ class FirestoreChatRepository(
         val kept = teams.documents.filter { it.getBoolean(TeamSchema.DELETING) != true }
         Audience(kept.mapNotNull { it.teamManagerId() }, teamName = null)
       }
+      // Nobody heads a direct conversation, so it has no announcements to notify.
+      is ChatChannelId.Direct -> throw ChatRepositoryException.NotAllowed()
     }
   }
+
+  /**
+   * No direct conversation yet: they are not stored before #401, which adds them to Firestore and
+   * to the rules. Until then a [ChatChannelId.Direct] is refused like a channel the user may not
+   * read, so no screen offers one.
+   */
+  override fun conversations(eventId: String): Flow<List<DirectConversation>> = flowOf(emptyList())
+
+  /** Refuses a direct conversation, which is not stored before #401. */
+  private fun directNotStored() =
+      ChatRepositoryException.NotAllowed(
+          UnsupportedOperationException("Direct conversations are not stored yet (#401)")
+      )
 
   /** The title of the event in this snapshot, failing with NOT_FOUND when the event is gone. */
   private fun DocumentSnapshot.eventTitle(): String {

@@ -617,14 +617,15 @@ class TeamChatViewModel(
   }
 
   /**
-   * Shows the option to the event's organizer in its general and admin channels. In a team's
-   * channel, reads the team: its name, and whether the user manages it, the only one who may
-   * announce there. A team that cannot be read leaves the option hidden and the name unknown.
+   * Shows the option to the event's organizer in its general and admin channels, never in a direct
+   * conversation, which has no announcements (#400). In a team's channel, reads the team: its name,
+   * and whether the user manages it, the only one who may announce there. A team that cannot be
+   * read leaves the option hidden and the name unknown.
    */
   private fun loadTeam() {
     val team = channel as? ChatChannelId.Team
     if (team == null) {
-      showAnnounceRight(asOrganizer)
+      showAnnounceRight(asOrganizer && channel !is ChatChannelId.Direct)
       return
     }
     viewModelScope.launch {
