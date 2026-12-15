@@ -118,7 +118,11 @@ private val DOT = 6.dp
 private val CURRENT_DOT_WIDTH = 18.dp
 private const val END_DOT_SCALE = 0.66f
 
-/** The space between the time bar and the details, the card body's own, revealed with them. */
+/**
+ * The space between the time bar and the details, revealed with them: the spacing of the now card's
+ * compact body (`COMPACT_BODY` in `NowCardContainer`), which gave this gap before; change both
+ * together.
+ */
 private val DETAILS_GAP = 10.dp
 
 /**
