@@ -148,7 +148,7 @@ protected constructor(
             .collect { cards ->
               shown = true
               show(cards.value, cards.fromCache)
-              trackSync(cards.fromCache)
+              trackSync(this, cards.fromCache)
             }
       } catch (e: CancellationException) {
         throw e
@@ -162,12 +162,12 @@ protected constructor(
 
   /**
    * Passes a read of the cards, from the phone's cache when [fromCache], to the [syncTracker] and
-   * to the offline notice; nothing for a list without a tracker.
+   * to the offline notice, whose wait runs in [scope]; nothing for a list without a tracker.
    */
-  private suspend fun CoroutineScope.trackSync(fromCache: Boolean) {
+  private suspend fun trackSync(scope: CoroutineScope, fromCache: Boolean) {
     val tracker = syncTracker ?: return
     offlineNotice?.cancel()
-    offlineNotice = noticeIfCached(fromCache)
+    offlineNotice = scope.noticeIfCached(fromCache)
     // After the notice, so it follows the cards while the time is being saved.
     tracker.onRead(fromCache)
   }
