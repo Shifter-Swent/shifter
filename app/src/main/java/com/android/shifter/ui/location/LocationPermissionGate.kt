@@ -2,10 +2,7 @@
 package com.swent.shifter.ui.location
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +19,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.permission.hasPermission
 import com.swent.shifter.ui.permission.openAppSettings
+import com.swent.shifter.ui.permission.openLocationSettings
 import com.swent.shifter.ui.permission.shouldShowRationale
 
 /**
@@ -97,14 +95,7 @@ fun LocationPermissionGate(
         )
       },
       onOpenAppSettings = { context.openAppSettings() },
-      onOpenLocationSettings = {
-        // Some custom ROMs have no location settings screen: the app settings still help.
-        try {
-          context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
-          context.openAppSettings()
-        }
-      },
+      onOpenLocationSettings = { context.openLocationSettings() },
       modifier = modifier,
       reason = reason,
       compact = compact,
