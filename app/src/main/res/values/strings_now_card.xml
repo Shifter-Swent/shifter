@@ -30,6 +30,10 @@
     <string name="now_card_checked_in_once_back_online">Checked in automatically at %1$s, once back online</string>
     <!-- Why the volunteer is not checked in yet, beside the existing check-in messages. -->
     <string name="now_card_outside_zone">You\'re outside the mission\'s zone.</string>
+    <!-- The position is too imprecise to tell whether the volunteer is in the zone, often indoors. -->
+    <string name="now_card_imprecise_position">Your position is too imprecise. Step outside, or ask your manager to check you in.</string>
+    <!-- The same, on a mission of no team: the organizer checks its volunteers in. -->
+    <string name="now_card_imprecise_position_organizer">Your position is too imprecise. Step outside, or ask the organizer to check you in.</string>
     <string name="now_card_no_place">This mission is not on the map: your manager checks you in.</string>
     <string name="now_card_no_place_organizer">This mission is not on the map: the organizer checks you in.</string>
     <!-- Actions. -->

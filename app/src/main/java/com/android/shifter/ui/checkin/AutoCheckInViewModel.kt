@@ -56,6 +56,12 @@ enum class NotCheckedIn {
   /** The last position was outside the mission's zone, during its check-in window. */
   OUTSIDE_ZONE,
 
+  /**
+   * The last position was too imprecise to tell whether the volunteer is in the mission's zone,
+   * during its check-in window: often the case indoors. The next precise one is checked.
+   */
+  IMPRECISE_POSITION,
+
   /** The backend refused the check-in: it is not tried again while the mission stays open. */
   REFUSED,
 
@@ -125,8 +131,8 @@ data class AutoCheckInUiState(
  *
  * While the backend cannot be reached ([CheckInPause.OFFLINE]) and the location is granted, it is
  * [NotCheckedIn.WAITING_FOR_CONNECTION] in place of no reason or of [NotCheckedIn.OFFLINE], which
- * say less; a reason that does not depend on the connection, such as [NotCheckedIn.OUTSIDE_ZONE],
- * stays.
+ * say less; a reason that does not depend on the connection, such as [NotCheckedIn.OUTSIDE_ZONE] or
+ * [NotCheckedIn.IMPRECISE_POSITION], stays.
  */
 fun AutoCheckInUiState.whyNotCheckedIn(mission: Mission): NotCheckedIn? {
   val reason = notCheckedIn[mission.key]
@@ -239,7 +245,7 @@ class AutoCheckInViewModel(
         // Without positions, the last one says nothing about where the volunteer is now.
         val notCheckedIn =
             if (status == LocationStatus.GRANTED) it.notCheckedIn
-            else it.notCheckedIn.filterValues { reason -> reason != NotCheckedIn.OUTSIDE_ZONE }
+            else it.notCheckedIn.filterValues { reason -> reason !in REASONS_FROM_POSITION }
         it.copy(locationStatus = status, notCheckedIn = notCheckedIn)
       }
     }
@@ -388,14 +394,12 @@ class AutoCheckInViewModel(
     val result = eligibility(mission, time, position)
     if (result == CheckInEligibility.Eligible) {
       // A failure of the last try stays until this one answers.
-      if (_uiState.value.whyNotCheckedIn(mission) == NotCheckedIn.OUTSIDE_ZONE) {
-        report(mission, null)
-      }
+      if (_uiState.value.whyNotCheckedIn(mission) in REASONS_FROM_POSITION) report(mission, null)
       tried += mission.key
       launch { checkIn(mission, userId, known, occurredAt = time) }
     } else {
-      val outside = result.isTooFar && _uiState.value.locationStatus == LocationStatus.GRANTED
-      report(mission, if (outside) NotCheckedIn.OUTSIDE_ZONE else null)
+      val granted = _uiState.value.locationStatus == LocationStatus.GRANTED
+      report(mission, if (granted) result.notCheckedInReason else null)
     }
   }
 
@@ -490,8 +494,14 @@ class AutoCheckInViewModel(
     if (mission.key in tried && mission.key !in known.value.done) report(mission, reason)
   }
 
-  private val CheckInEligibility.isTooFar
-    get() = this is CheckInEligibility.Ineligible && reason == CheckInEligibility.Reason.TOO_FAR
+  /** What this result says about the volunteer's position, or null when it says nothing. */
+  private val CheckInEligibility.notCheckedInReason: NotCheckedIn?
+    get() =
+        when ((this as? CheckInEligibility.Ineligible)?.reason) {
+          CheckInEligibility.Reason.TOO_FAR -> NotCheckedIn.OUTSIDE_ZONE
+          CheckInEligibility.Reason.IMPRECISE_POSITION -> NotCheckedIn.IMPRECISE_POSITION
+          else -> null
+        }
 
   /**
    * The volunteer's check-ins to the missions of [events]: [done] lists their missions. A mission
@@ -503,6 +513,10 @@ class AutoCheckInViewModel(
   )
 
   companion object {
+    /** The reasons read from the last position, which says nothing once positions stop. */
+    private val REASONS_FROM_POSITION =
+        setOf(NotCheckedIn.OUTSIDE_ZONE, NotCheckedIn.IMPRECISE_POSITION)
+
     /** Keeps the positions coming across a configuration change, not in the background. */
     const val STOP_TIMEOUT_MILLIS = 5_000L
 

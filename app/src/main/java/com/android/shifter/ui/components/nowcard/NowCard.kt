@@ -248,7 +248,7 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   val message =
       when {
         mission.hasPoint -> reason?.message(mission)
-        mission.teamId == null -> R.string.now_card_no_place_organizer
+        mission.checkedInByOrganizer -> R.string.now_card_no_place_organizer
         else -> R.string.now_card_no_place
       }
   message ?: return
@@ -263,13 +263,19 @@ private fun ReasonLine(mission: Mission, reason: NotCheckedIn?) {
   )
 }
 
-/** Its message on [mission]: a refusal names who checks in, the other reasons name no one. */
+/**
+ * The string saying why the volunteer is not checked in to [mission]. An imprecise position and a
+ * refusal name who can check them in by hand, which depends on whether the mission has a team.
+ */
 @StringRes
 private fun NotCheckedIn.message(mission: Mission): Int =
     when (this) {
       NotCheckedIn.OUTSIDE_ZONE -> R.string.now_card_outside_zone
+      NotCheckedIn.IMPRECISE_POSITION ->
+          if (mission.checkedInByOrganizer) R.string.now_card_imprecise_position_organizer
+          else R.string.now_card_imprecise_position
       NotCheckedIn.REFUSED ->
-          if (mission.teamId == null) R.string.auto_check_in_not_allowed_organizer
+          if (mission.checkedInByOrganizer) R.string.auto_check_in_not_allowed_organizer
           else R.string.auto_check_in_not_allowed
       NotCheckedIn.OFFLINE -> R.string.auto_check_in_offline
       NotCheckedIn.UNEXPECTED -> R.string.auto_check_in_unexpected
@@ -324,7 +330,7 @@ private fun OpenAction(mission: Mission, onOpenMission: (Mission) -> Unit) {
  */
 @Composable
 private fun ContactAction(mission: Mission, late: Boolean, onContact: (Mission) -> Unit) {
-  val organizer = mission.teamId == null
+  val organizer = mission.checkedInByOrganizer
   val text =
       when {
         late && organizer -> R.string.now_card_tell_organizer
@@ -352,3 +358,10 @@ private fun ContactAction(mission: Mission, late: Boolean, onContact: (Mission) 
       colors = colors,
   )
 }
+
+/**
+ * A mission of no team is run by the organizer: they check its volunteers in by hand and are the
+ * one to contact, where a team's mission names its manager.
+ */
+private val Mission.checkedInByOrganizer: Boolean
+  get() = teamId == null
