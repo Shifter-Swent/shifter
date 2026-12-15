@@ -3,13 +3,13 @@
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.team.Team
@@ -453,24 +453,7 @@ class EventDeletionTest {
   private fun request(teamId: String, status: String): Map<String, Any?> =
       mapOf("teamId" to teamId, "status" to status, "createdAt" to Instant.EPOCH)
 
-  /** A new account, signed in. */
-  private suspend fun account(): Account {
-    val email = "event-delete-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
+  private suspend fun account() = createTestAccount("event-delete").also { accounts += it }
 
   /**
    * An event [id] stored by [storeEvent], the paths of everything it holds, itself included, and
@@ -481,8 +464,6 @@ class EventDeletionTest {
       val documents: List<String>,
       val notices: List<String>,
   )
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private companion object {
     /** Room for a deletion of a dozen commits, between sign-ins. */

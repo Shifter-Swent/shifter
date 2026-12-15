@@ -3,17 +3,16 @@ package com.swent.shifter.model.chat
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.assertDenied
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
-import java.util.UUID
+import com.swent.shifter.firebase.signIn
 import kotlinx.coroutines.tasks.await
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -309,32 +308,7 @@ class GeneralChatRulesTest {
   private fun message(sender: Account, text: String): Map<String, Any> =
       mapOf("senderId" to sender.uid, "text" to text, "sentAt" to FieldValue.serverTimestamp())
 
-  private suspend fun account(): Account {
-    val email = "general-chat-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "Expected permission denial, got $failure",
-        failure is FirebaseFirestoreException &&
-            failure.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
+  private suspend fun account() = createTestAccount("general-chat")
 
   private companion object {
     const val MESSAGES = "messages"

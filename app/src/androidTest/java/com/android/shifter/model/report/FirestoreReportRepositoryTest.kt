@@ -2,13 +2,14 @@
 package com.swent.shifter.model.report
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.report.ReportScene.Companion.SETUP_TIMEOUT_MILLIS
-import com.swent.shifter.model.report.ReportScene.Companion.signIn
 import java.time.Instant
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -230,7 +231,7 @@ class FirestoreReportRepositoryTest {
    */
   private suspend fun store(
       message: ReportSubject.Message,
-      reporter: ReportTestUser,
+      reporter: Account,
       at: Instant,
   ): String {
     val id = idOf(message, reporter)
@@ -261,10 +262,10 @@ class FirestoreReportRepositoryTest {
       (message.channel as? ChatChannelId.Team)?.let { mapOf(ReportSchema.TEAM_ID to it.teamId) }
           ?: emptyMap()
 
-  private fun idOf(message: ReportSubject.Message, reporter: ReportTestUser) =
+  private fun idOf(message: ReportSubject.Message, reporter: Account) =
       "${message.messageId}_${reporter.uid}"
 
-  private fun pathOf(message: ReportSubject.Message, reporter: ReportTestUser) =
+  private fun pathOf(message: ReportSubject.Message, reporter: Account) =
       scene.reportPath(idOf(message, reporter))
 
   /** Receives lists until [expected] comes, as the first ones may predate the last change. */

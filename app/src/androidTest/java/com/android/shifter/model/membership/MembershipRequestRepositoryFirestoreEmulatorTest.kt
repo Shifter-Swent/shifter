@@ -4,20 +4,20 @@ package com.swent.shifter.model.membership
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.publicSlot
 import com.swent.shifter.firebase.setTeam
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.Synced
 import com.swent.shifter.model.checkin.CheckInMethod.MANAGER
@@ -1729,21 +1729,7 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     inboxDocumentsOf(user).map { it.reference.path }
   }
 
-  private suspend fun account(): Account {
-    val email = "membership-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        auth
-            .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-            .user!!
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
+  private suspend fun account() = createTestAccount("membership").also { accounts += it }
 
   /** The documents of [owner]'s inbox, read from the server as them; they are cleaned up. */
   private suspend fun inboxDocumentsOf(owner: Account): List<DocumentSnapshot> {
@@ -1866,8 +1852,6 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
     val startAt = Instant.ofEpochMilli(shiftId.toLong())
     return listOf(AvailabilitySlot(startAt, startAt.plusSeconds(7200)))
   }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private companion object {
     const val TEAM_ID = "team-bar"

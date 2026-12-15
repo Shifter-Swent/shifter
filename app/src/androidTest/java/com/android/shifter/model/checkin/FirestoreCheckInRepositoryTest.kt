@@ -2,19 +2,18 @@
 package com.swent.shifter.model.checkin
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -433,23 +432,7 @@ class FirestoreCheckInRepositoryTest {
   private fun checkInPath(user: Account, missionId: String, eventId: String) =
       "events/$eventId/missions/$missionId/checkIns/${user.uid}"
 
-  private suspend fun account(): Account {
-    val email = "check-in-repo-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
+  private suspend fun account() = createTestAccount("check-in-repo")
 
   private companion object {
     const val TEAM_ID = "team-bar"

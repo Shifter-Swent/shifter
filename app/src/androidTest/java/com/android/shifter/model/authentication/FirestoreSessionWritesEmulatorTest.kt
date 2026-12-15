@@ -2,11 +2,11 @@
 package com.swent.shifter.model.authentication
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.EmailAuthProvider
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.user.TestAccountLocalData
@@ -43,16 +43,8 @@ class FirestoreSessionWritesEmulatorTest {
   @Test
   fun signOut_withAnOfflineWrite_keepsTheMarkUntilASignOutAfterItsSync() =
       emulatorTest(timeoutMillis = 60_000) {
-        val email = "session-writes-${UUID.randomUUID()}@example.test"
-        val uid =
-            checkNotNull(
-                    auth
-                        .signInForFirestore {
-                          auth.createUserWithEmailAndPassword(email, PASSWORD).await()
-                        }
-                        .user
-                )
-                .uid
+        val account = createTestAccount("session-writes")
+        val uid = account.uid
 
         // An event of the account, written offline: Firestore queues it for this user.
         firestore.disableNetwork().await()
@@ -65,9 +57,7 @@ class FirestoreSessionWritesEmulatorTest {
         assertEquals("the write is still queued", setOf(uid), localData.unsyncedAccounts())
 
         // Back as the same account, online: Firestore sends the write it kept for them.
-        auth.signInForFirestore {
-          auth.signInWithCredential(EmailAuthProvider.getCredential(email, PASSWORD)).await()
-        }
+        signIn(account)
         firestore.enableNetwork().await()
         step("sync") {
           while (!FirestoreEmulatorAdmin.documentExists(event.path)) delay(POLL_MILLIS)
@@ -81,7 +71,6 @@ class FirestoreSessionWritesEmulatorTest {
       }
 
   private companion object {
-    const val PASSWORD = "test-password-123"
     const val TITLE = "Session writes event"
     const val POLL_MILLIS = 100L
   }

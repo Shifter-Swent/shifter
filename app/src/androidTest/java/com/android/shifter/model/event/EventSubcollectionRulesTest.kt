@@ -2,19 +2,19 @@
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.assertDenied
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.deleteTeam
 import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.publicCard
 import com.swent.shifter.firebase.setTeam
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.membership.AvailabilitySlot
 import com.swent.shifter.model.membership.MembershipRequest
@@ -451,33 +451,7 @@ class EventSubcollectionRulesTest {
   private fun newDocument(subcollection: String): DocumentReference =
       collection(subcollection).document().also { paths += it.path }
 
-  private suspend fun account(): Account {
-    val email = "rules-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    // Creating the account signs it in, so Firestore switches to it too.
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password)).also {
-      accounts += it
-    }
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
-
-  private suspend fun assertDenied(block: suspend () -> Unit) {
-    val failure = runCatching { block() }.exceptionOrNull()
-    assertTrue(
-        "expected a permission denial, but was: $failure",
-        (failure as? FirebaseFirestoreException)?.code ==
-            FirebaseFirestoreException.Code.PERMISSION_DENIED,
-    )
-  }
+  private suspend fun account() = createTestAccount("rules").also { accounts += it }
 
   /** setManager reads the team, then writes it: only the write is denied. */
   private suspend fun assertManagerDenied(block: suspend () -> Unit) {
@@ -487,8 +461,6 @@ class EventSubcollectionRulesTest {
         failure is TeamRepositoryException.PermissionDenied,
     )
   }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private companion object {
     val SUBCOLLECTIONS = listOf("teams", "missions")

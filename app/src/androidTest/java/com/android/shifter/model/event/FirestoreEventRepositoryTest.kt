@@ -4,12 +4,13 @@
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
+import com.swent.shifter.firebase.signIn
 import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.location.GeoPosition
@@ -48,11 +49,13 @@ class FirestoreEventRepositoryTest {
   /** Ids of the documents this test created, deleted in [tearDown]. */
   private val createdEventIds = mutableListOf<String>()
   private val createdJoinCodes = mutableListOf<String>()
-  private val organizerCredentials = mutableMapOf<String, AuthCredential>()
+  private val organizers = mutableMapOf<String, Account>()
 
   /** `firestore.rules` only lets signed-in users touch events. */
   @Before
-  fun signIn() = emulatorTest { auth.signInForFirestore { auth.signInAnonymously().await() } }
+  fun signInAnonymously() = emulatorTest {
+    auth.signInForFirestore { auth.signInAnonymously().await() }
+  }
 
   @After
   fun tearDown() = emulatorTest {
@@ -381,9 +384,7 @@ class FirestoreEventRepositoryTest {
         )
     val theirs = create(richEvent(otherOrganizerId))
     // Only the organizer lists their events.
-    auth.signInForFirestore {
-      auth.signInWithCredential(organizerCredentials.getValue(organizerId)).await()
-    }
+    signIn(organizers.getValue(organizerId))
 
     val found = repository.getEventsByOrganizer(organizerId)
 
@@ -432,9 +433,7 @@ class FirestoreEventRepositoryTest {
 
   /** Creates [event] through the repository and remembers it for cleanup. */
   private suspend fun create(event: Event): Event {
-    auth.signInForFirestore {
-      auth.signInWithCredential(organizerCredentials.getValue(event.organizerId)).await()
-    }
+    signIn(organizers.getValue(event.organizerId))
     return step("create") { track(repository.createEvent(event)) }
   }
 
@@ -472,14 +471,9 @@ class FirestoreEventRepositoryTest {
   }
 
   private fun uniqueOrganizerId(): String = runBlocking {
-    val email = "organizer-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        auth
-            .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-            .user!!
-    organizerCredentials[user.uid] = EmailAuthProvider.getCredential(email, password)
-    user.uid
+    val account = createTestAccount("organizer")
+    organizers[account.uid] = account
+    account.uid
   }
 
   /**

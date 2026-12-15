@@ -10,7 +10,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Checks that [emulatorTest] reports the [step] a timeout interrupted. It needs no emulator. */
+/**
+ * Checks that [emulatorTest] reports the [step] a timeout interrupted, also inside [assertDenied].
+ * It needs no emulator.
+ */
 @RunWith(AndroidJUnit4::class)
 class EmulatorTestTest {
 
@@ -25,6 +28,16 @@ class EmulatorTestTest {
         }
 
     assertEquals("Timed out after $TIMEOUT_MILLIS ms in step 'write'", failure.message)
+  }
+
+  @Test
+  fun emulatorTest_whenADeniedCallHangs_namesItsStep() {
+    val failure =
+        assertThrows(AssertionError::class.java) {
+          emulatorTest(TIMEOUT_MILLIS) { assertDenied { awaitCancellation() } }
+        }
+
+    assertEquals("Timed out after $TIMEOUT_MILLIS ms in step 'denied call'", failure.message)
   }
 
   @Test

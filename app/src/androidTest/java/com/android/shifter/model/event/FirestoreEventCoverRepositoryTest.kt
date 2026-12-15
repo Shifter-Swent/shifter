@@ -2,18 +2,18 @@
 package com.swent.shifter.model.event
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.firebase.auth.AuthCredential
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
+import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
+import com.swent.shifter.firebase.createTestAccount
 import com.swent.shifter.firebase.emulatorTest
-import com.swent.shifter.firebase.signInForFirestore
+import com.swent.shifter.firebase.signIn
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
 import org.junit.After
@@ -369,21 +369,7 @@ class FirestoreEventCoverRepositoryTest {
     return id
   }
 
-  private suspend fun account(): Account {
-    val email = "event-cover-${UUID.randomUUID()}@example.test"
-    val password = "test-password-123"
-    val user =
-        checkNotNull(
-            auth
-                .signInForFirestore { auth.createUserWithEmailAndPassword(email, password).await() }
-                .user
-        )
-    return Account(user.uid, EmailAuthProvider.getCredential(email, password))
-  }
-
-  private suspend fun signIn(user: Account) {
-    auth.signInForFirestore { auth.signInWithCredential(user.credential).await() }
-  }
+  private suspend fun account() = createTestAccount("event-cover")
 
   /** Asserts that [block] is refused by the rules, through the repository or a raw write. */
   private suspend fun assertDenied(block: suspend () -> Unit) {
@@ -393,8 +379,6 @@ class FirestoreEventCoverRepositoryTest {
             (failure as? FirebaseFirestoreException)?.code == Code.PERMISSION_DENIED
     assertTrue("Expected permission denial, got $failure", denied)
   }
-
-  private data class Account(val uid: String, val credential: AuthCredential)
 
   private companion object {
     val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
