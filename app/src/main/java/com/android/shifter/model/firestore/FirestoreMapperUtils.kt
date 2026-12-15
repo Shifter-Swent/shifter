@@ -23,7 +23,14 @@ import java.time.Instant
 
 /** Reports [field] of this document as missing or malformed, for the entity named [entity]. */
 internal fun DocumentSnapshot.invalidField(entity: String, field: String): Nothing =
-    throw IllegalStateException("$entity document '$id' has a missing or invalid '$field' field")
+    throw invalidFieldException(entity, field)
+
+/**
+ * The failure [invalidField] throws, for a mapper that throws it itself: coverage counts a line
+ * that throws, but not one whose call throws inside the callee.
+ */
+internal fun DocumentSnapshot.invalidFieldException(entity: String, field: String) =
+    IllegalStateException("$entity document '$id' has a missing or invalid '$field' field")
 
 /** Reads a required string, failing when it is absent or of another type. */
 internal fun DocumentSnapshot.requireString(entity: String, field: String): String =

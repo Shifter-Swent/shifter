@@ -9,6 +9,7 @@ import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.kind
 import com.swent.shifter.model.firestore.invalidField
+import com.swent.shifter.model.firestore.invalidFieldException
 import com.swent.shifter.model.firestore.optionalString
 import com.swent.shifter.model.firestore.requireInstant
 import com.swent.shifter.model.firestore.requireParentEventId
@@ -90,8 +91,8 @@ private fun DocumentSnapshot.toMessageSubject(): ReportSubject.Message {
         ChannelKind.GENERAL -> ChatChannelId.General(eventId)
         ChannelKind.ADMIN -> ChatChannelId.Admin(eventId)
         // Not stored before #401, which says how a report names the conversation.
-        ChannelKind.DIRECT -> null
-      } ?: invalidField(ENTITY, ReportSchema.CHANNEL)
+        ChannelKind.DIRECT -> throw invalidFieldException(ENTITY, ReportSchema.CHANNEL)
+      }
   return ReportSubject.Message(
       channel = channel,
       messageId = requireString(ENTITY, ReportSchema.MESSAGE_ID),
