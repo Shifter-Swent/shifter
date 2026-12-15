@@ -1255,8 +1255,14 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
   fun reject_ofARequestWithoutTeam_takesTheParticipantOut() = emulatorTest {
     val eventId = event()
     val pending = apply(eventId, volunteer, teamId = null)
+    // The manager of a team of the event, which the volunteer is not in.
+    val manager = account()
     signIn(organizer)
+    teamRepository.addMember(eventId, TEAM_ID, manager.uid)
+    teamRepository.setManager(eventId, TEAM_ID, manager.uid)
     repository.accept(eventId, volunteer.uid)
+    val managerToldBefore = inboxPathsOf(manager)
+    signIn(organizer)
 
     repository.reject(eventId, volunteer.uid)
 
@@ -1265,6 +1271,13 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
         pending.copy(status = MembershipRequestStatus.REJECTED),
         requestRef(eventId, volunteer).get(Source.SERVER).await().toMembershipRequest(),
     )
+    // The volunteer is told of the rejection, as of the acceptance before it, and no manager is.
+    val rejection =
+        inboxOf(volunteer).single {
+          it.data[NotificationData.Key.DECISION] == NotificationData.Value.REJECTED
+        }
+    assertDecision(eventId, NotificationData.Value.REJECTED, rejection)
+    assertEquals(managerToldBefore, inboxPathsOf(manager))
   }
 
   @Test

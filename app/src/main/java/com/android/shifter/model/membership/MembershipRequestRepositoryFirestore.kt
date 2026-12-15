@@ -190,7 +190,7 @@ class MembershipRequestRepositoryFirestore(
       val undecided =
           db.runTransaction { transaction ->
                 val snapshot = transaction.get(request)
-                if (!snapshot.canBeRejected()) return@runTransaction snapshot
+                if (!snapshot.hasReadableTeam()) return@runTransaction snapshot
                 val rejectedAlready =
                     snapshot.get(MembershipRequestSchema.STATUS) ==
                         MembershipRequestStatus.REJECTED.name
@@ -958,6 +958,7 @@ class MembershipRequestRepositoryFirestore(
             NoSuchElementException("No request from '$userId' for event '$eventId'")
           } else {
             runCatching { snapshot.toMembershipRequest() }.exceptionOrNull()
+                ?: IllegalStateException("Membership request '${snapshot.id}' cannot be decided")
           }
       )
 
@@ -1035,17 +1036,6 @@ class MembershipRequestRepositoryFirestore(
       if (userId !in (get(MissionSchema.ASSIGNEE_IDS) as? List<*>).orEmpty()) return false
       val endAt = getTimestamp(MissionSchema.END_AT)?.toInstant() ?: return true
       return !isCompleted(getBoolean(MissionSchema.COMPLETED) == true, endAt, now)
-    }
-
-    /**
-     * Whether this request exists and names a team, or none (#1083), absent or null as the mapper
-     * reads it. A team of another type or blank is malformed, not none: the volunteer would be left
-     * in the team the document meant. Nothing else is checked, so a request no screen could show
-     * can still be rejected.
-     */
-    private fun DocumentSnapshot.canBeRejected(): Boolean {
-      val teamId = get(MembershipRequestSchema.TEAM_ID)
-      return exists() && (teamId == null || (teamId is String && teamId.isNotBlank()))
     }
 
     /**
