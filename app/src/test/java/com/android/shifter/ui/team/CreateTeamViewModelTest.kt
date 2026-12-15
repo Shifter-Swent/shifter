@@ -14,7 +14,6 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,9 +38,6 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateTeamViewModelTest {
 
-  /** Every failed save reported by the ViewModel edited, as the screen is told of them. */
-  private val failures = mutableListOf<Unit>()
-
   private val dispatcher = StandardTestDispatcher()
   private val zone = ZoneId.of("Europe/Zurich")
 
@@ -61,7 +57,7 @@ class CreateTeamViewModelTest {
   fun setUp() {
     Dispatchers.setMain(dispatcher)
     teams = FakeTeamRepository()
-    viewModel = CreateTeamViewModel(eventId, teams, clock, onSaveFailed = {})
+    viewModel = CreateTeamViewModel(eventId, teams, clock)
   }
 
   @After
@@ -405,7 +401,7 @@ class CreateTeamViewModelTest {
             return saved
           }
         }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, onSaveFailed = {})
+    viewModel = CreateTeamViewModel(eventId, repository, clock)
     fillValidForm()
     submit()
     assertNotNull(state.saveFailure)
@@ -445,7 +441,7 @@ class CreateTeamViewModelTest {
 
           override fun withZone(zone: ZoneId): Clock = this
         }
-    viewModel = CreateTeamViewModel(eventId, repository, ticking, onSaveFailed = {})
+    viewModel = CreateTeamViewModel(eventId, repository, ticking)
     fillValidForm()
     submit()
 
@@ -540,7 +536,7 @@ class CreateTeamViewModelTest {
   @Test
   fun factory_createsAViewModelForTheEventWithTheSuppliedDependencies() = runTest {
     viewModel =
-        CreateTeamViewModel.factory(eventId, teams, clock, onSaveFailed = {})
+        CreateTeamViewModel.factory(eventId, teams, clock)
             .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
 
     fillValidForm()
@@ -551,7 +547,7 @@ class CreateTeamViewModelTest {
     assertEquals(now, created.createdAt)
   }
 
-  // ── Editing a team (#226) ──
+  // ── Editing a team (#226, #1078) ──
 
   private val logistics =
       Team(
@@ -568,149 +564,35 @@ class CreateTeamViewModelTest {
   /** Edits [logistics], which the backend already holds. */
   private fun editLogistics() {
     teams.teams += logistics
-    viewModel = CreateTeamViewModel(eventId, teams, clock, logistics) { failures += Unit }
+    viewModel = CreateTeamViewModel(eventId, teams, clock, logistics)
   }
 
   /** Saves and lets the write complete. */
   private fun TestScope.save() {
-    viewModel.saveChanges()
+    viewModel.save()
     advanceUntilIdle()
   }
 
-  @Test
-  fun saveChanges_withInvalidName_savesValidDescriptionAndIcon() = runTest {
-    editLogistics()
-    viewModel.onNameChange("")
-    viewModel.onDescriptionChange("Bring the water")
-    viewModel.onIconChange("wine")
-    save()
-
-    assertEquals(
-        logistics.copy(description = "Bring the water", icon = "wine"),
-        teams.teams.single(),
-    )
-    assertEquals(TeamFormError.NAME_EMPTY, state.errorFor(TeamFormField.NAME))
-  }
-
-  @Test
-  fun saveChanges_withInvalidDescriptionAndIcon_savesValidName() = runTest {
-    editLogistics()
-    viewModel.onDescriptionChange("")
-    viewModel.onIconChange("")
-    viewModel.onNameChange("Supply")
-    save()
-
-    assertEquals(logistics.copy(name = "Supply"), teams.teams.single())
-  }
-
-  @Test
-  fun saveChanges_whenViewModelIsCleared_finishesTheInFlightWrite() = runTest {
-    checkSavesAfterClearing(queueSecond = false)
-  }
-
-  @Test
-  fun saveChanges_whenViewModelIsCleared_finishesTheQueuedWrite() = runTest {
-    checkSavesAfterClearing(queueSecond = true)
-  }
-
-  private fun TestScope.checkSavesAfterClearing(queueSecond: Boolean) {
-    teams.teams += logistics
-    val release = CompletableDeferred<Unit>()
-    val started = mutableListOf<String>()
-    val repository =
-        object : TeamRepository by teams {
-          override suspend fun updateTeam(
-              eventId: String,
-              teamId: String,
-              name: String?,
-              description: String?,
-              icon: String?,
-              updated: Team?,
-          ): Saved<Unit> {
-            started += checkNotNull(name)
-            release.await()
-            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
-          }
+  /** A repository whose [TeamRepository.updateTeam] waits for [release] before writing. */
+  private fun gatedRepository(release: CompletableDeferred<Unit>): TeamRepository =
+      object : TeamRepository by teams {
+        override suspend fun updateTeam(
+            eventId: String,
+            teamId: String,
+            name: String?,
+            description: String?,
+            icon: String?,
+            updated: Team?,
+        ): Saved<Unit> {
+          release.await()
+          return teams.updateTeam(eventId, teamId, name, description, icon, updated)
         }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
-    val store = ViewModelStore()
-    store.put("editor", viewModel)
-    viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    runCurrent()
-    if (queueSecond) {
-      viewModel.onNameChange("Bar")
-      viewModel.saveChanges()
-      runCurrent()
-    }
-    assertEquals(listOf("Supply"), started)
-    store.clear()
-    release.complete(Unit)
-    advanceUntilIdle()
+      }
 
-    assertEquals(if (queueSecond) listOf("Supply", "Bar") else listOf("Supply"), started)
-    assertEquals(if (queueSecond) "Bar" else "Supply", teams.teams.single().name)
-  }
-
-  @Test
-  fun saveChanges_withOverlappingWrites_waitsBeforeStartingTheNext() = runTest {
-    checkOverlappingSaves(firstFails = false, secondFails = false)
-  }
-
-  @Test
-  fun saveChanges_withFirstWriteFailing_stillSavesTheLatestSnapshot() = runTest {
-    checkOverlappingSaves(firstFails = true, secondFails = false)
-  }
-
-  @Test
-  fun saveChanges_withSecondWriteFailing_retriesFromTheConfirmedState() = runTest {
-    checkOverlappingSaves(firstFails = false, secondFails = true)
-  }
-
-  private suspend fun TestScope.checkOverlappingSaves(firstFails: Boolean, secondFails: Boolean) {
+  /** Edits [logistics] over a repository whose writes wait for [release]. */
+  private fun editLogisticsGated(release: CompletableDeferred<Unit>) {
     teams.teams += logistics
-    val gates = List(2) { CompletableDeferred<Unit>() }
-    val started = mutableListOf<String>()
-    val repository =
-        object : TeamRepository by teams {
-          override suspend fun updateTeam(
-              eventId: String,
-              teamId: String,
-              name: String?,
-              description: String?,
-              icon: String?,
-              updated: Team?,
-          ): Saved<Unit> {
-            val index = started.size
-            started += checkNotNull(name)
-            if (index < gates.size) gates[index].await()
-            if ((index == 0 && firstFails) || (index == 1 && secondFails)) error("denied")
-            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
-          }
-        }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
-    viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    runCurrent()
-    viewModel.onNameChange("Bar")
-    viewModel.saveChanges()
-    runCurrent()
-    // Even if the second response is ready first, its request must wait for the first write.
-    gates[1].complete(Unit)
-    runCurrent()
-    assertEquals(listOf("Supply"), started)
-    gates[0].complete(Unit)
-    advanceUntilIdle()
-    assertEquals(listOf("Supply", "Bar"), started)
-    assertEquals(if (secondFails) "Supply" else "Bar", teams.teams.single().name)
-    // One report per failed write.
-    assertEquals(listOf(firstFails, secondFails).count { it }, failures.size)
-    // A refused name goes back to the one kept, which the backend holds.
-    assertEquals(if (secondFails) "Supply" else "Bar", state.name)
-    // A return to an older value must be written, rather than skipped after late confirmation.
-    viewModel.onNameChange("Logistics")
-    save()
-    assertEquals("Logistics", teams.teams.single().name)
+    viewModel = CreateTeamViewModel(eventId, gatedRepository(release), clock, logistics)
   }
 
   @Test
@@ -721,28 +603,188 @@ class CreateTeamViewModelTest {
     assertEquals("truck", state.icon)
     assertEquals("Move the equipment around the site", state.description)
     assertTrue(state.isEditable)
-    // There is no submit, so an error shows as soon as it appears.
+    assertFalse(state.hasChanges)
+    // An error shows as soon as it appears.
     viewModel.onNameChange(" ")
     assertEquals(TeamFormError.NAME_EMPTY, state.errorFor(TeamFormField.NAME))
   }
 
   @Test
-  fun saveChanges_writesTheTrimmedFieldsAndKeepsTheRest() = runTest {
+  fun editing_writesNothingBeforeSave() = runTest {
+    editLogistics()
+
+    viewModel.onNameChange("Supply")
+    viewModel.onIconChange("wine")
+    viewModel.onDescriptionChange("Bring the water")
+    advanceUntilIdle()
+
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+    assertEquals(listOf(logistics), teams.teams)
+  }
+
+  @Test
+  fun hasChanges_followsTheFieldsComparedWithTheTeam() {
+    editLogistics()
+
+    viewModel.onNameChange("Supply")
+    assertTrue(state.hasChanges)
+    viewModel.onNameChange("Logistics")
+    assertFalse(state.hasChanges)
+    viewModel.onIconChange("wine")
+    assertTrue(state.hasChanges)
+    viewModel.onIconChange("truck")
+    viewModel.onDescriptionChange("Other")
+    assertTrue(state.hasChanges)
+  }
+
+  @Test
+  fun hasChanges_ignoresSurroundingWhitespace() {
+    editLogistics()
+
+    viewModel.onNameChange("  Logistics ")
+    viewModel.onDescriptionChange(" Move the equipment around the site  ")
+
+    assertFalse(state.hasChanges)
+  }
+
+  @Test
+  fun hasChanges_forANewTeam_isNeverSet() {
+    fillValidForm()
+
+    assertFalse(state.hasChanges)
+  }
+
+  @Test
+  fun save_writesTheTrimmedFieldsAndKeepsTheRest() = runTest {
     editLogistics()
 
     viewModel.onNameChange("  Supply ")
     viewModel.onIconChange("wine")
     save()
 
-    assertEquals(
-        listOf(logistics.copy(name = "Supply", icon = "wine")),
-        teams.teams,
-    )
-    assertEquals(emptyList<Unit>(), failures)
+    assertEquals(listOf(logistics.copy(name = "Supply", icon = "wine")), teams.teams)
   }
 
   @Test
-  fun saveChanges_writesOnlyTheFieldsChanged() = runTest {
+  fun save_reportsTheTeamSaved() = runTest {
+    editLogistics()
+
+    viewModel.onNameChange("Supply")
+    save()
+
+    assertEquals(Saved(logistics.copy(name = "Supply"), pending = false), state.saved)
+    assertFalse(state.isSaving)
+    assertNull(state.saveFailure)
+    assertFalse(state.hasChanges)
+  }
+
+  @Test
+  fun save_whileSaving_blocksTheFormAndIsNotRepeated() = runTest {
+    val release = CompletableDeferred<Unit>()
+    editLogisticsGated(release)
+    viewModel.onNameChange("Supply")
+
+    viewModel.save()
+    runCurrent()
+    assertTrue(state.isSaving)
+    assertFalse(state.canSubmit)
+    viewModel.save()
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(1, teams.updates.size)
+  }
+
+  @Test
+  fun save_onceSaved_isIgnoredUntilTheScreenHandledIt() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+    save()
+
+    viewModel.onNameChange("Bar")
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(state.isEditable)
+    assertEquals(1, teams.updates.size)
+  }
+
+  @Test
+  fun onSavedHandled_forgetsTheSaveAndReopensTheForm() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+    save()
+
+    viewModel.onSavedHandled()
+
+    assertNull(state.saved)
+    assertTrue(state.isEditable)
+    // A later edit of the same team saves again.
+    viewModel.onNameChange("Bar")
+    save()
+    assertEquals("Bar", teams.teams.single().name)
+  }
+
+  @Test
+  fun save_withInvalidName_showsTheErrorAndWritesNothing() = runTest {
+    editLogistics()
+
+    viewModel.onNameChange(" ")
+    viewModel.onDescriptionChange("Bring the water")
+    save()
+
+    assertEquals(TeamFormError.NAME_EMPTY, state.errorFor(TeamFormField.NAME))
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+    assertNull(state.saved)
+    assertFalse(state.isSaving)
+  }
+
+  @Test
+  fun save_withEveryFieldInvalid_showsEveryErrorAtOnce() = runTest {
+    editLogistics()
+
+    viewModel.onNameChange(name(NAME_TOO_LONG))
+    viewModel.onIconChange(" ")
+    viewModel.onDescriptionChange("")
+    save()
+
+    assertEquals(
+        setOf(
+            TeamFormError.NAME_TOO_LONG,
+            TeamFormError.ICON_MISSING,
+            TeamFormError.DESCRIPTION_EMPTY,
+        ),
+        state.errors,
+    )
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+  }
+
+  @Test
+  fun save_withTooLongDescription_refusesIt() = runTest {
+    editLogistics()
+
+    viewModel.onDescriptionChange(description(DESCRIPTION_TOO_LONG))
+    save()
+
+    assertEquals(TeamFormError.DESCRIPTION_TOO_LONG, state.errorFor(TeamFormField.DESCRIPTION))
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+  }
+
+  @Test
+  fun save_afterAnInvalidAttempt_savesOnceTheFieldIsFixed() = runTest {
+    editLogistics()
+    viewModel.onNameChange(" ")
+    save()
+
+    viewModel.onNameChange("Supply")
+    assertTrue(state.errors.isEmpty())
+    save()
+
+    assertEquals("Supply", teams.teams.single().name)
+  }
+
+  @Test
+  fun save_writesOnlyTheFieldsChanged() = runTest {
     editLogistics()
 
     viewModel.onDescriptionChange("Bring the water")
@@ -756,198 +798,298 @@ class CreateTeamViewModelTest {
   }
 
   @Test
-  fun saveChanges_givesTheWholeTeamForItsCard() = runTest {
+  fun save_givesTheWholeTeamForItsCard() = runTest {
     editLogistics()
 
     viewModel.onDescriptionChange("Bring the water")
     save()
 
-    // A team created before the cards may have none: the card is written in full when it may be.
     assertEquals(listOf(logistics.copy(description = "Bring the water")), teams.cardsWritten)
   }
 
   @Test
-  fun saveChanges_offlineThenRefusedOnReconnect_sendsTheFieldAgainWhenSavedAgain() = runTest {
+  fun save_withNothingChanged_writesNothingAndIsSaved() = runTest {
     editLogistics()
-    teams.offline = true
-    viewModel.onNameChange("Supply")
-    save()
-    // Back online, the backend refuses the rename: the listener brings the old name back.
-    teams.offline = false
-    teams.teams[0] = logistics
-    viewModel.onTeamChanged(logistics)
-    assertEquals("Logistics", state.name)
 
-    viewModel.onNameChange("Supply")
     save()
 
-    // The rename the backend never took is sent again, not taken as already saved.
-    assertEquals(TeamFieldsUpdate("logistics", "Supply", null, null), teams.updates.last())
-    assertEquals(listOf(logistics.copy(name = "Supply")), teams.teams)
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+    assertEquals(logistics, state.saved?.value)
   }
 
   @Test
-  fun saveChanges_offline_doesNotHoldBackTheNextSave() = runTest {
+  fun save_withOnlyWhitespaceAdded_writesNothing() = runTest {
+    editLogistics()
+
+    viewModel.onNameChange(" Logistics ")
+    save()
+
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
+  }
+
+  @Test
+  fun save_offline_reportsTheTeamAsPending() = runTest {
     editLogistics()
     teams.offline = true
 
     viewModel.onNameChange("Supply")
     save()
+
+    assertEquals(true, state.saved?.pending)
+    assertNull(state.saveFailure)
+  }
+
+  @Test
+  fun save_thatFails_keepsTheFieldsAndReportsTheFailure() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
     viewModel.onIconChange("wine")
+
     save()
 
-    // The rename kept on the phone counts as done: the next save sends the icon alone.
-    assertEquals(
-        listOf(
-            TeamFieldsUpdate("logistics", "Supply", null, null),
-            TeamFieldsUpdate("logistics", null, null, "wine"),
-        ),
-        teams.updates,
-    )
-    assertEquals(emptyList<Unit>(), failures)
-    assertEquals(
-        listOf(logistics.copy(name = "Supply", icon = "wine", pending = true)),
-        teams.teams,
-    )
+    assertEquals("Supply", state.name)
+    assertEquals("wine", state.icon)
+    assertTrue(state.hasChanges)
+    assertNull(state.saved)
+    assertFalse(state.isSaving)
+    assertTrue(state.isEditable)
+    assertEquals(true, state.saveFailure?.retryable)
   }
 
   @Test
-  fun saveChanges_withNothingChanged_writesNothing() = runTest {
+  fun save_refused_isNotRetryable() = runTest {
     editLogistics()
-    teams.failure = IllegalStateException("must not be called")
+    teams.failure = TeamRepositoryException.PermissionDenied()
+    viewModel.onNameChange("Supply")
 
-    viewModel.onNameChange("Logistics ")
     save()
 
-    assertEquals(emptyList<Unit>(), failures)
+    assertEquals(false, state.saveFailure?.retryable)
   }
 
   @Test
-  fun saveChanges_withAnInvalidField_keepsTheSavedTeam() = runTest {
+  fun save_withAnUnknownFailure_isRetryable() = runTest {
     editLogistics()
+    teams.failure = TeamRepositoryException.Unknown()
+    viewModel.onNameChange("Supply")
 
-    viewModel.onNameChange("")
-    save()
-    viewModel.onNameChange(name(CreateTeamViewModel.NAME_MAX_LENGTH + 1))
     save()
 
-    assertEquals(listOf(logistics), teams.teams)
-    assertEquals(TeamFormError.NAME_TOO_LONG, state.errorFor(TeamFormField.NAME))
+    assertEquals(true, state.saveFailure?.retryable)
   }
 
   @Test
-  fun saveChanges_thatFails_bringsTheFieldsNotChangedSinceBackToTheTeamKept() = runTest {
+  fun save_ofATeamThatIsGone_isNotRetryable() = runTest {
     editLogistics()
-    teams.failure = IllegalStateException("denied")
+    teams.failure = TeamRepositoryException.NotFound()
+    viewModel.onNameChange("Supply")
 
+    save()
+
+    assertEquals(false, state.saveFailure?.retryable)
+  }
+
+  @Test
+  fun save_afterAFailure_canBeRetried() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    save()
+
+    teams.failure = null
+    save()
+
+    assertEquals("Supply", teams.teams.single().name)
+    assertNull(state.saveFailure)
+    assertEquals("Supply", state.saved?.value?.name)
+  }
+
+  @Test
+  fun save_failingTwice_givesTwoDistinctFailures() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    save()
+    val first = state.saveFailure
+
+    save()
+
+    assertTrue(state.saveFailure !== first)
+  }
+
+  @Test
+  fun onErrorShown_afterAFailedSave_forgetsTheFailureAndKeepsTheFields() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    save()
+
+    viewModel.onErrorShown()
+
+    assertNull(state.saveFailure)
+    assertEquals("Supply", state.name)
+  }
+
+  @Test
+  fun save_afterAFailure_clearsTheFailureWhileItRuns() = runTest {
+    val release = CompletableDeferred<Unit>()
+    editLogisticsGated(release)
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    release.complete(Unit)
+    save()
+    assertTrue(state.saveFailure != null)
+
+    teams.failure = null
+    viewModel.save()
+
+    assertNull(state.saveFailure)
+  }
+
+  @Test
+  fun save_finishingOnceTheCardIsGone_leavesAFormTheNextEditCanReuse() = runTest {
+    val release = CompletableDeferred<Unit>()
+    editLogisticsGated(release)
+    viewModel.onNameChange("Supply")
+    viewModel.save()
+    runCurrent()
+
+    // The card left the screen mid-write, e.g. its team was deleted elsewhere: nobody collects the
+    // state, and the write still ends in a consistent one.
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    assertFalse(state.isSaving)
+    assertEquals("Supply", state.saved?.value?.name)
+    assertNull(state.saveFailure)
+    // The card that opens next consumes the outcome, then edits from the team as saved.
+    viewModel.onSavedHandled()
+    assertTrue(state.isEditable)
+    assertFalse(state.hasChanges)
+    assertEquals("Supply", state.name)
+  }
+
+  @Test
+  fun save_whenTheViewModelIsClearedMidWrite_reportsNoFailure() = runTest {
+    teams.teams += logistics
+    val store = ViewModelStore()
+    val release = CompletableDeferred<Unit>()
+    val created =
+        CreateTeamViewModel.factory(eventId, gatedRepository(release), clock, logistics)
+            .create(CreateTeamViewModel::class.java, CreationExtras.Empty)
+    store.put("form", created)
+    created.onNameChange("Supply")
+    created.save()
+    runCurrent()
+
+    store.clear()
+    release.complete(Unit)
+    advanceUntilIdle()
+
+    assertNull(created.uiState.value.saveFailure)
+  }
+
+  @Test
+  fun editingAfterAFailedSave_keepsTheFailureUntilShown() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    save()
+
+    viewModel.onNameChange("Supply 2")
+
+    assertTrue(state.saveFailure != null)
+  }
+
+  @Test
+  fun discard_putsTheTeamBackAndWritesNothing() = runTest {
+    editLogistics()
     viewModel.onNameChange("Supply")
     viewModel.onIconChange("wine")
     viewModel.onDescriptionChange("Bring the water")
-    save()
 
-    assertEquals(listOf(Unit), failures)
+    viewModel.discard()
+    advanceUntilIdle()
+
     assertEquals("Logistics", state.name)
     assertEquals("truck", state.icon)
     assertEquals("Move the equipment around the site", state.description)
+    assertFalse(state.hasChanges)
+    assertEquals(emptyList<TeamFieldsUpdate>(), teams.updates)
   }
 
   @Test
-  fun saveChanges_thatFails_leavesTheFieldsItDidNotChange() = runTest {
+  fun discard_clearsTheErrors() = runTest {
     editLogistics()
-    teams.failure = IllegalStateException("denied")
-    viewModel.onDescriptionChange("Bring the water")
-    // The name is being typed on, its trailing space not saved.
-    viewModel.onNameChange("Logistics ")
+    viewModel.onNameChange(" ")
+    save()
+    assertTrue(state.errors.isNotEmpty())
 
+    viewModel.discard()
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun discard_afterAFailedSave_dropsTheFailedDraftAndItsFailure() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
     save()
 
-    assertEquals("Logistics ", state.name)
+    viewModel.discard()
+
+    assertEquals("Logistics", state.name)
+    assertNull(state.saveFailure)
   }
 
   @Test
-  fun saveChanges_sameValueQueuedBehindARefusal_isNotSentAgain() = runTest {
-    teams.teams += logistics
+  fun discard_whileSaving_isIgnored() = runTest {
     val release = CompletableDeferred<Unit>()
-    val sent = mutableListOf<String>()
-    val repository =
-        object : TeamRepository by teams {
-          override suspend fun updateTeam(
-              eventId: String,
-              teamId: String,
-              name: String?,
-              description: String?,
-              icon: String?,
-              updated: Team?,
-          ): Saved<Unit> {
-            sent += checkNotNull(name)
-            release.await()
-            error("denied")
-          }
-        }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
+    editLogisticsGated(release)
     viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    runCurrent()
-    viewModel.saveChanges()
+    viewModel.save()
     runCurrent()
 
+    viewModel.discard()
     release.complete(Unit)
     advanceUntilIdle()
 
-    // The refusal took the name back, so the queued save had nothing left to send.
-    assertEquals(listOf("Supply"), sent)
-    assertEquals(listOf(Unit), failures)
+    assertEquals("Supply", teams.teams.single().name)
+    assertEquals("Supply", state.name)
+  }
+
+  @Test
+  fun discard_afterASave_goesBackToTheSavedTeamNotTheOldOne() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+    save()
+    viewModel.onSavedHandled()
+    viewModel.onNameChange("Bar")
+
+    viewModel.discard()
+
+    assertEquals("Supply", state.name)
+  }
+
+  @Test
+  fun discard_onANewTeam_doesNothing() {
+    fillValidForm()
+
+    viewModel.discard()
+
     assertEquals("Logistics", state.name)
   }
 
   @Test
-  fun saveChanges_refusedAfterItsOwnValueCameIn_followsTheBackendAfterwards() = runTest {
-    teams.teams += logistics
-    val release = CompletableDeferred<Unit>()
-    val repository =
-        object : TeamRepository by teams {
-          override suspend fun updateTeam(
-              eventId: String,
-              teamId: String,
-              name: String?,
-              description: String?,
-              icon: String?,
-              updated: Team?,
-          ): Saved<Unit> {
-            release.await()
-            error("denied")
-          }
-        }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
-    viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    runCurrent()
-    // Firestore lists the write before the server refuses it.
-    viewModel.onTeamChanged(logistics.copy(name = "Supply"))
-    release.complete(Unit)
-    advanceUntilIdle()
+  fun save_onANewTeam_doesNothing() = runTest {
+    fillValidForm()
 
-    // Meanwhile, another organizer renamed the team: the field, back to the team kept, follows.
-    viewModel.onTeamChanged(logistics.copy(name = "Stock"))
-
-    assertEquals("Stock", state.name)
-  }
-
-  @Test
-  fun saveChanges_thatFails_isReportedThenTriedAgain() = runTest {
-    editLogistics()
-    teams.failure = IllegalStateException("denied")
-
-    viewModel.onDescriptionChange("Bring the water")
     save()
-    // Typing on does not take the failure back.
-    viewModel.onDescriptionChange("Bring the water around")
 
-    assertEquals(listOf(Unit), failures)
-    // The change was not saved, so the next save sends it again.
-    teams.failure = null
-    save()
-    assertEquals("Bring the water around", teams.teams.single().description)
+    assertEquals(emptyList<Team>(), teams.teams)
+    assertNull(state.saved)
   }
 
   @Test
@@ -955,61 +1097,71 @@ class CreateTeamViewModelTest {
     editLogistics()
     viewModel.onNameChange("Supply")
 
-    viewModel.onTeamChanged(logistics.copy(name = "Stock", description = "Keep the stock"))
+    viewModel.onTeamChanged(logistics.copy(description = "Keep the stock", icon = "wine"))
 
-    // The name being edited keeps its text; the description and icon follow the backend.
     assertEquals("Supply", state.name)
     assertEquals("Keep the stock", state.description)
-    assertEquals("truck", state.icon)
+    assertEquals("wine", state.icon)
   }
 
   @Test
-  fun onTeamChanged_thenSavingTheIconOnly_keepsTheNewerName() = runTest {
+  fun onTeamChanged_updatesWhatDiscardGoesBackTo() = runTest {
     editLogistics()
-    // Another organizer renamed the team after this form opened on its older values.
-    val renamed = logistics.copy(name = "Stock")
-    teams.teams[0] = renamed
+    viewModel.onNameChange("Supply")
+    viewModel.onTeamChanged(logistics.copy(name = "Warehouse"))
 
-    viewModel.onTeamChanged(renamed)
+    viewModel.discard()
+
+    assertEquals("Warehouse", state.name)
+  }
+
+  @Test
+  fun onTeamChanged_whenTheDraftMatchesTheNewTeam_hasNoChange() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+
+    viewModel.onTeamChanged(logistics.copy(name = "Supply"))
+
+    assertFalse(state.hasChanges)
+  }
+
+  @Test
+  fun onTeamChanged_afterASave_isNotTakenBackByTheNextSave() = runTest {
+    editLogistics()
+    viewModel.onNameChange("Supply")
+    save()
+    viewModel.onSavedHandled()
+    // Another organizer rewrote the description meanwhile.
+    val described = logistics.copy(name = "Supply", description = "Keep the stock")
+    teams.teams[0] = described
+    viewModel.onTeamChanged(described)
+
     viewModel.onIconChange("wine")
     save()
 
-    assertEquals(listOf(renamed.copy(icon = "wine")), teams.teams)
+    assertEquals(described.copy(icon = "wine"), teams.teams.single())
   }
 
   @Test
-  fun onTeamChanged_whileASaveWaits_keepsTheNewerValueOfTheFieldsNotChanged() = runTest {
-    teams.teams += logistics
+  fun onTeamChanged_whileASaveWaits_keepsTheNewerValueOfTheFieldsNotWritten() = runTest {
     val release = CompletableDeferred<Unit>()
-    val repository =
-        object : TeamRepository by teams {
-          override suspend fun updateTeam(
-              eventId: String,
-              teamId: String,
-              name: String?,
-              description: String?,
-              icon: String?,
-              updated: Team?,
-          ): Saved<Unit> {
-            release.await()
-            return teams.updateTeam(eventId, teamId, name, description, icon, updated)
-          }
-        }
-    viewModel = CreateTeamViewModel(eventId, repository, clock, logistics) { failures += Unit }
+    editLogisticsGated(release)
     viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    runCurrent()
-    // Queued behind the rename, this save only changes the icon.
-    viewModel.onIconChange("wine")
-    viewModel.saveChanges()
+    viewModel.save()
     runCurrent()
     // Meanwhile, another organizer rewrote the description.
-    val described = logistics.copy(name = "Supply", description = "Keep the stock")
-    viewModel.onTeamChanged(described)
+    viewModel.onTeamChanged(logistics.copy(description = "Keep the stock"))
     release.complete(Unit)
     advanceUntilIdle()
+    viewModel.onSavedHandled()
 
-    assertEquals(listOf(described.copy(icon = "wine")), teams.teams)
+    viewModel.onIconChange("wine")
+    viewModel.save()
+    advanceUntilIdle()
+
+    // The description is not part of the second write either, so it is never taken back.
+    assertEquals(TeamFieldsUpdate("logistics", null, null, "wine"), teams.updates.last())
+    assertEquals("Keep the stock", state.description)
   }
 
   @Test
@@ -1022,45 +1174,8 @@ class CreateTeamViewModelTest {
     assertEquals("Logistics", state.name)
   }
 
-  @Test
-  fun saveChanges_whenTheWriteIsCancelled_reportsNoFailure() = runTest {
-    editLogistics()
-    teams.failure = CancellationException("cancelled")
-
-    viewModel.onNameChange("Supply")
-    save()
-
-    assertEquals(emptyList<Unit>(), failures)
-    // The change was not confirmed, so the next save sends it again.
-    teams.failure = null
-    save()
-    assertEquals("Supply", teams.teams.single().name)
-  }
-
-  @Test
-  fun saveChanges_twoFailingInARow_goBackToWhatTheBackendHolds() = runTest {
-    editLogistics()
-    teams.failure = IllegalStateException("denied")
-
-    viewModel.onNameChange("Supply")
-    viewModel.saveChanges()
-    viewModel.onNameChange("Bar")
-    viewModel.saveChanges()
-    advanceUntilIdle()
-    // Back to the first value, which the backend never took: it is sent again.
-    teams.failure = null
-    viewModel.onNameChange("Supply")
-    save()
-
-    assertEquals("Supply", teams.teams.single().name)
-  }
-
-  @Test
-  fun saveChanges_onANewTeam_doesNothing() = runTest {
-    fillValidForm()
-
-    save()
-
-    assertEquals(emptyList<Team>(), teams.teams)
+  private companion object {
+    const val NAME_TOO_LONG = CreateTeamViewModel.NAME_MAX_LENGTH + 1
+    const val DESCRIPTION_TOO_LONG = CreateTeamViewModel.DESCRIPTION_MAX_LENGTH + 1
   }
 }

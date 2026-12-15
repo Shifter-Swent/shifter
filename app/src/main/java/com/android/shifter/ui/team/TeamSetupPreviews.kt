@@ -28,7 +28,6 @@ private fun PreviewHost(state: TeamSetupUiState, withForm: Boolean = true) {
         form = if (withForm) ({ PreviewForm() }) else null,
         editingTeamId = null,
         onEditTeam = {},
-        onLeaveEdit = {},
         editCard = { _, _ -> },
     )
   }
@@ -102,4 +101,17 @@ private fun TeamSetupLoadingPreview() {
 @Composable
 private fun TeamSetupLoadFailedPreview() {
   PreviewHost(TeamSetupUiState(isLoading = false, loadFailed = true), withForm = false)
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF151D27)
+@Composable
+private fun UnsavedChangesDialogPreview() {
+  ShifterTheme {
+    UnsavedChangesDialog(
+        team = SAVED_TEAMS.first(),
+        onSave = {},
+        onDiscard = {},
+        onKeepEditing = {},
+    )
+  }
 }

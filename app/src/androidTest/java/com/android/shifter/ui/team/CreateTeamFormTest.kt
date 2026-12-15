@@ -116,7 +116,6 @@ class CreateTeamFormTest {
           eventId = EVENT_ID,
           teamRepository = repository,
           clock = clock,
-          onSaveFailed = {},
       )
 
   private fun setForm(

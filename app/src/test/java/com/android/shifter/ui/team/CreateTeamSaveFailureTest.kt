@@ -43,7 +43,6 @@ class CreateTeamSaveFailureTest {
           eventId = "event-1",
           teamRepository = teams,
           clock = Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), ZoneId.of("Europe/Zurich")),
-          onSaveFailed = {},
       )
   private val hostState = SnackbarHostState()
   private val created = mutableListOf<Saved<Team>>()

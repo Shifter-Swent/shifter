@@ -132,7 +132,6 @@ class TeamSetupDeletionTest {
             form = null,
             editingTeamId = null,
             onEditTeam = {},
-            onLeaveEdit = {},
             editCard = { _, _ -> },
         )
       }
