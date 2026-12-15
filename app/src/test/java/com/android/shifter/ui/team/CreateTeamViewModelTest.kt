@@ -10,6 +10,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamFieldsUpdate
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -27,7 +28,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -91,7 +95,7 @@ class CreateTeamViewModelTest {
     assertEquals("", state.description)
     assertEquals(emptySet<TeamFormError>(), state.errors)
     assertFalse(state.isSaving)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertNull(state.createdTeam)
     assertFalse(state.createdTeamHandled)
     assertTrue(state.canSubmit)
@@ -326,7 +330,7 @@ class CreateTeamViewModelTest {
     assertEquals(Saved(teams.teams.single(), pending = false), state.createdTeam)
     assertTrue(teams.teams.single().id.isNotBlank())
     assertFalse(state.isSaving)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     // The team exists: the form is done, and waits to be taken away rather than edited.
     assertFalse(state.isEditable)
   }
@@ -356,12 +360,22 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun createTeam_whenRefused_reportsAFailureWithoutRetry() = runTest {
+    fillValidForm()
+    teams.failure = TeamRepositoryException.PermissionDenied()
+    submit()
+
+    assertFalse(checkNotNull(state.saveFailure).retryable)
+    assertNull(state.createdTeam)
+  }
+
+  @Test
   fun createTeam_whenTheRepositoryFails_reportsItAndCanBeRetried() = runTest {
     fillValidForm()
     teams.failure = IllegalStateException("offline")
     submit()
 
-    assertTrue(state.saveFailed)
+    assertTrue(checkNotNull(state.saveFailure).retryable)
     assertFalse(state.isSaving)
     assertNull(state.createdTeam)
     assertTrue(state.canSubmit)
@@ -370,7 +384,7 @@ class CreateTeamViewModelTest {
     teams.failure = null
     submit()
 
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertEquals(teams.teams.single().id, state.createdTeam?.value?.id)
   }
 
@@ -394,7 +408,7 @@ class CreateTeamViewModelTest {
     viewModel = CreateTeamViewModel(eventId, repository, clock, onSaveFailed = {})
     fillValidForm()
     submit()
-    assertTrue(state.saveFailed)
+    assertNotNull(state.saveFailure)
 
     submit()
 
@@ -452,21 +466,53 @@ class CreateTeamViewModelTest {
     assertEquals(true, state.createdTeam?.pending)
     assertEquals("Logistics", state.createdTeam?.value?.name)
     assertFalse(state.isSaving)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     // Kept on the phone, the team is done: the form waits to be taken away.
     assertFalse(state.isEditable)
   }
 
   @Test
-  fun editingAfterAFailure_clearsTheError() = runTest {
+  fun editingAfterAFailure_keepsItUntilShown() = runTest {
     fillValidForm()
     teams.failure = IllegalStateException("offline")
     submit()
-    assertTrue(state.saveFailed)
+    val failure = state.saveFailure
 
     viewModel.onNameChange("Logistics team")
 
-    assertFalse(state.saveFailed)
+    // Its Snackbar stays while the organizer types.
+    assertSame(failure, state.saveFailure)
+    assertEquals("Logistics team", state.name)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailureAndKeepsWhatWasTyped() = runTest {
+    fillValidForm()
+    teams.failure = IllegalStateException("offline")
+    submit()
+
+    viewModel.onErrorShown()
+
+    assertNull(state.saveFailure)
+    assertEquals("Logistics", state.name)
+    assertEquals("box", state.icon)
+    assertEquals("Move the equipment around the site", state.description)
+    assertTrue(state.canSubmit)
+  }
+
+  @Test
+  fun createTeam_failingAgainAfterRetry_reportsANewFailure() = runTest {
+    fillValidForm()
+    teams.failure = IllegalStateException("offline")
+    submit()
+    val first = state.saveFailure
+
+    // Retry, as the Snackbar does once it is gone.
+    viewModel.onErrorShown()
+    submit()
+
+    assertNotNull(state.saveFailure)
+    assertNotSame(first, state.saveFailure)
   }
 
   @Test
@@ -476,7 +522,7 @@ class CreateTeamViewModelTest {
     submit()
 
     assertEquals(emptyList<Any>(), teams.teams)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertTrue(state.errors.isNotEmpty())
   }
 

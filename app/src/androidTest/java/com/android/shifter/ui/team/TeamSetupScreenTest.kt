@@ -235,6 +235,24 @@ class TeamSetupScreenTest {
   }
 
   @Test
+  fun cancel_afterAFailedCreation_reopensAnEmptyFormWithoutTheFailure() {
+    val teams = FakeTeams()
+    open(teams)
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertIsDisplayed()
+    teams.failure = IllegalStateException("server down")
+    createTeam("Logistics")
+    val saveFailed = context.getString(R.string.create_team_error_save_failed)
+    composeTestRule.onNodeWithText(saveFailed).assertIsDisplayed()
+
+    inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+
+    // The form given up on, and its failure with a Retry that would submit it, stay gone.
+    composeTestRule.onNodeWithText(saveFailed).assertDoesNotExist()
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).assertTextEquals("")
+  }
+
+  @Test
   fun withoutATeam_theStepOpensOnAnEmptyForm() {
     open(FakeTeams())
 

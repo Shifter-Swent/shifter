@@ -2,6 +2,10 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -10,7 +14,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -121,7 +127,17 @@ class CreateTeamFormTest {
     val viewModel = viewModelOn(repository)
     composeTestRule.setContent {
       ShifterTheme {
-        CreateTeamForm(viewModel, onTeamCreated = { onTeamCreated(it.value) }, onCancel = onCancel)
+        // The Snackbar of the screen around the form, which says a failed creation.
+        val snackbarHostState = remember { SnackbarHostState() }
+        Column {
+          CreateTeamForm(
+              viewModel,
+              onTeamCreated = { onTeamCreated(it.value) },
+              onCancel = onCancel,
+              snackbarHostState = snackbarHostState,
+          )
+          SnackbarHost(snackbarHostState)
+        }
       }
     }
   }
@@ -149,6 +165,14 @@ class CreateTeamFormTest {
     composeTestRule.onAllNodesWithTag(tag, useUnmergedTree).fetchSemanticsNodes().isNotEmpty()
   }
 
+  private fun awaitText(text: String) = composeTestRule.waitUntil {
+    composeTestRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+  }
+
+  /** The Snackbar of a failed creation (#355). */
+  private val saveFailed: String
+    get() = context.getString(R.string.create_team_error_save_failed)
+
   // ---------------------------------------------------------------- initial state
 
   @Test
@@ -160,7 +184,7 @@ class CreateTeamFormTest {
     node(CreateTeamFormTestTags.SUBMIT_BUTTON).assertIsDisplayed().assertIsEnabled()
     node(CreateTeamFormTestTags.CANCEL_BUTTON).assertIsDisplayed().assertIsEnabled()
     TeamFormField.entries.forEach { errorNode(it).assertDoesNotExist() }
-    node(CreateTeamFormTestTags.SAVE_ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText(saveFailed).assertDoesNotExist()
   }
 
   // ---------------------------------------------------------------- validation
@@ -280,7 +304,14 @@ class CreateTeamFormTest {
     val viewModel = viewModelOn(RecordingTeamRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
     restorationTester.setContent {
-      ShifterTheme { CreateTeamForm(viewModel, onTeamCreated = { reports++ }, onCancel = {}) }
+      ShifterTheme {
+        CreateTeamForm(
+            viewModel,
+            onTeamCreated = { reports++ },
+            onCancel = {},
+            snackbarHostState = remember { SnackbarHostState() },
+        )
+      }
     }
 
     fillValidForm()
@@ -333,9 +364,8 @@ class CreateTeamFormTest {
     fillValidForm()
     submit()
 
-    awaitTag(CreateTeamFormTestTags.SAVE_ERROR)
-    node(CreateTeamFormTestTags.SAVE_ERROR)
-        .assertTextEquals(context.getString(R.string.create_team_error_save_failed))
+    awaitText(saveFailed)
+    composeTestRule.onNodeWithText(saveFailed).assertIsDisplayed()
     node(CreateTeamFormTestTags.NAME_FIELD).assertTextContains(NAME)
     node(CreateTeamFormTestTags.DESCRIPTION_FIELD).assertTextContains(DESCRIPTION)
     node(CreateTeamFormTestTags.SUBMIT_BUTTON).assertIsEnabled()
@@ -350,7 +380,7 @@ class CreateTeamFormTest {
 
     fillValidForm()
     submit()
-    awaitTag(CreateTeamFormTestTags.SAVE_ERROR)
+    awaitText(saveFailed)
 
     repository.failure = null
     submit()

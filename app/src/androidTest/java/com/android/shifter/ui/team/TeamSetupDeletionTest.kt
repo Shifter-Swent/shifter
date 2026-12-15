@@ -233,7 +233,7 @@ class TeamSetupDeletionTest {
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
 
     teams.deletionFailure = null
-    text(context.getString(R.string.team_setup_retry)).performClick()
+    text(context.getString(R.string.retry)).performClick()
     composeTestRule.waitForIdle()
 
     node(TeamSetupScreenTestTags.savedTeam("team-1")).assertDoesNotExist()

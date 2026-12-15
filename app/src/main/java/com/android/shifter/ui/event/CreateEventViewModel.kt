@@ -18,6 +18,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Clock
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -71,7 +72,10 @@ class ChosenCover(val jpeg: ByteArray)
  *
  * @property errors the current validation errors. Empty until the organizer first tries to submit,
  *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
- * @property saveFailed the backend refused or failed the last save, so the event was not created.
+ * @property saveFailure the backend refused or failed the last save, so the event was not created;
+ *   a refusal offers no Retry. Kept, with everything typed, until the screen has said it
+ *   ([CreateEventViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
+ *   stays until it times out.
  * @property notSignedIn the last submit found nobody signed in, so nothing was saved.
  * @property offline the last save found no connection: creating an event needs the server, which
  *   reserves its join code, so nothing was queued and the organizer has to try again online.
@@ -101,7 +105,7 @@ data class CreateEventUiState(
     val endAt: String = "",
     val errors: Set<EventFormError> = emptySet(),
     val isSaving: Boolean = false,
-    val saveFailed: Boolean = false,
+    val saveFailure: ActionFailure<Unit>? = null,
     val notSignedIn: Boolean = false,
     val offline: Boolean = false,
     val saveUnconfirmed: Boolean = false,
@@ -164,6 +168,12 @@ class CreateEventViewModel(
 
   /** The photo being read and compressed, cancelled when another one is chosen or it is removed. */
   private var preparingCover: Job? = null
+
+  /**
+   * Whether a submit came while a photo was being prepared, e.g. the Retry of a failed save: it is
+   * held until the photo is ready or removed, rather than dropped without a word.
+   */
+  private var submitOnceCoverReady = false
 
   /**
    * The cover already uploaded, so a retry after a failed or unconfirmed save does not upload it
@@ -234,7 +244,15 @@ class CreateEventViewModel(
           }
       keepOnly(photoUri)
       edit { it.copy(cover = ChosenCover(jpeg), isPreparingCover = false) }
+      submitIfHeld()
     }
+  }
+
+  /** Runs the submit held while the photo was prepared, if any, on the form as it now is. */
+  private fun submitIfHeld() {
+    if (!submitOnceCoverReady) return
+    submitOnceCoverReady = false
+    createEvent()
   }
 
   /**
@@ -268,6 +286,9 @@ class CreateEventViewModel(
   private fun giveUpOnPhoto(photoUri: String, reported: Boolean) {
     val showsNoPhoto = _uiState.value.cover == null
     if (showsNoPhoto && savedState.get<String>(COVER_PHOTO_KEY) == photoUri) forgetPhoto()
+    // A held submit is dropped: the event would go without the photo, and the error next to the
+    // cover says why nothing was saved.
+    submitOnceCoverReady = false
     _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = reported) }
   }
 
@@ -288,12 +309,14 @@ class CreateEventViewModel(
     preparingCover?.cancel()
     forgetPhoto()
     edit { it.copy(cover = null, isPreparingCover = false, coverUnreadable = false) }
+    submitIfHeld()
   }
 
   /**
    * Validates the form and, when it is valid, creates the event, after uploading its cover photo if
    * it has one. Ignored while saving and once the event has been created, so a second tap cannot
-   * create it twice, and while a photo is being prepared, so the event does not go without it.
+   * create it twice. While a photo is being prepared, it waits for it, so the event does not go
+   * without it: its submit button is disabled meanwhile, but the Retry of a failed save is not.
    *
    * The creation of the event is bounded by [SAVE_TIMEOUT_MILLIS], the upload of its cover by the
    * repository: it gives up after about half a minute without the server's confirmation, even while
@@ -301,19 +324,23 @@ class CreateEventViewModel(
    */
   fun createEvent() {
     val form = _uiState.value
-    if (form.isSaving || form.isPreparingCover || form.createdEvent != null) return
+    if (form.isSaving || form.createdEvent != null) return
+    if (form.isPreparingCover) {
+      submitOnceCoverReady = true
+      return
+    }
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {
       _uiState.update {
-        it.copy(errors = errors, saveFailed = false, notSignedIn = false, offline = false)
+        it.copy(errors = errors, saveFailure = null, notSignedIn = false, offline = false)
       }
       return
     }
     val organizerId = currentUserId()
     if (organizerId == null) {
       _uiState.update {
-        it.copy(errors = emptySet(), saveFailed = false, notSignedIn = true, offline = false)
+        it.copy(errors = emptySet(), saveFailure = null, notSignedIn = true, offline = false)
       }
       return
     }
@@ -334,7 +361,7 @@ class CreateEventViewModel(
       it.copy(
           errors = emptySet(),
           isSaving = true,
-          saveFailed = false,
+          saveFailure = null,
           notSignedIn = false,
           offline = false,
           saveUnconfirmed = false,
@@ -369,8 +396,11 @@ class CreateEventViewModel(
         throw e
       } catch (_: EventRepositoryException.Unavailable) {
         _uiState.update { it.copy(isSaving = false, offline = true) }
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isSaving = false, saveFailed = true) }
+      } catch (e: Exception) {
+        // A refusal of the rules fails the same way again: said without a Retry.
+        val failure =
+            ActionFailure(Unit, retryable = e !is EventRepositoryException.PermissionDenied)
+        _uiState.update { it.copy(isSaving = false, saveFailure = failure) }
       }
     }
   }
@@ -403,6 +433,11 @@ class CreateEventViewModel(
     FAILED,
   }
 
+  /** Forgets the failed save once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    _uiState.update { it.copy(saveFailure = null) }
+  }
+
   /**
    * Marks [CreateEventUiState.createdEvent] as handled once the screen reacted to it. The event
    * itself is kept, so the form still cannot create it a second time.
@@ -417,7 +452,6 @@ class CreateEventViewModel(
           val edited =
               change(state)
                   .copy(
-                      saveFailed = false,
                       notSignedIn = false,
                       offline = false,
                       coverUploadFailed = false,

@@ -11,6 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -51,6 +53,11 @@ enum class TeamFormError(val field: TeamFormField) {
  * @property description what the team does, as the organizer wrote it.
  * @property errors the current validation errors. Empty until the organizer first tries to submit,
  *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
+ * @property saveFailure the last creation failed, for a network or server reason or a refusal of
+ *   the rules, which offers no Retry. Kept, with everything typed, until the screen has said it
+ *   ([CreateTeamViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
+ *   stays until it times out. A failed save of a team edited is reported through `onSaveFailed`
+ *   instead, as it outlives the card.
  * @property createdTeam the persisted team once creation succeeded, null before. It is
  *   [Saved.pending] when the backend did not confirm it in time, e.g. offline: the team is then
  *   kept on this phone and sent once the connection is back (#181).
@@ -63,7 +70,7 @@ data class CreateTeamUiState(
     val description: String = "",
     val errors: Set<TeamFormError> = emptySet(),
     val isSaving: Boolean = false,
-    val saveFailed: Boolean = false,
+    val saveFailure: ActionFailure<Unit>? = null,
     val createdTeam: Saved<Team>? = null,
     val createdTeamHandled: Boolean = false,
 ) {
@@ -158,7 +165,7 @@ class CreateTeamViewModel(
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {
-      _uiState.update { it.copy(errors = errors, saveFailed = false) }
+      _uiState.update { it.copy(errors = errors, saveFailure = null) }
       return
     }
     // Validation guarantees a non-blank icon has been chosen.
@@ -174,15 +181,18 @@ class CreateTeamViewModel(
             volunteersNeeded = null,
             createdAt = newTeamCreatedAt ?: clock.instant().also { newTeamCreatedAt = it },
         )
-    _uiState.update { it.copy(errors = emptySet(), isSaving = true, saveFailed = false) }
+    _uiState.update { it.copy(errors = emptySet(), isSaving = true, saveFailure = null) }
     viewModelScope.launch {
       try {
         val created = teamRepository.createTeam(team)
         _uiState.update { it.copy(isSaving = false, createdTeam = created) }
       } catch (e: CancellationException) {
         throw e
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isSaving = false, saveFailed = true) }
+      } catch (e: Exception) {
+        // A refusal of the rules fails the same way again: said without a Retry.
+        val failure =
+            ActionFailure(Unit, retryable = e !is TeamRepositoryException.PermissionDenied)
+        _uiState.update { it.copy(isSaving = false, saveFailure = failure) }
       }
     }
   }
@@ -299,6 +309,11 @@ class CreateTeamViewModel(
     }
   }
 
+  /** Forgets the failed creation once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    _uiState.update { it.copy(saveFailure = null) }
+  }
+
   /**
    * Marks [CreateTeamUiState.createdTeam] as handled once the screen reacted to it. The team itself
    * is kept, so the form still cannot create it a second time.
@@ -309,7 +324,7 @@ class CreateTeamViewModel(
 
   private fun edit(change: (CreateTeamUiState) -> CreateTeamUiState) {
     _uiState.update { state ->
-      val edited = change(state).copy(saveFailed = false)
+      val edited = change(state)
       if (submitAttempted) edited.copy(errors = validate(edited)) else edited
     }
   }

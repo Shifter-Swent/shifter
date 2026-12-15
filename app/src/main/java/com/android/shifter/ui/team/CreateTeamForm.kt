@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
 
 /** Tags of the whole form: the card of [CreateTeamContent] and the actions under it. */
@@ -34,7 +36,6 @@ object CreateTeamFormTestTags {
   const val SUBMIT_BUTTON = "CreateTeamSubmitButton"
   const val CANCEL_BUTTON = "CreateTeamCancelButton"
   const val SAVING_INDICATOR = "CreateTeamSavingIndicator"
-  const val SAVE_ERROR = "CreateTeamSaveError"
 
   fun iconOption(icon: TeamIcon) = "CreateTeamIconOption_${icon.id}"
 
@@ -56,12 +57,15 @@ object CreateTeamFormTestTags {
  *   [viewModel] refuses to create a second one, so the caller gives each new team a fresh instance.
  * @param onCancel called when the organizer gives up on the team: the form is dismissed and nothing
  *   is saved.
+ * @param snackbarHostState the Snackbar of the screen around the form, which says a failed
+ *   creation: the form has no `Scaffold` of its own.
  */
 @Composable
 fun CreateTeamForm(
     viewModel: CreateTeamViewModel,
     onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsState()
@@ -84,6 +88,8 @@ fun CreateTeamForm(
           ),
       onSubmit = viewModel::createTeam,
       onCancel = onCancel,
+      snackbarHostState = snackbarHostState,
+      onErrorShown = viewModel::onErrorShown,
       modifier = modifier,
   )
 }
@@ -91,6 +97,9 @@ fun CreateTeamForm(
 /**
  * Stateless form of [CreateTeamForm]: the card of the designs, then the two actions that only the
  * parent around it owns.
+ *
+ * A failed creation is said in a Snackbar of [snackbarHostState], the screen's, whose Retry submits
+ * the form again, as it is when tapped; [onErrorShown] reports it said.
  */
 @Composable
 fun CreateTeamFormContent(
@@ -98,23 +107,22 @@ fun CreateTeamFormContent(
     actions: CreateTeamActions,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    onErrorShown: () -> Unit = {},
 ) {
+  FailureSnackbar(
+      failure = state.saveFailure,
+      message = stringResource(R.string.create_team_error_save_failed),
+      hostState = snackbarHostState,
+      onShown = onErrorShown,
+      onRetry = { onSubmit() },
+  )
   Column(
       modifier = modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     CreateTeamContent(state = state, actions = actions)
-
-    // Above the actions, as the other forms of the app show why the last attempt failed.
-    if (state.saveFailed) {
-      Text(
-          text = stringResource(R.string.create_team_error_save_failed),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.testTag(CreateTeamFormTestTags.SAVE_ERROR),
-      )
-    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       OutlinedButton(

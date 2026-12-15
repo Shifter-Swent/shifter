@@ -20,10 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +54,7 @@ import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
+import com.swent.shifter.ui.components.showFailure
 import com.swent.shifter.ui.theme.shifterColors
 import kotlinx.coroutines.launch
 
@@ -123,7 +122,7 @@ fun TeamSetupScreen(
   val newTeamFactory = remember(viewModel) { viewModel.newTeamFactory() }
 
   // Only one team is created at a time, and each gets a fresh ViewModel: a key that moves on after
-  // every creation, since a CreateTeamViewModel refuses to create a second team.
+  // every creation, since a CreateTeamViewModel refuses to create a second team, and every cancel.
   var formKey by rememberSaveable { mutableIntStateOf(0) }
   // Null until the teams tell whether the event has any, which decides whether the step opens on a
   // form: an event without teams does, one the organizer comes back to lists what it has instead.
@@ -155,23 +154,17 @@ fun TeamSetupScreen(
   val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
   val resources = LocalResources.current
   val scope = rememberCoroutineScope()
-  val retry = stringResource(R.string.team_setup_retry)
+  val retry = stringResource(R.string.retry)
+  // Said as every failed action is (see FailureSnackbar), one at a time.
   LaunchedEffect(viewModel) {
     viewModel.saveFailures.collect { team ->
-      snackbarHostState.showSnackbar(
-          resources.getString(R.string.team_setup_save_failed, team.name)
-      )
+      snackbarHostState.showFailure(resources.getString(R.string.team_setup_save_failed, team.name))
     }
   }
   LaunchedEffect(viewModel) {
     viewModel.deleteFailures.collect { failure ->
-      val result =
-          snackbarHostState.showSnackbar(
-              if (failure.needsConnection) deleteNeedsConnection else deleteFailed,
-              actionLabel = retry,
-              duration = SnackbarDuration.Long,
-          )
-      if (result == SnackbarResult.ActionPerformed) viewModel.deleteTeam(failure.team)
+      val message = if (failure.needsConnection) deleteNeedsConnection else deleteFailed
+      if (snackbarHostState.showFailure(message, retry)) viewModel.deleteTeam(failure.team)
     }
   }
 
@@ -204,6 +197,7 @@ fun TeamSetupScreen(
                 NewTeamForm(
                     factory = newTeamFactory,
                     formKey = formKey,
+                    snackbarHostState = snackbarHostState,
                     onTeamCreated = { created ->
                       viewModel.onTeamCreated(created)
                       formKey++
@@ -219,7 +213,12 @@ fun TeamSetupScreen(
                         )
                       }
                     },
-                    onCancel = { formShown = false },
+                    // A fresh form next time too: the one given up on, and a failure it may
+                    // still keep, are not brought back with a Retry that would submit it.
+                    onCancel = {
+                      formKey++
+                      formShown = false
+                    },
                 )
               }
             } else {
@@ -463,12 +462,14 @@ private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
 
 /**
  * The form of the next team, over a [CreateTeamViewModel] of its own: [formKey] is what makes it a
- * fresh one, so a completed form is never reopened.
+ * fresh one, so a completed form is never reopened. Its failed creation is said in
+ * [snackbarHostState], the step's, with the other messages of the step.
  */
 @Composable
 private fun NewTeamForm(
     factory: ViewModelProvider.Factory,
     formKey: Int,
+    snackbarHostState: SnackbarHostState,
     onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -478,6 +479,7 @@ private fun NewTeamForm(
       viewModel = formViewModel,
       onTeamCreated = onTeamCreated,
       onCancel = onCancel,
+      snackbarHostState = snackbarHostState,
   )
 }
 

@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -24,6 +26,7 @@ private fun PreviewHost(state: CreateTeamUiState) {
           actions = CreateTeamActions(),
           onSubmit = {},
           onCancel = {},
+          snackbarHostState = remember { SnackbarHostState() },
       )
     }
   }
@@ -67,10 +70,4 @@ private fun CreateTeamFormInvalidPreview() {
 @Composable
 private fun CreateTeamFormSavingPreview() {
   PreviewHost(FILLED_FORM.copy(isSaving = true))
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF151D27)
-@Composable
-private fun CreateTeamFormSaveFailedPreview() {
-  PreviewHost(FILLED_FORM.copy(saveFailed = true))
 }
