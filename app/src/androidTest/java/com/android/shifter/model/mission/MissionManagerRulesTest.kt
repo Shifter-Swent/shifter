@@ -481,6 +481,46 @@ class MissionManagerRulesTest {
 
   // ── The organizer's assignments (#753) ──
 
+  /**
+   * A mission written after the fact keeps the assignees it is created with, by the organizer as by
+   * the team's manager: recording a shift already over, so its volunteers show in the attendance,
+   * is allowed on purpose, by the app and the rules alike (#1122).
+   */
+  @Test
+  fun create_ofAMissionAlreadyOver_keepsItsAssignees() = emulatorTest {
+    for (author in listOf(organizer, manager)) {
+      val created = missionThroughRepository(startAt = LONG_AGO, author = author)
+
+      assertEquals(listOf(member.uid), assigneesOnTheServer(created.id))
+    }
+  }
+
+  @Test
+  fun create_ofAMissionClosedByHand_keepsItsAssignees() = emulatorTest {
+    for (author in listOf(organizer, manager)) {
+      val created = missionThroughRepository(author = author, completed = true)
+
+      assertEquals(listOf(member.uid), assigneesOnTheServer(created.id))
+    }
+  }
+
+  /** From its very end by the server's clock, the mission is completed, and still allowed. */
+  @Test
+  fun create_ofAMissionEndingAtTheServersTime_keepsItsAssignees() = emulatorTest {
+    for (author in listOf(organizer, manager)) {
+      signIn(author)
+      val created = newMission()
+      created
+          .set(
+              mission(TEAM_ID, member.uid) +
+                  mapOf("startAt" to Timestamp(Date(0)), "endAt" to FieldValue.serverTimestamp())
+          )
+          .await()
+
+      assertEquals(listOf(member.uid), assigneesOnTheServer(created.id))
+    }
+  }
+
   @Test
   fun create_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {
     signIn(organizer)
@@ -779,14 +819,17 @@ class MissionManagerRulesTest {
       ) + listOfNotNull(endAt?.let { "endAt" to it })
 
   /**
-   * A complete mission of [TEAM_ID], created by the organizer, assigned to [assigneeIds], [member]
-   * by default, starting at [startAt], in 2030 by default.
+   * A complete mission of [TEAM_ID], created by [author], the organizer by default, assigned to
+   * [assigneeIds], [member] by default, starting at [startAt], in 2030 by default, and closed by
+   * hand from the start when [completed].
    */
   private suspend fun missionThroughRepository(
       assigneeIds: List<String> = listOf(member.uid),
       startAt: Instant = Instant.parse("2030-06-20T12:00:00Z"),
+      author: Account = organizer,
+      completed: Boolean = false,
   ): Mission {
-    signIn(organizer)
+    signIn(author)
     return missions
         .createMission(
             Mission(
@@ -799,10 +842,23 @@ class MissionManagerRulesTest {
                 endAt = startAt.plus(Duration.ofMinutes(90)),
                 assigneeIds = assigneeIds,
                 createdAt = Instant.parse("2030-05-02T08:15:00Z"),
+                completed = completed,
             )
         )
         .value
         .also { paths += "${EventSchema.COLLECTION}/$eventId/missions/${it.id}" }
+  }
+
+  /** The assignees of the mission [missionId], read from the server by the organizer. */
+  private suspend fun assigneesOnTheServer(missionId: String): Any? {
+    signIn(organizer)
+    return db.collection(EventSchema.COLLECTION)
+        .document(eventId)
+        .collection("missions")
+        .document(missionId)
+        .get(Source.SERVER)
+        .await()
+        .get("assigneeIds")
   }
 
   /** The inbox of [owner], read from the server signed in as them; its documents are cleaned up. */
@@ -833,5 +889,8 @@ class MissionManagerRulesTest {
   private companion object {
     const val TEAM_ID = "team-logistics"
     const val OTHER_TEAM_ID = "team-welcome"
+
+    /** When a mission written after the fact starts: long over by any clock. */
+    val LONG_AGO: Instant = Instant.parse("2020-06-20T12:00:00Z")
   }
 }

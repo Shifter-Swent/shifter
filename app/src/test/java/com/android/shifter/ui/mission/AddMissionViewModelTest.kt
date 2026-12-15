@@ -865,6 +865,45 @@ class AddMissionViewModelTest {
     assertEquals(listOf("cleo", "ana"), missions.created.single().assigneeIds)
   }
 
+  /**
+   * A mission recorded once it is over keeps the people picked, so they show in its attendance: the
+   * app allows it on purpose, as the rules do (#1122). From its very end, where it is completed.
+   */
+  @Test
+  fun save_ofAMissionEndingNow_keepsThePeoplePicked() = runTest {
+    saveWithAnaAt(eventDay.atTime(15, 30).atZone(zone).toInstant())
+
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+  }
+
+  @Test
+  fun save_ofAMissionAlreadyOver_keepsThePeoplePicked() = runTest {
+    saveWithAnaAt(eventDay.plusDays(1).atTime(9, 0).atZone(zone).toInstant())
+
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+    assertTrue(state.errors.isEmpty())
+  }
+
+  /** Fills the form for 14:00 to 15:30 with Ana, and saves it with the clock at [at]. */
+  private fun TestScope.saveWithAnaAt(at: Instant) {
+    viewModel =
+        AddMissionViewModel(
+            event.id,
+            missions,
+            events,
+            teamRepository,
+            candidates,
+            { userId },
+            Clock.fixed(at, zone),
+        )
+    advanceUntilIdle()
+    fillValidForm()
+    advanceUntilIdle()
+    viewModel.onToggleAssignee("ana")
+    viewModel.save()
+    advanceUntilIdle()
+  }
+
   /** Opens the form with Ana free from 14:00 to 16:00 only, and fills it for 14:00 to 15:30. */
   private fun TestScope.openFormWithAnaFreeFromTwoToFour() {
     val shift = TimeSlot(at(14), at(16))

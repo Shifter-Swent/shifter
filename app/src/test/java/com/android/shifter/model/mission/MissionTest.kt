@@ -131,6 +131,33 @@ class MissionTest {
 
   // ── requireFreeAssignees (#784) ──
 
+  /**
+   * A mission may be created already completed, closed by hand or over, with the assignees it is
+   * written with: recording a shift after the fact is allowed on purpose, by the app and the rules
+   * alike (#1122).
+   */
+  @Test
+  fun requireValidCreation_ofAMissionClosedByHand_keepsItsAssignees() {
+    requireValidCreation(geoTimed(9, 10).copy(assigneeIds = listOf("ann"), completed = true))
+  }
+
+  @Test
+  fun requireValidCreation_ofAMissionEndingNow_keepsItsAssignees() {
+    val mission = geoTimed(9, 10).copy(assigneeIds = listOf("ann"))
+
+    // From its very end, it is completed, and still created with its assignees.
+    assertTrue(isCompleted(mission.completed, mission.endAt, now = mission.endAt))
+    requireValidCreation(mission)
+  }
+
+  @Test
+  fun requireValidCreation_ofAMissionAlreadyOver_keepsItsAssignees() {
+    val mission = geoTimed(9, 10).copy(assigneeIds = listOf("ann"))
+
+    assertTrue(isCompleted(mission.completed, mission.endAt, mission.endAt.plusSeconds(3_600)))
+    requireValidCreation(mission)
+  }
+
   @Test
   fun requireFreeAssignees_onAnOverlappingMission_throws() {
     // Any mission they hold counts, even one of no team and no place.
