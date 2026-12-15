@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.notification
 
+import androidx.annotation.StringRes
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.notification.NotificationData.Key
@@ -52,12 +53,7 @@ class AnnouncementFormat : NotificationFormat {
   ): AppNotification {
     val latest = items.last()
     val channelName =
-        when (channel.kind) {
-          ChannelKind.GENERAL -> texts.string(R.string.chat_channel_general)
-          ChannelKind.ADMIN -> texts.string(R.string.chat_channel_admin)
-          ChannelKind.TEAM -> latest.data.getValue(Key.TEAM_NAME)
-          ChannelKind.DIRECT -> error("A direct conversation has no announcements")
-        }
+        channel.kind.nameRes?.let(texts::string) ?: latest.data.getValue(Key.TEAM_NAME)
     return AppNotification(
         kind = kind,
         key = channel.key,
@@ -76,6 +72,20 @@ class AnnouncementFormat : NotificationFormat {
             ),
     )
   }
+
+  /**
+   * The name of a channel of this kind; null for a team's, named by its team. A direct conversation
+   * has no announcements, so [channelOf] never gives one.
+   */
+  @get:StringRes
+  private val ChannelKind.nameRes: Int?
+    get() =
+        when (this) {
+          ChannelKind.GENERAL -> R.string.chat_channel_general
+          ChannelKind.ADMIN -> R.string.chat_channel_admin
+          ChannelKind.TEAM,
+          ChannelKind.DIRECT -> null
+        }
 
   /** "Alice: Gates open at 18:00.", or the preview alone when the sender has no name. */
   private fun line(item: InboxNotification, texts: NotificationTexts): String {
