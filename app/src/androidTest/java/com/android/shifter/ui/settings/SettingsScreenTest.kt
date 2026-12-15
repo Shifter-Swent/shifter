@@ -230,10 +230,10 @@ class SettingsScreenTest {
             .assertIsDisplayed()
     text(R.string.settings_notifications_off_title).assertIsDisplayed()
 
+    // The first switch the screen shows: only the groups of the user's mode are there.
+    val firstKind = NotificationGroup.shownIn(SettingsUiState().mode).first().kinds.first()
     val firstSwitch =
-        composeTestRule.onNodeWithTag(
-            SettingsScreenTestTags.notificationSwitch(NotificationKind.entries.first())
-        )
+        composeTestRule.onNodeWithTag(SettingsScreenTestTags.notificationSwitch(firstKind))
     assertTrue(
         banner.getUnclippedBoundsInRoot().bottom <= firstSwitch.getUnclippedBoundsInRoot().top
     )
