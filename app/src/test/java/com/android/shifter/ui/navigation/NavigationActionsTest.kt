@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -124,6 +125,16 @@ class NavigationActionsTest {
       navController.navigate(VolunteerTabs.Overview, any<NavOptionsBuilder.() -> Unit>())
     }
     verify(exactly = 0) { navController.popBackStack(any<Any>(), any()) }
+  }
+
+  @Test
+  fun switchEvent_withATabOfTheOtherMode_throwsWithoutNavigating() {
+    val event = VolunteerEvent("b", "Concert")
+
+    assertThrows(IllegalArgumentException::class.java) {
+      nav.switchEvent(event, OrganizerTabs.People)
+    }
+    verify(exactly = 0) { navController.navigate(any<Any>(), any<NavOptionsBuilder.() -> Unit>()) }
   }
 
   @Test
