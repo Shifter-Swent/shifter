@@ -670,6 +670,16 @@ rules, and the check is not atomic. `updateMission` only writes `title`, `descri
 `volunteersNeeded`, `startAt`, `endAt` and `location`. It refuses a mission already completed and a
 `volunteersNeeded` lower than the number of `assigneeIds`, and keeps the check-ins.
 
+**A mission written after the fact keeps its assignees (#1122).** A mission may be created already
+completed, closed by hand (`completed` is `true`) or past its `endAt`, the boundary where `endAt`
+equals the clock included, with the people it is written with: a shift can then be recorded after
+it happened, so its volunteers show in the attendance. The app (`requireValidCreation`) and the
+`create` rule agree on it: they bound its assignees as any new mission's (listed once, within
+`volunteersNeeded`, members of the team for a manager, participants for the organizer), and never
+compare its slot to the clock. Once written, it is completed like any other: its details are kept,
+nobody is added (`addsNobodyOnceCompleted`, on updates), and its volunteers cannot take themselves
+off it, since it is over; its manager or the organizer can still take them off, or delete it.
+
 ### `events/{eventId}/missions/{missionId}/checkIns/{uid}`
 
 The proof that a volunteer was present at a mission. The document id is the volunteer's uid, so a
@@ -918,8 +928,8 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   when a mission is created or someone is added to one, and only participants of the event, or
   the organizer themself, added (#1121). Nobody is added to a mission completed by hand or past
   its `endAt` by the server's clock either, whoever writes it, but only on an update: a mission
-  created already completed keeps the assignees it was written with, which #1122 is to settle for
-  the app and the rules together. The organizer's bound does not apply when nobody is added,
+  created already completed keeps the assignees it was written with, on purpose (see the missions
+  above, #1122). The organizer's bound does not apply when nobody is added,
   though: lowering `volunteersNeeded` below the assignees already listed, without touching
   `assigneeIds`, is only refused by the app (`VolunteersBelowAssigneesException`), as for a manager
   the rules check the size on every write. Nor do the rules check that a volunteer is free at
