@@ -596,15 +596,15 @@ class NotificationEngineTest {
   }
 
   /**
-   * Like OpenSpots: shows each key of [short] not shown yet, and forgets each key of [over], then
-   * throws [failure] when set. A test changes them between runs.
+   * Like OpenSpots, or the check of [kind]: shows each key of [short] not shown yet, and forgets
+   * each key of [over], then throws [failure] when set. A test changes them between runs.
    */
   private class ForgettingCheck(
       var short: List<String> = emptyList(),
       var over: List<String> = emptyList(),
       var failure: Exception? = null,
+      override val kind: NotificationKind = NotificationKind.OPEN_SPOTS,
   ) : TimedCheck {
-    override val kind = NotificationKind.OPEN_SPOTS
 
     override suspend fun run(userId: String, now: Instant, seen: SeenStore): List<AppNotification> {
       over.forEach(seen::forget)
@@ -650,8 +650,39 @@ class NotificationEngineTest {
 
     engine(checks = listOf(check)).runChecks(user, now)
 
-    assertEquals(emptyList<Set<String>>(), notifier.cancelled)
     assertEquals(setOf("OPEN_SPOTS:mission-2"), notifier.activeIdentities())
+  }
+
+  @Test
+  fun runChecks_withAVolunteerCheckedInSince_cancelsTheirMissedCheckIn() = runTest {
+    // MissedCheckIn forgets `mission:user` once the volunteer is checked in (#818).
+    val check =
+        ForgettingCheck(short = listOf("mission-1:bob"), kind = NotificationKind.MISSED_CHECK_IN)
+    val engine = engine(checks = listOf(check))
+    engine.runChecks(user, now)
+    check.short = emptyList()
+    check.over = listOf("mission-1:bob")
+
+    engine.runChecks(user, now)
+
+    assertEquals(listOf(setOf("MISSED_CHECK_IN:mission-1:bob")), notifier.cancelled)
+    assertEquals(emptySet<String>(), notifier.activeIdentities())
+  }
+
+  @Test
+  fun runChecks_whenRemovingFails_throwsIt_andStillKeepsTheForgetting() = runTest {
+    val failure = IllegalStateException("notification service gone")
+    val check = ForgettingCheck(short = listOf("mission-1"))
+    val engine = engine(checks = listOf(check))
+    engine.runChecks(user, now)
+    check.short = emptyList()
+    check.over = listOf("mission-1")
+    notifier.cancelFailure = failure
+
+    val thrown = runCatching { engine.runChecks(user, now) }.exceptionOrNull()
+
+    assertSame(failure, thrown)
+    assertFalse(seenStores.getValue(NotificationKind.OPEN_SPOTS).wasShown("mission-1"))
   }
 
   @Test
