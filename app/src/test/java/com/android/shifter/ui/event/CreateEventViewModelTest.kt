@@ -1107,6 +1107,7 @@ class CreateEventViewModelTest {
             startTime = LocalTime.of(14, 0),
             endDate = LocalDate.of(2027, 7, 26),
             endTime = LocalTime.of(23, 30),
+            today = LocalDate.now(clock),
         ),
         state,
     )
