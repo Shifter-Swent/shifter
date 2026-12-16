@@ -76,7 +76,8 @@ data class ChatChannel(
  *   managers of its teams.
  * @property general the activity of the event's general channel.
  * @property admin the activity of the event's admin channel, shown only with [showsAdmin].
- * @property isLoading whether [channels] and [showsAdmin] are being read for the first time.
+ * @property isLoading whether [channels] and [showsAdmin] are being read, until the team channels
+ *   are listed once: a retry after a failed first load shows it again.
  * @property error why [channels] and [showsAdmin] could not be read; only [ChatError.OFFLINE] and
  *   [ChatError.UNEXPECTED] are used here.
  */
@@ -88,21 +89,7 @@ data class ChatChannelsUiState(
     val admin: ChannelActivity = ChannelActivity(),
     val isLoading: Boolean = true,
     val error: ChatError? = null,
-) {
-  /** This state with the [activity] of [channel]. */
-  internal fun with(channel: ChatChannelId, activity: ChannelActivity): ChatChannelsUiState =
-      when (channel) {
-        is ChatChannelId.General -> copy(general = activity)
-        is ChatChannelId.Admin -> copy(admin = activity)
-        is ChatChannelId.Team ->
-            copy(
-                channels =
-                    channels.map {
-                      if (it.teamId == channel.teamId) it.copy(activity = activity) else it
-                    }
-            )
-      }
-}
+)
 
 /**
  * Lists the team channels of the event [eventId] the user can open: every team of the event for its
@@ -254,7 +241,7 @@ class ChatChannelsViewModel(
     if (channel in observed) return
     observed[channel] = viewModelScope.launch {
       activity(userId, channel).collect { activity ->
-        _uiState.update { it.with(channel, activity) }
+        _uiState.update { it.withActivity(channel, activity) }
       }
     }
   }
@@ -344,3 +331,20 @@ class ChatChannelsViewModel(
     }
   }
 }
+
+/** This state with the [activity] of [channel]. */
+private fun ChatChannelsUiState.withActivity(
+    channel: ChatChannelId,
+    activity: ChannelActivity,
+): ChatChannelsUiState =
+    when (channel) {
+      is ChatChannelId.General -> copy(general = activity)
+      is ChatChannelId.Admin -> copy(admin = activity)
+      is ChatChannelId.Team ->
+          copy(
+              channels =
+                  channels.map {
+                    if (it.teamId == channel.teamId) it.copy(activity = activity) else it
+                  }
+          )
+    }
