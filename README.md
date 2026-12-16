@@ -202,11 +202,11 @@ npx firebase-tools@15 emulators:start --only auth,firestore   # in another termi
 
 **What needs access.** Running the app against the team's Firebase project needs two things:
 - **the Maps key**, for the map;
-- **your debug key's SHA-1 registered in Firebase**, for Google Sign-In.
+- **a debug key whose SHA-1 is registered in Firebase**, for Google Sign-In: your own, or the team's shared debug keystore, whose SHA-1 is already registered.
 
-To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`). Then:
+To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`), or ask for the shared keystore instead. Then:
 - add it to the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2), in the Sprint Backlog;
-- say so at the next stand-up: a teammate with access to the Firebase project assigns themself, registers your SHA-1, and sends you the key in private, never in the issue;
+- say so at the next stand-up: a teammate with access to the Firebase project assigns themself, registers your SHA-1 or sends you the shared keystore, and sends you the key in private, never in the issue;
 - they close the issue once Google Sign-In works and the map shows its tiles, as its "Done when" says.
 
 **Your first pull request, from the issue to the merge:**
