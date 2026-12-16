@@ -51,8 +51,8 @@ enum class TeamFormError(val field: TeamFormField) {
  * @property saveFailure the last creation failed, for a network or server reason or a refusal of
  *   the rules, which offers no Retry. Kept, with everything typed, until the screen has said it
  *   ([CreateTeamViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
- *   stays until it times out. So does a failed [CreateTeamViewModel.save] of a team edited: the card
- *   stays open with the fields as the organizer left them.
+ *   stays until it times out. So does a failed [CreateTeamViewModel.save] of a team edited: the
+ *   card stays open with the fields as the organizer left them.
  * @property createdTeam the persisted team once creation succeeded, null before. It is
  *   [Saved.pending] when the backend did not confirm it in time, e.g. offline: the team is then
  *   kept on this phone and sent once the connection is back (#181).
@@ -295,7 +295,9 @@ class CreateTeamViewModel(
     }
   }
 
-  /** Forgets the failed creation or save once the screen has said it, so that it is said only once. */
+  /**
+   * Forgets the failed creation or save once the screen has said it, so that it is said only once.
+   */
   fun onErrorShown() {
     _uiState.update { it.copy(saveFailure = null) }
   }
