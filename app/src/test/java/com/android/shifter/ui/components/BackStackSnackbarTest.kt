@@ -11,7 +11,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Saved
 import com.swent.shifter.ui.mission.MissionSavedOffline
+import com.swent.shifter.ui.mission.leaveMissionSavedOffline
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -87,8 +89,42 @@ class BackStackSnackbarTest {
 
     composeTestRule.runOnIdle { handle.putMessage(MissionSavedOffline, true) }
 
-    composeTestRule
-        .onNodeWithText("Mission saved on this phone. It will be sent once you are back online.")
-        .assertIsDisplayed()
+    composeTestRule.onNodeWithText(SAVED_OFFLINE).assertIsDisplayed()
+  }
+
+  @Test
+  fun anotherMessage_afterTheFirstIsGone_isSaidToo() {
+    setContent()
+    composeTestRule.runOnIdle { handle.putMessage(greeting, "Ada") }
+    composeTestRule.onNodeWithText("Hello Ada").assertIsDisplayed()
+    composeTestRule.runOnIdle { hostState.currentSnackbarData?.dismiss() }
+
+    composeTestRule.runOnIdle { handle.putMessage(greeting, "Grace") }
+
+    composeTestRule.onNodeWithText("Hello Grace").assertIsDisplayed()
+  }
+
+  @Test
+  fun leaveMissionSavedOffline_whenPending_isSaid() {
+    setContent(MissionSavedOffline)
+
+    composeTestRule.runOnIdle { leaveMissionSavedOffline(handle, Saved(Unit, pending = true)) }
+
+    composeTestRule.onNodeWithText(SAVED_OFFLINE).assertIsDisplayed()
+  }
+
+  @Test
+  fun leaveMissionSavedOffline_whenSent_saysNothing() {
+    setContent(MissionSavedOffline)
+
+    composeTestRule.runOnIdle { leaveMissionSavedOffline(handle, Saved(Unit)) }
+
+    composeTestRule.onNodeWithText(SAVED_OFFLINE).assertDoesNotExist()
+    composeTestRule.runOnIdle { assertNull(hostState.currentSnackbarData) }
+  }
+
+  private companion object {
+    const val SAVED_OFFLINE =
+        "Mission saved on this phone. It will be sent once you are back online."
   }
 }
