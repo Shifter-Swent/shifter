@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -109,7 +110,9 @@ class StepFlowSheetState {
  * screen, the caller blocks touch and accessibility on that screen. Use vertically scrollable
  * [content] (such as a Column with verticalScroll or a LazyColumn) to hand off a pull at its top.
  * Compose can then keep focused fields visible when the keyboard reduces the viewport. The sheet
- * applies the keyboard inset for both the body and the actions.
+ * applies the keyboard inset for both the body and the actions. While [dismissible] is false, for
+ * example while the flow saves, the close button is disabled and a pull returns the sheet to the
+ * top instead of closing it.
  */
 @Composable
 fun StepFlowSheet(
@@ -119,6 +122,7 @@ fun StepFlowSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     state: StepFlowSheetState = rememberStepFlowSheetState(),
+    dismissible: Boolean = true,
     bottomBar: @Composable ColumnScope.() -> Unit = {},
     content: @Composable (step: Int) -> Unit,
 ) {
@@ -138,6 +142,7 @@ fun StepFlowSheet(
             latestOnClose()
           }
         }
+    SideEffect { drag.dismissible = dismissible }
     LaunchedEffect(drag) { drag.open() }
     LaunchedEffect(drag, state.isClosing) { if (state.isClosing) drag.close() }
 
@@ -160,6 +165,7 @@ fun StepFlowSheet(
             currentStep,
             title,
             state::close,
+            dismissible,
             Modifier.draggable(
                 state = rememberDraggableState { delta -> drag.move(delta, height) },
                 orientation = Orientation.Vertical,
@@ -185,6 +191,7 @@ private fun StepSheetHeader(
     currentStep: Int,
     title: String,
     onClose: () -> Unit,
+    closeEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -201,7 +208,11 @@ private fun StepSheetHeader(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton(onClick = onClose, modifier = Modifier.testTag(StepFlowSheetTestTags.CLOSE)) {
+      IconButton(
+          onClick = onClose,
+          enabled = closeEnabled,
+          modifier = Modifier.testTag(StepFlowSheetTestTags.CLOSE),
+      ) {
         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.step_flow_close))
       }
       Text(
@@ -254,6 +265,11 @@ private class StepSheetDrag(
   var fraction by mutableFloatStateOf(1f)
     private set
 
+  /**
+   * Whether a pull may close the sheet; when false, it only moves it, and it returns on release.
+   */
+  var dismissible = true
+
   private var ready = false
   private var closing = false
   private var animation: Job? = null
@@ -284,7 +300,7 @@ private class StepSheetDrag(
   fun release(velocity: Float, height: Float): Boolean {
     if (!ready || closing || fraction == 0f) return false
     val pulledFar = fraction * height >= dismissDistance && velocity > -dismissSpeed
-    if (velocity >= dismissSpeed || pulledFar) {
+    if (dismissible && (velocity >= dismissSpeed || pulledFar)) {
       onDismiss()
     } else {
       animation?.cancel()

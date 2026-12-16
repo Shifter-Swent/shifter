@@ -218,6 +218,8 @@ internal fun CreateEventFlowContent(
       title = stringResource(step.title),
       onClose = flowActions.onClose,
       state = sheetState,
+      // Leaving while the event is written would pop the screen before the team setup opens.
+      dismissible = !state.isSaving,
       bottomBar = {
         // Above the buttons, so that a failed save does not hide Create.
         SnackbarHost(snackbarHostState)

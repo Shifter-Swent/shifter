@@ -28,6 +28,7 @@ import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.FailureSnackbarChecks
 import com.swent.shifter.ui.components.PhotoPicker
+import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
 import java.time.Instant
@@ -317,13 +318,14 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun review_whileSaving_disablesBackEditAndCreate() {
+  fun review_whileSaving_disablesBackEditCreateAndClose() {
     showContent(CreateEventStep.REVIEW, CreateEventUiState(title = "Paléo", isSaving = true))
 
     node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
     node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
     node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS)).assertIsNotEnabled()
+    node(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
   }
 
   @Test

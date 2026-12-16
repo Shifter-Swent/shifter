@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -144,6 +145,21 @@ class StepFlowSheetTest {
   }
 
   @Test
+  fun notDismissible_disablesCloseAndAPullReturnsTheSheet() {
+    show(dismissible = false)
+    val header = tag(StepFlowSheetTestTags.HEADER)
+    val originalTop = header.getUnclippedBoundsInRoot().top
+    tag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
+
+    pull(StepFlowSheetTestTags.HEADER, 210)
+    flick(StepFlowSheetTestTags.HEADER, 100)
+
+    tag(StepFlowSheetTestTags.SHEET).assertExists()
+    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
+    assertEquals(0, flow.closeCount)
+  }
+
+  @Test
   fun flickWhileOpening_isIgnored() {
     compose.mainClock.autoAdvance = false
     show()
@@ -228,7 +244,7 @@ class StepFlowSheetTest {
     assertEquals(0, flow.closeCount)
   }
 
-  private fun show(fieldNearBottom: Boolean = false) {
+  private fun show(fieldNearBottom: Boolean = false, dismissible: Boolean = true) {
     compose.setContent {
       view = LocalView.current
       sheetState = rememberStepFlowSheetState()
@@ -241,6 +257,7 @@ class StepFlowSheetTest {
                 title = if (flow.step == 0) "Event details" else "Review",
                 onClose = { flow.closeCount++ },
                 state = sheetState,
+                dismissible = dismissible,
                 bottomBar = {
                   Column(Modifier.padding(24.dp)) {
                     FormPrimaryButton(
