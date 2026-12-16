@@ -146,7 +146,7 @@ fun JoinCodeUnavailableCard(onRetry: () -> Unit, modifier: Modifier = Modifier) 
     ) {
       Icon(
           Icons.Outlined.Refresh,
-          contentDescription = stringResource(R.string.event_join_code_retry),
+          contentDescription = stringResource(R.string.retry),
       )
     }
   }

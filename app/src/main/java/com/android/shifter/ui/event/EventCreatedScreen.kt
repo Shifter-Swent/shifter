@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -25,10 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
@@ -96,31 +94,14 @@ fun EventCreatedContent(state: EventCreatedUiState, onRetry: () -> Unit, onDone:
                   modifier = Modifier.testTag(EventCreatedScreenTestTags.LOADING_INDICATOR)
               )
             }
-        state.error != null -> {
-          Text(
-              text = stringResource(state.error.message),
-              color = MaterialTheme.colorScheme.error,
-              style = MaterialTheme.typography.bodySmall,
-              modifier = Modifier.testTag(EventCreatedScreenTestTags.LOAD_ERROR),
-          )
-          // Only a connection problem can be fixed by trying again.
-          if (state.error == EventCreatedError.OFFLINE) {
-            OutlinedButton(
-                onClick = onRetry,
-                shape = MaterialTheme.shapes.medium,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .height(48.dp)
-                        .testTag(EventCreatedScreenTestTags.RETRY_BUTTON),
-            ) {
-              Text(
-                  text = stringResource(R.string.event_created_retry),
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
-              )
-            }
-          }
-        }
+        state.error != null ->
+            ErrorMessage(
+                message = stringResource(state.error.message),
+                testTag = EventCreatedScreenTestTags.LOAD_ERROR,
+                // Only a connection problem can be fixed by trying again.
+                onRetry = onRetry.takeIf { state.error == EventCreatedError.OFFLINE },
+                retryTestTag = EventCreatedScreenTestTags.RETRY_BUTTON,
+            )
         else -> {
           Text(
               text = state.eventTitle,

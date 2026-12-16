@@ -15,7 +15,6 @@
 
     <string name="event_deletion_failed_title">The event wasn\'t deleted</string>
     <string name="event_deletion_failed_message">Nothing was deleted. Check your connection and try again, or cancel the deletion.</string>
-    <string name="event_deletion_try_again">Try again</string>
 
     <string name="event_deletion_unfinished_title">The deletion didn\'t finish</string>
     <string name="event_deletion_unfinished_message">Part of the event may already be gone, so it can\'t be used anymore. Finish deleting it to remove the rest.</string>

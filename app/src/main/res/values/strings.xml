@@ -29,7 +29,7 @@
     <string name="pending_sync">Not synced yet</string>
     <!-- Read by screen readers on the loading indicator shared by every screen -->
     <string name="content_description_loading">Loading</string>
-    <!-- The action of the Snackbar that says an action failed, which runs it again -->
+    <!-- The button that loads again what could not be loaded, and the action that tries again what failed -->
     <string name="retry">Retry</string>
     <!-- A change the app said was kept on the phone, then refused by the server once back online (#1058). %1$s is what the user named it. -->
     <string name="refused_write_mission_created">Mission “%1$s” was not saved: the server refused it.</string>

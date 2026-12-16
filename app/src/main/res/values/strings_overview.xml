@@ -35,7 +35,6 @@
     <string name="overview_no_missions">No missions yet. Add the first one above.</string>
     <string name="overview_no_team_missions">No missions in this team yet.</string>
     <string name="overview_load_failed">Could not load the missions.</string>
-    <string name="overview_retry">Retry</string>
     <!-- Assigning people to an existing mission -->
     <string name="overview_assign">Assign</string>
     <string name="overview_assign_deleted">This mission no longer exists.</string>

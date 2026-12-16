@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
-import com.swent.shifter.ui.components.LoadErrorRow
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
@@ -343,12 +343,11 @@ private fun OverviewColumn(
     GenerateScheduleButton(actions.onGenerateSchedule)
     ProgressCard(state)
     if (state.loadFailed) {
-      LoadErrorRow(
+      ErrorMessage(
           message = stringResource(R.string.overview_load_failed),
-          retryLabel = stringResource(R.string.overview_retry),
           onRetry = actions.onRetry,
-          messageTag = OrganizerOverviewScreenTestTags.LOAD_ERROR,
-          retryTag = OrganizerOverviewScreenTestTags.RETRY_BUTTON,
+          testTag = OrganizerOverviewScreenTestTags.LOAD_ERROR,
+          retryTestTag = OrganizerOverviewScreenTestTags.RETRY_BUTTON,
       )
     }
     if (state.offline) {

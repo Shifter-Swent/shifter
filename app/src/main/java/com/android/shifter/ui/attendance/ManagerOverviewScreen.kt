@@ -58,8 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.checkin.CheckInRules
 import com.swent.shifter.model.time.eventDay
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FormPrimaryButton
-import com.swent.shifter.ui.components.LoadErrorRow
 import com.swent.shifter.ui.components.MissionCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PendingSyncLabel
@@ -245,7 +245,7 @@ fun ManagerOverviewContent(
   // over each other.
   val snackbarHostState = remember { SnackbarHostState() }
   val completionFailed = stringResource(R.string.attendance_mark_completed_failed)
-  val retry = stringResource(R.string.attendance_retry)
+  val retry = stringResource(R.string.retry)
   LaunchedEffect(state.completionFailedMissionId) {
     val missionId = state.completionFailedMissionId ?: return@LaunchedEffect
     // With an action, the default duration would never dismiss it.
@@ -642,12 +642,11 @@ private fun EmptyMessage(text: Int) {
 
 @Composable
 private fun LoadError(onRetry: () -> Unit) =
-    LoadErrorRow(
+    ErrorMessage(
         message = stringResource(R.string.attendance_load_failed),
-        retryLabel = stringResource(R.string.attendance_retry),
         onRetry = onRetry,
-        messageTag = ManagerOverviewTestTags.LOAD_ERROR,
-        retryTag = ManagerOverviewTestTags.RETRY,
+        testTag = ManagerOverviewTestTags.LOAD_ERROR,
+        retryTestTag = ManagerOverviewTestTags.RETRY,
     )
 
 /**

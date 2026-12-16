@@ -3,7 +3,6 @@ package com.swent.shifter.ui.chat
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.shifterColors
@@ -104,19 +103,17 @@ fun ChatChannelsContent(
       state.isLoading ->
           ShifterLoadingIndicator(modifier = Modifier.testTag(ChatChannelsTestTags.LOADING))
       state.error != null ->
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Message(
-                if (state.error == ChatError.OFFLINE) R.string.chat_channels_error_offline
-                else R.string.chat_channels_error_unexpected,
-                ChatChannelsTestTags.ERROR,
-            )
-            TextButton(
-                onClick = onRetry,
-                modifier = Modifier.testTag(ChatChannelsTestTags.RETRY_BUTTON),
-            ) {
-              Text(stringResource(R.string.chat_retry), fontWeight = FontWeight.SemiBold)
-            }
-          }
+          ErrorMessage(
+              message =
+                  stringResource(
+                      if (state.error == ChatError.OFFLINE) R.string.chat_channels_error_offline
+                      else R.string.chat_channels_error_unexpected
+                  ),
+              testTag = ChatChannelsTestTags.ERROR,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+              onRetry = onRetry,
+              retryTestTag = ChatChannelsTestTags.RETRY_BUTTON,
+          )
       else -> Channels(state, onOpenChannel, zone, today)
     }
   }

@@ -22,7 +22,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.formatDay
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.avatarInitials
@@ -145,19 +145,13 @@ fun BlockedPeopleScreen(
 
 /** Why the list is not shown, with Retry. */
 @Composable
-private fun LoadFailed(onRetry: () -> Unit) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Text(
-        text = stringResource(R.string.blocked_people_load_failed),
-        color = MaterialTheme.colorScheme.error,
-        fontSize = 12.sp,
-        modifier = Modifier.weight(1f).testTag(BlockedPeopleTestTags.LOAD_FAILED),
+private fun LoadFailed(onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(R.string.blocked_people_load_failed),
+        testTag = BlockedPeopleTestTags.LOAD_FAILED,
+        onRetry = onRetry,
+        retryTestTag = BlockedPeopleTestTags.RETRY,
     )
-    TextButton(onClick = onRetry, modifier = Modifier.testTag(BlockedPeopleTestTags.RETRY)) {
-      Text(stringResource(R.string.blocked_people_retry), fontWeight = FontWeight.SemiBold)
-    }
-  }
-}
 
 /** Figma "Blocked list": the people on one rounded card, one row each. */
 @Composable

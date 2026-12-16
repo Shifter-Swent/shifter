@@ -49,7 +49,6 @@
     <string name="schedule_nothing_staffed_title">Every mission has its people</string>
     <string name="schedule_nothing_staffed_text">Nobody needs to be added. To staff more, add a mission or raise how many people one needs, from the Overview.</string>
     <string name="schedule_load_failed">Could not prepare the proposal.</string>
-    <string name="schedule_retry">Retry</string>
     <string name="schedule_save_failed">Could not save the schedule. Try again.</string>
     <string name="schedule_save_needs_connection">Saving the schedule needs a connection.</string>
     <string name="schedule_save_outdated">The missions changed meanwhile. Reload the proposal to see what is left.</string>

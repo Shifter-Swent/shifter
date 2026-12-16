@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -265,6 +267,31 @@ class MembershipRequestsScreenTest {
     setContent(state(item("bob", name = null, status = MembershipRequestStatus.ACCEPTED)))
 
     compose.onNodeWithText(string(R.string.participants_unknown_volunteer)).assertIsDisplayed()
+  }
+
+  @Test
+  fun loadError_showsTheMessageAndRetryLoadsAgain() {
+    setContent(state().copy(errorMsg = R.string.membership_requests_error_unknown))
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.ERROR)
+        .assertTextEquals(string(R.string.membership_requests_error_unknown))
+    compose.onNodeWithTag(MembershipRequestsTestTags.RETRY).performClick()
+
+    compose.runOnIdle { assertEquals(1, retries) }
+  }
+
+  @Test
+  fun loadError_whileARequestIsDecided_disablesRetry() {
+    setContent(
+        state(item("alice"))
+            .copy(
+                errorMsg = R.string.membership_requests_error_unknown,
+                processingRequestIds = setOf("alice"),
+            )
+    )
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.RETRY).assertIsNotEnabled()
   }
 
   private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)

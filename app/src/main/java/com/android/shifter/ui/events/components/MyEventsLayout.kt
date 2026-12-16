@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events.components
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -46,7 +46,8 @@ import com.swent.shifter.ui.events.MyEventsUiState
  * @param cardAction the action link of each card, or null to hide it.
  * @param cardOpen what tapping each card does, or null for a card that cannot be opened.
  * @param cardChangeShifts what the Change my shifts button of each card does, or null to hide it.
- * @param onRefresh reloads the cards when the list, or its message, is pulled down.
+ * @param onRefresh reloads the cards when the list, or its message, is pulled down, or when Retry
+ *   of a failed load is tapped.
  * @param snackbarHost shown above the floating buttons, e.g. to confirm a request just sent or to
  *   say that a withdrawal failed.
  */
@@ -89,9 +90,9 @@ fun MyEventsLayout(
             lastSynced = state.lastSyncedAt,
         )
       }
-      // The same failure as the centred message, said above the cards a failed reload keeps.
+      // A reload that fails keeps the cards already shown: the error goes above them.
       if (state.loadFailed && state.visibleEvents.isNotEmpty()) {
-        ErrorBanner(R.string.my_events_load_error, MyEventsTestTags.ERROR)
+        LoadError(state.isLoading, onRefresh)
       }
       RefreshableList(
           isLoading = state.isLoading,
@@ -106,9 +107,9 @@ fun MyEventsLayout(
               ShifterLoadingIndicator(
                   modifier = Modifier.align(Alignment.Center).testTag(MyEventsTestTags.LOADING)
               )
-          // A reload that fails keeps the cards already shown: the error goes above them.
+          // In a list, so that it can be pulled to reload too.
           state.loadFailed && state.visibleEvents.isEmpty() ->
-              CenteredMessage(stringResource(R.string.my_events_load_error), MyEventsTestTags.ERROR)
+              LazyColumn(Modifier.fillMaxSize()) { item { LoadError(state.isLoading, onRefresh) } }
           // A first-time user, who has no event in either tab, is told how to get one.
           state.selectedTab == EventTab.UPCOMING && state.hasNoEvents ->
               EmptyEventsHintCard(emptyHint, innerPadding.calculateBottomPadding())
@@ -166,13 +167,17 @@ private fun CenteredMessage(text: String, testTag: String) {
   }
 }
 
-/** A failure said in red under the tabs. */
+/**
+ * Why the events could not be loaded, under the tabs, in place of the cards or above the ones a
+ * failed reload keeps, with a Retry that reloads them, disabled while a reload runs.
+ */
 @Composable
-private fun ErrorBanner(@StringRes text: Int, testTag: String) {
-  Text(
-      text = stringResource(text),
-      color = MaterialTheme.colorScheme.error,
-      fontSize = 13.sp,
-      modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag(testTag),
-  )
-}
+private fun LoadError(isLoading: Boolean, onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(R.string.my_events_load_error),
+        testTag = MyEventsTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        onRetry = onRetry,
+        retryTestTag = MyEventsTestTags.RETRY,
+        retryEnabled = !isLoading,
+    )

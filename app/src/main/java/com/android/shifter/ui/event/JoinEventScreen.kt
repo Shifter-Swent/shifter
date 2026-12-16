@@ -65,6 +65,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.event.JoinCode
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.ui.components.BackBubble
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -361,14 +362,13 @@ private const val CODE_BOX_ASPECT_RATIO = 0.8f
 private val CODE_BOX_SHAPE = RoundedCornerShape(12.dp)
 
 @Composable
-internal fun ErrorText(error: JoinEventError) {
-  Text(
-      text = stringResource(error.messageRes()),
-      color = MaterialTheme.colorScheme.error,
-      fontSize = 14.sp,
-      modifier = Modifier.testTag(JoinEventScreenTestTags.ERROR_MESSAGE),
-  )
-}
+internal fun ErrorText(error: JoinEventError) =
+    // No Retry: the button next to it (Find or Apply) tries again.
+    ErrorMessage(
+        message = stringResource(error.messageRes()),
+        testTag = JoinEventScreenTestTags.ERROR_MESSAGE,
+        modifier = Modifier.fillMaxWidth(),
+    )
 
 /** Where the request stands, in the colors of the matching status of My Events. */
 @Composable

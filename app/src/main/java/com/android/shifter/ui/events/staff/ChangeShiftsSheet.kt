@@ -246,7 +246,7 @@ private fun Actions(
           shape = MaterialTheme.shapes.medium,
           modifier = Modifier.weight(1f).height(48.dp).testTag(ChangeShiftsTestTags.RETRY),
       ) {
-        Text(stringResource(R.string.change_shifts_retry), fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
       }
     } else {
       Button(

@@ -16,6 +16,7 @@ object MyEventsTestTags {
   const val LOADING = "myEventsLoading"
   const val ERROR = "myEventsError"
   const val OFFLINE_NOTICE = "myEventsOfflineNotice"
+  const val RETRY = "myEventsRetry"
 
   const val SCAN_QR_BUTTON = "scanQrButton"
   const val CREATE_EVENT_BUTTON = "createEventButton"

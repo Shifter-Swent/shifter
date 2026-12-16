@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +74,7 @@ import com.swent.shifter.model.shift.formatDaySpan
 import com.swent.shifter.model.shift.formatStartDays
 import com.swent.shifter.model.shift.formatStretch
 import com.swent.shifter.ui.chat.chatTint
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.RefreshableList
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -95,6 +95,12 @@ object MembershipRequestsTestTags {
 
   /** The header of the requests accepted or rejected, with their count. */
   const val DECIDED = "MembershipRequestsDecided"
+
+  /** Why the requests could not be loaded, or a decision could not be saved. */
+  const val ERROR = "MembershipRequestsError"
+
+  /** The Retry next to [ERROR], which loads the requests again. */
+  const val RETRY = "MembershipRequestsRetry"
 
   /** The "All teams" entry of the team filter. */
   const val TEAM_FILTER_ALL = "MembershipRequestsTeamFilterAll"
@@ -163,7 +169,7 @@ fun MembershipRequestsScreen(
       if (firstLoad) {
         spacedItem { ShifterLoadingIndicator() }
       }
-      uiState.errorMsg?.let { message -> spacedItem { ErrorMessage(message, uiState, onRetry) } }
+      uiState.errorMsg?.let { message -> spacedItem { Failure(message, uiState, onRetry) } }
       if (!firstLoad && uiState.errorMsg == null && uiState.requests.isEmpty()) {
         spacedItem { EmptyMessage(stringResource(R.string.membership_requests_empty)) }
       }
@@ -248,30 +254,24 @@ private fun LazyListScope.requestSections(
   }
 }
 
+/**
+ * Why the requests could not be loaded, or a decision saved, with Retry, which waits for the
+ * decisions still being saved.
+ */
 @Composable
-private fun ErrorMessage(
+private fun Failure(
     @StringRes message: Int,
     uiState: MembershipRequestUIState,
     onRetry: () -> Unit,
-) {
-  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(
-        text = stringResource(message),
-        color = MaterialTheme.colorScheme.error,
-        fontSize = 14.sp,
-        textAlign = TextAlign.Center,
+) =
+    ErrorMessage(
+        message = stringResource(message),
+        testTag = MembershipRequestsTestTags.ERROR,
+        modifier = Modifier.fillMaxWidth(),
+        onRetry = onRetry,
+        retryTestTag = MembershipRequestsTestTags.RETRY,
+        retryEnabled = !uiState.isLoading && uiState.processingRequestIds.isEmpty(),
     )
-    TextButton(
-        onClick = onRetry,
-        enabled = !uiState.isLoading && uiState.processingRequestIds.isEmpty(),
-    ) {
-      Text(
-          text = stringResource(R.string.membership_requests_retry),
-          fontWeight = FontWeight.SemiBold,
-      )
-    }
-  }
-}
 
 @Composable
 private fun EmptyMessage(text: String) {

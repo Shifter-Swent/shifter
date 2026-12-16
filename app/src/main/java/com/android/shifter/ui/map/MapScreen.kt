@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -62,6 +60,7 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.location.LocationPermissionGate
@@ -659,23 +658,14 @@ private fun ErrorCard(error: MapError, onRetry: () -> Unit, modifier: Modifier) 
         MapError.OFFLINE -> R.string.map_error_offline
         MapError.UNEXPECTED -> R.string.map_error_unexpected
       }
-  MapCard(modifier.testTag(MapScreenTestTags.ERROR)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Text(
-          text = stringResource(message),
-          color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.weight(1f),
-      )
-      // An event that no longer exists will not come back, so only the other errors retry.
-      if (error != MapError.EVENT_NOT_FOUND) {
-        TextButton(
-            onClick = onRetry,
-            modifier = Modifier.testTag(MapScreenTestTags.RETRY_BUTTON),
-        ) {
-          Text(stringResource(R.string.map_retry))
-        }
-      }
-    }
+  MapCard(modifier) {
+    ErrorMessage(
+        message = stringResource(message),
+        testTag = MapScreenTestTags.ERROR,
+        // An event that no longer exists will not come back, so only the other errors retry.
+        onRetry = onRetry.takeIf { error != MapError.EVENT_NOT_FOUND },
+        retryTestTag = MapScreenTestTags.RETRY_BUTTON,
+    )
   }
 }
 

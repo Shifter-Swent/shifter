@@ -42,7 +42,6 @@
     <string name="event_switcher_open">Switch event</string>
     <string name="event_switcher_close">Close the events</string>
     <string name="event_switcher_empty">No upcoming events</string>
-    <string name="event_switcher_retry">Retry</string>
     <string name="event_switcher_current">Current event</string>
     <!-- The date of an event, then the user's role in it, e.g. "Sat 14 Jun 2025 · Manager". -->
     <string name="event_switcher_meta">%1$s · %2$s</string>
@@ -54,7 +53,6 @@
     <string name="change_shifts_subtitle">You can change them until the organizer answers.</string>
     <string name="change_shifts_pick_a_shift">Pick at least one shift to save.</string>
     <string name="change_shifts_save">Save my shifts</string>
-    <string name="change_shifts_retry">Try again</string>
     <string name="change_shifts_load_error">Could not load your shifts. Please try again.</string>
     <string name="change_shifts_no_longer_pending">The organizer has answered your application: your shifts can no longer change.</string>
     <string name="change_shifts_event_ended">The event has ended: your shifts can no longer change.</string>

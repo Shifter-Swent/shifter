@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -324,7 +325,7 @@ class MyEventsComponentsTest {
     assertEquals(upcoming.right.value, past.left.value, tolerance)
   }
 
-  private fun setLayout(state: MyEventsUiState) {
+  private fun setLayout(state: MyEventsUiState, onRefresh: () -> Unit = {}) {
     composeTestRule.setContent {
       ShifterTheme {
         MyEventsLayout(
@@ -334,6 +335,7 @@ class MyEventsComponentsTest {
             onAvatarClick = {},
             emptyHint = EmptyEventsHint.VOLUNTEER,
             cardAction = { EventCardAction(EventCardActionType.WITHDRAW) {} },
+            onRefresh = onRefresh,
         ) {
           Text("Floating", Modifier.testTag("floating"))
         }
@@ -377,12 +379,32 @@ class MyEventsComponentsTest {
   }
 
   @Test
-  fun layout_showsAGenericMessageWhenLoadingFailed() {
-    setLayout(MyEventsUiState(loadFailed = true))
+  fun layout_whenLoadingFailed_showsTheErrorAndRetryReloads() {
+    var reloads = 0
+    setLayout(MyEventsUiState(loadFailed = true), onRefresh = { reloads++ })
 
     composeTestRule
         .onNodeWithTag(MyEventsTestTags.ERROR)
         .assertTextEquals("Could not load your events")
+    // Never the gray message of an empty list.
+    composeTestRule.onNodeWithTag(MyEventsTestTags.EMPTY_STATE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.RETRY).performClick()
+
+    composeTestRule.runOnIdle { assertEquals(1, reloads) }
+  }
+
+  @Test
+  fun layout_whenAReloadFailedAndAnotherRuns_disablesRetry() {
+    setLayout(
+        MyEventsUiState(
+            upcoming = listOf(card("e1", EventBadge.CONFIRMED)),
+            loadFailed = true,
+            isLoading = true,
+        )
+    )
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.RETRY).assertIsNotEnabled()
   }
 
   @Test

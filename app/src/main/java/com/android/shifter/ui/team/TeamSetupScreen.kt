@@ -50,6 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.swent.shifter.R
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -485,30 +486,13 @@ private fun NewTeamForm(
 
 /** Why the teams could not be loaded, and the way to ask for them again. */
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(
-        text = stringResource(R.string.team_setup_load_error),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.testTag(TeamSetupScreenTestTags.LOAD_ERROR),
+private fun LoadError(onRetry: () -> Unit) =
+    ErrorMessage(
+        message = stringResource(R.string.team_setup_load_error),
+        testTag = TeamSetupScreenTestTags.LOAD_ERROR,
+        onRetry = onRetry,
+        retryTestTag = TeamSetupScreenTestTags.RETRY_BUTTON,
     )
-    OutlinedButton(
-        onClick = onRetry,
-        shape = MaterialTheme.shapes.medium,
-        modifier =
-            Modifier.fillMaxWidth()
-                .height(ACTION_HEIGHT)
-                .testTag(TeamSetupScreenTestTags.RETRY_BUTTON),
-    ) {
-      Text(
-          text = stringResource(R.string.team_setup_retry),
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-      )
-    }
-  }
-}
 
 /**
  * The two actions of the step, which stay put while the teams above them scroll. Proceeding waits
