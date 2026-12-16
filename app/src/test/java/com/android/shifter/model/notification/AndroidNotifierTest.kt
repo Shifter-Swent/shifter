@@ -318,12 +318,35 @@ class AndroidNotifierTest {
   fun cancel_theLastNotificationOfAGroup_removesItsSummary() {
     notifier.show(listOf(notification(NotificationKind.OPEN_SPOTS, "m1")))
     notifier.show(listOf(myEvents("e2")))
+    notifier.show(listOf(myEvents("e3")))
 
     notifier.cancel(setOf("OPEN_SPOTS:m1"))
 
     assertNull(postedOrNull("OPEN_SPOTS:m1"))
     assertNull(postedOrNull("e1"))
     assertNotNull(postedOrNull("APPLICATION_DECIDED:e2"))
+  }
+
+  @Test
+  fun cancel_inAGroupTheShowBeforeTheLastPostedInto_keepsItsSummary() {
+    // One kind posts into e1, the next into e2 and then cancels in e1: what the first posted may
+    // not be listed yet, so the summary of e1 stays, as the next show would keep it.
+    notifier.show(listOf(notification(NotificationKind.OPEN_SPOTS, "m1")))
+    notifier.show(
+        listOf(
+            notification(
+                NotificationKind.MISSED_CHECK_IN,
+                "m2:bob",
+                target = NotificationTarget.Mission("e2", "Gala", UserMode.ORGANIZER, "m2"),
+            )
+        )
+    )
+
+    notifier.cancel(setOf("OPEN_SPOTS:m1"))
+
+    assertNull(postedOrNull("OPEN_SPOTS:m1"))
+    assertNotNull(postedOrNull("e1"))
+    assertNotNull(postedOrNull("e2"))
   }
 
   @Test

@@ -203,14 +203,12 @@ class NotificationEngine(
 
   /**
    * Removes the notifications of [kind] still shown whose [keys] its check forgot, such as a
-   * volunteer who has checked in since, or a mission full again. Only those still shown are asked
-   * of the [notifier], as a check forgets on each run every key that no longer applies.
+   * volunteer who has checked in since, or a mission full again. A check forgets on each run every
+   * key that no longer applies, shown or not: the [notifier] skips those no longer shown.
    */
   private fun cancelOver(kind: NotificationKind, keys: Set<String>) {
-    if (keys.isEmpty()) return
-    val active = notifier.activeIdentities()
-    val over = keys.map { AppNotification.identityOf(kind, it) }.filter { it in active }.toSet()
-    if (over.isNotEmpty()) notifier.cancel(over)
+    if (keys.isNotEmpty())
+        notifier.cancel(keys.mapTo(mutableSetOf()) { AppNotification.identityOf(kind, it) })
   }
 
   /**

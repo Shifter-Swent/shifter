@@ -6,7 +6,9 @@ package com.swent.shifter.model.notification
  * [commit], so a key the check marks reaches [stored] only once its notification is shown, and one
  * whose showing failed is shown again at the next run. A key the check forgets reaches [stored]
  * whether its notifications were shown or not, as forgetting early can at worst show a notification
- * twice. A run cancelled in the check commits nothing, and the next run does it again.
+ * twice. The forgotten keys are also read as [over], for the engine to remove the notifications
+ * they still have on the phone. A run cancelled in the check commits nothing, and the next run does
+ * it again.
  *
  * The check sees its own changes in [wasShown] while it runs.
  */
