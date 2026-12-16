@@ -3,6 +3,7 @@ package com.swent.shifter.ui.map
 
 import androidx.compose.animation.core.SpringSpec
 import kotlin.math.PI
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -105,6 +106,19 @@ class SheetMotionTest {
         )
       }
     }
+  }
+
+  @Test
+  fun fraction_whenTheSettleOvershoots_staysWithinTheDetails() = runBlocking {
+    val expansion = SheetExpansion(expanded = true)
+
+    // A settle started fast towards folded goes once below 0, or past 1 towards expanded.
+    expansion.animatable.snapTo(-0.25f)
+    assertEquals(0f, expansion.fraction)
+    expansion.animatable.snapTo(1.25f)
+    assertEquals(1f, expansion.fraction)
+    expansion.animatable.snapTo(0.4f)
+    assertEquals(0.4f, expansion.fraction)
   }
 
   private companion object {

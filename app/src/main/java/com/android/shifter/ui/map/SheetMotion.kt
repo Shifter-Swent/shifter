@@ -119,9 +119,15 @@ internal class SheetExpansion(expanded: Boolean) {
    */
   var detailsHeight = 0f
 
-  /** How much of the details shows, from 0 to 1. A state, read in the layout and draw phases. */
+  /**
+   * How much of the details shows, from 0 to 1. A state, read in the layout and draw phases.
+   *
+   * Kept within 0 and 1 (#1219): a settle started at the finger's speed may overshoot its target
+   * once, though its spring has no bounce, and below 0 the details would be laid out at a negative
+   * height, which crashes the layout.
+   */
   val fraction: Float
-    get() = animatable.value
+    get() = animatable.value.coerceIn(0f, 1f)
 }
 
 /**

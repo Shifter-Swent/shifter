@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.theme.ShifterTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +53,9 @@ class SwipeDownSheetTest {
 
   /** Each change the foldable sheet asked for, in order. */
   private val changes = mutableListOf<Boolean>()
+
+  /** The expansion the foldable sheet gave its content, as last composed. */
+  private var shownExpansion: SheetExpansion? = null
 
   /**
    * Shows a sheet that folds, starting [expanded] or not, kept by the test as a screen would: a
@@ -71,6 +75,7 @@ class SwipeDownSheetTest {
               expanded = it
             },
         ) { expansion ->
+          shownExpansion = expansion
           Box(Modifier.height(160.dp)) { Text("Card") }
           Box(
               // Tagged outside the reveal, so its bounds are the part revealed.
@@ -259,6 +264,31 @@ class SwipeDownSheetTest {
       assertEquals(listOf(false), changes)
       assertEquals(1, dismissals)
     }
+  }
+
+  @Test
+  fun details_whenTheSettleOvershootsBelowFolded_areNotLaidOutAtANegativeHeight() {
+    showFoldable(startExpanded = true)
+    val expansion = checkNotNull(compose.runOnIdle { shownExpansion })
+
+    // Where a fast swipe down on the expanded card threw it (#1219): it crashed the layout.
+    compose.runOnIdle { runBlocking { expansion.animatable.snapTo(-0.3f) } }
+
+    compose.onNodeWithTag(SHEET).assertIsDisplayed()
+    assertEquals(0f, detailsHeight().value, 0.5f)
+  }
+
+  @Test
+  fun fastSwipeDown_onAnExpandedSheet_foldsItWithoutCrashing() {
+    showFoldable(startExpanded = true)
+
+    compose.onNodeWithTag(SHEET).performTouchInput { swipeDown(durationMillis = 40) }
+
+    compose.runOnIdle {
+      assertEquals(listOf(false), changes)
+      assertEquals(0, dismissals)
+    }
+    assertEquals(0f, detailsHeight().value, 0.5f)
   }
 
   @Test
