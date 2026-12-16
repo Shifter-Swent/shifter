@@ -187,6 +187,7 @@ fun AddMissionScreen(
               onRetryLoad = viewModel::loadEvent,
               onBack = onBack,
           ),
+      snackbarHostState = remember { SnackbarHostState() },
   )
 }
 

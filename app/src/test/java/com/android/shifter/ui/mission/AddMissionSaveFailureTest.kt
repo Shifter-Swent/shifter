@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -140,6 +142,7 @@ class AddMissionSaveFailureTest {
                 saveFailure = ActionFailure(Unit),
             ),
             AddMissionActions(),
+            remember { SnackbarHostState() },
         )
       }
     }

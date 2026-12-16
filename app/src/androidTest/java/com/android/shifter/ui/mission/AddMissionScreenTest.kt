@@ -181,6 +181,7 @@ class AddMissionScreenTest {
                 onTitleChange = { title = it },
                 onDescriptionChange = { description = it },
             ),
+            remember { SnackbarHostState() },
         )
       }
     }
@@ -369,6 +370,7 @@ class AddMissionScreenTest {
         AddMissionContent(
             loaded.copy(address = address),
             AddMissionActions(onAddressChange = { address = it }),
+            remember { SnackbarHostState() },
         )
       }
     }
@@ -476,6 +478,7 @@ class AddMissionScreenTest {
         AddMissionContent(
             loaded.copy(address = "Grand Place", position = LILLE.takeIf { hasPoint }),
             AddMissionActions(onClearLocation = { cleared = true }),
+            remember { SnackbarHostState() },
         )
       }
     }
