@@ -2699,9 +2699,7 @@ class ShifterNavHostTest {
     return organizer
   }
 
-  /**
-   * Submits the creation sheet and waits for the join code. Returns [organizer]’s saved event.
-   */
+  /** Submits the creation sheet and waits for the join code. Returns [organizer]’s saved event. */
   private fun submitValidEventForm(organizer: AuthUser): Event {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
     fun next() = composeTestRule.onNodeWithTag(CreateEventFlowTestTags.NEXT_BUTTON).performClick()
