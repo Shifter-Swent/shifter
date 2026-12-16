@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
@@ -92,7 +93,10 @@ fun MyEventsTopBar(
   }
 }
 
-/** The Upcoming / Past tabs, followed by the full-width divider. */
+/**
+ * The Upcoming / Past tabs, sharing the width of the row so they are centered, like People's tabs,
+ * followed by the full-width divider.
+ */
 @Composable
 fun EventTabs(
     selected: EventTab,
@@ -104,15 +108,15 @@ fun EventTabs(
         label = stringResource(R.string.my_events_tab_upcoming),
         isSelected = selected == EventTab.UPCOMING,
         onClick = { onSelect(EventTab.UPCOMING) },
-        width = 160.dp,
-        modifier = Modifier.testTag(MyEventsTestTags.UPCOMING_TAB),
+        width = Dp.Unspecified,
+        modifier = Modifier.weight(1f).testTag(MyEventsTestTags.UPCOMING_TAB),
     )
     UnderlinedTab(
         label = stringResource(R.string.my_events_tab_past),
         isSelected = selected == EventTab.PAST,
         onClick = { onSelect(EventTab.PAST) },
-        width = 150.dp,
-        modifier = Modifier.testTag(MyEventsTestTags.PAST_TAB),
+        width = Dp.Unspecified,
+        modifier = Modifier.weight(1f).testTag(MyEventsTestTags.PAST_TAB),
     )
   }
 }
