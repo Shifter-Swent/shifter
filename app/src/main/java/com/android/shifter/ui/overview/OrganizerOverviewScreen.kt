@@ -147,6 +147,8 @@ object OrganizerOverviewScreenTestTags {
  *   snackbar, or null when it was not just saved.
  * @param onScheduleSavedShown called once the snackbar has said it, so it is not said again.
  * @param eventTitle the name of the event, which the confirmation of its deletion asks about.
+ * @param snackbarHostState where the screen says its messages, given by the caller to say one of
+ *   its own there too, such as a mission just added offline.
  */
 @Composable
 fun OrganizerOverviewScreen(
@@ -161,6 +163,7 @@ fun OrganizerOverviewScreen(
     onEditMission: (String) -> Unit = {},
     scheduleSaved: Int? = null,
     onScheduleSavedShown: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   val uiState by viewModel.uiState.collectAsState()
   OrganizerOverviewContent(
@@ -168,6 +171,7 @@ fun OrganizerOverviewScreen(
       now = rememberNow(clock),
       eventTitle = eventTitle,
       scheduleSaved = scheduleSaved,
+      snackbarHostState = snackbarHostState,
       actions =
           OrganizerOverviewActions(
               onAddMission = onAddMission,
@@ -238,6 +242,7 @@ data class OrganizerOverviewActions(
  * @param scheduleSaved how many people the proposed schedule just assigned, said once in a
  *   snackbar, or null when it was not just saved.
  * @param eventTitle the name of the event, which the confirmation of its deletion asks about.
+ * @param snackbarHostState the one host of the screen's messages, the caller's among them.
  */
 @Composable
 fun OrganizerOverviewContent(
@@ -247,8 +252,8 @@ fun OrganizerOverviewContent(
     zone: ZoneId = ZoneId.systemDefault(),
     scheduleSaved: Int? = null,
     eventTitle: String = "",
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-  val snackbarHostState = remember { SnackbarHostState() }
   val savedText = scheduleSaved?.let {
     pluralStringResource(R.plurals.overview_schedule_saved, it, it)
   }

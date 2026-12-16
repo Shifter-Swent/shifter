@@ -168,6 +168,9 @@ private val ExpandedIdsSaver: Saver<Set<String>, ArrayList<String>> =
  *   Overview.
  * @param initialTeamId the team picked at first, as a notification about that team asks; all the
  *   teams when null. It filters only while the menu offers it, as a team picked there does.
+ * @param snackbarHostState the one host of every message of the screen, so they are shown one after
+ *   the other rather than over each other, given by the caller to say one of its own there too,
+ *   such as a mission just added offline.
  * @param revealMissionId a mission to show at first, as a notification about it asks: once the
  *   missions are read, its day is shown with every team, its card expanded and brought into view. A
  *   mission that is not one of them leaves the Overview as it is.
@@ -190,6 +193,7 @@ fun ManagerOverviewContent(
     onEditMission: ((String) -> Unit)? = null,
     initialTeamId: String? = null,
     revealMissionId: String? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   // The teams of the missions the user may watch: no query of its own, and none invented.
   val teams =
@@ -241,9 +245,6 @@ fun ManagerOverviewContent(
   )
   // By id, so the question survives a configuration change.
   var confirmingMissionId by rememberSaveable { mutableStateOf<String?>(null) }
-  // One host for every message of the screen, so they are shown one after the other rather than
-  // over each other.
-  val snackbarHostState = remember { SnackbarHostState() }
   val completionFailed = stringResource(R.string.attendance_mark_completed_failed)
   val retry = stringResource(R.string.retry)
   LaunchedEffect(state.completionFailedMissionId) {

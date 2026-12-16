@@ -43,6 +43,7 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -350,10 +351,10 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun aFailedSave_isShown() {
-    setContent(loaded.copy(saveFailed = true))
+  fun aFailedSave_isShownInASnackbar() {
+    setContent(loaded.copy(saveFailure = ActionFailure(Unit)))
 
-    node(AddMissionScreenTestTags.SAVE_ERROR).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Could not add the mission").assertIsDisplayed()
   }
 
   @Test
@@ -544,7 +545,9 @@ class AddMissionScreenTest {
         )
     var saved by mutableStateOf<Mission?>(null)
     composeTestRule.setContent {
-      ShifterTheme { AddMissionScreen(viewModel, onMissionSaved = { saved = it }, onBack = {}) }
+      ShifterTheme {
+        AddMissionScreen(viewModel, onMissionSaved = { saved = it.value }, onBack = {})
+      }
     }
 
     node(AddMissionScreenTestTags.TITLE_FIELD).performTextInput("Sort the donations")

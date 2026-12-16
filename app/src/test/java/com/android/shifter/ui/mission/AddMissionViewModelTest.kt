@@ -39,7 +39,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -556,7 +558,7 @@ class AddMissionViewModelTest {
     assertEquals(listOf(expected), missions.created)
     assertEquals(expected, state.savedMission)
     assertFalse(state.isSaving)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.savedOffline)
   }
 
@@ -573,7 +575,7 @@ class AddMissionViewModelTest {
     // pending, while the form has the mission it wrote.
     assertEquals(missions.created.single().copy(pending = false), state.savedMission)
     assertTrue(state.savedOffline)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.isSaving)
     assertFalse(state.canSubmit)
   }
@@ -604,7 +606,7 @@ class AddMissionViewModelTest {
 
     viewModel.save()
     advanceUntilIdle()
-    assertTrue(state.saveFailed)
+    assertNotNull(state.saveFailure)
     viewModel.save()
     advanceUntilIdle()
 
@@ -913,20 +915,77 @@ class AddMissionViewModelTest {
   }
 
   @Test
-  fun save_whenTheRepositoryFails_reportsItAndClearsOnEdit() = runTest {
+  fun save_whenTheRepositoryFails_reportsItUntilShown() = runTest {
     openForm()
     fillValidForm()
     missions.failure = IllegalStateException("offline")
 
     viewModel.save()
     advanceUntilIdle()
+    val failure = state.saveFailure
 
-    assertTrue(state.saveFailed)
+    assertTrue(checkNotNull(failure).retryable)
     assertFalse(state.isSaving)
     assertNull(state.savedMission)
 
+    // Its Snackbar stays while the user types.
     viewModel.onTitleChange("Sort the donations")
-    assertFalse(state.saveFailed)
+    assertSame(failure, state.saveFailure)
+  }
+
+  @Test
+  fun onErrorShown_forgetsTheFailureAndKeepsWhatWasTyped() = runTest {
+    openForm()
+    fillValidForm()
+    val typed = state
+    missions.failure = IllegalStateException("offline")
+    viewModel.save()
+    advanceUntilIdle()
+
+    viewModel.onErrorShown()
+
+    assertNull(state.saveFailure)
+    assertEquals(typed.title, state.title)
+    assertEquals(typed.description, state.description)
+    assertEquals(typed.day, state.day)
+    assertEquals(typed.startTime, state.startTime)
+    assertEquals(typed.endTime, state.endTime)
+    assertTrue(state.canSubmit)
+  }
+
+  @Test
+  fun save_retriedAfterAFailure_addsTheMission() = runTest {
+    openForm()
+    fillValidForm()
+    missions.failure = IllegalStateException("offline")
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Retry, as the Snackbar does once it is gone.
+    viewModel.onErrorShown()
+    missions.failure = null
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertNull(state.saveFailure)
+    assertNotNull(state.savedMission)
+  }
+
+  @Test
+  fun save_failingAgainAfterRetry_reportsANewFailure() = runTest {
+    openForm()
+    fillValidForm()
+    missions.failure = IllegalStateException("offline")
+    viewModel.save()
+    advanceUntilIdle()
+    val first = state.saveFailure
+
+    viewModel.onErrorShown()
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertNotNull(state.saveFailure)
+    assertNotSame(first, state.saveFailure)
   }
 
   /**
@@ -988,7 +1047,7 @@ class AddMissionViewModelTest {
 
     assertEquals(MissionLocation("Grand Place, Lille"), missions.created.single().location)
     assertTrue(state.savedOffline)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
   }
 
   @Test
@@ -1159,7 +1218,7 @@ class AddMissionViewModelTest {
         ),
         state.conflict,
     )
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.isSaving)
     assertNull(state.savedMission)
     assertEquals(listOf(existing), missions.created)
@@ -1450,7 +1509,7 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertTrue(state.missionCompleted)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertFalse(state.canSubmit)
     assertEquals("Sort the food donations", missions.created.single().title)
   }
@@ -1594,6 +1653,31 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun save_whenRefused_reportsAFailureWithoutRetry() = runTest {
+    openForm()
+    fillValidForm()
+    missions.failure = MissionRepositoryException.PermissionDenied()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(checkNotNull(state.saveFailure).retryable)
+    assertNull(state.savedMission)
+  }
+
+  @Test
+  fun edit_whenRefused_reportsAFailureWithoutRetry() = runTest {
+    openEdit(storedMission().id)
+    missions.failure = MissionRepositoryException.PermissionDenied()
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertFalse(checkNotNull(state.saveFailure).retryable)
+    assertNull(state.savedMission)
+  }
+
+  @Test
   fun edit_saveFailure_reportsIt() = runTest {
     openEdit(storedMission().id)
     missions.failure = IllegalStateException("backend down")
@@ -1601,7 +1685,7 @@ class AddMissionViewModelTest {
     viewModel.save()
     advanceUntilIdle()
 
-    assertTrue(state.saveFailed)
+    assertNotNull(state.saveFailure)
     assertNull(state.savedMission)
   }
 
@@ -1614,7 +1698,7 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertTrue(state.needsConnection)
-    assertFalse(state.saveFailed)
+    assertNull(state.saveFailure)
     assertNull(state.savedMission)
     assertTrue(state.canSubmit)
 

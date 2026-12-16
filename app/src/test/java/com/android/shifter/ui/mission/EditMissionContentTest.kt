@@ -107,7 +107,7 @@ class EditMissionContentTest {
         .assertTextEquals(
             "Editing a mission needs a connection. Try again once you are back online."
         )
-    compose.onNodeWithTag(AddMissionScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    compose.onNodeWithText("Could not save the changes").assertDoesNotExist()
     compose
         .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
         .performScrollTo()

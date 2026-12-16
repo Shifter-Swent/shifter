@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -47,6 +49,7 @@ import com.swent.shifter.ui.components.time.rememberNow
  *   notification about that team asks; all of them when null. A volunteer's has no team filter.
  * @param revealMissionId a mission a manager's Overview shows at first, as a notification about it
  *   asks, on its day with its card expanded. A volunteer's ignores it.
+ * @param snackbarHostState where a manager's Overview says its messages, the caller's among them.
  */
 @Composable
 fun EventOverviewScreen(
@@ -60,6 +63,7 @@ fun EventOverviewScreen(
     onEditMission: ((String) -> Unit)? = null,
     initialTeamId: String? = null,
     revealMissionId: String? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
   val state by viewModel.uiState.collectAsState()
   // A check-in still in its undo window is sent when the screen is left or the app goes to the
@@ -91,6 +95,7 @@ fun EventOverviewScreen(
               onEditMission = onEditMission,
               initialTeamId = initialTeamId,
               revealMissionId = revealMissionId,
+              snackbarHostState = snackbarHostState,
           )
         }
     false -> volunteerOverview()

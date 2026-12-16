@@ -114,6 +114,7 @@ import com.swent.shifter.ui.map.MapViewModel
 import com.swent.shifter.ui.membership.MembershipRequestVM
 import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
+import com.swent.shifter.ui.mission.MissionSavedOffline
 import com.swent.shifter.ui.overview.DeleteEventMenu
 import com.swent.shifter.ui.overview.ManagerAutoCheckIn
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
@@ -621,10 +622,14 @@ private fun ShifterNavGraph(
                                 currentUserId,
                             )
                     )
+                // Says a mission the form on top of it added offline, once back.
+                val snackbarHostState = remember { SnackbarHostState() }
+                BackStackSnackbar(entry.savedStateHandle, MissionSavedOffline, snackbarHostState)
                 EventOverviewScreen(
                     viewModel = viewModel,
                     clock = repositories.minuteClock,
                     managerAutoCheckIn = { ManagerAutoCheckIn(autoCheckIn) },
+                    snackbarHostState = snackbarHostState,
                     // The now card shows the whole team, so the Map opens as its tab, with no
                     // mission of its own to center on.
                     onViewOnMap = { nav.switchTab(VolunteerTabs.Map) },
@@ -686,7 +691,7 @@ private fun ShifterNavGraph(
                       .toRoute<VolunteerEvent>()
                       .eventId
                 }
-            AddMissionRoute(eventId, repositories, currentUserId, onBack = nav::goBack)
+            AddMissionRoute(eventId, repositories, currentUserId, navController, nav::goBack)
           }
           composable<VolunteerEventScreen.EditMission> { entry ->
             val eventId =
@@ -698,7 +703,14 @@ private fun ShifterNavGraph(
                 }
             val missionId =
                 remember(entry) { entry.toRoute<VolunteerEventScreen.EditMission>().missionId }
-            AddMissionRoute(eventId, repositories, currentUserId, nav::goBack, missionId)
+            AddMissionRoute(
+                eventId,
+                repositories,
+                currentUserId,
+                navController,
+                nav::goBack,
+                missionId,
+            )
           }
         }
         mapTab<VolunteerEvent>(
@@ -876,9 +888,13 @@ private fun ShifterNavGraph(
                   entry.savedStateHandle
                       .getStateFlow<Int?>(SCHEDULE_SAVED_KEY, null)
                       .collectAsState()
+              // Says a mission the form on top of it added offline, once back.
+              val snackbarHostState = remember { SnackbarHostState() }
+              BackStackSnackbar(entry.savedStateHandle, MissionSavedOffline, snackbarHostState)
               OrganizerOverviewScreen(
                   viewModel = viewModel,
                   clock = repositories.minuteClock,
+                  snackbarHostState = snackbarHostState,
                   eventTitle = event.eventTitle,
                   onAddMission = { nav.navigateTo(OrganizerEventScreen.AddMission) },
                   onManageTeams = { nav.navigateTo(OrganizerEventScreen.ManageTeams) },
@@ -902,7 +918,7 @@ private fun ShifterNavGraph(
           composable<OrganizerEventScreen.AddMission> { entry ->
             // The event's id is in the route of the event graph this screen belongs to.
             val eventId = eventRoute<OrganizerEvent>(navController, entry).eventId
-            AddMissionRoute(eventId, repositories, currentUserId, onBack = nav::goBack)
+            AddMissionRoute(eventId, repositories, currentUserId, navController, nav::goBack)
           }
           composable<OrganizerEventScreen.EditMission> { entry ->
             val eventId =
@@ -914,7 +930,14 @@ private fun ShifterNavGraph(
                 }
             val missionId =
                 remember(entry) { entry.toRoute<OrganizerEventScreen.EditMission>().missionId }
-            AddMissionRoute(eventId, repositories, currentUserId, nav::goBack, missionId)
+            AddMissionRoute(
+                eventId,
+                repositories,
+                currentUserId,
+                navController,
+                nav::goBack,
+                missionId,
+            )
           }
           composable<OrganizerEventScreen.ManageShifts> { entry ->
             // The event's id is in the route of the event graph this screen belongs to.
@@ -1387,6 +1410,8 @@ private fun RefreshOnReturn(refresh: () -> Unit) {
  * the form itself offers each only what they may create. It adds a mission, or edits [missionId]
  * when given.
  *
+ * @param navController whose previous entry, the event's Overview, is told about a mission added
+ *   offline, to say it once back there (see [MissionSavedOffline]).
  * @param onBack goes back to the event's Overview, once the mission is saved or when the user
  *   leaves the form.
  */
@@ -1395,6 +1420,7 @@ private fun AddMissionRoute(
     eventId: String,
     repositories: RepositoryProvider,
     currentUserId: () -> String?,
+    navController: NavHostController,
     onBack: () -> Unit,
     missionId: String? = null,
 ) {
@@ -1417,8 +1443,14 @@ private fun AddMissionRoute(
                       missionId = missionId,
                   )
           ),
-      // Back to the event's overview, the mission saved.
-      onMissionSaved = { onBack() },
+      // Back to the event's overview, the mission saved, which says it if it waits to be sent.
+      onMissionSaved = { saved ->
+        if (saved.pending)
+            navController.previousBackStackEntry
+                ?.savedStateHandle
+                ?.putMessage(MissionSavedOffline, true)
+        onBack()
+      },
       onBack = onBack,
   )
 }

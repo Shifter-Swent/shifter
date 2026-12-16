@@ -3,7 +3,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -57,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -71,11 +71,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.ErrorMessage
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
@@ -114,7 +116,6 @@ object AddMissionScreenTestTags {
   const val SUBMIT_BUTTON = "AddMissionSubmitButton"
   const val CANCEL_BUTTON = "AddMissionCancelButton"
   const val SAVING_INDICATOR = "AddMissionSavingIndicator"
-  const val SAVE_ERROR = "AddMissionSaveError"
   const val CONFLICT_ERROR = "AddMissionConflictError"
   const val ADDRESS_FIELD = "AddMissionAddressField"
   const val ADDRESS_RULE = "AddMissionAddressRule"
@@ -138,18 +139,18 @@ object AddMissionScreenTestTags {
  *
  * @param onMissionSaved called once with the persisted mission, added or edited, once the screen is
  *   resumed, e.g. to go back to the management screen and confirm it. A mission added offline is
- *   reported too, after a message saying it is kept on this phone until the connection is back.
+ *   reported too, [Saved.pending] while it is kept on this phone until the connection is back: the
+ *   form is left at once, so the screen it goes back to says it (see [MissionSavedOffline]).
  * @param onBack called when the organizer leaves without saving.
  */
 @Composable
 fun AddMissionScreen(
     viewModel: AddMissionViewModel,
-    onMissionSaved: (Mission) -> Unit,
+    onMissionSaved: (Saved<Mission>) -> Unit,
     onBack: () -> Unit,
 ) {
   val uiState by viewModel.uiState.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  val context = LocalContext.current
 
   uiState.savedMission
       ?.takeUnless { uiState.savedMissionHandled }
@@ -159,11 +160,7 @@ fun AddMissionScreen(
           // open with nothing left to save (#467). Gives up if the form is left first.
           lifecycle.withResumed {
             viewModel.onSaveHandled()
-            // A toast, since the form is left at once: it stays on screen after going back.
-            if (uiState.savedOffline) {
-              Toast.makeText(context, R.string.add_mission_saved_offline, Toast.LENGTH_LONG).show()
-            }
-            onMissionSaved(saved)
+            onMissionSaved(Saved(saved, pending = uiState.savedOffline))
           }
         }
       }
@@ -186,6 +183,7 @@ fun AddMissionScreen(
               onLocationPicked = viewModel::onLocationPicked,
               onClearLocation = viewModel::onClearLocation,
               onSubmit = viewModel::save,
+              onErrorShown = viewModel::onErrorShown,
               onRetryLoad = viewModel::loadEvent,
               onBack = onBack,
           ),
@@ -208,19 +206,43 @@ data class AddMissionActions(
     val onLocationPicked: (GeoPosition) -> Unit = {},
     val onClearLocation: () -> Unit = {},
     val onSubmit: () -> Unit = {},
+    /** Reports the failed save said, once its Snackbar is gone. */
+    val onErrorShown: () -> Unit = {},
     val onRetryLoad: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
-/** Stateless form of [AddMissionScreen]: renders [state] and reports every interaction. */
+/**
+ * Stateless form of [AddMissionScreen]: renders [state] and reports every interaction.
+ *
+ * A save that failed for a network or server reason is said in a Snackbar of [snackbarHostState],
+ * whose Retry submits the form again, as it is when tapped. A refusal the user can act on, such as
+ * a conflict, stays on the form, next to what causes it.
+ */
 @Composable
-fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
+fun AddMissionContent(
+    state: AddMissionUiState,
+    actions: AddMissionActions,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+  FailureSnackbar(
+      failure = state.saveFailure,
+      message =
+          stringResource(
+              if (state.isEditing) R.string.edit_mission_save_failed
+              else R.string.add_mission_error_save_failed
+          ),
+      hostState = snackbarHostState,
+      onShown = actions.onErrorShown,
+      onRetry = { actions.onSubmit() },
+  )
   // A mission that cannot be saved, completed or with a slot the form cannot show, has its fields
   // disabled too, so nothing invites changes that would be lost.
   val editable = !state.isSaving && !state.missionCompleted && !state.slotNotEditable
   // The keyboard's Next goes from the title to the description.
   val descriptionFocus = remember { FocusRequester() }
   Scaffold(
+      snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
         ShifterTopBar(
             title =
@@ -229,7 +251,7 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
                 ),
             onBack = actions.onBack,
         )
-      }
+      },
   ) { padding ->
     // Held while a finger is on the map, so the page does not take the drags meant for it.
     var mapTouched by remember { mutableStateOf(false) }
@@ -357,13 +379,6 @@ fun AddMissionContent(state: AddMissionUiState, actions: AddMissionActions) {
       }
       if (state.needsConnection) {
         ErrorText(R.string.edit_mission_needs_connection, AddMissionScreenTestTags.NEEDS_CONNECTION)
-      }
-      if (state.saveFailed) {
-        ErrorText(
-            if (state.isEditing) R.string.edit_mission_save_failed
-            else R.string.add_mission_error_save_failed,
-            AddMissionScreenTestTags.SAVE_ERROR,
-        )
       }
       FormActions(state, actions)
     }
