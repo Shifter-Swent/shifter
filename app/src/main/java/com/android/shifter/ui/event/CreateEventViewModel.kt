@@ -21,6 +21,9 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.ActionFailure
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeParseException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,9 +52,9 @@ enum class EventFormError(val field: EventFormField) {
   DESCRIPTION_TOO_LONG(EventFormField.DESCRIPTION),
   TYPE_MISSING(EventFormField.TYPE),
   ADDRESS_EMPTY(EventFormField.ADDRESS),
-  START_INVALID(EventFormField.START),
+  START_MISSING(EventFormField.START),
   START_IN_PAST(EventFormField.START),
-  END_INVALID(EventFormField.END),
+  END_MISSING(EventFormField.END),
   END_NOT_AFTER_START(EventFormField.END),
 }
 
@@ -67,9 +70,11 @@ class ChosenCover(val jpeg: ByteArray)
 /**
  * State of the event creation screen.
  *
- * The dates are kept as the text the date cards show, written by the pickers in
- * [EVENT_DATE_TIME_FORMATTER]; they are only parsed when the form is validated.
+ * Each end of the event is kept as its day and its time, picked apart like a mission's (#1080), so
+ * one chosen without the other is kept until the organizer picks the other.
  *
+ * @property today the first day the event can start, by the ViewModel's clock, so the pickers and
+ *   the validation agree on it.
  * @property errors the current validation errors, of the fields already checked: by a step's Next
  *   ([CreateEventViewModel.checkFields]) or by a submit, which checks them all. Empty until then,
  *   so an untouched field is not shown in red; from then on they are kept up to date on every edit.
@@ -102,8 +107,11 @@ data class CreateEventUiState(
     val type: EventType? = null,
     val address: String = "",
     val position: GeoPosition? = null,
-    val startAt: String = "",
-    val endAt: String = "",
+    val startDate: LocalDate? = null,
+    val startTime: LocalTime? = null,
+    val endDate: LocalDate? = null,
+    val endTime: LocalTime? = null,
+    val today: LocalDate = LocalDate.now(),
     val errors: Set<EventFormError> = emptySet(),
     val isSaving: Boolean = false,
     val saveFailure: ActionFailure<Unit>? = null,
@@ -149,7 +157,7 @@ class CreateEventViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(savedState.savedForm())
+  private val _uiState = MutableStateFlow(savedState.savedForm().copy(today = LocalDate.now(clock)))
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
   /**
@@ -214,9 +222,13 @@ class CreateEventViewModel(
     edit { it.copy(position = null) }
   }
 
-  fun onStartAtChange(startAt: String) = edit { it.copy(startAt = startAt) }
+  fun onStartDateChange(date: LocalDate) = edit { it.copy(startDate = date) }
 
-  fun onEndAtChange(endAt: String) = edit { it.copy(endAt = endAt) }
+  fun onStartTimeChange(time: LocalTime) = edit { it.copy(startTime = time) }
+
+  fun onEndDateChange(date: LocalDate) = edit { it.copy(endDate = date) }
+
+  fun onEndTimeChange(time: LocalTime) = edit { it.copy(endTime = time) }
 
   /**
    * Reads and compresses the photo at [photoUri], picked by the organizer, and makes it the cover,
@@ -356,8 +368,8 @@ class CreateEventViewModel(
             title = form.title.trim(),
             description = form.description.trim(),
             type = checkNotNull(form.type),
-            startAt = checkNotNull(parseDateTime(form.startAt)),
-            endAt = checkNotNull(parseDateTime(form.endAt)),
+            startAt = checkNotNull(instantOf(form.startDate, form.startTime)),
+            endAt = checkNotNull(instantOf(form.endDate, form.endTime)),
             location = EventLocation(address = form.address.trim(), position = form.position),
             createdAt = clock.instant(),
         )
@@ -496,23 +508,26 @@ class CreateEventViewModel(
     addAll(validateSchedule(form))
   }
 
-  /** The errors of the two dates: each has to be readable, the start ahead and the end after it. */
+  /**
+   * The errors of the two ends: each needs its day and its time, the start ahead and the end after
+   * it.
+   */
   private fun validateSchedule(form: CreateEventUiState): Set<EventFormError> = buildSet {
-    val start = parseDateTime(form.startAt)
-    val end = parseDateTime(form.endAt)
+    val start = instantOf(form.startDate, form.startTime)
+    val end = instantOf(form.endDate, form.endTime)
     when {
-      start == null -> add(EventFormError.START_INVALID)
+      start == null -> add(EventFormError.START_MISSING)
       !start.isAfter(clock.instant()) -> add(EventFormError.START_IN_PAST)
     }
     when {
-      end == null -> add(EventFormError.END_INVALID)
+      end == null -> add(EventFormError.END_MISSING)
       start != null && !end.isAfter(start) -> add(EventFormError.END_NOT_AFTER_START)
     }
   }
 
-  /** Reads [text] as a local date and time in the clock's zone, or returns null if malformed. */
-  private fun parseDateTime(text: String): Instant? =
-      parseEventDateTime(text)?.atZone(clock.zone)?.toInstant()
+  /** [date] at [time] in the clock's zone, or null while either is not chosen. */
+  private fun instantOf(date: LocalDate?, time: LocalTime?): Instant? =
+      if (date == null || time == null) null else date.atTime(time).atZone(clock.zone).toInstant()
 
   companion object {
     /** Longest title accepted, so it fits on event cards and in lists. */
@@ -554,8 +569,10 @@ private const val TYPE_KEY = "createEvent.type"
 private const val ADDRESS_KEY = "createEvent.address"
 private const val LATITUDE_KEY = "createEvent.latitude"
 private const val LONGITUDE_KEY = "createEvent.longitude"
-private const val START_AT_KEY = "createEvent.startAt"
-private const val END_AT_KEY = "createEvent.endAt"
+private const val START_DATE_KEY = "createEvent.startDate"
+private const val START_TIME_KEY = "createEvent.startTime"
+private const val END_DATE_KEY = "createEvent.endDate"
+private const val END_TIME_KEY = "createEvent.endTime"
 
 /**
  * The photo chosen as the cover, kept apart from the fields: it is written as it is chosen rather
@@ -582,8 +599,10 @@ private fun SavedStateHandle.putForm(form: CreateEventUiState) {
   this[ADDRESS_KEY] = form.address
   this[LATITUDE_KEY] = form.position?.latitude
   this[LONGITUDE_KEY] = form.position?.longitude
-  this[START_AT_KEY] = form.startAt
-  this[END_AT_KEY] = form.endAt
+  this[START_DATE_KEY] = form.startDate?.toString()
+  this[START_TIME_KEY] = form.startTime?.toString()
+  this[END_DATE_KEY] = form.endDate?.toString()
+  this[END_TIME_KEY] = form.endTime?.toString()
 }
 
 /**
@@ -601,9 +620,34 @@ private fun SavedStateHandle.savedForm() =
             },
         address = get<String>(ADDRESS_KEY) ?: "",
         position = savedPosition(),
-        startAt = get<String>(START_AT_KEY) ?: "",
-        endAt = get<String>(END_AT_KEY) ?: "",
+        startDate = savedDate(START_DATE_KEY),
+        startTime = savedTime(START_TIME_KEY),
+        endDate = savedDate(END_DATE_KEY),
+        endTime = savedTime(END_TIME_KEY),
     )
+
+/**
+ * The day [putForm] kept under [key], as its ISO text since a handle holds no [LocalDate], or null
+ * when it kept none or one that does not read back.
+ */
+private fun SavedStateHandle.savedDate(key: String): LocalDate? =
+    get<String>(key)?.let {
+      try {
+        LocalDate.parse(it)
+      } catch (_: DateTimeParseException) {
+        null
+      }
+    }
+
+/** The time [putForm] kept under [key], like [savedDate]. */
+private fun SavedStateHandle.savedTime(key: String): LocalTime? =
+    get<String>(key)?.let {
+      try {
+        LocalTime.parse(it)
+      } catch (_: DateTimeParseException) {
+        null
+      }
+    }
 
 /** The point [putForm] kept in this handle, or null when it kept none. */
 private fun SavedStateHandle.savedPosition(): GeoPosition? {

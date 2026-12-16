@@ -17,6 +17,9 @@ import com.swent.shifter.model.location.GeoPosition
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -118,8 +121,20 @@ class CreateEventViewModelTest {
     viewModel.onDescriptionChange("Open-air music festival")
     viewModel.onTypeChange(EventType.MUSIC)
     viewModel.onAddressChange("Route de Saint-Cergue 312, Nyon ")
-    viewModel.onStartAtChange("21/07/2027 14:00")
-    viewModel.onEndAtChange("26/07/2027 23:30")
+    setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+    setEnd(LocalDateTime.of(2027, 7, 26, 23, 30))
+  }
+
+  /** Picks the start's day and time, as the two fields of the Dates step do. */
+  private fun setStart(start: LocalDateTime) {
+    viewModel.onStartDateChange(start.toLocalDate())
+    viewModel.onStartTimeChange(start.toLocalTime())
+  }
+
+  /** Picks the end's day and time, as the two fields of the Dates step do. */
+  private fun setEnd(end: LocalDateTime) {
+    viewModel.onEndDateChange(end.toLocalDate())
+    viewModel.onEndTimeChange(end.toLocalTime())
   }
 
   /** Picks [position] on the map, as a drag of it coming to rest under the pin does. */
@@ -130,16 +145,26 @@ class CreateEventViewModelTest {
 
   @Test
   fun initialState_isEmptyAndShowsNoError() {
-    assertEquals(CreateEventUiState(), state)
+    assertEquals(CreateEventUiState(today = LocalDate.now(clock)), state)
+  }
+
+  /** The pickers offer the days from the one the validation counts as today. */
+  @Test
+  fun initialState_takesTodayFromTheClock() {
+    assertEquals(LocalDate.ofInstant(now, zone), state.today)
   }
 
   @Test
   fun editingFields_updatesStateWithoutValidating() {
     viewModel.onTitleChange("A")
-    viewModel.onStartAtChange("not a date")
+    viewModel.onStartDateChange(LocalDate.of(2020, 1, 1))
+    viewModel.onEndTimeChange(LocalTime.of(9, 0))
 
     assertEquals("A", state.title)
-    assertEquals("not a date", state.startAt)
+    assertEquals(LocalDate.of(2020, 1, 1), state.startDate)
+    assertNull(state.startTime)
+    assertNull(state.endDate)
+    assertEquals(LocalTime.of(9, 0), state.endTime)
     assertTrue(state.errors.isEmpty())
   }
 
@@ -153,8 +178,8 @@ class CreateEventViewModelTest {
             EventFormError.DESCRIPTION_EMPTY,
             EventFormError.TYPE_MISSING,
             EventFormError.ADDRESS_EMPTY,
-            EventFormError.START_INVALID,
-            EventFormError.END_INVALID,
+            EventFormError.START_MISSING,
+            EventFormError.END_MISSING,
         ),
         state.errors,
     )
@@ -174,20 +199,38 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun createEvent_rejectsMalformedAndImpossibleDates() {
-    fillValidForm()
-    viewModel.onStartAtChange("2027-07-21 14:00")
-    viewModel.onEndAtChange("31/02/2028 10:00")
+  fun checkFields_withADayButNoTime_reportsTheStartMissing() {
+    viewModel.onStartDateChange(LocalDate.of(2027, 7, 21))
+
+    viewModel.checkFields(setOf(EventFormField.START, EventFormField.END))
+
+    assertEquals(EventFormError.START_MISSING, state.errorFor(EventFormField.START))
+  }
+
+  @Test
+  fun createEvent_withATimeButNoDay_reportsTheEndMissing() {
+    viewModel =
+        newViewModel { "organizer-1" }
+            .apply {
+              onTitleChange("Paléo Festival")
+              onDescriptionChange("Open-air music festival")
+              onTypeChange(EventType.MUSIC)
+              onAddressChange("Nyon")
+              onStartDateChange(LocalDate.of(2027, 7, 21))
+              onStartTimeChange(LocalTime.of(14, 0))
+              onEndTimeChange(LocalTime.of(23, 30))
+            }
 
     viewModel.createEvent()
 
-    assertEquals(setOf(EventFormError.START_INVALID, EventFormError.END_INVALID), state.errors)
+    assertEquals(setOf(EventFormError.END_MISSING), state.errors)
+    assertTrue(repository.events.isEmpty())
   }
 
   @Test
   fun createEvent_rejectsStartInThePastOrNow() {
     fillValidForm()
-    viewModel.onStartAtChange("01/06/2027 12:00")
+    setStart(LocalDateTime.of(2027, 6, 1, 12, 0))
 
     viewModel.createEvent()
 
@@ -197,7 +240,7 @@ class CreateEventViewModelTest {
   @Test
   fun createEvent_rejectsEndNotAfterStart() {
     fillValidForm()
-    viewModel.onEndAtChange("21/07/2027 14:00")
+    setEnd(LocalDateTime.of(2027, 7, 21, 14, 0))
 
     viewModel.createEvent()
 
@@ -209,7 +252,7 @@ class CreateEventViewModelTest {
   @Test
   fun createEvent_acceptsStartOneMinuteFromNow() = runTest {
     fillValidForm()
-    viewModel.onStartAtChange("01/06/2027 12:01")
+    setStart(LocalDateTime.of(2027, 6, 1, 12, 1))
 
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
@@ -221,26 +264,13 @@ class CreateEventViewModelTest {
   fun createEvent_convertsDatesWithTheOffsetInEffectOnThatDay() = runTest {
     fillValidForm()
     // Zurich is UTC+1 in winter, while the clock's current offset (June) is UTC+2.
-    viewModel.onStartAtChange("21/12/2027 14:00")
-    viewModel.onEndAtChange("21/12/2027 18:00")
+    setStart(LocalDateTime.of(2027, 12, 21, 14, 0))
+    setEnd(LocalDateTime.of(2027, 12, 21, 18, 0))
 
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(Instant.parse("2027-12-21T13:00:00Z"), repository.events.single().startAt)
-  }
-
-  @Test
-  fun createEvent_acceptsFebruary29OnlyInLeapYears() {
-    fillValidForm()
-    viewModel.onStartAtChange("29/02/2027 10:00")
-    viewModel.onEndAtChange("01/03/2028 10:00")
-
-    viewModel.createEvent()
-    assertEquals(setOf(EventFormError.START_INVALID), state.errors)
-
-    viewModel.onStartAtChange("29/02/2028 10:00")
-    assertTrue(state.errors.isEmpty())
   }
 
   @Test
@@ -606,8 +636,10 @@ class CreateEventViewModelTest {
     assertEquals(typed.description, state.description)
     assertEquals(typed.type, state.type)
     assertEquals(typed.address, state.address)
-    assertEquals(typed.startAt, state.startAt)
-    assertEquals(typed.endAt, state.endAt)
+    assertEquals(typed.startDate, state.startDate)
+    assertEquals(typed.startTime, state.startTime)
+    assertEquals(typed.endDate, state.endDate)
+    assertEquals(typed.endTime, state.endTime)
     assertFalse(state.isSaving)
   }
 
@@ -1010,8 +1042,45 @@ class CreateEventViewModelTest {
     assertEquals(EventType.MUSIC, state.type)
     assertEquals("Route de Saint-Cergue 312, Nyon ", state.address)
     assertEquals(ouchy, state.position)
-    assertEquals("21/07/2027 14:00", state.startAt)
-    assertEquals("26/07/2027 23:30", state.endAt)
+    assertEquals(LocalDate.of(2027, 7, 21), state.startDate)
+    assertEquals(LocalTime.of(14, 0), state.startTime)
+    assertEquals(LocalDate.of(2027, 7, 26), state.endDate)
+    assertEquals(LocalTime.of(23, 30), state.endTime)
+  }
+
+  @Test
+  fun restore_keepsADayChosenWithoutItsTime() {
+    val savedState = SavedStateHandle()
+    viewModel = newViewModel(savedState) { "organizer-1" }
+    viewModel.onStartDateChange(LocalDate.of(2027, 7, 21))
+    viewModel.onEndTimeChange(LocalTime.of(23, 30))
+
+    viewModel = restoredFrom(savedState)
+
+    assertEquals(LocalDate.of(2027, 7, 21), state.startDate)
+    assertNull(state.startTime)
+    assertNull(state.endDate)
+    assertEquals(LocalTime.of(23, 30), state.endTime)
+  }
+
+  @Test
+  fun restore_withDatesThatDoNotReadBack_leavesThemToChooseAgain() {
+    val savedState =
+        SavedStateHandle(
+            mapOf(
+                "createEvent.startDate" to "21/07/2027",
+                "createEvent.startTime" to "noon",
+                "createEvent.endDate" to "2027-07-26",
+                "createEvent.endTime" to "25:00",
+            )
+        )
+
+    viewModel = restoredFrom(savedState)
+
+    assertNull(state.startDate)
+    assertNull(state.startTime)
+    assertEquals(LocalDate.of(2027, 7, 26), state.endDate)
+    assertNull(state.endTime)
   }
 
   @Test
@@ -1034,8 +1103,11 @@ class CreateEventViewModelTest {
             description = "Open-air music festival",
             type = EventType.MUSIC,
             address = "Route de Saint-Cergue 312, Nyon ",
-            startAt = "21/07/2027 14:00",
-            endAt = "26/07/2027 23:30",
+            startDate = LocalDate.of(2027, 7, 21),
+            startTime = LocalTime.of(14, 0),
+            endDate = LocalDate.of(2027, 7, 26),
+            endTime = LocalTime.of(23, 30),
+            today = LocalDate.now(clock),
         ),
         state,
     )
@@ -1059,7 +1131,7 @@ class CreateEventViewModelTest {
 
     viewModel = restoredFrom(savedState)
 
-    assertEquals(CreateEventUiState(), state)
+    assertEquals(CreateEventUiState(today = LocalDate.now(clock)), state)
   }
 
   @Test

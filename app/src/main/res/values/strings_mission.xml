@@ -18,7 +18,6 @@
     <string name="add_mission_field_day">Day</string>
     <string name="add_mission_field_start">Start time</string>
     <string name="add_mission_field_end">End time</string>
-    <string name="add_mission_pick_placeholder">Choose</string>
     <string name="add_mission_schedule_hint">Within the event hours. An end before the start is on the next day.</string>
     <string name="add_mission_schedule_ends_next_day">Ends the next day.</string>
     <string name="add_mission_field_address">Address (optional)</string>

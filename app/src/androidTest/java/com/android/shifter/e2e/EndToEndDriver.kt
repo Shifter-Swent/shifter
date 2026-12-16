@@ -57,7 +57,8 @@ import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
-import com.swent.shifter.ui.event.pickEventDateTime
+import com.swent.shifter.ui.event.pickEventEnd
+import com.swent.shifter.ui.event.pickEventStart
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
@@ -277,7 +278,7 @@ class EndToEndDriver(
   /**
    * Fills every step of the event creation with valid values, the event lasting from [start] to
    * [end], and creates it on Review. Both fall on a fifth minute, the only ones the time picker's
-   * dial offers (see [pickEventDateTime]).
+   * dial offers (see [pickEventStart]).
    */
   fun fillAndSubmitEventForm(title: String, start: LocalDateTime, end: LocalDateTime) {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
@@ -287,8 +288,8 @@ class EndToEndDriver(
     click(CreateEventFlowTestTags.NEXT_BUTTON)
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
     click(CreateEventFlowTestTags.NEXT_BUTTON)
-    composeTestRule.pickEventDateTime(CreateEventScreenTestTags.START_FIELD, start)
-    composeTestRule.pickEventDateTime(CreateEventScreenTestTags.END_FIELD, end)
+    composeTestRule.pickEventStart(start)
+    composeTestRule.pickEventEnd(end)
     click(CreateEventFlowTestTags.NEXT_BUTTON)
     click(CreateEventScreenTestTags.SUBMIT_BUTTON)
   }

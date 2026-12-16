@@ -6,7 +6,6 @@ package com.swent.shifter.ui.mission
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,32 +25,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +54,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.swent.shifter.R
@@ -76,17 +62,17 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
+import com.swent.shifter.ui.components.DateField
 import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
+import com.swent.shifter.ui.components.PickerTestTags
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
-import com.swent.shifter.ui.components.isWindowShortForACalendar
-import com.swent.shifter.ui.components.toPickerDate
-import com.swent.shifter.ui.components.toPickerMillis
+import com.swent.shifter.ui.components.TimeField
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -656,34 +642,41 @@ private fun StepperButton(
 @Composable
 private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMissionActions) {
   val event = state.event
+  val canPick = enabled && event != null
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    FieldLabel(stringResource(R.string.add_mission_field_day))
-    DayField(
+    DateField(
+        label = stringResource(R.string.add_mission_field_day),
         day = state.day,
-        event = event,
-        enabled = enabled && event != null,
         onDayChange = actions.onDayChange,
+        enabled = canPick,
+        testTag = AddMissionScreenTestTags.DAY_FIELD,
+        pickerTags = PICKER_TAGS,
+        firstDay = event?.start?.toLocalDate(),
+        lastDay = event?.end?.toLocalDate(),
+        formatDay = { it.missionDay() },
     )
     FieldError(state.errorFor(MissionFormField.DAY))
   }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       TimeField(
-          label = R.string.add_mission_field_start,
+          label = stringResource(R.string.add_mission_field_start),
           time = state.startTime,
           initial = event?.start?.toLocalTime(),
-          enabled = enabled && event != null,
+          enabled = canPick,
           onTimeChange = actions.onStartTimeChange,
           testTag = AddMissionScreenTestTags.START_FIELD,
+          pickerTags = PICKER_TAGS,
           modifier = Modifier.weight(1f),
       )
       TimeField(
-          label = R.string.add_mission_field_end,
+          label = stringResource(R.string.add_mission_field_end),
           time = state.endTime,
           initial = state.startTime ?: event?.start?.toLocalTime(),
-          enabled = enabled && event != null,
+          enabled = canPick,
           onTimeChange = actions.onEndTimeChange,
           testTag = AddMissionScreenTestTags.END_FIELD,
+          pickerTags = PICKER_TAGS,
           modifier = Modifier.weight(1f),
       )
     }
@@ -695,6 +688,8 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
     }
   }
 }
+
+private val PICKER_TAGS = PickerTestTags(confirm = AddMissionScreenTestTags.PICKER_CONFIRM)
 
 /**
  * The optional place of the mission: an address, with an optional point chosen on the map, never
@@ -751,152 +746,6 @@ private val PLACE_ON_MAP_TAGS =
 
 /** The map's height in the scrolling form: room to aim, with the fields around it still in view. */
 private val PLACE_MAP_HEIGHT = 240.dp
-
-/** A read-only field that opens a picker when tapped. */
-@Composable
-private fun PickerField(
-    text: String?,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-  val shape = MaterialTheme.shapes.medium
-  Box(
-      modifier =
-          modifier
-              .fillMaxWidth()
-              .heightIn(min = 44.dp)
-              .clip(shape)
-              .background(colorScheme.surfaceVariant)
-              .border(1.dp, colorScheme.outline, shape)
-              .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-              .padding(12.dp)
-              .testTag(testTag),
-      contentAlignment = Alignment.CenterStart,
-  ) {
-    Text(
-        text = text ?: stringResource(R.string.add_mission_pick_placeholder),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (text != null) colorScheme.onSurface else MaterialTheme.shifterColors.mutedText,
-    )
-  }
-}
-
-/** Picks the day of the mission among the days of the event. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DayField(
-    day: LocalDate?,
-    event: EventPeriod?,
-    enabled: Boolean,
-    onDayChange: (LocalDate) -> Unit,
-) {
-  var open by rememberSaveable { mutableStateOf(false) }
-  PickerField(
-      text = day?.missionDay(),
-      enabled = enabled,
-      onClick = { open = true },
-      testTag = AddMissionScreenTestTags.DAY_FIELD,
-  )
-  if (open && event != null) {
-    val firstDay = event.start.toLocalDate()
-    val lastDay = event.end.toLocalDate()
-    val pickerState =
-        rememberDatePickerState(
-            initialSelectedDateMillis = (day ?: firstDay).toPickerMillis(),
-            yearRange = firstDay.year..lastDay.year,
-            selectableDates =
-                remember(firstDay, lastDay) {
-                  object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                        utcTimeMillis.toPickerDate() in firstDay..lastDay
-                  }
-                },
-        )
-    // The calendar is taller than a phone in landscape: there it scrolls under the dialog's
-    // buttons, which stay put below, rather than being cut off. Upright it fits and does not move.
-    val calendarScroll = rememberScrollState()
-    val shortWindow = isWindowShortForACalendar()
-    DatePickerDialog(
-        onDismissRequest = { open = false },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                pickerState.selectedDateMillis?.let { onDayChange(it.toPickerDate()) }
-                open = false
-              },
-              modifier = Modifier.testTag(AddMissionScreenTestTags.PICKER_CONFIRM),
-          ) {
-            Text(stringResource(R.string.dialog_confirm))
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { open = false }) { Text(stringResource(R.string.dialog_cancel)) }
-        },
-    ) {
-      DatePicker(
-          state = pickerState,
-          modifier =
-              Modifier.then(if (shortWindow) Modifier.verticalScroll(calendarScroll) else Modifier),
-      )
-    }
-  }
-}
-
-/** Picks a time of day, starting from [time] or else from [initial]. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimeField(
-    @StringRes label: Int,
-    time: LocalTime?,
-    initial: LocalTime?,
-    enabled: Boolean,
-    onTimeChange: (LocalTime) -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-) {
-  var open by rememberSaveable { mutableStateOf(false) }
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    FieldLabel(stringResource(label))
-    PickerField(
-        text = time?.formatTime(),
-        enabled = enabled,
-        onClick = { open = true },
-        testTag = testTag,
-    )
-  }
-  if (open) {
-    val start = time ?: initial ?: LocalTime.NOON
-    val pickerState =
-        rememberTimePickerState(
-            initialHour = start.hour,
-            initialMinute = start.minute,
-            is24Hour = true,
-        )
-    AlertDialog(
-        onDismissRequest = { open = false },
-        // The dial lies down in landscape, wider than a platform dialog: let it size itself.
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        confirmButton = {
-          TextButton(
-              onClick = {
-                onTimeChange(LocalTime.of(pickerState.hour, pickerState.minute))
-                open = false
-              },
-              modifier = Modifier.testTag(AddMissionScreenTestTags.PICKER_CONFIRM),
-          ) {
-            Text(stringResource(R.string.dialog_confirm))
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { open = false }) { Text(stringResource(R.string.dialog_cancel)) }
-        },
-        text = { TimePicker(state = pickerState) },
-    )
-  }
-}
 
 /** "Add the mission", then "Cancel" which leaves without saving. */
 @Composable

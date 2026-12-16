@@ -9,7 +9,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -23,36 +22,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -64,32 +48,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.swent.shifter.R
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.DateField
 import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FieldLabel
 import com.swent.shifter.ui.components.FormTextField
+import com.swent.shifter.ui.components.PickerTestTags
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.TimeField
 import com.swent.shifter.ui.components.icon
-import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.label
-import com.swent.shifter.ui.components.toPickerDate
-import com.swent.shifter.ui.components.toPickerMillis
 import com.swent.shifter.ui.map.CenterPinPicker
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** Tags of the fields of the event creation, shown by its steps, and of the save on Review. */
@@ -110,8 +89,10 @@ object CreateEventScreenTestTags {
   const val LOCATION_RULE = "CreateEventLocationRule"
   const val LOCATION_MAP = "CreateEventLocationMap"
   const val CLEAR_LOCATION_BUTTON = "CreateEventClearLocationButton"
-  const val START_FIELD = "CreateEventStartField"
-  const val END_FIELD = "CreateEventEndField"
+  const val START_DATE_FIELD = "CreateEventStartDateField"
+  const val START_TIME_FIELD = "CreateEventStartTimeField"
+  const val END_DATE_FIELD = "CreateEventEndDateField"
+  const val END_TIME_FIELD = "CreateEventEndTimeField"
   const val SUBMIT_BUTTON = "CreateEventSubmitButton"
   const val SAVING_INDICATOR = "CreateEventSavingIndicator"
   const val NOT_SIGNED_IN_ERROR = "CreateEventNotSignedInError"
@@ -119,7 +100,7 @@ object CreateEventScreenTestTags {
   const val SAVE_UNCONFIRMED = "CreateEventSaveUnconfirmed"
   const val SAVE_UNCONFIRMED_ICON = "CreateEventSaveUnconfirmedIcon"
 
-  /** Confirm button shared by the date and the time dialogs: only one is ever open at a time. */
+  /** Confirm button shared by the day and the time dialogs: only one is ever open at a time. */
   const val PICKER_CONFIRM = "CreateEventPickerConfirm"
   const val DATE_PICKER = "CreateEventDatePicker"
   const val TIME_PICKER = "CreateEventTimePicker"
@@ -137,8 +118,10 @@ data class CreateEventActions(
     val onAddressChange: (String) -> Unit = {},
     val onLocationPicked: (GeoPosition) -> Unit = {},
     val onClearLocation: () -> Unit = {},
-    val onStartAtChange: (String) -> Unit = {},
-    val onEndAtChange: (String) -> Unit = {},
+    val onStartDateChange: (LocalDate) -> Unit = {},
+    val onStartTimeChange: (LocalTime) -> Unit = {},
+    val onEndDateChange: (LocalDate) -> Unit = {},
+    val onEndTimeChange: (LocalTime) -> Unit = {},
     /** Opens the picker, to choose the cover photo or to change it. */
     val onChoosePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
@@ -436,13 +419,13 @@ internal fun EventTextField(
   )
 }
 
-/** The dates of the event: when it takes place, as two cards opening the pickers. */
+/**
+ * The dates of the event: its start, then its end, each as a day and a time picked apart, like a
+ * mission's (#1080). The start can be picked from today, the end from the start's day, so an event
+ * can last several days but a day before it starts cannot be picked for its end.
+ */
 @Composable
-internal fun ActivityPeriod(
-    state: CreateEventUiState,
-    onStartAtChange: (String) -> Unit,
-    onEndAtChange: (String) -> Unit,
-) {
+internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActions) {
   Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     val summary =
         listOfNotNull(
@@ -467,230 +450,113 @@ internal fun ActivityPeriod(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      DateCard(
-          value = state.startAt,
-          onValueChange = onStartAtChange,
-          label = R.string.create_event_field_start,
-          field = EventFormField.START,
-          state = state,
-          testTag = CreateEventScreenTestTags.START_FIELD,
-          modifier = Modifier.weight(1f),
-      )
-      DateCard(
-          value = state.endAt,
-          onValueChange = onEndAtChange,
-          label = R.string.create_event_field_end,
-          field = EventFormField.END,
-          state = state,
-          testTag = CreateEventScreenTestTags.END_FIELD,
-          modifier = Modifier.weight(1f),
-      )
-    }
+    val today = state.today
+    PeriodEnd(
+        state = state,
+        field = EventFormField.START,
+        date = state.startDate,
+        time = state.startTime,
+        firstDay = today,
+        initialTime = null,
+        onDateChange = actions.onStartDateChange,
+        onTimeChange = actions.onStartTimeChange,
+    )
+    PeriodEnd(
+        state = state,
+        field = EventFormField.END,
+        date = state.endDate,
+        time = state.endTime,
+        firstDay = state.startDate?.let { maxOf(it, today) } ?: today,
+        initialTime = state.startTime,
+        onDateChange = actions.onEndDateChange,
+        onTimeChange = actions.onEndTimeChange,
+    )
   }
 }
 
 /**
- * A start or end date, shown as a highlighted card that opens the pickers when tapped. It cannot be
- * typed, like the fields of the mission form, so it only ever holds a date the pickers wrote.
+ * The start or the end of the event, as [field] says: one label, its day and its time side by side,
+ * the day wider for its longer text, as in the Figma, and the error of that end under them. Each
+ * field still has a name of its own for TalkBack, "Start day" or "Start time", and the error too.
  */
 @Composable
-private fun DateCard(
-    value: String,
-    onValueChange: (String) -> Unit,
-    @StringRes label: Int,
-    field: EventFormField,
+private fun PeriodEnd(
     state: CreateEventUiState,
-    testTag: String,
-    modifier: Modifier = Modifier,
+    field: EventFormField,
+    date: LocalDate?,
+    time: LocalTime?,
+    firstDay: LocalDate,
+    initialTime: LocalTime?,
+    onDateChange: (LocalDate) -> Unit,
+    onTimeChange: (LocalTime) -> Unit,
 ) {
-  var open by rememberSaveable { mutableStateOf(false) }
-  val fieldError = state.errorFor(field)
-  val labelText = stringResource(label)
-  val errorText = fieldError?.let { stringResource(it.message) }
-  val displayedValue = value.ifEmpty { stringResource(R.string.create_event_date_time_hint) }
-  val colorScheme = MaterialTheme.colorScheme
-  val shape = MaterialTheme.shapes.medium
-  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(shape)
-                .background(colorScheme.primaryContainer)
-                .border(
-                    1.dp,
-                    if (fieldError != null) colorScheme.error else colorScheme.primary,
-                    shape,
-                )
-                .clickable(
-                    enabled = !state.isSaving,
-                    onClickLabel = stringResource(R.string.create_event_pick_date_time, labelText),
-                    role = Role.Button,
-                ) {
-                  open = true
-                }
-                .padding(12.dp)
-                .testTag(testTag)
-                .semantics {
-                  contentDescription = "$labelText, $displayedValue"
-                  if (errorText != null) error(errorText)
-                },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        // The card's description gives the label and the value to TalkBack, the label text is only
-        // visual.
-        Text(
-            text = labelText,
-            style = MaterialTheme.typography.labelSmall,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).clearAndSetSemantics {},
+  val isStart = field == EventFormField.START
+  val error = state.errorFor(field)
+  val errorText = error?.let { stringResource(it.message) }
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FieldLabel(
+        stringResource(
+            if (isStart) R.string.create_event_period_start else R.string.create_event_period_end
         )
-        Icon(
-            imageVector = Icons.Filled.DateRange,
-            contentDescription = null,
-        )
-      }
-      if (value.isEmpty()) {
-        Text(
-            text = displayedValue,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.shifterColors.mutedText,
-        )
-      } else {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-        )
-      }
-    }
-    DateTimePickerDialogs(
-        value = value,
-        onValueChange = onValueChange,
-        open = open,
-        onClose = { open = false },
     )
-    if (errorText != null) {
-      Text(
-          text = errorText,
-          color = colorScheme.error,
-          style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.testTag(CreateEventScreenTestTags.error(field)),
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      DateField(
+          label =
+              stringResource(
+                  if (isStart) R.string.create_event_field_start_day
+                  else R.string.create_event_field_end_day
+              ),
+          day = date,
+          onDayChange = onDateChange,
+          enabled = !state.isSaving,
+          testTag =
+              if (isStart) CreateEventScreenTestTags.START_DATE_FIELD
+              else CreateEventScreenTestTags.END_DATE_FIELD,
+          pickerTags = DATE_PICKER_TAGS,
+          firstDay = firstDay,
+          today = state.today,
+          showLabel = false,
+          error = errorText,
+          modifier = Modifier.weight(DATE_WEIGHT),
+      )
+      TimeField(
+          label =
+              stringResource(
+                  if (isStart) R.string.create_event_field_start_time
+                  else R.string.create_event_field_end_time
+              ),
+          time = time,
+          initial = initialTime,
+          enabled = !state.isSaving,
+          onTimeChange = onTimeChange,
+          testTag =
+              if (isStart) CreateEventScreenTestTags.START_TIME_FIELD
+              else CreateEventScreenTestTags.END_TIME_FIELD,
+          pickerTags = TIME_PICKER_TAGS,
+          showLabel = false,
+          error = errorText,
+          modifier = Modifier.weight(TIME_WEIGHT),
       )
     }
+    error?.let { ErrorText(it.message, CreateEventScreenTestTags.error(field)) }
   }
 }
 
-/**
- * The dialogs of a [DateCard]: while [open], a Material3 [DatePicker], then a [TimePicker] once a
- * day is confirmed. They write the result back through [onValueChange] in
- * [EVENT_DATE_TIME_FORMATTER], the format the card shows.
- *
- * The existing [value] is preselected when it parses, read as strictly as the ViewModel reads it,
- * so confirming twice can never write a day the organizer did not choose. The date dialog's OK is
- * disabled while no day is selected, which happens when the year is outside the picker's range, so
- * the time dialog only ever opens with a day to write. Cancelling or dismissing either dialog
- * leaves [value] untouched and forgets the day picked, so a later tap starts over from the date.
- * The date is read and written in UTC midnight millis, the representation Material3 uses, so the
- * chosen day never shifts with the device's zone.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DateTimePickerDialogs(
-    value: String,
-    onValueChange: (String) -> Unit,
-    open: Boolean,
-    onClose: () -> Unit,
-) {
-  // The day confirmed in the date dialog, which is what opens the time dialog: that one is open
-  // exactly while there is a day to write, and both survive a configuration change as an epoch day.
-  var pickedEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
-  val existing = remember(value) { parseEventDateTime(value) }
+/** The widths of the day and the time of an end, 203 and 145 in the Figma. */
+private const val DATE_WEIGHT = 203f
+private const val TIME_WEIGHT = 145f
 
-  if (open) {
-    val initialDay = existing?.toLocalDate() ?: LocalDate.now()
-    // A day outside the picker's year range is not preselected: the dialog opens with no selection.
-    val pickerState =
-        rememberDatePickerState(initialSelectedDateMillis = initialDay.toPickerMillis())
-    // The calendar is taller than a phone in landscape: there it scrolls under the dialog's
-    // buttons, which stay put below, rather than being cut off. Upright it fits and does not move.
-    val calendarScroll = rememberScrollState()
-    val shortWindow = isWindowShortForACalendar()
-    DatePickerDialog(
-        onDismissRequest = onClose,
-        confirmButton = {
-          TextButton(
-              onClick = {
-                pickerState.selectedDateMillis?.let {
-                  pickedEpochDay = it.toPickerDate().toEpochDay()
-                }
-                onClose()
-              },
-              // Nothing to confirm without a day: the time dialog would have nothing to write.
-              enabled = pickerState.selectedDateMillis != null,
-              modifier = Modifier.testTag(CreateEventScreenTestTags.PICKER_CONFIRM),
-          ) {
-            Text(stringResource(R.string.dialog_confirm))
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = onClose) { Text(stringResource(R.string.dialog_cancel)) }
-        },
-    ) {
-      DatePicker(
-          state = pickerState,
-          modifier =
-              Modifier.then(if (shortWindow) Modifier.verticalScroll(calendarScroll) else Modifier)
-                  .testTag(CreateEventScreenTestTags.DATE_PICKER),
-      )
-    }
-  }
-
-  val pickedDay = pickedEpochDay
-  if (pickedDay != null) {
-    val start = existing?.toLocalTime() ?: LocalTime.NOON
-    val pickerState =
-        rememberTimePickerState(
-            initialHour = start.hour,
-            initialMinute = start.minute,
-            is24Hour = true,
-        )
-    AlertDialog(
-        onDismissRequest = { pickedEpochDay = null },
-        // The dial lies down in landscape, wider than a platform dialog: let it size itself.
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        confirmButton = {
-          TextButton(
-              onClick = {
-                val dateTime =
-                    LocalDateTime.of(
-                        LocalDate.ofEpochDay(pickedDay),
-                        LocalTime.of(pickerState.hour, pickerState.minute),
-                    )
-                onValueChange(dateTime.format(EVENT_DATE_TIME_FORMATTER))
-                pickedEpochDay = null
-              },
-              modifier = Modifier.testTag(CreateEventScreenTestTags.PICKER_CONFIRM),
-          ) {
-            Text(stringResource(R.string.dialog_confirm))
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { pickedEpochDay = null }) {
-            Text(stringResource(R.string.dialog_cancel))
-          }
-        },
-        text = {
-          TimePicker(
-              state = pickerState,
-              modifier = Modifier.testTag(CreateEventScreenTestTags.TIME_PICKER),
-          )
-        },
+private val DATE_PICKER_TAGS =
+    PickerTestTags(
+        confirm = CreateEventScreenTestTags.PICKER_CONFIRM,
+        picker = CreateEventScreenTestTags.DATE_PICKER,
     )
-  }
-}
+
+private val TIME_PICKER_TAGS =
+    PickerTestTags(
+        confirm = CreateEventScreenTestTags.PICKER_CONFIRM,
+        picker = CreateEventScreenTestTags.TIME_PICKER,
+    )
 
 /** Two-column grid of selectable event type cards. */
 @Composable
@@ -796,8 +662,8 @@ internal val EventFormError.message: Int
         EventFormError.DESCRIPTION_TOO_LONG -> R.string.create_event_error_description_too_long
         EventFormError.TYPE_MISSING -> R.string.create_event_error_type_missing
         EventFormError.ADDRESS_EMPTY -> R.string.create_event_error_address_empty
-        EventFormError.START_INVALID,
-        EventFormError.END_INVALID -> R.string.create_event_error_date_invalid
+        EventFormError.START_MISSING -> R.string.create_event_error_start_missing
+        EventFormError.END_MISSING -> R.string.create_event_error_end_missing
         EventFormError.START_IN_PAST -> R.string.create_event_error_start_in_past
         EventFormError.END_NOT_AFTER_START -> R.string.create_event_error_end_not_after_start
       }

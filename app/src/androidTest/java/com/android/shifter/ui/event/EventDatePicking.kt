@@ -21,26 +21,60 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
 
+/** Picks [dateTime] as the start of the event, in its day and time fields. */
+fun ComposeTestRule.pickEventStart(dateTime: LocalDateTime) =
+    pickEventDateTime(
+        CreateEventScreenTestTags.START_DATE_FIELD,
+        CreateEventScreenTestTags.START_TIME_FIELD,
+        dateTime,
+    )
+
+/** Picks [dateTime] as the end of the event, in its day and time fields. */
+fun ComposeTestRule.pickEventEnd(dateTime: LocalDateTime) =
+    pickEventDateTime(
+        CreateEventScreenTestTags.END_DATE_FIELD,
+        CreateEventScreenTestTags.END_TIME_FIELD,
+        dateTime,
+    )
+
 /**
- * Picks [dateTime] on the date card tagged [cardTag] of the event form, as an organizer does: the
- * card opens the date picker, where the day is typed over in its text input mode rather than
- * reached month by month, then the time picker, where the hour and the minute are tapped on the
- * dial.
+ * Picks [dateTime] in the day field tagged [dateTag] and the time field tagged [timeTag] of the
+ * event form, as an organizer does: the day field opens the date picker, where the day is typed
+ * over in its text input mode rather than reached month by month, and the time field opens the time
+ * picker, where the hour and the minute are tapped on the dial.
  *
  * The pickers' content descriptions are read in English, the language of the test devices. The dial
  * only labels every fifth minute, so [dateTime] has to fall on one.
  */
-fun ComposeTestRule.pickEventDateTime(cardTag: String, dateTime: LocalDateTime) {
-  require(dateTime.minute % 5 == 0) { "The dial only labels every fifth minute: $dateTime" }
-  onNodeWithTag(cardTag).performScrollTo().performClick()
+private fun ComposeTestRule.pickEventDateTime(
+    dateTag: String,
+    timeTag: String,
+    dateTime: LocalDateTime,
+) {
+  pickEventDay(dateTag, dateTime.toLocalDate())
+  pickEventTime(timeTag, dateTime.hour, dateTime.minute)
+}
+
+/** Types [day] in the date picker the day field tagged [dateTag] opens, and confirms it. */
+fun ComposeTestRule.pickEventDay(dateTag: String, day: LocalDate) {
+  onNodeWithTag(dateTag).performScrollTo().performClick()
   onNodeWithContentDescription("Switch to text input mode").performClick()
   onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(CreateEventScreenTestTags.DATE_PICKER)))
-      .performTextReplacement(inputDigits(dateTime.toLocalDate()))
+      .performTextReplacement(inputDigits(day))
   onNodeWithTag(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-  onNode(dialNumber("${dateTime.hour} hours")).performClick()
+}
+
+/**
+ * Taps [hour] and [minute] on the dial the time field tagged [timeTag] opens, and confirms them.
+ * [minute] has to be a fifth one, the only ones the dial labels.
+ */
+fun ComposeTestRule.pickEventTime(timeTag: String, hour: Int, minute: Int) {
+  require(minute % 5 == 0) { "The dial only labels every fifth minute: $minute" }
+  onNodeWithTag(timeTag).performScrollTo().performClick()
+  onNode(dialNumber("$hour hours")).performClick()
   // The dial only moves on to the minutes by itself when no accessibility service is on.
   onNodeWithContentDescription("Select minutes").performClick()
-  onNode(dialNumber("${dateTime.minute} minutes")).performClick()
+  onNode(dialNumber("$minute minutes")).performClick()
   onNodeWithTag(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
 }
 
