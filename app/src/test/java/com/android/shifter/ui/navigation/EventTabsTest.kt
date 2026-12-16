@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
+import com.swent.shifter.ui.events.components.EventSwitcher
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,6 +42,7 @@ class EventTabsTest {
   private var requested by mutableStateOf<Tab?>(null)
   private var only by mutableStateOf<Tab?>(null)
   private var leaves = 0
+  private var switcher: (@Composable (Tab) -> EventSwitcher)? = null
 
   /** Shows the tabs of [set], each page its label, the Overview with an action in the top bar. */
   private fun show(set: TabSet = OrganizerTabs, requestedTab: Tab? = null) {
@@ -48,7 +52,7 @@ class EventTabsTest {
         EventTabs(
             set,
             eventTitle = "City Marathon",
-            switcher = null,
+            switcher = switcher,
             requestedTab = requested,
             onRequestShown = { requested = null },
             onLeave = { leaves++ },
@@ -136,6 +140,22 @@ class EventTabsTest {
     compose.waitForIdle()
 
     assertShown(VolunteerTabs.Chat)
+  }
+
+  @Test
+  fun switcher_isGivenTheTabOnScreen() {
+    val tabs = mutableListOf<Tab>()
+    switcher = { tab ->
+      SideEffect { tabs += tab }
+      EventSwitcher(events = emptyList(), currentId = "e", onSelect = {})
+    }
+    show()
+
+    compose.onNodeWithTag(OrganizerTabs.Map.testTag).performClick()
+    compose.waitForIdle()
+
+    assertEquals(OrganizerTabs.Overview, tabs.first())
+    assertEquals(OrganizerTabs.Map, tabs.last())
   }
 
   @Test

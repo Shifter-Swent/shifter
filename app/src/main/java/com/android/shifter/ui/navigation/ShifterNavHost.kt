@@ -1190,7 +1190,7 @@ private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuil
     EventTabs(
         set,
         event.eventTitle,
-        host.switching.switcherOf<E>(navController, entry, set.all.first()),
+        switcher = { tab -> host.switching.switcherOf<E>(navController, entry, tab) },
         requestedTab = requested?.let(set.all::getOrNull),
         onRequestShown = { tab ->
           // Only if it is still the one asked for, and not a newer request.
@@ -1585,7 +1585,7 @@ private class EventSwitching(
 ) {
 
   /**
-   * The switcher of the event open in the graph [E], shown on [entry], the root of its [tab]. Its
+   * The switcher of the event open in the graph [E], shown on [entry], the pager, on its [tab]. Its
    * events are read once per visit of the event, in the graph's entry, which its tabs share.
    */
   @Composable

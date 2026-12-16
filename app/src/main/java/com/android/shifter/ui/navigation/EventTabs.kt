@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
  * @param requestedTab a tab asked for elsewhere, such as the Map by "View on map", or null: the
  *   pager opens on it, or moves to it, then calls [onRequestShown] with it, even if a drag stopped
  *   the move, so the request is not left to be shown again later.
+ * @param switcher the switcher to the user's other events, given the tab on screen so the event
+ *   picked opens on it too (#1133), or null for none.
  * @param onLeave leaves the event, from the back button of the top bar and the system Back.
  * @param onlyTab the only tab left to the user, or null for all: the pager is kept on it, without
  *   the floating bar nor swipes, as when only finishing the deletion of the event is left. A tab
@@ -42,7 +44,7 @@ import kotlinx.coroutines.launch
 fun EventTabs(
     set: TabSet,
     eventTitle: String,
-    switcher: EventSwitcher?,
+    switcher: (@Composable (Tab) -> EventSwitcher)?,
     requestedTab: Tab?,
     onRequestShown: (Tab) -> Unit,
     onLeave: () -> Unit,
@@ -73,7 +75,7 @@ fun EventTabs(
   EventTopBarLayout(
       eventTitle,
       onLeave,
-      switcher,
+      switcher?.invoke(current),
       modifier,
       // Keyed, as each tab gives actions of its own, from a ViewModel of its own.
       actions = key(current) { actions(current) },

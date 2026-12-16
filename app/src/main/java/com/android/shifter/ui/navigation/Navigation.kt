@@ -507,11 +507,11 @@ open class NavigationActions(private val navController: NavHostController) {
   }
 
   /**
-   * Opens [event] in place of the one open, on the root of its [tab], as the switcher in the title
-   * of the bar does (#1133): the user compares two events on the same tab rather than starting from
-   * the Overview again. [tab] must belong to the mode of [event], or it throws before navigating,
-   * rather than opening a route missing from the event's graph; the screens opened on top of it are
-   * the previous event's, so they are not kept.
+   * Opens [event] in place of the one open, on its [tab], as the switcher in the title of the bar
+   * does (#1133): the user compares two events on the same tab rather than starting from the
+   * Overview again. [tab] must belong to the mode of [event], or it throws before navigating,
+   * rather than asking the event's pager for a tab it does not have; the screens opened on top of
+   * the pager are the previous event's, so they are not kept.
    */
   open fun switchEvent(event: EventMode, tab: Tab) {
     require(tab in event.tabs.all) { "$tab is not a tab of ${event.tabs}" }
