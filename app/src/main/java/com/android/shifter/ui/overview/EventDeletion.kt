@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -269,9 +270,16 @@ private fun ConfirmationText(deleting: Boolean, slow: Boolean, offline: Boolean)
 
 /** Says that a deletion takes longer than expected, and goes on if the organizer leaves. */
 @Composable
-private fun SlowDeletionMessage(modifier: Modifier = Modifier) {
+private fun SlowDeletionMessage(
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    textAlign: TextAlign? = null,
+) {
   Text(
       stringResource(R.string.event_deletion_slow),
+      style = MaterialTheme.typography.bodyMedium,
+      color = color,
+      textAlign = textAlign,
       // Said by screen readers as it appears, as the focus stays on the disabled button.
       modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
   )
@@ -396,7 +404,11 @@ fun DeletionUnfinishedPage(
     }
     FinishDeletionButton(finishing, onFinish)
     if (finishing && slow) {
-      SlowDeletionMessage(Modifier.testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW))
+      SlowDeletionMessage(
+          Modifier.testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW),
+          color = MaterialTheme.shifterColors.mutedText,
+          textAlign = TextAlign.Center,
+      )
       LeaveButton(onLeave, OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
     }
   }
