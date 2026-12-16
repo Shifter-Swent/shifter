@@ -141,6 +141,57 @@ class FirestoreCheckInRepositoryErrorTest {
     assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
   }
 
+  /** The refusal is already known: leaving while the server is asked why still reports it. */
+  @Test
+  fun checkIn_byAManagerLeftWhileTheRefusalIsReadBack_reportsTheVolunteer() = runTest {
+    val refused = leaveWhileReadingBack(CheckInMethod.MANAGER, stored = false)
+
+    assertEquals(listOf(RefusedWrite(WriteKind.MANUAL_CHECK_IN, "Ann")), refused)
+  }
+
+  @Test
+  fun checkIn_byAManagerLeftWhileReadingBackAnExistingCheckIn_reportsNothing() = runTest {
+    val refused = leaveWhileReadingBack(CheckInMethod.MANAGER, stored = true)
+
+    assertEquals(emptyList<RefusedWrite>(), refused)
+  }
+
+  @Test
+  fun checkIn_selfLeftWhileTheRefusalIsReadBack_reportsNothing() = runTest {
+    val refused = leaveWhileReadingBack(CheckInMethod.SELF, stored = false)
+
+    assertEquals(emptyList<RefusedWrite>(), refused)
+  }
+
+  /**
+   * Starts a check-in with [method] that the backend refuses at once, cancels its caller while the
+   * server is read back, then answers that read with [stored]. Returns what was reported.
+   */
+  private fun TestScope.leaveWhileReadingBack(
+      method: CheckInMethod,
+      stored: Boolean,
+  ): List<RefusedWrite> {
+    val read = TaskCompletionSource<DocumentSnapshot>()
+    val refusedWrites = RefusedWrites()
+    val repository =
+        repositoryWriting(Tasks.forException(PERMISSION_DENIED), refusedWrites, read.task)
+    val caller = launch {
+      repository.checkIn(
+          "event-1",
+          "mission-1",
+          "user-1",
+          method,
+          Instant.EPOCH,
+          volunteerName = "Ann",
+      )
+    }
+    runCurrent()
+    caller.cancel()
+    runCurrent()
+    read.setResult(mockk<DocumentSnapshot> { every { exists() } returns stored })
+    return refusedWrites.refused.value
+  }
+
   /**
    * Starts a check-in with [method], cancels its caller as a screen being left does, then settles
    * its write: refused with [refusal], or accepted when null. [stored] is what the server holds

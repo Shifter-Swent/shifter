@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
@@ -74,31 +75,55 @@ class FirestoreCheckInRepository(
     val checkedInBy = auth.currentUser?.uid ?: throw CheckInRepositoryException.NotAllowed()
     val document = checkInsOf(eventId, missionId).document(userId)
     val write = document.set(newCheckInFields(userId, method, checkedInBy, occurredAt))
+    val refusal =
+        RefusedWrite(WriteKind.MANUAL_CHECK_IN, volunteerName).takeIf {
+          method == CheckInMethod.MANAGER
+        }
     try {
       write.await()
     } catch (e: CancellationException) {
-      if (method == CheckInMethod.MANAGER) write.reportLateRefusal(document, volunteerName)
+      refusal?.let { write.reportLateRefusal(document, it) }
       throw e
     } catch (e: FirebaseFirestoreException) {
       if (e.code != Code.PERMISSION_DENIED) throw toRepositoryException(e)
-      // The cache may still hold the refused write: only the server knows what is stored.
-      val existing = translatingErrors { document.get(Source.SERVER).await() }
-      throw if (existing.exists()) CheckInRepositoryException.AlreadyCheckedIn(e)
-      else CheckInRepositoryException.NotAllowed(e)
+      throw whyRefused(document, e, refusal)
     }
   }
 
   /**
+   * Reads [document] from the server to tell why the backend refused its check-in with [denied]:
+   * the cache may still hold the refused write, so only the server knows what is stored. A caller
+   * cancelled during this read still has [refusal] told, if any, the way [reportLateRefusal] does
+   * (#391).
+   */
+  private suspend fun whyRefused(
+      document: DocumentReference,
+      denied: FirebaseFirestoreException,
+      refusal: RefusedWrite?,
+  ): CheckInRepositoryException {
+    val read = document.get(Source.SERVER)
+    val existing =
+        try {
+          translatingErrors { read.await() }
+        } catch (e: CancellationException) {
+          refusal?.let { read.reportUnlessCheckedIn(it) }
+          throw e
+        }
+    return if (existing.exists()) CheckInRepositoryException.AlreadyCheckedIn(denied)
+    else CheckInRepositoryException.NotAllowed(denied)
+  }
+
+  /**
    * Tells [refusedWrites] that the check-in to [document] was not recorded if the backend refuses
-   * this write from now on, unless someone checked [volunteerName] in first: they are present then,
-   * which was the aim. Only the server knows which it is, as in [checkIn]; when it cannot be asked,
-   * the refusal is told, so the manager looks rather than trusts a check-in that may not exist.
+   * this write from now on, unless someone checked the volunteer of [refusal] in first: they are
+   * present then, which was the aim. Only the server knows which it is, as in [checkIn]; when it
+   * cannot be asked, the refusal is told, so the manager looks rather than trusts a check-in that
+   * may not exist.
    *
    * The listener runs on the thread that completes the task, as [RefusedWrites.report] may be
    * called from any. Only the error code is logged, never the name.
    */
-  private fun Task<Void>.reportLateRefusal(document: DocumentReference, volunteerName: String?) {
-    val refusal = RefusedWrite(WriteKind.MANUAL_CHECK_IN, volunteerName)
+  private fun Task<Void>.reportLateRefusal(document: DocumentReference, refusal: RefusedWrite) {
     addOnFailureListener(Runnable::run) { e ->
       val code = (e as? FirebaseFirestoreException)?.code
       Log.w(TAG, "The backend refused a manual check-in no screen waits for ($code)")
@@ -106,9 +131,17 @@ class FirestoreCheckInRepository(
         refusedWrites.report(refusal)
         return@addOnFailureListener
       }
-      document.get(Source.SERVER).addOnCompleteListener(Runnable::run) { read ->
-        if (!read.isSuccessful || !read.result.exists()) refusedWrites.report(refusal)
-      }
+      document.get(Source.SERVER).reportUnlessCheckedIn(refusal)
+    }
+  }
+
+  /**
+   * Tells [refusal] to [refusedWrites] once this server read of a refused check-in completes,
+   * unless it shows the volunteer checked in, or when it fails.
+   */
+  private fun Task<DocumentSnapshot>.reportUnlessCheckedIn(refusal: RefusedWrite) {
+    addOnCompleteListener(Runnable::run) { read ->
+      if (!read.isSuccessful || !read.result.exists()) refusedWrites.report(refusal)
     }
   }
 
