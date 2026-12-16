@@ -23,7 +23,7 @@
     <string name="add_mission_schedule_ends_next_day">Ends the next day.</string>
     <string name="add_mission_field_address">Address (optional)</string>
     <string name="add_mission_address_rule">Required once the place is chosen on the map. Leave it empty for a mission with no place.</string>
-    <string name="add_mission_location_hint">Optional. A point shows the mission on the map and opens its automatic check-in. An address alone still takes the team\'s slot.</string>
+    <string name="add_mission_location_hint">Optional. Pick the place on the map to show the mission there and let volunteers check in on their own. A team can\'t be in two places at once: its missions with a place or an address can\'t overlap in time.</string>
     <string name="add_mission_submit">Add the mission</string>
     <string name="add_mission_cancel">Cancel</string>
     <string name="add_mission_load_failed">Could not load the event.</string>
