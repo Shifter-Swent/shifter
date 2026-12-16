@@ -71,7 +71,7 @@ class OrganizerOfflineEndToEndTest {
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
-    app.createdPaths += "events/${event.id}"
+    app.registerEvent(event.id)
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")

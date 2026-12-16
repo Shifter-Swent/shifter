@@ -36,6 +36,7 @@ import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -102,7 +103,7 @@ class RecruitmentEndToEndTest {
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
-    app.createdPaths += "events/${event.id}"
+    app.registerEvent(event.id)
     // Uploaded before its event was created, and deleted before it.
     app.createdPaths.add(0, "events/${event.id}/cover/image")
     assertEquals("Paléo Festival", event.title)
@@ -127,7 +128,13 @@ class RecruitmentEndToEndTest {
     app.createdPaths.add(0, "events/${event.id}/membershipRequests/$volunteerId")
     app.createdPaths.add(0, "eventParticipants/${event.id}")
     app.waitForNode(MyEventsTestTags.EMPTY_STATE)
-    app.applyWithCode(joinCode, event.title, team.id)
+    // The slot of the event's start, opened as it was created (#1157), covers the mission below.
+    app.applyWithCode(
+        joinCode,
+        event.title,
+        team.id,
+        shifts = listOf(LocalDate.of(2099, 7, 21) to EVENT_START_HOUR),
+    )
 
     assertEquals(MembershipRequestStatus.PENDING, requestOf(event.id, volunteerId).status)
     app.backTo(MyEventsTestTags.STAFF_SCREEN)

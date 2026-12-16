@@ -48,6 +48,21 @@
     <string name="create_event_teams_cancel">Cancel</string>
     <string name="create_event_teams_incomplete">Your event is created without all of its teams. Add the teams adds them; Close shows its code, and you can add them from Manage teams.</string>
     <string name="create_event_error_teams_failed">Your event is created, but not all of its teams. Try again to add them.</string>
+    <string name="create_event_step_shifts">Shift selection</string>
+    <string name="create_event_shifts_intro">Tap the slots volunteers can choose when they apply. You can change them later from the Shifts tab.</string>
+    <string name="create_event_error_no_slot">Open at least one slot, so volunteers can choose when they help.</string>
+    <plurals name="create_event_review_slots">
+        <item quantity="one">%1$d slot open · %2$d h</item>
+        <item quantity="other">%1$d slots open · %2$d h</item>
+    </plurals>
+    <plurals name="create_event_review_slot_days">
+        <item quantity="one">Over %d day</item>
+        <item quantity="other">Over %d days</item>
+    </plurals>
+    <string name="create_event_error_slots_offline">The event is created, but you are offline: its slots could not be opened. Try again once online, or skip and open them from its Shifts tab.</string>
+    <string name="create_event_error_slots_failed">The event is created, but its slots could not all be opened. Try again, or skip and open them from its Shifts tab.</string>
+    <string name="create_event_retry_slots">Try again</string>
+    <string name="create_event_skip_slots">Skip</string>
     <string name="create_event_review_intro">Check your event before creating it. Edit opens the step to change.</string>
     <string name="create_event_review_edit">Edit</string>
     <string name="create_event_review_edit_part">Edit %1$s</string>

@@ -133,6 +133,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.tutorial.TutorialTestTags
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -1093,6 +1094,12 @@ class ShifterNavHostTest {
         .onNodeWithTag(JoinEventScreenTestTags.teamOption(bar))
         .performScrollTo()
         .performClick()
+    // The event was created with the slot of its start open (#1157): it is picked on the last step.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
+    val slot = ShiftGridTestTags.slot(LocalDate.of(2099, 7, 21), 14)
+    waitForNode(slot)
+    composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).performScrollTo()
+    composeTestRule.onNodeWithTag(slot).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
     waitForRequestSent(event.title)
@@ -2764,9 +2771,10 @@ class ShifterNavHostTest {
   }
 
   /**
-   * Fills the steps of the creation, with a team for each of [teams], creates the event on Review
-   * and waits for its join code; returns the event saved in Firestore, the only one of [organizer],
-   * its teams registered for cleanup.
+   * Fills the steps of the creation, with a team for each of [teams] and the slot of its start,
+   * creates the event on Review and waits for its join code, shown once its teams are written and
+   * its slot open; returns the event saved in Firestore, the only one of [organizer], its teams and
+   * its slot registered for cleanup.
    */
   private fun submitValidEventForm(
       organizer: AuthUser,
@@ -2791,12 +2799,23 @@ class ShifterNavHostTest {
       field(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performClick()
     }
     next()
+    // An event needs a slot open (#1157): the one of its start.
+    field(ShiftGridTestTags.slot(LocalDate.of(2099, 7, 21), 14)).performClick()
+    next()
     composeTestRule.onNodeWithTag(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizer.uid).single()
     }
+    val shiftId = slotOf(LocalDate.of(2099, 7, 21), 14, ZoneId.systemDefault()).shiftId
+    assertEquals(
+        listOf(shiftId),
+        runBlocking { repositories.shiftRepository.getShifts(event.id) }.map { it.id },
+    )
+    // Deleted before their event, as Firestore does not cascade the deletion.
+    createdPaths.add(0, "events/${event.id}/shifts/$shiftId")
+    createdPaths.add(0, "events/${event.id}/publicShifts/$shiftId")
     createdPaths += "events/${event.id}"
     runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
         .forEach { team ->

@@ -30,6 +30,7 @@ import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.people.ReportsTabTestTags
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -236,7 +237,7 @@ class CommunicationEndToEndTest {
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
-    app.createdPaths += "events/${event.id}"
+    app.registerEvent(event.id)
 
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
@@ -253,7 +254,13 @@ class CommunicationEndToEndTest {
     val id = app.signInAs(account)
     userIds += id
     app.waitForNode(MyEventsTestTags.EMPTY_STATE)
-    app.applyWithCode(joinCode, "Paléo Festival", teamId)
+    // The slot of the event's start, opened as it was created (#1157).
+    app.applyWithCode(
+        joinCode,
+        "Paléo Festival",
+        teamId,
+        shifts = listOf(LocalDate.of(2099, 7, 21) to 14),
+    )
     app.backTo(MyEventsTestTags.STAFF_SCREEN)
     app.signOut()
     return id

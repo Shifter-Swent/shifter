@@ -40,7 +40,7 @@ import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
-import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.shift.SLOT_HOURS
 import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.theme.TestThemes
 import com.swent.shifter.model.tutorial.TutorialProgress
@@ -71,7 +71,6 @@ import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.schedule.AutoScheduleTestTags
 import com.swent.shifter.ui.settings.DeleteAccountDialogTestTags
 import com.swent.shifter.ui.settings.SettingsScreenTestTags
-import com.swent.shifter.ui.shifts.ShiftsScreenTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -79,7 +78,6 @@ import com.swent.shifter.ui.tutorial.TutorialTestTags
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -277,12 +275,16 @@ class EndToEndDriver(
    * Fills every step of the event creation with valid values, the event lasting from [start] to
    * [end] and holding a team called [team], and creates it on Review, with its team. Both dates
    * fall on a fifth minute, the only ones the time picker's dial offers (see [pickEventStart]).
+   *
+   * @param slotHours the hours the slots opened on the day of [start] start at, by default the one
+   *   holding [start]: an event needs one (#1157). Each must run during the event.
    */
   fun fillAndSubmitEventForm(
       title: String,
       start: LocalDateTime,
       end: LocalDateTime,
       team: String,
+      slotHours: List<Int> = listOf(start.hour - start.hour % SLOT_HOURS),
   ) {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
     field(CreateEventScreenTestTags.TITLE_FIELD).performTextInput(title)
@@ -300,35 +302,26 @@ class EndToEndDriver(
     composeTestRule.onNodeWithTag(CreateTeamFormTestTags.iconOption(TeamIcon.TRUCK)).performClick()
     field(CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput("What $team does")
     click(CreateEventFlowTestTags.NEXT_BUTTON)
+    slotHours.forEach { hour ->
+      val slot = ShiftGridTestTags.slot(start.toLocalDate(), hour)
+      waitForNode(slot)
+      composeTestRule.onNodeWithTag(slot).performScrollTo().performClick()
+    }
+    click(CreateEventFlowTestTags.NEXT_BUTTON)
     click(CreateEventScreenTestTags.SUBMIT_BUTTON)
   }
 
   /**
-   * From the organizer's Overview of [eventId], which has no slot open yet, opens the slots of
-   * [day] starting at [hours] on the Shifts screen, then comes back to the Overview. Each tap is
-   * saved at once, so the next one waits for Firestore to hold it. Returns the ids of the shifts
-   * opened, registered for cleanup before the event.
+   * Registers the event [eventId] for cleanup, after the slots its creation opened, which go first:
+   * Firestore does not cascade the deletion.
    */
-  fun openShifts(eventId: String, day: LocalDate, hours: List<Int>): List<String> {
-    click(OrganizerOverviewScreenTestTags.SHIFTS_BUTTON)
-    // Without a slot open, the screen offers its one action to open the first ones.
-    waitForNode(ShiftsScreenTestTags.EMPTY)
-    click(ShiftsScreenTestTags.EDIT)
-    val ids = hours.map { slotOf(day, it, ZoneId.systemDefault()).shiftId }
-    hours.forEachIndexed { index, hour ->
-      click(ShiftGridTestTags.slot(day, hour))
-      composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-        runBlocking { repositories.shiftRepository.getShifts(eventId) }.map { it.id }.toSet() ==
-            ids.take(index + 1).toSet()
-      }
-    }
-    ids.forEach {
+  fun registerEvent(eventId: String) {
+    val shiftIds = runBlocking { repositories.shiftRepository.getShifts(eventId) }.map { it.id }
+    shiftIds.forEach {
       createdPaths.add(0, "events/$eventId/shifts/$it")
       createdPaths.add(0, "events/$eventId/publicShifts/$it")
     }
-    click(ShiftsScreenTestTags.DONE)
-    backTo(OrganizerOverviewScreenTestTags.SCREEN)
-    return ids
+    createdPaths += "events/$eventId"
   }
 
   /**

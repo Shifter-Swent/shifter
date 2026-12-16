@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
@@ -65,11 +68,14 @@ import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.components.rememberCopyJoinCode
 import com.swent.shifter.ui.components.rememberStepFlowSheetState
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
+import com.swent.shifter.ui.components.shifts.ShiftGrid
+import com.swent.shifter.ui.components.shifts.ShiftGridMode
 import com.swent.shifter.ui.team.CreateTeamActions
 import com.swent.shifter.ui.team.CreateTeamContent
 import com.swent.shifter.ui.team.CreateTeamUiState
 import com.swent.shifter.ui.team.TeamCard
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -85,6 +91,9 @@ object CreateEventFlowTestTags {
   const val SAVE_TEAM_BUTTON = "CreateEventSaveTeam"
   const val CANCEL_TEAM_BUTTON = "CreateEventCancelTeam"
   const val TEAMS_INCOMPLETE = "CreateEventTeamsIncomplete"
+  const val SLOTS_MISSING_ERROR = "CreateEventSlotsMissing"
+  const val SLOTS_OPEN_ERROR = "CreateEventSlotsOpenError"
+  const val SKIP_SLOTS_BUTTON = "CreateEventSkipSlots"
 
   /** The card of the team [teamId] of the draft. */
   fun team(teamId: String) = "CreateEventTeam_$teamId"
@@ -108,6 +117,8 @@ object CreateEventFlowTestTags {
  * @property onClose called once the sheet slid down, to leave the creation.
  * @property onRetry creates the event again, from the Retry of a failed save.
  * @property onErrorShown reports the failed save said, once its Snackbar is gone.
+ * @property onSlot opens or closes a slot of Shift selection.
+ * @property onSkipSlots goes on without the slots that could not be opened with the event.
  */
 data class CreateEventFlowActions(
     val onNext: () -> Unit = {},
@@ -116,6 +127,8 @@ data class CreateEventFlowActions(
     val onClose: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onErrorShown: () -> Unit = {},
+    val onSlot: (ShiftSlot) -> Unit = {},
+    val onSkipSlots: () -> Unit = {},
 )
 
 /**
@@ -141,10 +154,11 @@ data class CreateEventTeamActions(
 
 /**
  * Lets an organizer create an event in steps (#1155): Event details, Location selection, Dates,
- * Team creation (#1158) and Review, in the [StepFlowSheet]. The event is written by Create, on
- * Review, then its teams, and nothing before; once both are, the sheet shows its join code.
+ * Team creation (#1158), Shift selection (#1157) and Review, in the [StepFlowSheet]. The event is
+ * written by Create, on Review, then its teams, then its slots are opened, and nothing before; once
+ * all are, or the organizer went on without the slots, the sheet shows its join code.
  *
- * @param flow holds the step and the teams, and writes them once the event is.
+ * @param flow holds the step, the teams and the slots, and writes them once the event is.
  * @param form holds the event's fields, checks them and saves the event; the [flow]'s own.
  * @param onClose called once the sheet slid down: before the event exists, to leave the creation;
  *   after, to leave its join code, or the event without the teams that failed, which can be added
@@ -172,12 +186,13 @@ internal fun CreateEventFlowScreen(
   val state by form.uiState.collectAsState()
   val step by flow.step.collectAsState()
   val teams by flow.teams.collectAsState()
+  val shifts by flow.shifts.collectAsState()
   val picker = photoPicker(form::onCoverPhotoPicked)
   val sheet = rememberStepFlowSheetState()
 
   BackHandler {
     when {
-      state.isSaving || teams.isCreating -> Unit
+      state.isSaving || teams.isCreating || shifts.isOpening -> Unit
       state.createdEvent != null -> sheet.close()
       step == CreateEventStep.DETAILS -> sheet.requestClose()
       else -> flow.back()
@@ -210,6 +225,8 @@ internal fun CreateEventFlowScreen(
               onClose = onClose,
               onRetry = flow::retry,
               onErrorShown = form::onErrorShown,
+              onSlot = flow::toggleSlot,
+              onSkipSlots = flow::skipSlots,
           ),
       sheetState = sheet,
       placePicker = placePicker,
@@ -229,12 +246,13 @@ internal fun CreateEventFlowScreen(
               onCancel = flow::cancelTeam,
               onErrorShown = flow::onTeamsErrorShown,
           ),
+      shifts = shifts,
   )
 }
 
 /**
- * Stateless sheet of [CreateEventFlowScreen]: shows [step] of the form [state] and of the [teams],
- * and reports every interaction.
+ * Stateless sheet of [CreateEventFlowScreen]: shows [step] of the form [state], of the [teams] and
+ * of the slots [shifts], and reports every interaction.
  */
 @Composable
 fun CreateEventFlowContent(
@@ -246,6 +264,7 @@ fun CreateEventFlowContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
+    shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
 ) =
     CreateEventFlowContent(
         step,
@@ -257,6 +276,7 @@ fun CreateEventFlowContent(
         snackbarHostState,
         teams,
         teamActions,
+        shifts,
     )
 
 /** The [CreateEventFlowContent] drawing the map of the location step with [placePicker]. */
@@ -271,6 +291,7 @@ internal fun CreateEventFlowContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
+    shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
 ) {
   FailureSnackbar(
       failure = state.saveFailure,
@@ -286,12 +307,14 @@ internal fun CreateEventFlowContent(
       onShown = teamActions.onErrorShown,
       onRetry = { flowActions.onRetry() },
   )
-  // The event or its teams are being written: nothing may change, nor the sheet close.
-  val busy = state.isSaving || teams.isCreating
-  // Once the event exists, only Create, which writes the teams left, still does something.
+  // The event, its teams or its slots are being written: nothing may change, nor the sheet close.
+  val busy = state.isSaving || teams.isCreating || shifts.isOpening
+  // Once the event exists, only Create, which writes the teams or the slots left, still does
+  // something.
   val canMove = !busy && state.createdEvent == null
-  // Set once the event and all its teams are written: the sheet then shows its join code.
-  val createdEvent = teams.createdEvent
+  // Set once the event, all its teams and its slots are written, or the slots skipped: the sheet
+  // then shows its join code.
+  val createdEvent = shifts.readyEvent
   val createdIndex = CreateEventStep.entries.size
   val copy = rememberCopyJoinCode(snackbarHostState)
   StepFlowSheet(
@@ -301,7 +324,7 @@ internal fun CreateEventFlowContent(
           stringResource(if (createdEvent != null) R.string.event_created_title else step.title),
       onClose = flowActions.onClose,
       state = sheetState,
-      // Leaving while the event is written would leave it without its teams.
+      // Leaving while the event is written would leave it without its teams or its slots.
       dismissible = !busy,
       // Once the event is saved, closing keeps it, even with teams left to add: no need to ask.
       confirmClose =
@@ -328,8 +351,8 @@ internal fun CreateEventFlowContent(
             )
           }
         } else {
-          val teamsIncomplete = state.createdEvent != null && !busy
-          StepButtons(step, state, flowActions, busy = busy, canGoBack = canMove, teamsIncomplete)
+          val teamsIncomplete = state.createdEvent != null && teams.createdEvent == null && !busy
+          StepButtons(step, state, shifts, flowActions, busy, canMove, teamsIncomplete)
         }
       },
   ) { index ->
@@ -339,8 +362,11 @@ internal fun CreateEventFlowContent(
     } else if (index < createdIndex) {
       when (val shown = CreateEventStep.entries[index]) {
         CreateEventStep.TEAMS -> StepColumn(shown) { TeamsStep(teams, teamActions) }
+        CreateEventStep.SHIFTS -> StepColumn(shown) { ShiftsStep(shifts, flowActions.onSlot) }
         CreateEventStep.REVIEW ->
-            StepColumn(shown) { ReviewStep(state, teams.teams, flowActions.onEdit, canMove) }
+            StepColumn(shown) {
+              ReviewStep(state, teams.teams, shifts, flowActions.onEdit, canMove)
+            }
         else -> StepBody(shown, state, actions, flowActions, placePicker)
       }
     }
@@ -355,6 +381,7 @@ private val CreateEventStep.title: Int
         CreateEventStep.LOCATION -> R.string.create_event_step_location
         CreateEventStep.DATES -> R.string.create_event_step_dates
         CreateEventStep.TEAMS -> R.string.create_event_step_teams
+        CreateEventStep.SHIFTS -> R.string.create_event_step_shifts
         CreateEventStep.REVIEW -> R.string.create_event_step_review
       }
 
@@ -376,7 +403,8 @@ private fun StepBody(
       CreateEventStep.DETAILS -> DetailsStep(state, actions, flowActions.onNext)
       CreateEventStep.LOCATION ->
           LocationStep(state, actions, placePicker, onMapTouchChange = { mapTouched = it })
-      // The dates; Teams and Review hold no field of the form, and are drawn on their own.
+      // The dates; Teams, Shift selection and Review hold no field of the form, and are drawn on
+      // their own.
       else -> ActivityPeriod(state, actions)
     }
   }
@@ -546,13 +574,45 @@ private fun LocationStep(
 }
 
 /**
- * Every part of the event as it will be created, its [teams] too, each with an Edit that opens its
- * step, while [canEdit].
+ * The grid of the Shifts tab in its edit mode, over the event's days: a tap opens or closes a slot
+ * of the draft, and the slots outside the event are greyed out. Nothing is written before Create.
+ */
+@Composable
+private fun ShiftsStep(shifts: ShiftSelectionUiState, onSlot: (ShiftSlot) -> Unit) {
+  Text(
+      text = stringResource(R.string.create_event_shifts_intro),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.shifterColors.mutedText,
+  )
+  // The grid draws shifts: the draft's are shifts of no event yet, chosen by nobody.
+  val drafts =
+      remember(shifts.slots) {
+        shifts.slots.map {
+          Shift(eventId = "", startAt = it.startAt, endAt = it.endAt, createdAt = Instant.EPOCH)
+        }
+      }
+  ShiftGrid(
+      days = shifts.days,
+      shifts = drafts,
+      mode = ShiftGridMode.EDIT,
+      zone = shifts.zone,
+      period = shifts.period,
+      onSlot = onSlot,
+  )
+  if (shifts.missing) {
+    ErrorText(R.string.create_event_error_no_slot, CreateEventFlowTestTags.SLOTS_MISSING_ERROR)
+  }
+}
+
+/**
+ * Every part of the event as it will be created, its [teams] and its [shifts] too, each with an
+ * Edit that opens its step, while [canEdit].
  */
 @Composable
 private fun ReviewStep(
     state: CreateEventUiState,
     teams: List<Team>,
+    shifts: ShiftSelectionUiState,
     onEdit: (CreateEventStep) -> Unit,
     canEdit: Boolean,
 ) {
@@ -594,6 +654,20 @@ private fun ReviewStep(
   ReviewPart(CreateEventStep.TEAMS, canEdit, onEdit) {
     if (teams.isEmpty()) ReviewLine(stringResource(R.string.create_event_review_no_team))
     teams.forEach { ReviewLine(it.name, emphasized = true) }
+  }
+  ReviewPart(CreateEventStep.SHIFTS, canEdit, onEdit) {
+    val count = shifts.slots.size
+    ReviewLine(
+        pluralStringResource(R.plurals.create_event_review_slots, count, count, shifts.openHours),
+        emphasized = true,
+    )
+    ReviewLine(
+        pluralStringResource(
+            R.plurals.create_event_review_slot_days,
+            shifts.slotDays,
+            shifts.slotDays,
+        )
+    )
   }
 }
 
@@ -711,22 +785,25 @@ private const val REVIEW_DESCRIPTION_LINES = 3
 
 /**
  * The buttons of the sheet: Back from the second step on, then Next, or Create on Review, which
- * shows above them why the last Create did not go through. Both are off while the event or its
- * teams are written ([busy]), Back too once the event exists, and Create while a photo just chosen
- * is prepared, so the event does not go without it. [teamsIncomplete] says the event exists without
- * all its teams, which Create then adds, and is labelled for.
+ * shows above them why the last Create did not go through. Both are off while the event, its teams
+ * or its slots are written ([busy]), Back too once the event exists, and Create while a photo just
+ * chosen is prepared, so the event does not go without it. [teamsIncomplete] says the event exists
+ * without all its teams, which Create then adds, and is labelled for. Once the event and its teams
+ * exist but its slots could not all be opened, they are Skip and Try again.
  */
 @Composable
 private fun StepButtons(
     step: CreateEventStep,
     state: CreateEventUiState,
+    shifts: ShiftSelectionUiState,
     flowActions: CreateEventFlowActions,
     busy: Boolean,
     canGoBack: Boolean,
     teamsIncomplete: Boolean,
 ) {
   val isReview = step == CreateEventStep.REVIEW
-  if (isReview) SaveProblems(state, teamsIncomplete)
+  val openFailed = shifts.openError != null
+  if (isReview) SaveProblems(state, teamsIncomplete, shifts.openError)
   Row(
       modifier =
           Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
@@ -734,17 +811,28 @@ private fun StepButtons(
   ) {
     if (step.ordinal > 0) {
       OutlinedButton(
-          onClick = flowActions.onBack,
-          enabled = canGoBack,
+          onClick = if (openFailed) flowActions.onSkipSlots else flowActions.onBack,
+          enabled = if (openFailed) !busy else canGoBack,
           shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.weight(1f).height(48.dp).testTag(CreateEventFlowTestTags.BACK_BUTTON),
+          modifier =
+              Modifier.weight(1f)
+                  .height(48.dp)
+                  .testTag(
+                      if (openFailed) CreateEventFlowTestTags.SKIP_SLOTS_BUTTON
+                      else CreateEventFlowTestTags.BACK_BUTTON
+                  ),
       ) {
-        Text(stringResource(R.string.step_flow_back), fontWeight = FontWeight.SemiBold)
+        Text(
+            stringResource(
+                if (openFailed) R.string.create_event_skip_slots else R.string.step_flow_back
+            ),
+            fontWeight = FontWeight.SemiBold,
+        )
       }
     }
     Box(Modifier.weight(if (step.ordinal > 0) 2f else 1f)) {
       FormPrimaryButton(
-          text = stringResource(primaryLabel(isReview, teamsIncomplete)),
+          text = stringResource(primaryLabel(isReview, teamsIncomplete, openFailed)),
           onClick = flowActions.onNext,
           testTag =
               if (isReview) CreateEventScreenTestTags.SUBMIT_BUTTON
@@ -759,11 +847,13 @@ private fun StepButtons(
 
 /**
  * The label of the main button: Next, or on Review, Create, which reads as adding the teams once
- * the event exists without all of them ([teamsIncomplete]), so it does not seem to create another.
+ * the event exists without all of them ([teamsIncomplete]), so it does not seem to create another,
+ * and as Try again once its slots failed to open ([openFailed]).
  */
 @StringRes
-private fun primaryLabel(isReview: Boolean, teamsIncomplete: Boolean): Int =
+private fun primaryLabel(isReview: Boolean, teamsIncomplete: Boolean, openFailed: Boolean): Int =
     when {
+      openFailed -> R.string.create_event_retry_slots
       !isReview -> R.string.step_flow_next
       teamsIncomplete -> R.string.create_event_add_teams
       else -> R.string.create_event_submit
@@ -771,10 +861,15 @@ private fun primaryLabel(isReview: Boolean, teamsIncomplete: Boolean): Int =
 
 /**
  * Why the last Create did not go through, if it did not, above the buttons of Review, and that the
- * event exists without all its teams, if [teamsIncomplete], once the Snackbar that said it is gone.
+ * event exists without all its teams, if [teamsIncomplete], once the Snackbar that said it is gone,
+ * or why its slots could not all be opened, if [openError].
  */
 @Composable
-private fun SaveProblems(state: CreateEventUiState, teamsIncomplete: Boolean) {
+private fun SaveProblems(
+    state: CreateEventUiState,
+    teamsIncomplete: Boolean,
+    openError: SlotsOpenError?,
+) {
   Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -797,6 +892,13 @@ private fun SaveProblems(state: CreateEventUiState, teamsIncomplete: Boolean) {
     if (state.saveUnconfirmed) SaveUnconfirmed()
     if (teamsIncomplete) {
       ErrorText(R.string.create_event_teams_incomplete, CreateEventFlowTestTags.TEAMS_INCOMPLETE)
+    }
+    openError?.let {
+      ErrorText(
+          if (it == SlotsOpenError.OFFLINE) R.string.create_event_error_slots_offline
+          else R.string.create_event_error_slots_failed,
+          CreateEventFlowTestTags.SLOTS_OPEN_ERROR,
+      )
     }
   }
 }
