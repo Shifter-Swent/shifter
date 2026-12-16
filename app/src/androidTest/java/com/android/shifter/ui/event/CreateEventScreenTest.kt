@@ -71,7 +71,6 @@ import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
-import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.team.FakeTeams
 import com.swent.shifter.ui.team.TeamIcon
@@ -323,7 +322,7 @@ class CreateEventScreenTest {
     next()
     composeTestRule.runOnIdle { fillTeam() }
     next()
-    node(ShiftGridTestTags.slot(JULY_21, 16)).performScrollTo().performClick()
+    composeTestRule.tapShiftSelectionSlot(JULY_21, 16)
     next()
   }
 

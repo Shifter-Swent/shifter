@@ -58,6 +58,7 @@ import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventEnd
 import com.swent.shifter.ui.event.pickEventStart
+import com.swent.shifter.ui.event.tapShiftSelectionSlot
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
@@ -303,9 +304,8 @@ class EndToEndDriver(
     field(CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput("What $team does")
     click(CreateEventFlowTestTags.NEXT_BUTTON)
     slotHours.forEach { hour ->
-      val slot = ShiftGridTestTags.slot(start.toLocalDate(), hour)
-      waitForNode(slot)
-      composeTestRule.onNodeWithTag(slot).performScrollTo().performClick()
+      waitForNode(ShiftGridTestTags.slot(start.toLocalDate(), hour))
+      composeTestRule.tapShiftSelectionSlot(start.toLocalDate(), hour)
     }
     click(CreateEventFlowTestTags.NEXT_BUTTON)
     click(CreateEventScreenTestTags.SUBMIT_BUTTON)
