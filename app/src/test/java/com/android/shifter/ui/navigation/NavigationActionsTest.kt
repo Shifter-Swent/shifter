@@ -454,12 +454,14 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun openTarget_directConversation_isRefused() {
+  fun openTarget_directConversation_isRefusedBeforeNavigating() {
     // A direct conversation has no announcements, so no notification opens one (#400).
     val target =
         NotificationTarget.Channel("e1", "Fest", UserMode.ORGANIZER, ChannelKind.DIRECT, null)
 
     assertThrows(IllegalStateException::class.java) { nav.openTarget(target, names) }
+    // Refused before entering the event, so nothing is left half done.
+    verify(exactly = 0) { navController.navigate(any<Any>(), any<NavOptionsBuilder.() -> Unit>()) }
   }
 
   @Test

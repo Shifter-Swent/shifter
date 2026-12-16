@@ -573,8 +573,8 @@ open class NavigationActions(private val navController: NavHostController) {
         eventState(event)[REVEAL_MISSION_KEY] = target.missionId
       }
       is NotificationTarget.Channel -> {
-        val event = enterEventOf(target.mode, target.eventId, target.eventTitle)
-        // A team's channel is opened without a name, so its bar shows the team's once read.
+        // A team's channel is opened without a name, so its bar shows the team's once read. Named
+        // before entering the event, so a direct target stops with nothing done.
         val name =
             when (target.kind) {
               ChannelKind.TEAM -> null
@@ -583,6 +583,7 @@ open class NavigationActions(private val navController: NavHostController) {
               // Never a target: a direct conversation has no announcements to notify.
               ChannelKind.DIRECT -> error("A direct conversation has no announcements")
             }
+        val event = enterEventOf(target.mode, target.eventId, target.eventTitle)
         when (event) {
           is VolunteerEvent ->
               openChannel(
