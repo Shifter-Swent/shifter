@@ -12,8 +12,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The hint under "Choose on the map" of [CreateEventContent] (#1079): in plain words, and short,
- * rather than refer to coordinates the user never sees.
+ * The hint under "Choose on the map" of the location step of [CreateEventFlowContent] (#1079): in
+ * plain words, and short, rather than refer to coordinates the user never sees.
  */
 @RunWith(AndroidJUnit4::class)
 class CreateEventPlaceHintTest {
@@ -23,7 +23,14 @@ class CreateEventPlaceHintTest {
   @Test
   fun placeHint_saysToPickThePlaceOnTheMap() {
     compose.setContent {
-      ShifterTheme { CreateEventContent(CreateEventUiState(), CreateEventActions()) }
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.LOCATION,
+            CreateEventUiState(),
+            CreateEventActions(),
+            CreateEventFlowActions(),
+        )
+      }
     }
 
     compose
