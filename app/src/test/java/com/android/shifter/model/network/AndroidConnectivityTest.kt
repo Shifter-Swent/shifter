@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +43,21 @@ class AndroidConnectivityTest {
     shadowOf(manager).setActiveNetworkInfo(null)
 
     assertTrue(connectivity.isKnownOffline())
+  }
+
+  @Test
+  fun isKnownOffline_whenTheLookupThrows_answersFalse() {
+    // As on some Android 11 builds: "Package android does not belong to uid ...".
+    val failing =
+        mockk<ConnectivityManager> {
+          every { activeNetwork } throws SecurityException("Package android does not belong")
+        }
+    val context =
+        mockk<Context> {
+          every { getSystemService(ConnectivityManager::class.java) } returns failing
+        }
+
+    assertFalse(AndroidConnectivity(context).isKnownOffline())
   }
 
   /** Gives the active network only [capabilities]. */
