@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
@@ -391,28 +392,23 @@ class ReportsViewModel(
   companion object {
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments.
+     * arguments. It takes the event's repositories and the connectivity out of [repositories].
      */
     fun factory(
         eventId: String,
-        reportRepository: ReportRepository,
-        userRepository: UserRepository,
-        teamRepository: TeamRepository,
-        chatRepository: ChatRepository,
-        membershipRequestRepository: MembershipRequestRepository,
+        repositories: RepositoryProvider,
         currentUserId: () -> String?,
-        connectivity: Connectivity,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         ReportsViewModel(
             eventId,
-            reportRepository,
-            userRepository,
-            teamRepository,
-            chatRepository,
-            membershipRequestRepository,
+            repositories.reportRepository,
+            repositories.userRepository,
+            repositories.teamRepository,
+            repositories.chatRepository,
+            repositories.membershipRequestRepository,
             currentUserId,
-            connectivity,
+            repositories.connectivity,
         )
       }
     }

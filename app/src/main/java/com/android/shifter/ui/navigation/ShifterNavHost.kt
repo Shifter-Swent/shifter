@@ -1052,17 +1052,7 @@ private fun ShifterNavGraph(
                   )
               val reports: ReportsViewModel =
                   viewModel(
-                      factory =
-                          ReportsViewModel.factory(
-                              eventId,
-                              repositories.reportRepository,
-                              repositories.userRepository,
-                              repositories.teamRepository,
-                              repositories.chatRepository,
-                              repositories.membershipRequestRepository,
-                              currentUserId,
-                              repositories.connectivity,
-                          )
+                      factory = ReportsViewModel.factory(eventId, repositories, currentUserId)
                   )
               // Shows the participants that changed while another tab was shown; the requests and
               // the reports are followed live.

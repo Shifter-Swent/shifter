@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.people
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
@@ -12,7 +13,6 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.report.FakeReportRepository
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
@@ -26,6 +26,7 @@ import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
+import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -601,13 +602,27 @@ class ReportsViewModelTest {
     val built =
         ReportsViewModel.factory(
                 EVENT,
-                reports,
-                users,
-                teams,
-                chat,
-                requests,
+                RepositoryProvider(
+                    authRepository = mockk(),
+                    eventRepository = mockk(),
+                    userRepository = users,
+                    membershipRequestRepository = requests,
+                    missionRepository = mockk(),
+                    teamRepository = teams,
+                    checkInRepository = mockk(),
+                    chatRepository = chat,
+                    liveLocationRepository = mockk(),
+                    notificationInbox = mockk(),
+                    shiftRepository = mockk(),
+                    blockRepository = mockk(),
+                    reportRepository = reports,
+                    readMarkerRepository = mockk(),
+                    accountLocalData = mockk(),
+                    eventCoverRepository = mockk(),
+                    syncTimeRepository = mockk(),
+                    themeRepository = mockk(),
+                ),
                 currentUserId = { ORGANIZER },
-                connectivity = Connectivity.UNKNOWN,
             )
             .create(ReportsViewModel::class.java, CreationExtras.Empty)
 
