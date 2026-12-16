@@ -25,6 +25,7 @@ import com.swent.shifter.model.firestore.confirmedOrReported
 import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
 import com.swent.shifter.model.firestore.requireString
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.InboxDocs
 import com.swent.shifter.model.notification.NotificationData
 import com.swent.shifter.model.notification.NotificationKind
@@ -53,6 +54,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * tests need not wait for it. [refusedWrites] hears of [createMission] and [markCompleted] when the
  * backend refuses them after that wait (#1058): the app's own instance, shared with the screen that
  * tells the user.
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreMissionRepository(
     private val firestore: FirebaseFirestore,
@@ -60,6 +64,7 @@ class FirestoreMissionRepository(
     private val clock: Clock = Clock.systemUTC(),
     private val writeTimeout: Duration = WRITE_CONFIRMATION_TIMEOUT,
     private val refusedWrites: RefusedWrites = RefusedWrites(),
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : MissionRepository {
 
   private fun missionsOf(eventId: String) =
@@ -107,6 +112,7 @@ class FirestoreMissionRepository(
                 RefusedWrite(WriteKind.MISSION_CREATED, persisted.title),
                 refusedWrites,
                 deadline.remaining(),
+                connectivity,
             )
     Saved(persisted, pending = !confirmed)
   }
@@ -346,7 +352,7 @@ class FirestoreMissionRepository(
                 )
         notices.forEach { (inboxDocument, fields) -> batch[inboxDocument] = fields }
       }
-      Saved(Unit, pending = !batch.commit().confirmedWithin(deadline.remaining()))
+      Saved(Unit, pending = !batch.commit().confirmedWithin(deadline.remaining(), connectivity))
     }
   }
 
@@ -568,7 +574,11 @@ class FirestoreMissionRepository(
       translatingErrors {
         val update = missionsOf(eventId).document(missionId).update(MissionSchema.COMPLETED, true)
         val refusal = RefusedWrite(WriteKind.MISSION_COMPLETED)
-        Saved(Unit, pending = !update.confirmedOrReported(refusal, refusedWrites, writeTimeout))
+        Saved(
+            Unit,
+            pending =
+                !update.confirmedOrReported(refusal, refusedWrites, writeTimeout, connectivity),
+        )
       }
 
   /**

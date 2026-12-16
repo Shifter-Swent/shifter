@@ -12,6 +12,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
 import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -41,10 +42,14 @@ import kotlinx.coroutines.flow.map
  * rules accept the same measure twice and a removal is idempotent, but it must not read "nothing
  * was stored" or "the position is gone" into a timeout. Cancelling the caller's coroutine is a
  * different matter and still propagates as a [kotlinx.coroutines.CancellationException].
+ *
+ * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
+ * phone at once instead of after the wait (#992).
  */
 class FirestoreLiveLocationRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : LiveLocationRepository {
 
   private fun liveLocationsOf(eventId: String, teamId: String) =
@@ -78,7 +83,8 @@ class FirestoreLiveLocationRepository(
     confirmed(
         liveLocationsOf(eventId, teamId)
             .document(userId)
-            .set(liveLocationFields(position, measuredAt))
+            .set(liveLocationFields(position, measuredAt)),
+        connectivity,
     )
   }
 
@@ -94,7 +100,7 @@ class FirestoreLiveLocationRepository(
    */
   override suspend fun removeLocation(eventId: String, teamId: String) {
     val userId = signedInUid()
-    confirmed(liveLocationsOf(eventId, teamId).document(userId).delete())
+    confirmed(liveLocationsOf(eventId, teamId).document(userId).delete(), connectivity)
   }
 
   /**
@@ -195,13 +201,14 @@ class FirestoreLiveLocationRepository(
     /**
      * Waits for the backend to confirm [write], already started, with the shared [confirmedWithin]
      * (#992), rethrowing its Firestore errors as [LiveLocationRepositoryException] and the wait
-     * running out as [LiveLocationRepositoryException.Unavailable]. A cancellation of the caller,
-     * their own deadline included, propagates as such.
+     * running out, or [connectivity] knowing the phone offline, as
+     * [LiveLocationRepositoryException.Unavailable]. A cancellation of the caller, their own
+     * deadline included, propagates as such.
      */
-    private suspend fun confirmed(write: Task<Void>) {
+    private suspend fun confirmed(write: Task<Void>, connectivity: Connectivity) {
       val confirmed =
           try {
-            write.confirmedWithin(WRITE_CONFIRMATION_TIMEOUT)
+            write.confirmedWithin(WRITE_CONFIRMATION_TIMEOUT, connectivity)
           } catch (e: FirebaseFirestoreException) {
             throw toRepositoryException(e)
           }

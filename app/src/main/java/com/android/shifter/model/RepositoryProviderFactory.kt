@@ -21,6 +21,8 @@ import com.swent.shifter.model.event.FirestoreEventRepository
 import com.swent.shifter.model.location.FirestoreLiveLocationRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.mission.FirestoreMissionRepository
+import com.swent.shifter.model.network.AndroidConnectivity
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.DeviceNotifications
 import com.swent.shifter.model.notification.FirestoreNotificationInbox
 import com.swent.shifter.model.report.FirestoreReportRepository
@@ -78,6 +80,7 @@ object RepositoryProviderFactory {
                           },
                           syncTimes,
                           SharedPreferencesThemeRepository.of(app),
+                          AndroidConnectivity(app),
                       )
                     }
                     .also { process = it }
@@ -93,7 +96,9 @@ object RepositoryProviderFactory {
    * the app builds them over its own files.
    *
    * The repositories whose writes may be kept on the phone report their late refusals to the
-   * provider's [RepositoryProvider.refusedWrites], one instance for all (#1058).
+   * provider's [RepositoryProvider.refusedWrites], one instance for all (#1058), and answer at once
+   * that such a write is kept on the phone when [connectivity] knows it is offline (#992). It is
+   * [Connectivity.UNKNOWN] by default, so the instrumented tests keep waiting for the emulators.
    */
   fun create(
       firestore: FirebaseFirestore,
@@ -102,10 +107,17 @@ object RepositoryProviderFactory {
       accountLocalData: AccountLocalData,
       syncTimeRepository: SyncTimeRepository,
       themeRepository: ThemeRepository,
+      connectivity: Connectivity = Connectivity.UNKNOWN,
   ): RepositoryProvider {
     val refusedWrites = RefusedWrites()
     // The event's deletion deletes its teams through this one.
-    val teamRepository = FirestoreTeamRepository(firestore, auth, refusedWrites = refusedWrites)
+    val teamRepository =
+        FirestoreTeamRepository(
+            firestore,
+            auth,
+            refusedWrites = refusedWrites,
+            connectivity = connectivity,
+        )
     return RepositoryProvider(
         // A sign-out marks there what Firestore may still hold of the account.
         authRepository =
@@ -114,18 +126,29 @@ object RepositoryProviderFactory {
         userRepository = UserRepositoryFirestore(firestore),
         membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),
         missionRepository =
-            FirestoreMissionRepository(firestore, auth, refusedWrites = refusedWrites),
+            FirestoreMissionRepository(
+                firestore,
+                auth,
+                refusedWrites = refusedWrites,
+                connectivity = connectivity,
+            ),
         teamRepository = teamRepository,
         checkInRepository = FirestoreCheckInRepository(firestore, auth),
-        chatRepository = FirestoreChatRepository(firestore, auth),
-        liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth),
+        chatRepository = FirestoreChatRepository(firestore, auth, connectivity),
+        liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth, connectivity),
         notificationInbox = FirestoreNotificationInbox(firestore),
-        shiftRepository = FirestoreShiftRepository(firestore, refusedWrites = refusedWrites),
+        shiftRepository =
+            FirestoreShiftRepository(
+                firestore,
+                refusedWrites = refusedWrites,
+                connectivity = connectivity,
+            ),
         blockRepository = FirestoreBlockRepository(firestore, auth),
         reportRepository = FirestoreReportRepository(firestore, auth),
         readMarkerRepository = readMarkerRepository,
         accountLocalData = accountLocalData,
-        eventCoverRepository = FirestoreEventCoverRepository(firestore, auth),
+        eventCoverRepository =
+            FirestoreEventCoverRepository(firestore, auth, connectivity = connectivity),
         syncTimeRepository = syncTimeRepository,
         themeRepository = themeRepository,
         refusedWrites = refusedWrites,

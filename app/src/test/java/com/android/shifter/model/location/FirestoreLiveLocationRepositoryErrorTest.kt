@@ -11,14 +11,17 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
+import com.swent.shifter.model.network.Connectivity
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,6 +96,19 @@ class FirestoreLiveLocationRepositoryErrorTest {
     )
   }
 
+  /** Known offline, a write fails with Unavailable at once rather than after the wait (#992). */
+  @Test
+  fun writes_whenKnownOffline_failWithUnavailableWithoutWaiting() = runTest {
+    val repository = repositoryWhoseWritesNeverAnswer(Connectivity { true })
+
+    val shared = runCatching { repository.shareLocation(EVENT_ID, TEAM_ID, GENEVA, Instant.EPOCH) }
+    val removed = runCatching { repository.removeLocation(EVENT_ID, TEAM_ID) }
+
+    assertTrue(shared.exceptionOrNull() is LiveLocationRepositoryException.Unavailable)
+    assertTrue(removed.exceptionOrNull() is LiveLocationRepositoryException.Unavailable)
+    assertEquals(0L, currentTime)
+  }
+
   /**
    * A deadline the caller imposed is a cancellation of theirs, not a backend that cannot be
    * reached. It carries the very same [TimeoutCancellationException] as the repository's own bound,
@@ -117,7 +133,9 @@ class FirestoreLiveLocationRepositoryErrorTest {
   }
 
   /** A repository whose writes are taken but never acknowledged, as Firestore does when offline. */
-  private fun repositoryWhoseWritesNeverAnswer(): FirestoreLiveLocationRepository {
+  private fun repositoryWhoseWritesNeverAnswer(
+      connectivity: Connectivity = Connectivity.UNKNOWN
+  ): FirestoreLiveLocationRepository {
     val document = mockk<DocumentReference>()
     val collection = mockk<CollectionReference>()
     every { collection.document(any<String>()) } returns document
@@ -126,7 +144,7 @@ class FirestoreLiveLocationRepositoryErrorTest {
     every { document.delete() } returns TaskCompletionSource<Void>().task
     val firestore = mockk<FirebaseFirestore>()
     every { firestore.collection(any()) } returns collection
-    return FirestoreLiveLocationRepository(firestore, signedIn())
+    return FirestoreLiveLocationRepository(firestore, signedIn(), connectivity)
   }
 
   /** A [FirebaseAuth] whose signed-in volunteer is [USER_ID]. */
