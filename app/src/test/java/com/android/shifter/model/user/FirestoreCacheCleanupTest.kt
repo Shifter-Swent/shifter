@@ -7,9 +7,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +91,19 @@ class FirestoreCacheCleanupTest {
     val localData = FakeAccountLocalData(cachesOwed = setOf(UID))
 
     assertSame(first, cleanup(localData).run { current })
+
+    verify(exactly = 0) { first.terminate() }
+    assertEquals(setOf(UID), localData.cachesToClear())
+  }
+
+  @Test
+  fun run_whenCancelled_rethrowsAndClearsNothing() {
+    cachedTombstones = { throw CancellationException("launch cancelled") }
+    val localData = FakeAccountLocalData(cachesOwed = setOf(UID))
+
+    assertThrows(CancellationException::class.java) {
+      runBlocking { cleanup(localData).run { current } }
+    }
 
     verify(exactly = 0) { first.terminate() }
     assertEquals(setOf(UID), localData.cachesToClear())
