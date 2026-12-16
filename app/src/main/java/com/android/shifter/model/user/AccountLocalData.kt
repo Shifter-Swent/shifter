@@ -66,6 +66,13 @@ interface AccountLocalData {
   fun cachesToClear(): Set<String>
 
   /**
+   * Forgets the cleanups owed for [uids] once Firestore's cache was cleared, and answers whether
+   * the phone kept that. Only those marks go: one a later deletion left is still owed. A mark the
+   * phone fails to forget only clears the cache once more at a later launch.
+   */
+  fun cacheCleared(uids: Set<String>): Boolean
+
+  /**
    * The accounts this phone knows were deleted, kept from Firestore's cache by [rememberDeleted] so
    * that they stay refused offline once that cache is cleared. A deletion is never taken back, so
    * nothing forgets them.

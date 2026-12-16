@@ -89,6 +89,16 @@ class AndroidAccountLocalData(
 
   @Synchronized override fun cachesToClear(): Set<String> = withPrefix(CACHE)
 
+  // Undone in memory if refused, as for a start: only the marks this call removed are put back.
+  @Synchronized
+  override fun cacheCleared(uids: Set<String>): Boolean {
+    val removed = uids intersect cachesToClear()
+    if (removed.isEmpty()) return true
+    if (commitDeletions { removed.forEach { remove(CACHE + it) } }) return true
+    commitDeletions { removed.forEach { putBoolean(CACHE + it, true) } }
+    return false
+  }
+
   @Synchronized override fun knownDeleted(): Set<String> = withPrefix(DELETED)
 
   @Synchronized

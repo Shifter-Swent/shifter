@@ -34,7 +34,9 @@ import com.swent.shifter.model.theme.SharedPreferencesThemeRepository
 import com.swent.shifter.model.theme.ThemeRepository
 import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.AndroidAccountLocalData
+import com.swent.shifter.model.user.FirestoreCacheCleanup
 import com.swent.shifter.model.user.UserRepositoryFirestore
+import kotlinx.coroutines.runBlocking
 
 /**
  * Builds the [RepositoryProvider] the app runs on.
@@ -62,6 +64,9 @@ object RepositoryProviderFactory {
    * call in the same process throws. The notification worker reads it too, every 15 minutes once
    * `MainActivity` has scheduled it: on an AVD kept between two local runs, a run due at the start
    * of the process can read it before the tests point it at the emulators.
+   *
+   * Before any repository gets Firestore, the cache a deleted account left is cleared when that is
+   * safe ([FirestoreCacheCleanup]), which may terminate the default instance and use a new one.
    */
   fun production(context: Context): RepositoryProvider =
       process
@@ -71,13 +76,17 @@ object RepositoryProviderFactory {
                     .let { app ->
                       val markers = DataStoreReadMarkerRepository.of(app)
                       val syncTimes = DataStoreSyncTimeRepository.of(app)
-                      create(
-                          Firebase.firestore,
-                          Firebase.auth,
-                          markers,
+                      // Before the cleanup, so Firestore starts with the account restored here.
+                      val auth = Firebase.auth
+                      val localData =
                           AndroidAccountLocalData(app, markers, syncTimes) { uid, cleanup ->
                             DeviceNotifications.of(app).engine.forget(uid, cleanup)
-                          },
+                          }
+                      create(
+                          firestoreAfterCleanup(localData),
+                          auth,
+                          markers,
+                          localData,
                           syncTimes,
                           SharedPreferencesThemeRepository.of(app),
                           AndroidConnectivity(app),
@@ -85,6 +94,16 @@ object RepositoryProviderFactory {
                     }
                     .also { process = it }
           }
+
+  /**
+   * The default Firestore instance, once the cache a deleted account left was cleared if it can be
+   * (#999): that must run before any repository gets the instance, so the launch waits for it, a
+   * few seconds at most. Only a launch that owes a cleanup starts it, and none waits otherwise.
+   */
+  private fun firestoreAfterCleanup(localData: AccountLocalData): FirebaseFirestore =
+      if (localData.cachesToClear().isEmpty()) Firebase.firestore
+      // Blocking, even on the main thread: Firestore completes its tasks on its own thread.
+      else runBlocking { FirestoreCacheCleanup(localData).run { Firebase.firestore } }
 
   /**
    * Builds a provider in which every Firestore repository shares [firestore], which is what lets a

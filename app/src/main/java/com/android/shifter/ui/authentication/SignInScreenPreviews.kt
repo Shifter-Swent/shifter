@@ -79,6 +79,8 @@ private object PreviewAccountLocalData : AccountLocalData {
 
   override fun cachesToClear(): Set<String> = emptySet()
 
+  override fun cacheCleared(uids: Set<String>) = true
+
   override fun knownDeleted(): Set<String> = emptySet()
 
   override fun rememberDeleted(uids: Set<String>) = true

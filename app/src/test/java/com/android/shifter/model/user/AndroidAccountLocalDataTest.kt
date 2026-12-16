@@ -235,6 +235,32 @@ class AndroidAccountLocalDataTest {
   }
 
   @Test
+  fun cacheCleared_forgetsOnlyTheCleanupsItWasGiven() {
+    listOf(UID, OTHER).forEach {
+      localData.startDeletion(it)
+      localData.finishDeletion(it)
+    }
+
+    assertTrue(localData.cacheCleared(setOf(UID)))
+    // Again, and with nothing owed: it changes nothing and still succeeds.
+    assertTrue(localData.cacheCleared(setOf(UID)))
+
+    assertEquals("a later deletion is still owed", setOf(OTHER), fresh().cachesToClear())
+  }
+
+  @Test
+  fun cacheCleared_whenThePhoneRefusesTheWrite_keepsTheCleanupOwed() {
+    localData.startDeletion(UID)
+    localData.finishDeletion(UID)
+    context.refuse = true
+
+    assertFalse(localData.cacheCleared(setOf(UID)))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().cachesToClear())
+  }
+
+  @Test
   fun rememberDeleted_keepsTheAccountsAcrossLaunches() {
     assertTrue(localData.knownDeleted().isEmpty())
 
