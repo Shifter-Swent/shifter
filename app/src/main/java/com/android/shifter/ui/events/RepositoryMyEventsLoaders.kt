@@ -199,6 +199,17 @@ class MembershipEventWithdrawer(
   }
 }
 
+/** Removes the notice of a deleted event the signed-in user was in, from their own notices. */
+class EventDeletedNoticeRemover(
+    private val eventRepository: EventRepository,
+    private val currentUserId: () -> String?,
+) : DeletedEventRemover {
+
+  override suspend fun remove(eventId: String) {
+    eventRepository.removeDeletedEvent(signedInUser(currentUserId), eventId)
+  }
+}
+
 private const val TAG = "MyEventsLoaders"
 
 private fun signedInUser(currentUserId: () -> String?): String =

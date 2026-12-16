@@ -216,6 +216,7 @@ class StaffEventsContentTest {
               upcoming
             },
             withdrawer = {},
+            deletedEventRemover = {},
             covers = { null },
             currentUserId = { null },
             syncTimes = FakeSyncTimeRepository(),
@@ -243,6 +244,7 @@ class StaffEventsContentTest {
               requests += it
               throw MembershipRequestRepositoryException.Unavailable()
             },
+            deletedEventRemover = {},
             covers = { null },
             currentUserId = { null },
             syncTimes = FakeSyncTimeRepository(),

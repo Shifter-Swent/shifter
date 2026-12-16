@@ -78,6 +78,7 @@ class MyEventsScreensTest : TestCase() {
         StaffEventsViewModel(
             SampleMyEvents.staffLoader,
             EventWithdrawer { withdrawn += it },
+            {},
             { null },
             { null },
             TestSyncTimes.freshRepository(),
@@ -199,6 +200,7 @@ class MyEventsScreensTest : TestCase() {
     val staff =
         StaffEventsViewModel(
             { listOf(confirmed, pending) },
+            {},
             {},
             { null },
             { null },

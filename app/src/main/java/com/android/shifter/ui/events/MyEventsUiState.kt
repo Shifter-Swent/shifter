@@ -132,6 +132,8 @@ enum class WithdrawConsequence {
  * @property failedWithdrawal the last withdrawal that failed, until the screen has said it (staff
  *   view only), with the id of its event, so that Retry knows which event to leave. Forgotten once
  *   that event can no longer be withdrawn from, so that Retry never leaves it.
+ * @property failedRemoval the last removal of a deleted-event card (#802) that failed, with the id
+ *   of its event, until the screen has said it (staff view only). Forgotten once that card is gone.
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
@@ -158,6 +160,7 @@ data class MyEventsUiState(
     val loadFailed: Boolean = false,
     val failedWithdrawal: ActionFailure<String>? = null,
     val withdrawingIds: Set<String> = emptySet(),
+    val failedRemoval: ActionFailure<String>? = null,
     val covers: Map<String, ImageBitmap> = emptyMap(),
     val fromCache: Boolean = false,
     val offline: Boolean = false,

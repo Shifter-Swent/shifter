@@ -452,6 +452,27 @@ class RepositoryMyEventsLoadersTest {
   }
 
   @Test
+  fun noticeRemover_removesTheNoticeOfTheSignedInUser() = runTest {
+    leaveNotices(notice("deleted"), notice("other"))
+    events.deletedEvents["someone"] = mutableListOf(notice("deleted"))
+
+    EventDeletedNoticeRemover(events) { "volunteer" }.remove("deleted")
+
+    assertEquals(listOf("other"), events.deletedEvents["volunteer"]?.map { it.eventId })
+    assertEquals(listOf("deleted"), events.deletedEvents["someone"]?.map { it.eventId })
+  }
+
+  @Test
+  fun noticeRemover_failsWithoutASignedInUserAndRemovesNothing() = runTest {
+    leaveNotices(notice("deleted"))
+
+    val error = runCatching { EventDeletedNoticeRemover(events) { null }.remove("deleted") }
+
+    assertTrue(error.exceptionOrNull() is IllegalStateException)
+    assertEquals(listOf("deleted"), events.deletedEvents["volunteer"]?.map { it.eventId })
+  }
+
+  @Test
   fun withdrawer_failsWithoutASignedInUserAndWithdrawsNobody() = runTest {
     requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
 

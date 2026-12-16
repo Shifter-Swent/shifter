@@ -46,6 +46,14 @@ fun interface EventWithdrawer {
 }
 
 /**
+ * Removes the notice that an event the user was in was deleted by its organizer (#802), so its card
+ * leaves My events for good. Throws when the backend refuses or fails.
+ */
+fun interface DeletedEventRemover {
+  suspend fun remove(eventId: String)
+}
+
+/**
  * State holder of a My Events screen. The staff and the organizer views share it and only differ by
  * the [loader] they are given; [StaffEventsViewModel] adds what only volunteers can do. The cards
  * are followed for as long as the loader's [MyEventsLoader.cards] gives new ones.
@@ -207,6 +215,10 @@ protected constructor(
               it.failedWithdrawal?.takeIf { failed ->
                 (upcoming + past).any { card -> card.id == failed.target && card.canWithdraw }
               },
+          failedRemoval =
+              it.failedRemoval?.takeIf { failed ->
+                (upcoming + past).any { card -> card.id == failed.target && card.isDeleted }
+              },
       )
     }
     for (card in upcoming + past) {
@@ -281,9 +293,9 @@ protected constructor(
 }
 
 /**
- * [MyEventsViewModel] of the staff view, which can also withdraw from an event. It says when its
- * cards are offline, and keeps in [syncTimes] when they were last synced, under
- * [SyncScope.MyEvents] (#1055).
+ * [MyEventsViewModel] of the staff view, which can also withdraw from an event and remove the card
+ * of one its organizer deleted (#802). It says when its cards are offline, and keeps in [syncTimes]
+ * when they were last synced, under [SyncScope.MyEvents] (#1055).
  *
  * @param currentUserId returns the signed-in user's id, whose sync times are kept, or null when
  *   nobody is signed in, and then no time is kept nor shown.
@@ -292,6 +304,7 @@ protected constructor(
 class StaffEventsViewModel(
     loader: MyEventsLoader,
     private val withdrawer: EventWithdrawer,
+    private val deletedEventRemover: DeletedEventRemover,
     covers: EventCoverReader,
     currentUserId: () -> String?,
     syncTimes: SyncTimeRepository,
@@ -302,6 +315,9 @@ class StaffEventsViewModel(
         currentUserId()?.let { SyncTracker(syncTimes, it, SyncScope.MyEvents, now) },
         covers,
     ) {
+
+  /** Deleted events whose removal is still waiting for the backend. */
+  private val pendingRemovals = mutableSetOf<String>()
 
   /**
    * Withdraws from [eventId] and removes its card once the backend confirmed it.
@@ -332,9 +348,33 @@ class StaffEventsViewModel(
     }
   }
 
-  /** Forgets the failed withdrawal once the screen has said it, so that it is said only once. */
+  /**
+   * Removes the card of the deleted event [eventId] once the backend confirmed it, so it never
+   * shows again. A second call for the same event while the first is pending is ignored, as for
+   * [withdraw].
+   */
+  fun removeDeletedEvent(eventId: String) {
+    if (!pendingRemovals.add(eventId)) return
+    mutableUiState.update { it.copy(failedRemoval = null) }
+    viewModelScope.launch {
+      try {
+        deletedEventRemover.remove(eventId)
+        remove(eventId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not remove the deleted event $eventId", e)
+        val failed = ActionFailure(eventId, retryable = e.mayClear())
+        mutableUiState.update { it.copy(failedRemoval = failed) }
+      } finally {
+        pendingRemovals.remove(eventId)
+      }
+    }
+  }
+
+  /** Forgets the failed action once the screen has said it, so that it is said only once. */
   fun onErrorShown() {
-    mutableUiState.update { it.copy(failedWithdrawal = null) }
+    mutableUiState.update { it.copy(failedWithdrawal = null, failedRemoval = null) }
   }
 
   companion object {
@@ -343,11 +383,21 @@ class StaffEventsViewModel(
     fun factory(
         loader: MyEventsLoader,
         withdrawer: EventWithdrawer,
+        deletedEventRemover: DeletedEventRemover,
         covers: EventCoverReader,
         currentUserId: () -> String?,
         syncTimes: SyncTimeRepository,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { StaffEventsViewModel(loader, withdrawer, covers, currentUserId, syncTimes) }
+      initializer {
+        StaffEventsViewModel(
+            loader,
+            withdrawer,
+            deletedEventRemover,
+            covers,
+            currentUserId,
+            syncTimes,
+        )
+      }
     }
   }
 }

@@ -4,12 +4,14 @@ package com.swent.shifter.ui.events
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.utils.MainDispatcherRule
 import io.mockk.mockk
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -54,12 +56,20 @@ class StaffEventsViewModelTest {
     withdrawn += eventId
   }
 
+  /** The notices removed, and the failure the backend answers a removal with, when set. */
+  private val removed = mutableListOf<String>()
+  private var removalFailure: Exception? = null
+  private val remover = DeletedEventRemover { eventId ->
+    removalFailure?.let { throw it }
+    removed += eventId
+  }
+
   private val noCovers = EventCoverReader { null }
 
   private val syncTimes = FakeSyncTimeRepository()
 
-  private fun viewModel() =
-      StaffEventsViewModel(SampleMyEvents.staffLoader, withdrawer, noCovers, { USER }, syncTimes)
+  private fun viewModel(loader: MyEventsLoader = SampleMyEvents.staffLoader) =
+      StaffEventsViewModel(loader, withdrawer, remover, noCovers, { USER }, syncTimes)
 
   /** A ViewModel following [cards], as it follows the backend's changes. */
   private fun followingViewModel(cards: MutableSharedFlow<List<EventCardUi>>) =
@@ -70,6 +80,7 @@ class StaffEventsViewModelTest {
             override fun cards() = cards.map { Synced(it) }
           },
           withdrawer,
+          remover,
           noCovers,
           { USER },
           syncTimes,
@@ -380,6 +391,7 @@ class StaffEventsViewModelTest {
         StaffEventsViewModel(
             { if (loads++ == 0) SampleMyEvents.staff else reload.await() },
             withdrawer,
+            remover,
             noCovers,
             { USER },
             syncTimes,
@@ -440,6 +452,7 @@ class StaffEventsViewModelTest {
         StaffEventsViewModel.factory(
                 SampleMyEvents.staffLoader,
                 withdrawer,
+                remover,
                 noCovers,
                 { USER },
                 syncTimes,
@@ -459,7 +472,8 @@ class StaffEventsViewModelTest {
     val photo = mockk<ImageBitmap>()
     val cards =
         SampleMyEvents.staff.map { if (it.id == "city-marathon") it.copy(hasCover = true) else it }
-    val viewModel = StaffEventsViewModel({ cards }, withdrawer, { photo }, { USER }, syncTimes)
+    val viewModel =
+        StaffEventsViewModel({ cards }, withdrawer, remover, { photo }, { USER }, syncTimes)
     advanceUntilIdle()
     assertEquals(mapOf("city-marathon" to photo), viewModel.uiState.value.covers)
 
@@ -467,6 +481,143 @@ class StaffEventsViewModelTest {
     advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.covers.isEmpty())
+  }
+
+  private val deletedCard =
+      EventCardUi(
+          id = "gone",
+          title = "Closing party",
+          dateLabel = "Sat 14 Jun 2025",
+          timeLabel = "08:00 – 14:00",
+          badge = EventBadge.DELETED,
+          footer = EventCardFooter.DELETED,
+      )
+
+  private fun viewModelWithADeletedCard() = viewModel({ SampleMyEvents.staff + deletedCard })
+
+  @Test
+  fun removeDeletedEvent_removesTheCardOnceTheBackendConfirmed() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertEquals(listOf("gone"), removed)
+    assertFalse(viewModel.uiState.value.upcoming.any { it.id == "gone" })
+    assertNull(viewModel.uiState.value.failedRemoval)
+    assertEquals(upcoming, viewModel.uiState.value.upcoming)
+  }
+
+  @Test
+  fun removeDeletedEvent_failure_keepsTheCardAndReportsIt() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertEquals("gone", viewModel.uiState.value.failedRemoval?.target)
+    assertTrue(viewModel.uiState.value.failedRemoval?.retryable == true)
+    assertTrue(viewModel.uiState.value.upcoming.any { it.id == "gone" })
+    assertTrue(removed.isEmpty())
+  }
+
+  @Test
+  fun removeDeletedEvent_refusedByTheRules_cannotBeRetried() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.PermissionDenied(Exception("denied"))
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.failedRemoval?.retryable == false)
+  }
+
+  @Test
+  fun removeDeletedEvent_afterAFailure_canBeRetried() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+    removalFailure = null
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertEquals(listOf("gone"), removed)
+    assertNull(viewModel.uiState.value.failedRemoval)
+    assertFalse(viewModel.uiState.value.upcoming.any { it.id == "gone" })
+  }
+
+  @Test
+  fun removeDeletedEvent_calledTwiceWhilePending_removesOnce() = runTest {
+    val waiting = CompletableDeferred<Unit>()
+    val slow =
+        StaffEventsViewModel(
+            { SampleMyEvents.staff + deletedCard },
+            withdrawer,
+            { eventId ->
+              waiting.await()
+              removed += eventId
+            },
+            noCovers,
+            { USER },
+            syncTimes,
+        )
+    advanceUntilIdle()
+
+    slow.removeDeletedEvent("gone")
+    slow.removeDeletedEvent("gone")
+    waiting.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf("gone"), removed)
+  }
+
+  @Test
+  fun onErrorShown_forgetsAFailedRemoval() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    viewModel.onErrorShown()
+
+    assertNull(viewModel.uiState.value.failedRemoval)
+  }
+
+  @Test
+  fun refresh_withoutTheDeletedCard_forgetsItsFailedRemoval() = runTest {
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = followingViewModel(cards)
+    cards.emit(SampleMyEvents.staff + deletedCard)
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    cards.emit(SampleMyEvents.staff)
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedRemoval)
+  }
+
+  @Test
+  fun removeDeletedEvent_cancelled_isNotReportedAsAFailure() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = CancellationException("cancelled")
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.failedRemoval)
+    assertTrue(viewModel.uiState.value.upcoming.any { it.id == "gone" })
   }
 
   /** The phone's clock in the tests, moved by hand. */
@@ -484,6 +635,7 @@ class StaffEventsViewModelTest {
             override fun cards() = cards
           },
           withdrawer,
+          remover,
           noCovers,
           { user },
           syncTimes,
