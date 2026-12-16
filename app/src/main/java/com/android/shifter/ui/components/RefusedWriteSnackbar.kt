@@ -72,7 +72,7 @@ private fun WriteKind.namedMessage(): Int? =
       WriteKind.MESSAGE_REPORTED,
       WriteKind.REPORTS_HANDLED,
       WriteKind.MESSAGE_REMOVED,
-      WriteKind.CHECK_IN -> null
+      WriteKind.SELF_CHECK_IN -> null
     }
 
 /** The message telling what was refused without naming it. */
@@ -90,5 +90,5 @@ private fun WriteKind.unnamedMessage(): Int =
       WriteKind.MESSAGE_REPORTED -> R.string.refused_write_message_reported
       WriteKind.REPORTS_HANDLED -> R.string.refused_write_reports_handled
       WriteKind.MESSAGE_REMOVED -> R.string.refused_write_message_removed
-      WriteKind.CHECK_IN -> R.string.refused_write_check_in
+      WriteKind.SELF_CHECK_IN -> R.string.refused_write_self_check_in
     }

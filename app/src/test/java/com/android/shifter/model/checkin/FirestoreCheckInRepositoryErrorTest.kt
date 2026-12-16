@@ -117,12 +117,12 @@ class FirestoreCheckInRepositoryErrorTest {
     assertEquals(emptyList<RefusedWrite>(), refused)
   }
 
-  /** The volunteer's own check-in is told too, without a name: it is theirs (#1106). */
+  /** The volunteer's own check-in is told too, as one the app tries again (#1106). */
   @Test
   fun checkIn_selfLeftThenRefused_reportsIt() = runTest {
     val refused = leaveThenSettle(CheckInMethod.SELF, PERMISSION_DENIED, stored = false)
 
-    assertEquals(listOf(RefusedWrite(WriteKind.CHECK_IN)), refused)
+    assertEquals(listOf(RefusedWrite(WriteKind.SELF_CHECK_IN)), refused)
   }
 
   /** A refusal its caller still waits for is thrown to it, as before, and not reported again. */
@@ -167,7 +167,7 @@ class FirestoreCheckInRepositoryErrorTest {
   fun checkIn_selfLeftWhileTheRefusalIsReadBack_reportsIt() = runTest {
     val refused = leaveWhileReadingBack(CheckInMethod.SELF, stored = false)
 
-    assertEquals(listOf(RefusedWrite(WriteKind.CHECK_IN)), refused)
+    assertEquals(listOf(RefusedWrite(WriteKind.SELF_CHECK_IN)), refused)
   }
 
   /**

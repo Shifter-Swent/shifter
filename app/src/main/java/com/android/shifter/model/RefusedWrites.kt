@@ -23,8 +23,11 @@ enum class WriteKind {
   REPORTS_HANDLED,
   MESSAGE_REMOVED,
 
-  /** A volunteer's own check-in, by their app in the mission's zone (#1106). */
-  CHECK_IN,
+  /**
+   * A volunteer's own automatic check-in, which the app tries again while they are still in the
+   * slot and the zone (#1106).
+   */
+  SELF_CHECK_IN,
 
   /** A volunteer checked in by hand, as their manager or the organizer (#391). */
   MANUAL_CHECK_IN,

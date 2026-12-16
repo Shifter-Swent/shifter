@@ -732,7 +732,8 @@ volunteer's check-ins, and the automatic check-in tries again, at a later time, 
 still in the slot and the zone; otherwise it is lost. A check-in refused once its caller stopped
 waiting, for example after the manager left the screen, is reported to `RefusedWrites`, so the
 user is told it was not saved, unless the server already holds a check-in for the volunteer
-(#1106).
+(#1106). For a `MANAGER` one, the message names the volunteer (#391); for a `SELF` one, it adds
+that the app will try again while they are in the zone.
 
 `FirestoreCheckInRepository` reads and writes these documents:
 

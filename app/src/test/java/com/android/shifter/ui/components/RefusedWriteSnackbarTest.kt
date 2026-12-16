@@ -146,8 +146,11 @@ class RefusedWriteSnackbarTest {
       )
 
   @Test
-  fun aCheckInRefused_isTold() =
-      assertShows(RefusedWrite(WriteKind.CHECK_IN), string(R.string.refused_write_check_in))
+  fun aSelfCheckInRefused_saysTheAppTriesAgain() =
+      assertShows(
+          RefusedWrite(WriteKind.SELF_CHECK_IN),
+          string(R.string.refused_write_self_check_in),
+      )
 
   @Test
   fun aLabelOnAKindWithoutOne_isLeftOut() =

@@ -63,7 +63,8 @@ class FirestoreCheckInRepository(
    * A caller cancelled while it waits, by its timeout or by the screen it runs for, leaves the
    * write queued all the same. If the backend refuses it then, the refusal is told to
    * [refusedWrites], as no screen is left to say it, unless someone else checked the volunteer in
-   * meanwhile: a manager's check-in naming [volunteerName] (#391), any other one without a name
+   * meanwhile: a manager's check-in naming [volunteerName] (#391), a [CheckInMethod.SELF] one as
+   * [WriteKind.SELF_CHECK_IN], as the automatic check-in tries it again, so its message says so
    * (#1106).
    */
   override suspend fun checkIn(
@@ -79,7 +80,7 @@ class FirestoreCheckInRepository(
     val write = document.set(newCheckInFields(userId, method, checkedInBy, occurredAt))
     val refusal =
         if (method == CheckInMethod.MANAGER) RefusedWrite(WriteKind.MANUAL_CHECK_IN, volunteerName)
-        else RefusedWrite(WriteKind.CHECK_IN)
+        else RefusedWrite(WriteKind.SELF_CHECK_IN)
     try {
       write.await()
     } catch (e: CancellationException) {
