@@ -166,6 +166,14 @@ class FakeUserRepository(initialUsers: List<User> = emptyList()) : UserRepositor
   /** What this phone holds, which [failure] never touches: a cache needs no network. */
   override suspend fun hasCachedDeletionTombstone(uid: String): Boolean = uid in deleted
 
+  /** When set, [cachedDeletionTombstones] fails with it, as a cache that cannot be read. */
+  var cachedTombstonesFailure: Exception? = null
+
+  override suspend fun cachedDeletionTombstones(): Set<String> {
+    cachedTombstonesFailure?.let { throw it }
+    return deleted.toSet()
+  }
+
   override suspend fun getPublicProfile(uid: String): PublicProfile? {
     failure?.let { throw it }
     if (uid in deleted) return PublicProfile(uid, DELETED_NAME, deleted = true)

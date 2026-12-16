@@ -88,11 +88,13 @@ class SignInViewModel(
       // Read here, not in the constructor: this is built in a composition. Nobody is signed
       // in, so what is still marked only needs the phone cleared.
       if (repository.currentUser() != null) return@launch
+      val deleted = knownDeletedAccounts(localData, fileDispatcher)
       owedDeletions(localData, fileDispatcher).forEach { uid ->
         try {
-          // Only an account this phone holds a tombstone for: a mark that outlived a deletion
-          // which wrote nothing belongs to an account still whole. The mark stays either way.
-          if (!userRepository.hasCachedDeletionTombstone(uid)) return@forEach
+          // Only an account this phone knows was deleted or holds a tombstone for: a mark that
+          // outlived a deletion which wrote nothing belongs to an account still whole. The mark
+          // stays either way.
+          if (uid !in deleted && !userRepository.hasCachedDeletionTombstone(uid)) return@forEach
           localData.clear(uid)
         } catch (e: CancellationException) {
           throw e

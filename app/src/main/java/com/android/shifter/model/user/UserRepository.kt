@@ -183,6 +183,17 @@ interface UserRepository {
   suspend fun hasCachedDeletionTombstone(uid: String): Boolean
 
   /**
+   * The accounts whose public profile this phone holds as a deletion tombstone, read from what it
+   * already holds, with no network call. A deletion keeps them on the phone before Firestore's
+   * cache is cleared, so those accounts stay refused offline afterwards (#999). There is no
+   * default, for the reason [hasCachedDeletionTombstone] has none.
+   *
+   * @throws UserRepositoryException when what the phone holds cannot be read: an empty answer would
+   *   let the cache be cleared under accounts still to refuse.
+   */
+  suspend fun cachedDeletionTombstones(): Set<String>
+
+  /**
    * Starts the deletion of [uid]'s account, who must be the signed-in user: their private profile
    * goes, their public one becomes the tombstone every screen then shows, and the administrative
    * cleanup gets its request. The three are one commit, so none of them lands without the others,

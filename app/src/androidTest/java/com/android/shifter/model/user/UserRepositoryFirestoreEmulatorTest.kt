@@ -239,6 +239,22 @@ class UserRepositoryFirestoreEmulatorTest {
   }
 
   @Test
+  fun cachedDeletionTombstones_listsTheTombstonesThePhoneHoldsAlone() = emulatorTest {
+    step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
+    cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")
+    // Other tests share this instance's cache, so only this account is looked at.
+    assertFalse(
+        "a whole profile is no tombstone",
+        uid in step("read the cached tombstones") { repository.cachedDeletionTombstones() },
+    )
+
+    step("delete the account") { repository.deleteAccountData(uid) }
+
+    // Read from the cache alone, as the deletion does before that cache is cleared (#999).
+    assertTrue(uid in step("read the cached tombstones") { repository.cachedDeletionTombstones() })
+  }
+
+  @Test
   fun deleteAccountData_offline_doesNotConfirm_whileItAlreadyReadsAsDeletedHere() = emulatorTest {
     step("create profile") { repository.getOrCreateUser(uid, "Ada", "ada@example.com", TERMS) }
     cleanup += listOf("$PUBLIC_PROFILES_COLLECTION/$uid", "$DELETION_REQUESTS_COLLECTION/$uid")

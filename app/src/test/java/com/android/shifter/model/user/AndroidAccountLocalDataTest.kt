@@ -192,6 +192,70 @@ class AndroidAccountLocalDataTest {
     context.refuse = false
     assertEquals(setOf(UID), fresh().unsyncedAccounts())
     assertEquals(setOf(UID), fresh().pendingDeletions())
+    assertTrue(fresh().cachesToClear().isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_marksTheCacheInTheWriteThatForgetsTheDeletion() {
+    localData.startDeletion(UID)
+    localData.startDeletion(OTHER)
+
+    assertTrue(localData.finishDeletion(UID))
+
+    assertEquals(setOf(UID), fresh().cachesToClear())
+    assertEquals("the other deletion is still owed", setOf(OTHER), fresh().pendingDeletions())
+    // Again, as a deletion finished twice: the cache is still marked once.
+    assertTrue(localData.finishDeletion(UID))
+    assertEquals(setOf(UID), fresh().cachesToClear())
+  }
+
+  @Test
+  fun finishDeletion_whenThePhoneRefusesToForgetTheDeletion_keepsItOwedAndTheCacheUnmarked() {
+    localData.startDeletion(UID)
+    context.refuse = true
+
+    assertFalse(localData.finishDeletion(UID))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().pendingDeletions())
+    assertTrue(fresh().cachesToClear().isEmpty())
+  }
+
+  @Test
+  fun finishDeletion_whenThePhoneRefuses_keepsACacheMarkAlreadyOwed() {
+    localData.startDeletion(UID)
+    localData.finishDeletion(UID)
+    localData.startDeletion(UID)
+    context.refuse = true
+
+    assertFalse(localData.finishDeletion(UID))
+
+    context.refuse = false
+    assertEquals("an earlier cleanup is still owed", setOf(UID), fresh().cachesToClear())
+  }
+
+  @Test
+  fun rememberDeleted_keepsTheAccountsAcrossLaunches() {
+    assertTrue(localData.knownDeleted().isEmpty())
+
+    assertTrue(localData.rememberDeleted(setOf(UID, OTHER)))
+    // Again, and with nothing new: it changes nothing and still succeeds.
+    assertTrue(localData.rememberDeleted(setOf(UID)))
+    assertTrue(localData.rememberDeleted(emptySet()))
+
+    assertEquals(setOf(UID, OTHER), fresh().knownDeleted())
+    assertTrue("none of them is a deletion owed", fresh().pendingDeletions().isEmpty())
+  }
+
+  @Test
+  fun rememberDeleted_whenThePhoneRefusesTheWrite_keepsOnlyWhatItKeptBefore() {
+    localData.rememberDeleted(setOf(UID))
+    context.refuse = true
+
+    assertFalse(localData.rememberDeleted(setOf(UID, OTHER)))
+
+    context.refuse = false
+    assertEquals(setOf(UID), fresh().knownDeleted())
   }
 
   /** A store over the same files, as a later launch builds. */

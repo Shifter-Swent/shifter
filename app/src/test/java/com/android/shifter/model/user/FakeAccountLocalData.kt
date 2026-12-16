@@ -6,9 +6,17 @@ package com.swent.shifter.model.user
  * In-memory [AccountLocalData] for the ViewModel tests, owing [pending]: [cleared] records the
  * accounts whose data was removed, so a test can check one deletion left the others alone.
  */
-class FakeAccountLocalData(pending: Set<String> = emptySet()) : AccountLocalData {
+class FakeAccountLocalData(
+    pending: Set<String> = emptySet(),
+    deleted: Set<String> = emptySet(),
+) : AccountLocalData {
 
   private val owed = pending.toMutableSet()
+  private val caches = mutableSetOf<String>()
+  private val known = deleted.toMutableSet()
+
+  /** When false, the phone keeps no deleted account, as a failed `commit` does. */
+  var remembersDeleted = true
 
   /** The accounts [clear] was called for, in order. */
   val cleared = mutableListOf<String>()
@@ -53,7 +61,18 @@ class FakeAccountLocalData(pending: Set<String> = emptySet()) : AccountLocalData
   override fun finishDeletion(uid: String): Boolean {
     if (!endsDeletions) return false
     unsynced -= uid
+    caches += uid
     return endDeletion(uid)
+  }
+
+  override fun cachesToClear(): Set<String> = caches.toSet()
+
+  override fun knownDeleted(): Set<String> = known.toSet()
+
+  override fun rememberDeleted(uids: Set<String>): Boolean {
+    if (!remembersDeleted) return false
+    known += uids
+    return true
   }
 
   override fun unsyncedAccounts(): Set<String> = unsynced.keys.toSet()

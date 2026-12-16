@@ -55,6 +55,29 @@ class StartViewModelTest {
   }
 
   @Test
+  fun deletion_knownOnThisPhone_keepsTheAccountOutOnceTheCacheIsCleared() {
+    // Offline, with no tombstone left in the cache: only the phone's own record can refuse it.
+    val unreadable = FakeUserRepository().apply { failure = UserRepositoryException.Unavailable() }
+
+    assertEquals(
+        StartState.Deleting,
+        stateRead(unreadable, localData = FakeAccountLocalData(deleted = setOf(UID))),
+    )
+  }
+
+  @Test
+  fun deletion_whenTheKnownDeletionsCannotBeRead_isStillKnownFromTheServer() {
+    val unreadable =
+        object : AccountLocalData by FakeAccountLocalData() {
+          override fun knownDeleted(): Set<String> = error("Unreadable")
+        }
+    val deleted = FakeUserRepository(listOf(user(UserMode.ORGANIZER)))
+    runBlocking { deleted.deleteAccountData(UID) }
+
+    assertEquals(StartState.Deleting, stateRead(deleted, localData = unreadable))
+  }
+
+  @Test
   fun deletion_whenThePhoneCannotBeRead_isStillKnownFromTheServer() {
     val unreadable =
         object : AccountLocalData by FakeAccountLocalData() {

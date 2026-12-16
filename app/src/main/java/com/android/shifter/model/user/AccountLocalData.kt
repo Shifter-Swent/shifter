@@ -41,8 +41,42 @@ interface AccountLocalData {
    * Forgets the deletion of [uid] once [clear] finished and its authentication account is gone, and
    * answers whether the phone kept it. Its [unsynced][markUnsynced] mark goes with it: nobody can
    * sign in as the account again to send what it left, so the mark would otherwise stay for ever.
+   *
+   * Firestore's cache is marked [to be cleared][cachesToClear] in the same write that forgets the
+   * deletion, so no process death can lose both. It is marked whether or not the caller could
+   * [keep][rememberDeleted] the tombstones that cache holds: the cleanup keeps them itself right
+   * before it clears, so a failure here never gives the cleanup up.
    */
   fun finishDeletion(uid: String): Boolean
+
+  /**
+   * The deleted accounts whose documents Firestore's cache may still hold on this phone, each a
+   * cleanup owed until the cache is cleared. The cache is shared by every account, so it can only
+   * be cleared whole, and only at a launch where no account can lose a write to it (#999). Other
+   * accounts' pending writes may put that off for many launches, during which the cache takes in
+   * more tombstones, so a mark says only that a cleanup is owed, never that the tombstones are
+   * kept.
+   *
+   * The cleanup must therefore keep every tombstone the cache holds, with [rememberDeleted], right
+   * before it clears it: it reads them from a Firestore instance nothing else uses yet, then
+   * terminates that instance and clears its persistence, which Firestore allows only on an instance
+   * not started or terminated, before the app gets a new one. When they cannot be kept, it does not
+   * clear, and every mark stays for a later launch, whichever deletion left it.
+   */
+  fun cachesToClear(): Set<String>
+
+  /**
+   * The accounts this phone knows were deleted, kept from Firestore's cache by [rememberDeleted] so
+   * that they stay refused offline once that cache is cleared. A deletion is never taken back, so
+   * nothing forgets them.
+   */
+  fun knownDeleted(): Set<String>
+
+  /**
+   * Remembers that the accounts [uids] were deleted, as [knownDeleted] answers, and answers whether
+   * the phone kept them all. Running it again with the same accounts changes nothing.
+   */
+  fun rememberDeleted(uids: Set<String>): Boolean
 
   /**
    * The accounts that signed out of this phone while Firestore may still hold writes of theirs it

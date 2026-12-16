@@ -77,6 +77,12 @@ private object PreviewAccountLocalData : AccountLocalData {
 
   override fun finishDeletion(uid: String) = true
 
+  override fun cachesToClear(): Set<String> = emptySet()
+
+  override fun knownDeleted(): Set<String> = emptySet()
+
+  override fun rememberDeleted(uids: Set<String>) = true
+
   override fun unsyncedAccounts(): Set<String> = emptySet()
 
   override fun markUnsynced(uid: String) = uid
@@ -87,6 +93,8 @@ private object PreviewAccountLocalData : AccountLocalData {
 /** Never reached: the preview never signs in. */
 private object PreviewUserRepository : UserRepository {
   override suspend fun hasCachedDeletionTombstone(uid: String) = false
+
+  override suspend fun cachedDeletionTombstones(): Set<String> = emptySet()
 
   override suspend fun getUser(uid: String): User? = null
 
