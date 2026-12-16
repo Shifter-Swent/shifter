@@ -730,8 +730,9 @@ check-in is still queued offline, the rules refuse it then. A `MANAGER` check-in
 `NotAllowed` while its screen waits for the answer. A `SELF` one has stopped waiting: it leaves the
 volunteer's check-ins, and the automatic check-in tries again, at a later time, while they are
 still in the slot and the zone; otherwise it is lost. A check-in refused once its caller stopped
-waiting, the manager having left the screen say, is reported to `RefusedWrites`, so the user is
-told it was not saved, unless the server already holds a check-in for the volunteer (#1106).
+waiting, for example after the manager left the screen, is reported to `RefusedWrites`, so the
+user is told it was not saved, unless the server already holds a check-in for the volunteer
+(#1106).
 
 `FirestoreCheckInRepository` reads and writes these documents:
 
