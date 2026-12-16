@@ -20,11 +20,14 @@ type: Task
 ## What I need
 
 - [ ] My debug key's SHA-1 registered in the Firebase project, for Google Sign-In.
+- [ ] Or instead: the team's shared debug keystore, whose SHA-1 is already registered, sent to me
+      in private, to put at `~/.android/debug.keystore`.
 - [ ] The Maps key (`MAPS_API_KEY` in `local.properties`), sent to me in private.
 
 ## My SHA-1
 
-<!-- From `./gradlew signingReport`, variant `debug`, line `SHA1`. A SHA-1 is not a secret. -->
+<!-- From `./gradlew signingReport`, variant `debug`, line `SHA1`. A SHA-1 is not a secret.
+     Leave it empty if you asked for the shared keystore. -->
 
 ```
 SHA1: 
