@@ -502,6 +502,42 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun save_startingInTheSkippedHour_reportsItEvenWhenTheSlotWouldStore() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onDayChange(clocksForward)
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(4, 0))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // 02:30 is stored as 03:30, so this would be kept as half an hour of the 90 minutes
+    // asked for: a slot the repositories accept, and the form still refuses.
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertTrue(missions.created.isEmpty())
+  }
+
+  @Test
+  fun save_endingInTheSkippedHour_createsTheMission() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onStartTimeChange(LocalTime.of(23, 0))
+    viewModel.onEndTimeChange(LocalTime.of(2, 30))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Only the end is skipped, which moves it to 03:30 without shortening the slot.
+    assertTrue(state.errors.isEmpty())
+    val mission = missions.created.single()
+    assertEquals(clocksForward.minusDays(1).atTime(23, 0).atZone(zone).toInstant(), mission.startAt)
+    assertEquals(clocksForward.atTime(3, 30).atZone(zone).toInstant(), mission.endAt)
+  }
+
+  @Test
   fun endsNextDay_isFalseUntilBothTimesAreSetAndTheEndIsEarlier() = runTest {
     openForm()
     assertFalse(state.endsNextDay)
@@ -1407,6 +1443,9 @@ class AddMissionViewModelTest {
   @Test
   fun edit_intoTheHourTheClocksSkip_reportsItWithoutSaving() = runTest {
     events = StubEventRepository(nightEvent)
+    // A clock before that night, so the mission is over for neither the form nor the fake.
+    val beforeTheNight = Clock.fixed(Instant.parse("2027-03-01T10:00:00Z"), zone)
+    missions = FakeMissionRepository(beforeTheNight)
     val stored =
         missions
             .createMission(
@@ -1421,12 +1460,20 @@ class AddMissionViewModelTest {
                 )
             )
             .value
-    // A clock before that night, so the mission is not already over.
-    openEdit(stored.id, clock = Clock.fixed(Instant.parse("2027-03-01T10:00:00Z"), zone))
+    openEdit(stored.id, clock = beforeTheNight)
 
     viewModel.onDayChange(clocksForward)
     viewModel.onStartTimeChange(LocalTime.of(2, 30))
     viewModel.onEndTimeChange(LocalTime.of(3, 15))
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertNull(state.savedMission)
+    assertEquals(listOf(stored), missions.created)
+
+    // Still refused with an end the stored slot would survive, which is only shortened.
+    viewModel.onEndTimeChange(LocalTime.of(4, 0))
     viewModel.save()
     advanceUntilIdle()
 
