@@ -18,6 +18,8 @@
         <item quantity="one">mission to finish by hand</item>
         <item quantity="other">missions to finish by hand</item>
     </plurals>
+    <!-- The title of the missions of the day shown, above the strip of days. -->
+    <string name="schedule_missions_title">Missions</string>
     <!-- Under the summary: Accept saves the proposal, while the assign dialog saves at once. -->
     <string name="schedule_saving_help">Accept saves the proposal. People you assign by hand are saved at once.</string>
     <!-- Read by screen readers on the bar shown while the proposal is read again -->
