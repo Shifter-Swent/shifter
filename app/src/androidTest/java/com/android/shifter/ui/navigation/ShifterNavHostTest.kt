@@ -84,10 +84,12 @@ import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.chat.ChatChannelsTestTags
 import com.swent.shifter.ui.chat.TeamChatTestTags
+import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
+import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
@@ -593,13 +595,14 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun organizerEvents_createEventOpensTheFormAndBackReturns() {
+  fun organizerEvents_createEventOpensTheStepsAndCloseReturns() {
     signInAndShowApp(mode = UserMode.ORGANIZER)
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.CREATE_EVENT_BUTTON).performClick()
     composeTestRule.onNodeWithTag(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
   }
 
@@ -2663,16 +2666,19 @@ class ShifterNavHostTest {
   }
 
   /**
-   * Fills the creation form, submits it and waits for the teams step it hands over to; returns the
-   * event saved in Firestore, the only one of [organizer]. The join code comes after the teams now,
-   * through [proceedFromTeamSetup].
+   * Fills the steps of the creation, creates the event on Review and waits for the teams step it
+   * hands over to; returns the event saved in Firestore, the only one of [organizer]. The join code
+   * comes after the teams now, through [proceedFromTeamSetup].
    */
   private fun submitValidEventForm(organizer: AuthUser): Event {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
+    fun next() = composeTestRule.onNodeWithTag(CreateEventFlowTestTags.NEXT_BUTTON).performClick()
     field(CreateEventScreenTestTags.TITLE_FIELD).performTextInput("Paléo Festival")
     field(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
     field(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performClick()
+    next()
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
+    next()
     composeTestRule.pickEventDateTime(
         CreateEventScreenTestTags.START_FIELD,
         LocalDateTime.of(2099, 7, 21, 14, 0),
@@ -2681,7 +2687,8 @@ class ShifterNavHostTest {
         CreateEventScreenTestTags.END_FIELD,
         LocalDateTime.of(2099, 7, 26, 23, 30),
     )
-    field(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    next()
+    composeTestRule.onNodeWithTag(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     waitForNode(TeamSetupScreenTestTags.PROCEED_BUTTON)
     val event = runBlocking {

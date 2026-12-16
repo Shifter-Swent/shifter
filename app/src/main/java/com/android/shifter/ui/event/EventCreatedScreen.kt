@@ -52,7 +52,7 @@ object EventCreatedScreenTestTags {
 /**
  * Shown once an organizer has created an event: displays its unique join code in large type, with a
  * button to copy it, so the organizer can share it with volunteers. Styled like
- * [CreateEventScreen], which leads here.
+ * [CreateEventFlowScreen], which leads here, through the teams.
  *
  * @param onDone called when the organizer leaves this screen, e.g. to open their events.
  */

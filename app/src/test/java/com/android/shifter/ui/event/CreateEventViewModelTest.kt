@@ -266,6 +266,28 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun checkFields_showsOnlyTheErrorsOfTheFieldsCheckedAndSavesNothing() {
+    val valid = viewModel.checkFields(setOf(EventFormField.ADDRESS))
+
+    assertFalse(valid)
+    assertEquals(setOf(EventFormError.ADDRESS_EMPTY), state.errors)
+    viewModel.onTitleChange(" ")
+    assertEquals(setOf(EventFormError.ADDRESS_EMPTY), state.errors)
+    assertTrue(repository.events.isEmpty())
+  }
+
+  @Test
+  fun checkFields_keepsShowingTheFieldsCheckedBefore() {
+    viewModel.checkFields(setOf(EventFormField.TITLE))
+    viewModel.onAddressChange("Nyon")
+
+    val valid = viewModel.checkFields(setOf(EventFormField.ADDRESS))
+
+    assertTrue(valid)
+    assertEquals(setOf(EventFormError.TITLE_EMPTY), state.errors)
+  }
+
+  @Test
   fun createEvent_withValidForm_persistsTrimmedEvent() = runTest {
     fillValidForm()
 

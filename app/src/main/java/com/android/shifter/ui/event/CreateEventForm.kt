@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Delete
@@ -41,13 +38,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,8 +48,6 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,35 +70,29 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.swent.shifter.R
-import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.EventCover
-import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FieldLabel
-import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
-import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
-import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.icon
 import com.swent.shifter.ui.components.isWindowShortForACalendar
 import com.swent.shifter.ui.components.label
-import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.components.toPickerDate
 import com.swent.shifter.ui.components.toPickerMillis
+import com.swent.shifter.ui.map.CenterPinPicker
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
-import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
+/** Tags of the fields of the event creation, shown by its steps, and of the save on Review. */
 object CreateEventScreenTestTags {
   const val COVER = "CreateEventCover"
   const val COVER_TYPE = "CreateEventCoverType"
@@ -144,55 +129,7 @@ object CreateEventScreenTestTags {
   fun error(field: EventFormField) = "CreateEventError_${field.name}"
 }
 
-/**
- * Lets an organizer create an event.
- *
- * @param onEventCreated called once with the persisted event, e.g. to open it, even if the screen
- *   is recomposed or recreated afterwards.
- * @param onBack called when the organizer leaves without creating the event.
- * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
- *   Picker, or a fake in tests.
- */
-@Composable
-fun CreateEventScreen(
-    viewModel: CreateEventViewModel,
-    onEventCreated: (Event) -> Unit,
-    onBack: () -> Unit,
-    photoPicker: PhotoPickerFactory = { rememberSystemPhotoPicker(it) },
-) {
-  val uiState by viewModel.uiState.collectAsState()
-  val picker = photoPicker(viewModel::onCoverPhotoPicked)
-
-  val createdEvent = uiState.createdEvent
-  LaunchedEffect(createdEvent, uiState.createdEventHandled) {
-    if (createdEvent != null && !uiState.createdEventHandled) {
-      viewModel.onEventCreatedHandled()
-      onEventCreated(createdEvent)
-    }
-  }
-
-  CreateEventContent(
-      state = uiState,
-      actions =
-          CreateEventActions(
-              onTitleChange = viewModel::onTitleChange,
-              onDescriptionChange = viewModel::onDescriptionChange,
-              onTypeChange = viewModel::onTypeChange,
-              onAddressChange = viewModel::onAddressChange,
-              onLocationPicked = viewModel::onLocationPicked,
-              onClearLocation = viewModel::onClearLocation,
-              onStartAtChange = viewModel::onStartAtChange,
-              onEndAtChange = viewModel::onEndAtChange,
-              onChoosePhoto = picker::pick,
-              onRemovePhoto = viewModel::onRemoveCoverPhoto,
-              onSubmit = viewModel::createEvent,
-              onErrorShown = viewModel::onErrorShown,
-              onBack = onBack,
-          ),
-  )
-}
-
-/** Every interaction of the event creation form, grouped so the form takes a single parameter. */
+/** Every interaction of the event creation form, grouped so its steps take a single parameter. */
 data class CreateEventActions(
     val onTitleChange: (String) -> Unit = {},
     val onDescriptionChange: (String) -> Unit = {},
@@ -205,191 +142,50 @@ data class CreateEventActions(
     /** Opens the picker, to choose the cover photo or to change it. */
     val onChoosePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
-    val onSubmit: () -> Unit = {},
-    /** Reports the failed save said, once its Snackbar is gone. */
-    val onErrorShown: () -> Unit = {},
-    val onBack: () -> Unit = {},
 )
 
 /**
- * Stateless form of [CreateEventScreen]: renders [state] and reports every interaction.
- *
- * A failed save is said in a Snackbar of [snackbarHostState], whose Retry submits the form again,
- * as it is when tapped: edits made meanwhile are saved with it.
+ * Draws the map of the location step in the modifier it is given: a [CenterPinPicker] in the app, a
+ * stand-in in a test, as the real map needs Google Play services.
  */
-@Composable
-fun CreateEventContent(
-    state: CreateEventUiState,
-    actions: CreateEventActions,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-) {
-  // The keyboard's Next goes from one text field to the next, over the type buttons between them.
-  val descriptionFocus = remember { FocusRequester() }
-  val addressFocus = remember { FocusRequester() }
-  FailureSnackbar(
-      failure = state.saveFailure,
-      message = stringResource(R.string.create_event_error_save_failed),
-      hostState = snackbarHostState,
-      onShown = actions.onErrorShown,
-      onRetry = { actions.onSubmit() },
+internal typealias EventPlacePicker =
+    @Composable
+    (state: CreateEventUiState, onPick: (GeoPosition) -> Unit, modifier: Modifier) -> Unit
+
+/** The map of the app: a [CenterPinPicker] whose pin says it is the event's location. */
+internal val DefaultEventPlacePicker: EventPlacePicker = { state, onPick, modifier ->
+  CenterPinPicker(
+      selected = state.position,
+      onSelect = onPick,
+      pinLabel = stringResource(R.string.map_pin_event_location),
+      modifier = modifier,
+      enabled = !state.isSaving,
   )
-  Scaffold(
-      snackbarHost = { SnackbarHost(snackbarHostState) },
-      topBar = {
-        ShifterTopBar(
-            title = stringResource(R.string.create_event_title),
-            onBack = actions.onBack,
-        )
-      },
-  ) { padding ->
-    // Held while a finger is on the map, so the page does not take the drags meant for it.
-    var mapTouched by remember { mutableStateOf(false) }
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(padding)
-                // The Scaffold leaves room for the bars, not the keyboard: the fields scroll above
-                // it.
-                .consumeWindowInsets(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState(), enabled = !mapTouched)
-                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-      Text(
-          text = stringResource(R.string.create_event_intro),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.shifterColors.mutedText,
-      )
-      CoverSection(state, actions)
-      EventTextField(
-          value = state.title,
-          onValueChange = actions.onTitleChange,
-          label = R.string.create_event_field_title,
-          field = EventFormField.TITLE,
-          state = state,
-          testTag = CreateEventScreenTestTags.TITLE_FIELD,
-          onImeAction = { descriptionFocus.requestFocus() },
-      )
-      TypeSelector(
-          selected = state.type,
-          error = state.errorFor(EventFormField.TYPE),
-          onTypeChange = actions.onTypeChange,
-      )
-      EventTextField(
-          value = state.description,
-          onValueChange = actions.onDescriptionChange,
-          label = R.string.create_event_field_description,
-          field = EventFormField.DESCRIPTION,
-          state = state,
-          testTag = CreateEventScreenTestTags.DESCRIPTION_FIELD,
-          singleLine = false,
-          // Next rather than a new line, as on the title: the description is a short text.
-          imeAction = ImeAction.Next,
-          onImeAction = { addressFocus.requestFocus() },
-          focusRequester = descriptionFocus,
-      )
-      Text(
-          text = stringResource(R.string.create_event_description_hint),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.shifterColors.mutedText,
-      )
-      EventTextField(
-          value = state.address,
-          onValueChange = actions.onAddressChange,
-          label = R.string.create_event_field_address,
-          field = EventFormField.ADDRESS,
-          state = state,
-          testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
-          // The last text field: the dates below are picked, so Done closes the keyboard.
-          imeAction = ImeAction.Done,
-          focusRequester = addressFocus,
-      )
-      LocationSection(state, actions, onMapTouchChange = { mapTouched = it })
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      ActivityPeriod(state, actions.onStartAtChange, actions.onEndAtChange)
-
-      if (state.coverUploadFailed) {
-        ErrorText(
-            text = R.string.create_event_error_cover_upload,
-            testTag = CreateEventScreenTestTags.COVER_UPLOAD_ERROR,
-        )
-      }
-
-      if (state.notSignedIn) {
-        Text(
-            text = stringResource(R.string.create_event_error_not_signed_in),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag(CreateEventScreenTestTags.NOT_SIGNED_IN_ERROR),
-        )
-      }
-
-      if (state.offline) {
-        Text(
-            text = stringResource(R.string.create_event_error_offline),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag(CreateEventScreenTestTags.OFFLINE_ERROR),
-        )
-      }
-
-      if (state.saveUnconfirmed) {
-        // A warning rather than an error: the event may have been created, so it must not read as
-        // a failure, but a muted line was missed. The theme is dark only, which the warning colour
-        // is chosen for.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Icon(
-              imageVector = Icons.Filled.Warning,
-              // The text says it all; the icon only draws the eye.
-              contentDescription = null,
-              tint = MaterialTheme.shifterColors.warning,
-              modifier =
-                  Modifier.size(16.dp).testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON),
-          )
-          Text(
-              text = stringResource(R.string.create_event_save_unconfirmed),
-              color = MaterialTheme.shifterColors.warning,
-              style = MaterialTheme.typography.bodySmall,
-              modifier = Modifier.testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED),
-          )
-        }
-      }
-
-      FormPrimaryButton(
-          text = stringResource(R.string.create_event_submit),
-          onClick = actions.onSubmit,
-          testTag = CreateEventScreenTestTags.SUBMIT_BUTTON,
-          enabled = !state.isSaving && !state.isPreparingCover,
-          isLoading = state.isSaving,
-          loadingIndicatorTestTag = CreateEventScreenTestTags.SAVING_INDICATOR,
-      )
-    }
-  }
 }
 
 /**
  * The optional point of the event, picked on the map, never typed as numbers (#747). The address
  * above stays mandatory, unlike a mission's, and removing the point keeps it. The map is the
- * [PlaceOnMap] the mission form shows too.
+ * [PlaceOnMap] the mission form shows too, drawn by [picker].
  */
 @Composable
-private fun LocationSection(
+internal fun LocationSection(
     state: CreateEventUiState,
     actions: CreateEventActions,
     onMapTouchChange: (Boolean) -> Unit,
+    picker: EventPlacePicker,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     PlaceOnMap(
         position = state.position,
-        onPick = actions.onLocationPicked,
         onRemove = actions.onClearLocation,
-        pinLabel = stringResource(R.string.map_pin_event_location),
         tags = PLACE_ON_MAP_TAGS,
         modifier = Modifier.fillMaxWidth().height(PLACE_MAP_HEIGHT),
         enabled = !state.isSaving,
         onTouchChange = onMapTouchChange,
-    )
+    ) { map ->
+      picker(state, actions.onLocationPicked, map)
+    }
     Text(
         text = stringResource(R.string.create_event_location_rule),
         style = MaterialTheme.typography.labelSmall,
@@ -405,7 +201,7 @@ private val PLACE_ON_MAP_TAGS =
         remove = CreateEventScreenTestTags.CLEAR_LOCATION_BUTTON,
     )
 
-/** The map's height in the scrolling form: room to aim, with the fields around it still in view. */
+/** The map's height in the scrolling step: room to aim, with the address above still in view. */
 private val PLACE_MAP_HEIGHT = 240.dp
 
 /**
@@ -415,7 +211,7 @@ private val PLACE_MAP_HEIGHT = 240.dp
  * "Choose a photo" under it.
  */
 @Composable
-private fun CoverSection(state: CreateEventUiState, actions: CreateEventActions) {
+internal fun CoverSection(state: CreateEventUiState, actions: CreateEventActions) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     // Read once, as "Cover, Optional".
     Row(
@@ -577,7 +373,7 @@ private fun CoverPhoto(
 
 /** A line in the error colour under the part of the form it is about. */
 @Composable
-private fun ErrorText(@StringRes text: Int, testTag: String) {
+internal fun ErrorText(@StringRes text: Int, testTag: String) {
   Text(
       text = stringResource(text),
       color = MaterialTheme.colorScheme.error,
@@ -587,7 +383,7 @@ private fun ErrorText(@StringRes text: Int, testTag: String) {
 }
 
 /** The cover chosen, decoded to be drawn, or null in the unlikely case its JPEG does not decode. */
-private fun decodeCover(cover: ChosenCover): ImageBitmap? =
+internal fun decodeCover(cover: ChosenCover): ImageBitmap? =
     BitmapFactory.decodeByteArray(cover.jpeg, 0, cover.jpeg.size)?.asImageBitmap()
 
 /**
@@ -596,14 +392,14 @@ private fun decodeCover(cover: ChosenCover): ImageBitmap? =
 private const val DISABLED_ACTION_ALPHA = 0.38f
 
 /** The proportion of the cover in the Figma, 358 × 201. */
-private const val COVER_RATIO = 16f / 9f
+internal const val COVER_RATIO = 16f / 9f
 
 /**
  * A [FormTextField] showing the error of [field], disabled while the event is saved. [imeAction],
  * [onImeAction] and [focusRequester] are passed on to it, to say where the keyboard's action leads.
  */
 @Composable
-private fun EventTextField(
+internal fun EventTextField(
     value: String,
     onValueChange: (String) -> Unit,
     @StringRes label: Int,
@@ -640,9 +436,9 @@ private fun EventTextField(
   )
 }
 
-/** Second part of the form: when the event takes place. */
+/** The dates of the event: when it takes place, as two cards opening the pickers. */
 @Composable
-private fun ActivityPeriod(
+internal fun ActivityPeriod(
     state: CreateEventUiState,
     onStartAtChange: (String) -> Unit,
     onEndAtChange: (String) -> Unit,
@@ -898,7 +694,7 @@ private fun DateTimePickerDialogs(
 
 /** Two-column grid of selectable event type cards. */
 @Composable
-private fun TypeSelector(
+internal fun TypeSelector(
     selected: EventType?,
     error: EventFormError?,
     onTypeChange: (EventType) -> Unit,
@@ -991,7 +787,7 @@ private fun TypeOption(
 }
 
 @get:StringRes
-private val EventFormError.message: Int
+internal val EventFormError.message: Int
   get() =
       when (this) {
         EventFormError.TITLE_EMPTY -> R.string.create_event_error_title_empty
@@ -1005,19 +801,3 @@ private val EventFormError.message: Int
         EventFormError.START_IN_PAST -> R.string.create_event_error_start_in_past
         EventFormError.END_NOT_AFTER_START -> R.string.create_event_error_end_not_after_start
       }
-
-@Preview(showBackground = true)
-@Composable
-private fun CreateEventContentPreview() {
-  ShifterTheme {
-    CreateEventContent(
-        state =
-            CreateEventUiState(
-                title = "Paléo Festival",
-                type = EventType.MUSIC,
-                errors = setOf(EventFormError.START_INVALID),
-            ),
-        actions = CreateEventActions(),
-    )
-  }
-}

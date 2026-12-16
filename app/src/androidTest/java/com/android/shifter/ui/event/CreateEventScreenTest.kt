@@ -62,8 +62,8 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.PhotoPicker
+import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
-import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -85,6 +85,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/**
+ * The fields of the event creation in the steps that hold them (#1155), on a device: the cover, the
+ * keyboard, the date pickers and the real map. The flow's own moves are tested under Robolectric,
+ * in `CreateEventFlowScreenTest`.
+ */
 @RunWith(AndroidJUnit4::class)
 class CreateEventScreenTest {
 
@@ -174,45 +179,73 @@ class CreateEventScreenTest {
         override fun release(photoUri: String) = Unit
       }
 
-  private fun newViewModel(
+  /** The form of the screen shown, which a test fills directly to reach a later step. */
+  private lateinit var form: CreateEventViewModel
+
+  /** The steps of the screen shown, over [form]. */
+  private lateinit var flow: CreateEventFlowViewModel
+
+  /** Builds [form] and [flow] over [repository] and [covers], as the destination does. */
+  private fun newViewModels(
       repository: EventRepository,
       covers: EventCoverRepository = RecordingCovers(),
-  ) =
-      CreateEventViewModel(
-          repository,
-          covers,
-          coverPhotos,
-          { "organizer-1" },
-          clock,
-          SavedStateHandle(),
-      )
+  ) {
+    val savedState = SavedStateHandle()
+    form =
+        CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock, savedState)
+    flow = CreateEventFlowViewModel(form, savedState)
+  }
+
+  /** The screen over [form] and [flow], with a fake photo picker. */
+  @Composable
+  private fun Screen(onEventCreated: (Event) -> Unit = {}, onClose: () -> Unit = {}) {
+    CreateEventFlowScreen(
+        flow,
+        form,
+        onEventCreated = onEventCreated,
+        onClose = onClose,
+        photoPicker = { onPicked ->
+          PhotoPicker {
+            pickerOpenings++
+            nextPhoto?.let(onPicked)
+          }
+        },
+    )
+  }
 
   private fun setScreen(
       repository: EventRepository,
       onEventCreated: (Event) -> Unit = {},
-      onBack: () -> Unit = {},
+      onClose: () -> Unit = {},
       locale: Locale? = null,
       covers: EventCoverRepository = RecordingCovers(),
   ): CreateEventViewModel {
-    val viewModel = newViewModel(repository, covers)
+    newViewModels(repository, covers)
     composeTestRule.setContent {
-      InLocale(locale) {
-        ShifterTheme {
-          CreateEventScreen(
-              viewModel,
-              onEventCreated = onEventCreated,
-              onBack = onBack,
-              photoPicker = { onPicked ->
-                PhotoPicker {
-                  pickerOpenings++
-                  nextPhoto?.let(onPicked)
-                }
-              },
-          )
-        }
-      }
+      InLocale(locale) { ShifterTheme { Screen(onEventCreated, onClose) } }
     }
-    return viewModel
+    return form
+  }
+
+  private fun next() {
+    node(CreateEventFlowTestTags.NEXT_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  /**
+   * Opens [step] by filling the steps before it through [form] and going on with Next. The dates
+   * are filled only to reach Review, so the date step opens with its cards empty.
+   */
+  private fun openStep(step: CreateEventStep) {
+    form.onTitleChange("Paléo Festival")
+    form.onDescriptionChange("Open-air festival")
+    form.onTypeChange(EventType.MUSIC)
+    form.onAddressChange("Nyon")
+    if (step == CreateEventStep.REVIEW) {
+      form.onStartAtChange("21/07/2027 14:00")
+      form.onEndAtChange("26/07/2027 23:30")
+    }
+    repeat(step.ordinal) { next() }
   }
 
   /** The day picked in place of the 21st, in the month the pickers open on. */
@@ -251,13 +284,16 @@ class CreateEventScreenTest {
   private fun errorNode(field: EventFormField) =
       composeTestRule.onNodeWithTag(CreateEventScreenTestTags.error(field), useUnmergedTree = true)
 
+  /** Fills every step as the organizer does, then opens Review, where Create is. */
   private fun fillValidForm() {
     node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput("Paléo Festival")
     node(CreateEventScreenTestTags.DESCRIPTION_FIELD)
         .performScrollTo()
         .performTextInput("Open-air festival")
     node(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performScrollTo().performClick()
+    next()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performScrollTo().performTextInput("Nyon")
+    next()
     composeTestRule.pickEventDateTime(
         CreateEventScreenTestTags.START_FIELD,
         LocalDateTime.of(2027, 7, 21, 14, 0),
@@ -266,43 +302,45 @@ class CreateEventScreenTest {
         CreateEventScreenTestTags.END_FIELD,
         LocalDateTime.of(2027, 7, 26, 23, 30),
     )
+    next()
   }
 
   @Test
-  fun opening_displaysEveryFormField() {
+  fun opening_displaysTheDetailsFields() {
     setScreen(RecordingRepository())
 
-    listOf(
-            CreateEventScreenTestTags.TITLE_FIELD,
-            CreateEventScreenTestTags.DESCRIPTION_FIELD,
-            CreateEventScreenTestTags.ADDRESS_FIELD,
-            CreateEventScreenTestTags.START_FIELD,
-            CreateEventScreenTestTags.END_FIELD,
-            CreateEventScreenTestTags.SUBMIT_BUTTON,
-        )
-        .forEach { node(it).performScrollTo().assertIsDisplayed() }
+    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().assertIsDisplayed()
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD).performScrollTo().assertIsDisplayed()
+    node(CreateEventFlowTestTags.NEXT_BUTTON).assertIsDisplayed()
     EventType.entries.forEach {
       node(CreateEventScreenTestTags.typeChip(it)).performScrollTo().assertIsDisplayed()
     }
   }
 
   @Test
-  fun submittingEmptyForm_showsErrorsAndCreatesNothing() {
+  fun nextOnEmptyDetails_showsTheirErrorsAndCreatesNothing() {
     val repository = RecordingRepository()
     setScreen(repository)
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    next()
 
-    listOf(
-            EventFormField.TITLE,
-            EventFormField.DESCRIPTION,
-            EventFormField.ADDRESS,
-            EventFormField.START,
-            EventFormField.END,
-        )
-        .forEach { errorNode(it).performScrollTo().assertIsDisplayed() }
-    errorNode(EventFormField.TYPE).performScrollTo().assertIsDisplayed()
+    listOf(EventFormField.TITLE, EventFormField.TYPE, EventFormField.DESCRIPTION).forEach {
+      errorNode(it).performScrollTo().assertIsDisplayed()
+    }
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertDoesNotExist()
     assertTrue(repository.created.isEmpty())
+  }
+
+  @Test
+  fun eachStep_displaysItsFields() {
+    setScreen(RecordingRepository())
+
+    openStep(CreateEventStep.LOCATION)
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.LOCATION_MAP).performScrollTo().assertIsDisplayed()
+    next()
+    node(CreateEventScreenTestTags.START_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.END_FIELD).assertIsDisplayed()
   }
 
   @Test
@@ -315,21 +353,25 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun nextOnTheDescription_focusesTheAddress() {
+  fun nextOnTheDescription_opensTheLocation() {
     setScreen(RecordingRepository())
+    form.onTitleChange("Paléo Festival")
+    form.onTypeChange(EventType.MUSIC)
 
     node(CreateEventScreenTestTags.DESCRIPTION_FIELD)
         .performScrollTo()
         .assert(hasImeAction(ImeAction.Next))
-        .performClick()
-        .performImeAction()
+        .performTextInput("Open-air festival")
+    node(CreateEventScreenTestTags.DESCRIPTION_FIELD).performImeAction()
+    composeTestRule.waitForIdle()
 
-    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsFocused()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
   }
 
   @Test
   fun theAddress_showsDoneOnTheKeyboard() {
     setScreen(RecordingRepository())
+    openStep(CreateEventStep.LOCATION)
 
     node(CreateEventScreenTestTags.ADDRESS_FIELD)
         .performScrollTo()
@@ -413,14 +455,16 @@ class CreateEventScreenTest {
 
     node(CreateEventScreenTestTags.COVER_PREPARING).assertIsDisplayed()
     node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).assertIsNotEnabled()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsNotEnabled()
+    openStep(CreateEventStep.REVIEW)
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
 
     compressing?.complete(Unit)
     composeTestRule.waitForIdle()
 
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS)).performClick()
     node(CreateEventScreenTestTags.COVER_PREPARING).assertDoesNotExist()
     node(CreateEventScreenTestTags.COVER_PHOTO).performScrollTo().assertIsDisplayed()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
@@ -508,7 +552,7 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
     fillValidForm()
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(1, covers.uploaded.size)
@@ -524,32 +568,36 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
     fillValidForm()
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     node(CreateEventScreenTestTags.COVER_UPLOAD_ERROR)
-        .performScrollTo()
         .assertIsDisplayed()
         .assertTextEquals(string(R.string.create_event_error_cover_upload))
     assertTrue(repository.created.isEmpty())
 
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS))
+        .performScrollTo()
+        .performClick()
     node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    repeat(CreateEventStep.REVIEW.ordinal) { next() }
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
     composeTestRule.waitForIdle()
 
     assertFalse(repository.created.single().hasCover)
   }
 
   @Test
-  fun whileSaving_disablesChangeAndRemove() {
+  fun whileSaving_disablesBackAndEdit() {
     val repository = RecordingRepository().apply { gate = CompletableDeferred() }
     setScreen(repository)
-    node(CreateEventScreenTestTags.CHOOSE_PHOTO_BUTTON).performScrollTo().performClick()
     fillValidForm()
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
-    node(CreateEventScreenTestTags.CHANGE_PHOTO_BUTTON).assertIsNotEnabled()
-    node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).assertIsNotEnabled()
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
+    CreateEventStep.entries.dropLast(1).forEach {
+      node(CreateEventFlowTestTags.reviewEdit(it)).assertIsNotEnabled()
+    }
     repository.gate?.complete(Unit)
   }
 
@@ -560,7 +608,7 @@ class CreateEventScreenTest {
     setScreen(repository, onEventCreated = { reported = it })
 
     fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     composeTestRule.waitUntil { reported != null }
     assertEquals(repository.created.single(), reported)
@@ -573,7 +621,7 @@ class CreateEventScreenTest {
     setScreen(repository)
 
     fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     composeTestRule
         .onNodeWithTag(CreateEventScreenTestTags.SAVING_INDICATOR, useUnmergedTree = true)
@@ -583,23 +631,9 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun whileSaving_disablesTheFields() {
-    val repository = RecordingRepository().apply { gate = CompletableDeferred() }
-    setScreen(repository)
-
-    fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
-
-    node(CreateEventScreenTestTags.TITLE_FIELD).assertIsNotEnabled()
-    node(CreateEventScreenTestTags.START_FIELD).assertIsNotEnabled()
-    node(CreateEventScreenTestTags.END_FIELD).assertIsNotEnabled()
-    repository.gate?.complete(Unit)
-  }
-
-  @Test
-  fun fixingAFieldAfterSubmit_removesOnlyItsError() {
+  fun fixingAFieldAfterNext_removesOnlyItsError() {
     setScreen(RecordingRepository())
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    next()
 
     node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput("Paléo")
 
@@ -611,12 +645,13 @@ class CreateEventScreenTest {
   fun tooLongTitle_showsItsMessageAndCreatesNothing() {
     val repository = RecordingRepository()
     setScreen(repository)
-    fillValidForm()
+    form.onTypeChange(EventType.MUSIC)
+    form.onDescriptionChange("Open-air festival")
     node(CreateEventScreenTestTags.TITLE_FIELD)
         .performScrollTo()
         .performTextReplacement("a".repeat(CreateEventViewModel.TITLE_MAX_LENGTH + 1))
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    next()
 
     val message =
         InstrumentationRegistry.getInstrumentation()
@@ -629,13 +664,17 @@ class CreateEventScreenTest {
   @Test
   fun startInThePast_showsItsMessageUnderStart() {
     setScreen(RecordingRepository())
-    fillValidForm()
+    openStep(CreateEventStep.DATES)
     composeTestRule.pickEventDateTime(
         CreateEventScreenTestTags.START_FIELD,
         LocalDateTime.of(2027, 6, 1, 9, 0),
     )
+    composeTestRule.pickEventDateTime(
+        CreateEventScreenTestTags.END_FIELD,
+        LocalDateTime.of(2027, 7, 26, 23, 30),
+    )
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    next()
 
     val message =
         InstrumentationRegistry.getInstrumentation()
@@ -652,12 +691,12 @@ class CreateEventScreenTest {
     setScreen(repository, onEventCreated = { reported = it })
 
     fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     composeTestRule.waitUntil {
       composeTestRule.onAllNodesWithText(SAVE_FAILED).fetchSemanticsNodes().isNotEmpty()
     }
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().assertIsEnabled()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
     assertNull(reported)
   }
 
@@ -667,9 +706,9 @@ class CreateEventScreenTest {
     setScreen(RecordingRepository(), onEventCreated = { reports++ })
 
     fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
     composeTestRule.waitUntil { reports > 0 }
-    node(CreateEventScreenTestTags.TITLE_FIELD).performScrollTo().performTextInput(" 2027")
+    form.onTitleChange("Paléo Festival 2027")
     composeTestRule.waitForIdle()
 
     assertEquals(1, reports)
@@ -678,14 +717,12 @@ class CreateEventScreenTest {
   @Test
   fun createdEvent_isNotReportedAgainAfterRecreation() {
     var reports = 0
-    val viewModel = newViewModel(RecordingRepository())
+    newViewModels(RecordingRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
-    restorationTester.setContent {
-      ShifterTheme { CreateEventScreen(viewModel, onEventCreated = { reports++ }, onBack = {}) }
-    }
+    restorationTester.setContent { ShifterTheme { Screen(onEventCreated = { reports++ }) } }
 
     fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
     composeTestRule.waitUntil { reports > 0 }
     restorationTester.emulateSavedInstanceStateRestore()
     composeTestRule.waitForIdle()
@@ -696,6 +733,7 @@ class CreateEventScreenTest {
   @Test
   fun dateFields_exposeTheirLabelValueAndErrorToAccessibility() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val start = context.getString(R.string.create_event_field_start)
     val end = context.getString(R.string.create_event_field_end)
@@ -705,7 +743,7 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.START_FIELD).assert(hasContentDescription("$start, $hint"))
     node(CreateEventScreenTestTags.END_FIELD).assert(hasContentDescription("$end, $hint"))
 
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    next()
 
     val dateError = context.getString(R.string.create_event_error_date_invalid)
     listOf(CreateEventScreenTestTags.START_FIELD, CreateEventScreenTestTags.END_FIELD).forEach {
@@ -718,55 +756,9 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun offline_showsTheOfflineError() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        CreateEventContent(
-            state = CreateEventUiState(offline = true),
-            actions = CreateEventActions(),
-        )
-      }
-    }
-
-    node(CreateEventScreenTestTags.OFFLINE_ERROR).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
-  }
-
-  @Test
-  fun notSignedIn_isShown() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        CreateEventContent(
-            state = CreateEventUiState(notSignedIn = true),
-            actions = CreateEventActions(),
-        )
-      }
-    }
-
-    node(CreateEventScreenTestTags.NOT_SIGNED_IN_ERROR).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
-  }
-
-  @Test
-  fun unconfirmedSave_isShownInsteadOfTheFailure() {
-    composeTestRule.setContent {
-      ShifterTheme {
-        CreateEventContent(
-            state = CreateEventUiState(saveUnconfirmed = true),
-            actions = CreateEventActions(),
-        )
-      }
-    }
-
-    node(CreateEventScreenTestTags.SAVE_UNCONFIRMED).performScrollTo().assertIsDisplayed()
-    // Shown as a warning rather than as a muted line, so it is not missed.
-    node(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON).assertIsDisplayed()
-    composeTestRule.onNodeWithText(SAVE_FAILED).assertDoesNotExist()
-  }
-
-  @Test
   fun tappingADateCard_opensTheDatePicker() {
     setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     val cancel = cancelLabel()
     // The cards cannot be typed: a date only comes from the pickers.
     listOf(CreateEventScreenTestTags.START_FIELD, CreateEventScreenTestTags.END_FIELD).forEach {
@@ -788,6 +780,7 @@ class CreateEventScreenTest {
   @Test
   fun pickingANewDate_writesTheSelectedValueInTheExpectedFormat() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     // Start from a known value so the DatePicker opens on July 2027 with the 21st preselected.
     viewModel.onStartAtChange("21/07/2027 14:00")
 
@@ -805,6 +798,7 @@ class CreateEventScreenTest {
   @Test
   fun cancellingTheDatePicker_leavesTheValueUnchanged() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     viewModel.onStartAtChange("21/07/2027 14:00")
 
     node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
@@ -826,6 +820,7 @@ class CreateEventScreenTest {
     Locale.setDefault(Locale.FRENCH)
     try {
       val viewModel = setScreen(RecordingRepository(), locale = Locale.FRENCH)
+      openStep(CreateEventStep.DATES)
       viewModel.onStartAtChange("21/07/2027 14:00")
 
       node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
@@ -848,6 +843,7 @@ class CreateEventScreenTest {
   @Test
   fun pickingFromAnImpossibleDate_doesNotWriteTheAdjustedDate() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     viewModel.onStartAtChange("31/02/2027 10:00")
 
     node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
@@ -867,6 +863,7 @@ class CreateEventScreenTest {
   @Test
   fun datePicker_withoutASelectedDay_disablesTheConfirmUntilADayIsPicked() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     viewModel.onStartAtChange("01/01/2200 10:00")
 
     node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
@@ -888,6 +885,7 @@ class CreateEventScreenTest {
   @Test
   fun cancellingTheTimePicker_leavesTheValueUnchangedAndStartsOverFromTheDate() {
     val viewModel = setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
     viewModel.onStartAtChange("21/07/2027 14:00")
     node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
     composeTestRule.onNode(dayCell(JULY_22)).performClick()
@@ -910,7 +908,9 @@ class CreateEventScreenTest {
 
   @Test
   fun confirmingBothDialogsWithoutChanging_keepsTheEndValue() {
-    setScreen(RecordingRepository()).onEndAtChange("26/07/2027 23:30")
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    form.onEndAtChange("26/07/2027 23:30")
 
     node(CreateEventScreenTestTags.END_FIELD).performScrollTo().performClick()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
@@ -921,12 +921,11 @@ class CreateEventScreenTest {
 
   @Test
   fun restoringWhileTheTimePickerIsOpen_keepsThePickedDay() {
-    val viewModel = newViewModel(RecordingRepository())
+    newViewModels(RecordingRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
-    restorationTester.setContent {
-      ShifterTheme { CreateEventScreen(viewModel, onEventCreated = {}, onBack = {}) }
-    }
-    viewModel.onStartAtChange("21/07/2027 14:00")
+    restorationTester.setContent { ShifterTheme { Screen() } }
+    openStep(CreateEventStep.DATES)
+    form.onStartAtChange("21/07/2027 14:00")
     node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
     composeTestRule.onNode(dayCell(JULY_22)).performClick()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
@@ -942,21 +941,33 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun backButton_callsOnBack() {
-    var backCalled = false
-    setScreen(RecordingRepository(), onBack = { backCalled = true })
+  fun closeButton_callsOnCloseOnceTheSheetSlidDown() {
+    var closes = 0
+    setScreen(RecordingRepository(), onClose = { closes++ })
 
-    node(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    node(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.waitForIdle()
 
-    assertTrue(backCalled)
+    assertEquals(1, closes)
   }
 
-  /** Renders the stateless form with the given [state] and [actions], as the picker tests need. */
+  /**
+   * Renders the location step of the stateless sheet with [state] and [actions], on the real map.
+   */
   private fun setContent(
       state: CreateEventUiState,
       actions: CreateEventActions = CreateEventActions(),
   ) {
-    composeTestRule.setContent { ShifterTheme { CreateEventContent(state, actions) } }
+    composeTestRule.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.LOCATION,
+            state,
+            actions,
+            CreateEventFlowActions(),
+        )
+      }
+    }
   }
 
   @Test
@@ -1008,9 +1019,11 @@ class CreateEventScreenTest {
     var cleared = false
     composeTestRule.setContent {
       ShifterTheme {
-        CreateEventContent(
+        CreateEventFlowContent(
+            CreateEventStep.LOCATION,
             CreateEventUiState(address = "Nyon", position = OUCHY.takeIf { hasPlace }),
             CreateEventActions(onClearLocation = { cleared = true }),
+            CreateEventFlowActions(),
         )
       }
     }

@@ -54,6 +54,7 @@ import com.swent.shifter.ui.chat.TeamChatTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
+import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventDateTime
@@ -274,19 +275,22 @@ class EndToEndDriver(
   }
 
   /**
-   * Fills every field of the event creation form with valid values, the event lasting from [start]
-   * to [end], and submits it. Both fall on a fifth minute, the only ones the time picker's dial
-   * offers (see [pickEventDateTime]).
+   * Fills every step of the event creation with valid values, the event lasting from [start] to
+   * [end], and creates it on Review. Both fall on a fifth minute, the only ones the time picker's
+   * dial offers (see [pickEventDateTime]).
    */
   fun fillAndSubmitEventForm(title: String, start: LocalDateTime, end: LocalDateTime) {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
     field(CreateEventScreenTestTags.TITLE_FIELD).performTextInput(title)
     field(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
     field(CreateEventScreenTestTags.typeChip(EventType.MUSIC)).performClick()
+    click(CreateEventFlowTestTags.NEXT_BUTTON)
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
+    click(CreateEventFlowTestTags.NEXT_BUTTON)
     composeTestRule.pickEventDateTime(CreateEventScreenTestTags.START_FIELD, start)
     composeTestRule.pickEventDateTime(CreateEventScreenTestTags.END_FIELD, end)
-    field(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    click(CreateEventFlowTestTags.NEXT_BUTTON)
+    click(CreateEventScreenTestTags.SUBMIT_BUTTON)
   }
 
   /** Fills the open team form with a team called [name] and creates it. */

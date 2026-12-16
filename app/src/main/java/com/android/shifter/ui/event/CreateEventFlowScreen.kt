@@ -1,0 +1,557 @@
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+package com.swent.shifter.ui.event
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.swent.shifter.R
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventType
+import com.swent.shifter.ui.components.EventCover
+import com.swent.shifter.ui.components.FailureSnackbar
+import com.swent.shifter.ui.components.FormPrimaryButton
+import com.swent.shifter.ui.components.PhotoPickerFactory
+import com.swent.shifter.ui.components.StepFlowSheet
+import com.swent.shifter.ui.components.StepFlowSheetState
+import com.swent.shifter.ui.components.label
+import com.swent.shifter.ui.components.rememberStepFlowSheetState
+import com.swent.shifter.ui.components.rememberSystemPhotoPicker
+import com.swent.shifter.ui.theme.shifterColors
+
+/** Tags of the steps and buttons of the event creation; the fields keep their form's tags. */
+object CreateEventFlowTestTags {
+  const val NEXT_BUTTON = "CreateEventFlowNext"
+  const val BACK_BUTTON = "CreateEventFlowBack"
+  const val REVIEW_COVER = "CreateEventReviewCover"
+
+  /** The scrolling body of [step]. */
+  fun step(step: CreateEventStep) = "CreateEventFlowStep_${step.name}"
+
+  /** What the part of Review about [step] shows, read as one. */
+  fun reviewPart(step: CreateEventStep) = "CreateEventReviewPart_${step.name}"
+
+  /** The Edit of the part of Review that opens [step]. */
+  fun reviewEdit(step: CreateEventStep) = "CreateEventReviewEdit_${step.name}"
+}
+
+/**
+ * What the organizer does to move through the steps, apart from filling them in.
+ *
+ * @property onNext goes on from a step, or creates the event on Review.
+ * @property onBack goes back to the previous step.
+ * @property onEdit opens a step from its part of Review.
+ * @property onClose called once the sheet slid down, to leave the creation.
+ * @property onRetry creates the event again, from the Retry of a failed save.
+ * @property onErrorShown reports the failed save said, once its Snackbar is gone.
+ */
+data class CreateEventFlowActions(
+    val onNext: () -> Unit = {},
+    val onBack: () -> Unit = {},
+    val onEdit: (CreateEventStep) -> Unit = {},
+    val onClose: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onErrorShown: () -> Unit = {},
+)
+
+/**
+ * Lets an organizer create an event in steps (#1155): Event details, Location selection, Dates and
+ * Review, in the [StepFlowSheet]. The event is written by Create, on Review, and nothing before.
+ *
+ * @param flow holds the step.
+ * @param form holds the event's fields, checks them and saves the event; the [flow]'s own.
+ * @param onEventCreated called once with the persisted event, e.g. to set up its teams, even if the
+ *   screen is recomposed or recreated afterwards.
+ * @param onClose called when the organizer leaves without creating the event, once the sheet slid
+ *   down.
+ * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
+ *   Picker, or a fake in tests.
+ */
+@Composable
+fun CreateEventFlowScreen(
+    flow: CreateEventFlowViewModel,
+    form: CreateEventViewModel,
+    onEventCreated: (Event) -> Unit,
+    onClose: () -> Unit,
+    photoPicker: PhotoPickerFactory = { rememberSystemPhotoPicker(it) },
+) = CreateEventFlowScreen(flow, form, onEventCreated, onClose, photoPicker, DefaultEventPlacePicker)
+
+/** The [CreateEventFlowScreen] drawing the map of the location step with [placePicker]. */
+@Composable
+internal fun CreateEventFlowScreen(
+    flow: CreateEventFlowViewModel,
+    form: CreateEventViewModel,
+    onEventCreated: (Event) -> Unit,
+    onClose: () -> Unit,
+    photoPicker: PhotoPickerFactory,
+    placePicker: EventPlacePicker,
+) {
+  val state by form.uiState.collectAsState()
+  val step by flow.step.collectAsState()
+  val picker = photoPicker(form::onCoverPhotoPicked)
+  val sheet = rememberStepFlowSheetState()
+
+  val createdEvent = state.createdEvent
+  LaunchedEffect(createdEvent, state.createdEventHandled) {
+    if (createdEvent != null && !state.createdEventHandled) {
+      form.onEventCreatedHandled()
+      onEventCreated(createdEvent)
+    }
+  }
+  // Back goes to the previous step, keeping what was entered; on the first, it closes the sheet.
+  BackHandler { if (step.ordinal == 0) sheet.close() else flow.back() }
+
+  CreateEventFlowContent(
+      step = step,
+      state = state,
+      actions =
+          CreateEventActions(
+              onTitleChange = form::onTitleChange,
+              onDescriptionChange = form::onDescriptionChange,
+              onTypeChange = form::onTypeChange,
+              onAddressChange = form::onAddressChange,
+              onLocationPicked = form::onLocationPicked,
+              onClearLocation = form::onClearLocation,
+              onStartAtChange = form::onStartAtChange,
+              onEndAtChange = form::onEndAtChange,
+              onChoosePhoto = picker::pick,
+              onRemovePhoto = form::onRemoveCoverPhoto,
+          ),
+      flowActions =
+          CreateEventFlowActions(
+              onNext = flow::next,
+              onBack = flow::back,
+              onEdit = flow::edit,
+              onClose = onClose,
+              onRetry = flow::retry,
+              onErrorShown = form::onErrorShown,
+          ),
+      sheetState = sheet,
+      placePicker = placePicker,
+  )
+}
+
+/**
+ * Stateless sheet of [CreateEventFlowScreen]: shows [step] of the form [state] and reports every
+ * interaction.
+ */
+@Composable
+fun CreateEventFlowContent(
+    step: CreateEventStep,
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    flowActions: CreateEventFlowActions,
+    sheetState: StepFlowSheetState = rememberStepFlowSheetState(),
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) =
+    CreateEventFlowContent(
+        step,
+        state,
+        actions,
+        flowActions,
+        sheetState,
+        DefaultEventPlacePicker,
+        snackbarHostState,
+    )
+
+/** The [CreateEventFlowContent] drawing the map of the location step with [placePicker]. */
+@Composable
+internal fun CreateEventFlowContent(
+    step: CreateEventStep,
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    flowActions: CreateEventFlowActions,
+    sheetState: StepFlowSheetState,
+    placePicker: EventPlacePicker,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+  FailureSnackbar(
+      failure = state.saveFailure,
+      message = stringResource(R.string.create_event_error_save_failed),
+      hostState = snackbarHostState,
+      onShown = flowActions.onErrorShown,
+      onRetry = { flowActions.onRetry() },
+  )
+  StepFlowSheet(
+      stepCount = CreateEventStep.entries.size,
+      currentStep = step.ordinal,
+      title = stringResource(step.title),
+      onClose = flowActions.onClose,
+      state = sheetState,
+      // Leaving while the event is written would pop the screen before the team setup opens.
+      dismissible = !state.isSaving,
+      bottomBar = {
+        // Above the buttons, so that a failed save does not hide Create.
+        SnackbarHost(snackbarHostState)
+        StepButtons(step, state, flowActions)
+      },
+  ) { index ->
+    // Both steps are drawn while one slides in for the other: each is drawn from its own index.
+    StepBody(CreateEventStep.entries[index], state, actions, flowActions, placePicker)
+  }
+}
+
+@get:StringRes
+private val CreateEventStep.title: Int
+  get() =
+      when (this) {
+        CreateEventStep.DETAILS -> R.string.create_event_step_details
+        CreateEventStep.LOCATION -> R.string.create_event_step_location
+        CreateEventStep.DATES -> R.string.create_event_step_dates
+        CreateEventStep.REVIEW -> R.string.create_event_step_review
+      }
+
+/**
+ * The fields of [step], in a column that scrolls, so the sheet takes a pull at its top and the
+ * keyboard does not hide the field typed in. It holds its scroll while a finger is on the map.
+ */
+@Composable
+private fun StepBody(
+    step: CreateEventStep,
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    flowActions: CreateEventFlowActions,
+    placePicker: EventPlacePicker,
+) {
+  var mapTouched by remember { mutableStateOf(false) }
+  Column(
+      modifier =
+          Modifier.fillMaxSize()
+              .verticalScroll(rememberScrollState(), enabled = !mapTouched)
+              .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp)
+              .testTag(CreateEventFlowTestTags.step(step)),
+      verticalArrangement = Arrangement.spacedBy(20.dp),
+  ) {
+    when (step) {
+      CreateEventStep.DETAILS -> DetailsStep(state, actions, flowActions.onNext)
+      CreateEventStep.LOCATION ->
+          LocationStep(state, actions, placePicker, onMapTouchChange = { mapTouched = it })
+      CreateEventStep.DATES -> ActivityPeriod(state, actions.onStartAtChange, actions.onEndAtChange)
+      CreateEventStep.REVIEW -> ReviewStep(state, flowActions.onEdit)
+    }
+  }
+}
+
+/**
+ * The cover, the title, the type and the description. The keyboard's Next goes from the title to
+ * the description, over the type buttons between them, and from the description to the next step.
+ */
+@Composable
+private fun DetailsStep(
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    onNext: () -> Unit,
+) {
+  val descriptionFocus = remember { FocusRequester() }
+  Text(
+      text = stringResource(R.string.create_event_intro),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.shifterColors.mutedText,
+  )
+  CoverSection(state, actions)
+  EventTextField(
+      value = state.title,
+      onValueChange = actions.onTitleChange,
+      label = R.string.create_event_field_title,
+      field = EventFormField.TITLE,
+      state = state,
+      testTag = CreateEventScreenTestTags.TITLE_FIELD,
+      onImeAction = { descriptionFocus.requestFocus() },
+  )
+  TypeSelector(
+      selected = state.type,
+      error = state.errorFor(EventFormField.TYPE),
+      onTypeChange = actions.onTypeChange,
+  )
+  EventTextField(
+      value = state.description,
+      onValueChange = actions.onDescriptionChange,
+      label = R.string.create_event_field_description,
+      field = EventFormField.DESCRIPTION,
+      state = state,
+      testTag = CreateEventScreenTestTags.DESCRIPTION_FIELD,
+      singleLine = false,
+      // Next rather than a new line, as on the title: the description is a short text.
+      imeAction = ImeAction.Next,
+      onImeAction = onNext,
+      focusRequester = descriptionFocus,
+  )
+  Text(
+      text = stringResource(R.string.create_event_description_hint),
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.shifterColors.mutedText,
+  )
+}
+
+/** The address, mandatory, then the point on the map, optional (#747). */
+@Composable
+private fun LocationStep(
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    placePicker: EventPlacePicker,
+    onMapTouchChange: (Boolean) -> Unit,
+) {
+  EventTextField(
+      value = state.address,
+      onValueChange = actions.onAddressChange,
+      label = R.string.create_event_field_address,
+      field = EventFormField.ADDRESS,
+      state = state,
+      testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
+      // The only text field of the step: Done closes the keyboard, to show the map under it.
+      imeAction = ImeAction.Done,
+  )
+  LocationSection(state, actions, onMapTouchChange, placePicker)
+}
+
+/** Every part of the event as it will be created, each with an Edit that opens its step. */
+@Composable
+private fun ReviewStep(state: CreateEventUiState, onEdit: (CreateEventStep) -> Unit) {
+  Text(
+      text = stringResource(R.string.create_event_review_intro),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.shifterColors.mutedText,
+  )
+  ReviewCover(state)
+  ReviewPart(CreateEventStep.DETAILS, state, onEdit) {
+    ReviewLine(state.title.trim(), emphasized = true)
+    state.type?.let { ReviewLine(stringResource(it.label)) }
+    ReviewLine(state.description.trim(), maxLines = REVIEW_DESCRIPTION_LINES)
+  }
+  ReviewPart(CreateEventStep.LOCATION, state, onEdit) {
+    ReviewLine(state.address.trim(), emphasized = true)
+    ReviewLine(
+        stringResource(
+            if (state.position != null) R.string.create_event_review_on_map
+            else R.string.create_event_review_not_on_map
+        )
+    )
+  }
+  ReviewPart(CreateEventStep.DATES, state, onEdit) {
+    ReviewLine(
+        stringResource(R.string.create_event_review_period, state.startAt, state.endAt),
+        emphasized = true,
+    )
+  }
+}
+
+/** The cover the event will get: the photo chosen, or the default one of its type and title. */
+@Composable
+private fun ReviewCover(state: CreateEventUiState) {
+  val cover = state.cover
+  // Decoded once per photo: a JPEG of at most 1600 px, quick enough for the main thread.
+  val photo = remember(cover) { cover?.let(::decodeCover) }
+  EventCover(
+      type = state.type ?: EventType.OTHER,
+      title = state.title.trim(),
+      photo = photo,
+      modifier =
+          Modifier.fillMaxWidth()
+              .aspectRatio(COVER_RATIO)
+              .clip(MaterialTheme.shapes.large)
+              // One stop for TalkBack, the pill and the title.
+              .semantics(mergeDescendants = true) {}
+              .testTag(CreateEventFlowTestTags.REVIEW_COVER),
+  )
+}
+
+/** A card of Review, named after [step], holding [content], with an Edit that opens [step]. */
+@Composable
+private fun ReviewPart(
+    step: CreateEventStep,
+    state: CreateEventUiState,
+    onEdit: (CreateEventStep) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clip(MaterialTheme.shapes.large)
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .padding(start = 16.dp, end = 4.dp, bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+          text = stringResource(step.title).uppercase(),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f),
+      )
+      val editDescription =
+          stringResource(R.string.create_event_review_edit_part, stringResource(step.title))
+      TextButton(
+          onClick = { onEdit(step) },
+          enabled = !state.isSaving,
+          modifier =
+              Modifier.height(48.dp)
+                  .semantics { contentDescription = editDescription }
+                  .testTag(CreateEventFlowTestTags.reviewEdit(step)),
+      ) {
+        Text(stringResource(R.string.create_event_review_edit), fontWeight = FontWeight.SemiBold)
+      }
+    }
+    // Read as one by TalkBack, after the name of the part and its Edit, which names the part.
+    Column(
+        modifier =
+            Modifier.padding(end = 12.dp)
+                .semantics(mergeDescendants = true) {}
+                .testTag(CreateEventFlowTestTags.reviewPart(step)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+  }
+}
+
+/** A line of a part of Review; the first one of a part is [emphasized]. */
+@Composable
+private fun ReviewLine(text: String, emphasized: Boolean = false, maxLines: Int = Int.MAX_VALUE) {
+  Text(
+      text = text,
+      style = MaterialTheme.typography.bodyMedium,
+      fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
+      color =
+          if (emphasized) MaterialTheme.colorScheme.onSurface
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = maxLines,
+      overflow = TextOverflow.Ellipsis,
+  )
+}
+
+/** How many lines of the description Review shows: enough to recognise it, the rest elided. */
+private const val REVIEW_DESCRIPTION_LINES = 3
+
+/**
+ * The buttons of the sheet: Back from the second step on, then Next, or Create on Review, which
+ * shows above them why the last Create did not go through. Both are off while the event saves, and
+ * Create while a photo just chosen is prepared, so the event does not go without it.
+ */
+@Composable
+private fun StepButtons(
+    step: CreateEventStep,
+    state: CreateEventUiState,
+    flowActions: CreateEventFlowActions,
+) {
+  val isReview = step == CreateEventStep.REVIEW
+  if (isReview) SaveProblems(state)
+  Row(
+      modifier =
+          Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    if (step.ordinal > 0) {
+      OutlinedButton(
+          onClick = flowActions.onBack,
+          enabled = !state.isSaving,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.weight(1f).height(48.dp).testTag(CreateEventFlowTestTags.BACK_BUTTON),
+      ) {
+        Text(stringResource(R.string.step_flow_back), fontWeight = FontWeight.SemiBold)
+      }
+    }
+    Box(Modifier.weight(if (step.ordinal > 0) 2f else 1f)) {
+      FormPrimaryButton(
+          text =
+              stringResource(
+                  if (isReview) R.string.create_event_submit else R.string.step_flow_next
+              ),
+          onClick = flowActions.onNext,
+          testTag =
+              if (isReview) CreateEventScreenTestTags.SUBMIT_BUTTON
+              else CreateEventFlowTestTags.NEXT_BUTTON,
+          enabled = !state.isSaving && !(isReview && state.isPreparingCover),
+          isLoading = state.isSaving,
+          loadingIndicatorTestTag = CreateEventScreenTestTags.SAVING_INDICATOR,
+      )
+    }
+  }
+}
+
+/** Why the last Create did not go through, if it did not, above the buttons of Review. */
+@Composable
+private fun SaveProblems(state: CreateEventUiState) {
+  Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    if (state.coverUploadFailed) {
+      ErrorText(
+          R.string.create_event_error_cover_upload,
+          CreateEventScreenTestTags.COVER_UPLOAD_ERROR,
+      )
+    }
+    if (state.notSignedIn) {
+      ErrorText(
+          R.string.create_event_error_not_signed_in,
+          CreateEventScreenTestTags.NOT_SIGNED_IN_ERROR,
+      )
+    }
+    if (state.offline) {
+      ErrorText(R.string.create_event_error_offline, CreateEventScreenTestTags.OFFLINE_ERROR)
+    }
+    if (state.saveUnconfirmed) SaveUnconfirmed()
+  }
+}
+
+/**
+ * A warning rather than an error: the event may have been created, so it must not read as a
+ * failure, but a muted line was missed.
+ */
+@Composable
+private fun SaveUnconfirmed() {
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Icon(
+        imageVector = Icons.Filled.Warning,
+        // The text says it all; the icon only draws the eye.
+        contentDescription = null,
+        tint = MaterialTheme.shifterColors.warning,
+        modifier = Modifier.size(16.dp).testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED_ICON),
+    )
+    Text(
+        text = stringResource(R.string.create_event_save_unconfirmed),
+        color = MaterialTheme.shifterColors.warning,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag(CreateEventScreenTestTags.SAVE_UNCONFIRMED),
+    )
+  }
+}

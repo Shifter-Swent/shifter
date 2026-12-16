@@ -80,7 +80,8 @@ import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.ShifterNavigationBarHeight
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
-import com.swent.shifter.ui.event.CreateEventScreen
+import com.swent.shifter.ui.event.CreateEventFlowScreen
+import com.swent.shifter.ui.event.CreateEventFlowViewModel
 import com.swent.shifter.ui.event.CreateEventViewModel
 import com.swent.shifter.ui.event.EventCreatedScreen
 import com.swent.shifter.ui.event.EventCreatedViewModel
@@ -777,20 +778,23 @@ private fun ShifterNavGraph(
       composable<Organizer.CreateEvent> { entry ->
         // The application's, so the ViewModel, which outlives a rotation, holds no Activity.
         val contentResolver = LocalContext.current.applicationContext.contentResolver
-        CreateEventScreen(
-            viewModel =
-                viewModel(
-                    factory =
-                        CreateEventViewModel.factory(
-                            repositories.eventRepository,
-                            repositories.eventCoverRepository,
-                            AndroidCoverPhotoCompressor(contentResolver),
-                            currentUserId,
-                            // Where the form is kept while Android stops the app: this
-                            // handle comes back with the screen.
-                            savedState = entry.savedStateHandle,
-                        )
-                ),
+        val form: CreateEventViewModel =
+            viewModel(
+                factory =
+                    CreateEventViewModel.factory(
+                        repositories.eventRepository,
+                        repositories.eventCoverRepository,
+                        AndroidCoverPhotoCompressor(contentResolver),
+                        currentUserId,
+                        // Where the form is kept while Android stops the app: this handle comes
+                        // back with the screen, and keeps the step too.
+                        savedState = entry.savedStateHandle,
+                    )
+            )
+        CreateEventFlowScreen(
+            flow =
+                viewModel(factory = CreateEventFlowViewModel.factory(form, entry.savedStateHandle)),
+            form = form,
             onEventCreated = { event ->
               // The form gives way to the teams of the event it just saved. Dropping the form
               // first means Back from there returns to the events list instead of to a form that
@@ -798,7 +802,7 @@ private fun ShifterNavGraph(
               nav.backTo(Organizer.Events)
               nav.navigateTo(Organizer.TeamSetup(event.id))
             },
-            onBack = nav::goBack,
+            onClose = nav::goBack,
             photoPicker = photoPicker,
         )
       }
