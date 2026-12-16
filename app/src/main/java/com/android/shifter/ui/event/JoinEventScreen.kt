@@ -4,6 +4,7 @@ package com.swent.shifter.ui.event
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -131,9 +133,10 @@ fun JoinEventScreen(
 /**
  * Joining: the volunteer types the event's join code, then applies to the event it found in the
  * step sheet of [JoinEventSteps], over the code: its details, the team to pick and, when it has
- * shifts, the ones they can work. Closing the sheet, or Back on its first step, returns to the code
- * with the code kept and calls [onBack]. On the code, the back button calls [onLeave], and the
- * device's Back is left to the navigation, which leaves the screen the same way.
+ * shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or Back on its
+ * first step, calls it, which returns to the code with the code kept. On the code, the back button
+ * calls [onLeave], and the device's Back is left to the navigation, which leaves the screen the
+ * same way.
  */
 @Composable
 fun JoinEventContent(
@@ -163,7 +166,7 @@ fun JoinEventContent(
               )
   ) {
     // The code stays under the sheet, which slides down onto it when closed, out of reach of
-    // touch and of TalkBack meanwhile.
+    // touch, TalkBack and a hardware keyboard or D-pad meanwhile.
     Box(Modifier.statusBarsPadding().then(if (event != null) Modifier.inert() else Modifier)) {
       JoinCodeStep(uiState, onJoinCodeChange, onFindEvent, onScanQrCode)
       // The back bubble alone, where the shared top bar puts it: the step keeps its own title.
@@ -175,9 +178,14 @@ fun JoinEventContent(
   }
 }
 
-/** Hides this part from TalkBack and takes every touch before its children can. */
+/**
+ * Hides this part from TalkBack, refuses focus entry from a hardware keyboard or D-pad, and takes
+ * every touch before its children can.
+ */
 private fun Modifier.inert(): Modifier =
     clearAndSetSemantics {}
+    .focusProperties { onEnter = { cancelFocusChange() } }
+    .focusGroup()
     .pointerInput(Unit) {
       awaitPointerEventScope {
         while (true) {

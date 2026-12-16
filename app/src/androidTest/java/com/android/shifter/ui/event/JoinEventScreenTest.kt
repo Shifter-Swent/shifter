@@ -214,6 +214,23 @@ class JoinEventScreenTest {
   }
 
   @Test
+  fun tabbingWithTheSheetUp_neverReachesTheCodeUnderIt() {
+    var codeChanges = 0
+    composeTestRule.setContent {
+      Content(uiState = shiftsState(), onJoinCodeChange = { codeChanges++ })
+    }
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).performKeyInput {
+      repeat(TAB_PRESSES) {
+        pressKey(Key.Tab)
+        pressKey(Key.A)
+      }
+    }
+
+    assertEquals(0, codeChanges)
+  }
+
+  @Test
   fun nextAndBack_moveBetweenTheSteps() {
     composeTestRule.setContent { Content(uiState = shiftsState()) }
 
@@ -629,6 +646,9 @@ class JoinEventScreenTest {
 
   private companion object {
     val NARROW_SCREEN = 320.dp
+
+    /** More Tabs than the sheet has focusable elements, so focus would wrap past them. */
+    const val TAB_PRESSES = 20
 
     /** The phone's zone, which the screen reads the shifts in. */
     val ZONE: ZoneId = ZoneId.systemDefault()
