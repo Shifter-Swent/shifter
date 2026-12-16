@@ -376,7 +376,8 @@ private val EventBadge.color: Color
         EventBadge.CONFIRMED,
         EventBadge.ONGOING -> MaterialTheme.shifterColors.success
         EventBadge.PENDING_APPROVAL -> MaterialTheme.shifterColors.warning
-        EventBadge.REJECTED -> MaterialTheme.colorScheme.error
+        EventBadge.REJECTED,
+        EventBadge.DELETED -> MaterialTheme.colorScheme.error
         EventBadge.IN_PREPARATION -> MaterialTheme.colorScheme.primary
         EventBadge.ENDED -> MaterialTheme.colorScheme.onSurfaceVariant
       }
@@ -388,14 +389,15 @@ private val EventBadge.labelRes: Int
         EventBadge.CONFIRMED -> R.string.my_events_badge_confirmed
         EventBadge.PENDING_APPROVAL -> R.string.my_events_badge_pending
         EventBadge.REJECTED -> R.string.my_events_badge_rejected
+        EventBadge.DELETED -> R.string.my_events_badge_deleted
         EventBadge.IN_PREPARATION -> R.string.my_events_badge_in_preparation
         EventBadge.ONGOING -> R.string.my_events_badge_ongoing
         EventBadge.ENDED -> R.string.my_events_badge_ended
       }
 
 /**
- * The role a footer names: a pending application was made as a volunteer, and a declined one gives
- * no role.
+ * The role a footer names: a pending application was made as a volunteer, and a declined
+ * application or a deleted event gives no role.
  */
 @get:StringRes
 internal val EventCardFooter.roleRes: Int?
@@ -403,7 +405,8 @@ internal val EventCardFooter.roleRes: Int?
       when (this) {
         EventCardFooter.VOLUNTEER,
         EventCardFooter.AWAITING_APPROVAL -> R.string.my_events_role_volunteer
-        EventCardFooter.DECLINED -> null
+        EventCardFooter.DECLINED,
+        EventCardFooter.DELETED -> null
         EventCardFooter.MANAGER -> R.string.my_events_role_manager
         EventCardFooter.ORGANIZER -> R.string.my_events_role_organizer
       }

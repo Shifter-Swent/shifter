@@ -17,6 +17,8 @@
     <string name="my_events_badge_confirmed">Confirmed</string>
     <string name="my_events_badge_pending">Pending</string>
     <string name="my_events_badge_rejected">Rejected</string>
+    <!-- The organizer deleted the event (#802). -->
+    <string name="my_events_badge_deleted">Deleted by the organizer</string>
     <string name="my_events_badge_in_preparation">In preparation</string>
     <string name="my_events_badge_ongoing">Ongoing</string>
     <string name="my_events_badge_ended">Ended</string>
