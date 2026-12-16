@@ -22,6 +22,7 @@ import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.schedule.timeSlotOrNull
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -125,6 +126,10 @@ enum class MissionFormError(val field: MissionFormField) {
  * @property errors the current validation errors. Empty until the organizer or a manager first
  *   tries to submit, so an untouched form is not shown in red; from then on it is kept up to date
  *   on every edit.
+ * @property saveFailure the last save failed, for a network or server reason or a refusal of the
+ *   rules, which offers no Retry. Kept, with everything typed, until the screen has said it
+ *   ([AddMissionViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
+ *   stays until it times out.
  * @property conflict the mission of the same team the last submit overlapped, null otherwise.
  * @property savedMission the persisted mission once it was saved, created or edited, null before.
  * @property savedMissionHandled whether the screen already reacted to [savedMission], e.g. by going
@@ -167,7 +172,7 @@ data class AddMissionUiState(
     val eventPosition: GeoPosition? = null,
     val errors: Set<MissionFormError> = emptySet(),
     val isSaving: Boolean = false,
-    val saveFailed: Boolean = false,
+    val saveFailure: ActionFailure<Unit>? = null,
     val conflict: MissionConflict? = null,
     val savedMission: Mission? = null,
     val savedMissionHandled: Boolean = false,
@@ -488,7 +493,7 @@ class AddMissionViewModel(
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {
-      _uiState.update { it.copy(errors = errors, saveFailed = false, conflict = null) }
+      _uiState.update { it.copy(errors = errors, saveFailure = null, conflict = null) }
       return
     }
     edited?.let {
@@ -517,7 +522,7 @@ class AddMissionViewModel(
             createdAt = clock.instant(),
         )
     _uiState.update {
-      it.copy(errors = emptySet(), isSaving = true, saveFailed = false, conflict = null)
+      it.copy(errors = emptySet(), isSaving = true, saveFailure = null, conflict = null)
     }
     viewModelScope.launch {
       try {
@@ -529,8 +534,8 @@ class AddMissionViewModel(
         throw e
       } catch (e: MissionOverlapException) {
         _uiState.update { it.copy(isSaving = false, conflict = e.toConflict()) }
-      } catch (_: Exception) {
-        _uiState.update { it.copy(isSaving = false, saveFailed = true) }
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false, saveFailure = e.toSaveFailure()) }
       }
     }
   }
@@ -568,7 +573,7 @@ class AddMissionViewModel(
       it.copy(
           errors = emptySet(),
           isSaving = true,
-          saveFailed = false,
+          saveFailure = null,
           conflict = null,
           belowAssignees = null,
           needsConnection = false,
@@ -602,8 +607,14 @@ class AddMissionViewModel(
         // Completed while the form was open: said as when it opens on a completed mission.
         is MissionCompletedException -> copy(isSaving = false, missionCompleted = true)
         is MissionRepositoryException.Unavailable -> copy(isSaving = false, needsConnection = true)
-        else -> copy(isSaving = false, saveFailed = true)
+        else -> copy(isSaving = false, saveFailure = e.toSaveFailure())
       }
+
+  /**
+   * The failed save [this] caused: a refusal of the rules fails the same way again, so no Retry.
+   */
+  private fun Exception.toSaveFailure() =
+      ActionFailure(Unit, retryable = this !is MissionRepositoryException.PermissionDenied)
 
   private fun MissionOverlapException.toConflict() =
       MissionConflict(
@@ -611,6 +622,11 @@ class AddMissionViewModel(
           start = LocalDateTime.ofInstant(conflictingMission.startAt, clock.zone),
           end = LocalDateTime.ofInstant(conflictingMission.endAt, clock.zone),
       )
+
+  /** Forgets the failed save once the screen has said it, so that it is said only once. */
+  fun onErrorShown() {
+    _uiState.update { it.copy(saveFailure = null) }
+  }
 
   /** Records that the screen reacted to [AddMissionUiState.savedMission]. */
   fun onSaveHandled() {
@@ -645,7 +661,6 @@ class AddMissionViewModel(
           change(state)
               .let { it.copy(assignees = it.assignees.copy(slot = it.missionTime())) }
               .copy(
-                  saveFailed = false,
                   needsConnection = false,
                   conflict = null,
                   belowAssignees = null,

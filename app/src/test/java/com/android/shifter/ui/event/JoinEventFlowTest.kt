@@ -33,7 +33,9 @@ import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.BackStackSnackbar
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
+import com.swent.shifter.ui.components.putMessage
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.staff.StaffEventsContent
@@ -332,7 +334,7 @@ class JoinEventFlowTest {
       NavHost(navController, startDestination = MY_EVENTS) {
         composable(MY_EVENTS) { entry ->
           val snackbarHostState = remember { SnackbarHostState() }
-          RequestSentSnackbar(entry.savedStateHandle, snackbarHostState)
+          BackStackSnackbar(entry.savedStateHandle, RequestSent, snackbarHostState)
           StaffEventsContent(
               state = MyEventsUiState(),
               avatarInitial = "V",
@@ -346,7 +348,10 @@ class JoinEventFlowTest {
         }
         composable(JOIN) {
           JoinEventScreen(viewModel, onLeave = { navController.popBackStack() }) { eventTitle ->
-            navController.getBackStackEntry(MY_EVENTS).savedStateHandle.putRequestSent(eventTitle)
+            navController
+                .getBackStackEntry(MY_EVENTS)
+                .savedStateHandle
+                .putMessage(RequestSent, eventTitle)
             navController.popBackStack(MY_EVENTS, inclusive = false)
           }
         }

@@ -13,6 +13,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventType
@@ -31,12 +32,10 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.shadows.ShadowToast
 
 /**
  * When [AddMissionScreen] reports a saved mission: only once it is resumed, since going back is
@@ -75,7 +74,10 @@ class AddMissionScreenLifecycleTest {
           clock = Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), zone),
       )
 
-  private val saved = mutableListOf<Mission>()
+  private val reports = mutableListOf<Saved<Mission>>()
+  private val saved
+    get() = reports.map { it.value }
+
   private val screen = ScreenLifecycle()
   private var shown by mutableStateOf(true)
 
@@ -109,27 +111,23 @@ class AddMissionScreenLifecycleTest {
   }
 
   @Test
-  fun save_offline_saysTheMissionIsKeptOnThePhoneAndLeaves() {
+  fun save_offline_reportsTheMissionAsPending() {
     missions.offline = true
     showScreen()
 
     saveAMission()
 
-    assertEquals(1, saved.size)
-    assertEquals(
-        "Mission saved on this phone. It will be sent once you are back online.",
-        ShadowToast.getTextOfLatestToast(),
-    )
+    // The screen it goes back to says it is kept on this phone (MissionSavedOffline).
+    assertEquals(listOf(true), reports.map { it.pending })
   }
 
   @Test
-  fun save_online_showsNoOfflineMessage() {
+  fun save_online_reportsTheMissionAsSent() {
     showScreen()
 
     saveAMission()
 
-    assertEquals(1, saved.size)
-    assertNull(ShadowToast.getTextOfLatestToast())
+    assertEquals(listOf(false), reports.map { it.pending })
   }
 
   @Test
@@ -169,7 +167,7 @@ class AddMissionScreenLifecycleTest {
     composeTestRule.setContent {
       ShifterTheme {
         CompositionLocalProvider(LocalLifecycleOwner provides screen) {
-          if (shown) AddMissionScreen(viewModel, onMissionSaved = { saved += it }, onBack = {})
+          if (shown) AddMissionScreen(viewModel, onMissionSaved = { reports += it }, onBack = {})
         }
       }
     }

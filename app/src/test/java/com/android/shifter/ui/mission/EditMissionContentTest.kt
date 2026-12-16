@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -51,7 +53,9 @@ class EditMissionContentTest {
       )
 
   private fun show(state: AddMissionUiState, actions: AddMissionActions = AddMissionActions()) {
-    compose.setContent { ShifterTheme { AddMissionContent(state, actions) } }
+    compose.setContent {
+      ShifterTheme { AddMissionContent(state, actions, remember { SnackbarHostState() }) }
+    }
   }
 
   @Test
@@ -107,7 +111,7 @@ class EditMissionContentTest {
         .assertTextEquals(
             "Editing a mission needs a connection. Try again once you are back online."
         )
-    compose.onNodeWithTag(AddMissionScreenTestTags.SAVE_ERROR).assertDoesNotExist()
+    compose.onNodeWithText("Could not save the changes").assertDoesNotExist()
     compose
         .onNodeWithTag(AddMissionScreenTestTags.SUBMIT_BUTTON)
         .performScrollTo()

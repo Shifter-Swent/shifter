@@ -2,8 +2,10 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assert
@@ -43,6 +45,7 @@ import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -80,7 +83,9 @@ class AddMissionScreenTest {
       state: AddMissionUiState,
       actions: AddMissionActions = AddMissionActions(),
   ) {
-    composeTestRule.setContent { ShifterTheme { AddMissionContent(state, actions) } }
+    composeTestRule.setContent {
+      ShifterTheme { AddMissionContent(state, actions, remember { SnackbarHostState() }) }
+    }
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
@@ -176,6 +181,7 @@ class AddMissionScreenTest {
                 onTitleChange = { title = it },
                 onDescriptionChange = { description = it },
             ),
+            remember { SnackbarHostState() },
         )
       }
     }
@@ -350,10 +356,10 @@ class AddMissionScreenTest {
   }
 
   @Test
-  fun aFailedSave_isShown() {
-    setContent(loaded.copy(saveFailed = true))
+  fun aFailedSave_isShownInASnackbar() {
+    setContent(loaded.copy(saveFailure = ActionFailure(Unit)))
 
-    node(AddMissionScreenTestTags.SAVE_ERROR).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Could not add the mission").assertIsDisplayed()
   }
 
   @Test
@@ -364,6 +370,7 @@ class AddMissionScreenTest {
         AddMissionContent(
             loaded.copy(address = address),
             AddMissionActions(onAddressChange = { address = it }),
+            remember { SnackbarHostState() },
         )
       }
     }
@@ -430,7 +437,11 @@ class AddMissionScreenTest {
     // The map would open far from the event, whose place is not known: neither while it loads nor
     // after it failed to.
     var state by mutableStateOf(AddMissionUiState())
-    composeTestRule.setContent { ShifterTheme { AddMissionContent(state, AddMissionActions()) } }
+    composeTestRule.setContent {
+      ShifterTheme {
+        AddMissionContent(state, AddMissionActions(), remember { SnackbarHostState() })
+      }
+    }
 
     node(AddMissionScreenTestTags.LOCATION_MAP).assertDoesNotExist()
 
@@ -467,6 +478,7 @@ class AddMissionScreenTest {
         AddMissionContent(
             loaded.copy(address = "Grand Place", position = LILLE.takeIf { hasPoint }),
             AddMissionActions(onClearLocation = { cleared = true }),
+            remember { SnackbarHostState() },
         )
       }
     }
@@ -544,7 +556,9 @@ class AddMissionScreenTest {
         )
     var saved by mutableStateOf<Mission?>(null)
     composeTestRule.setContent {
-      ShifterTheme { AddMissionScreen(viewModel, onMissionSaved = { saved = it }, onBack = {}) }
+      ShifterTheme {
+        AddMissionScreen(viewModel, onMissionSaved = { saved = it.value }, onBack = {})
+      }
     }
 
     node(AddMissionScreenTestTags.TITLE_FIELD).performTextInput("Sort the donations")
