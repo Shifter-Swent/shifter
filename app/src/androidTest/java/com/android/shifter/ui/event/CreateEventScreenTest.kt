@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -254,6 +255,8 @@ class CreateEventScreenTest {
 
   /** The day picked in place of the 21st, in the month the pickers open on. */
   private val JULY_22: LocalDate = LocalDate.of(2027, 7, 22)
+  private val JULY_26: LocalDate = LocalDate.of(2027, 7, 26)
+  private val JULY_28: LocalDate = LocalDate.of(2027, 7, 28)
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
 
@@ -862,27 +865,78 @@ class CreateEventScreenTest {
   }
 
   /**
-   * A day kept in a year outside the picker's range cannot be preselected, so the dialog opens with
-   * no day: its OK stays disabled until one is picked, so it never writes a day nobody chose.
+   * The start moved past the end day picked before (#1215): the end picker no longer offers that
+   * day, it opens on the new start day instead.
    */
   @Test
-  fun datePicker_withoutASelectedDay_disablesTheConfirmUntilADayIsPicked() {
+  fun endDayPicker_afterTheStartMovedPastIt_opensOnTheStartDay() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    form.onStartDateChange(JULY_21)
+    form.onEndDateChange(JULY_26)
+    form.onStartDateChange(JULY_28)
+
+    node(CreateEventScreenTestTags.END_DATE_FIELD).performScrollTo().performClick()
+
+    composeTestRule.onNode(dayCell(JULY_26)).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsEnabled().performClick()
+    assertEquals(JULY_28, form.uiState.value.endDate)
+  }
+
+  /**
+   * A day in a year the picker cannot show is not preselected: it opens on the first day the start
+   * can take, today by the form's clock, so its OK never writes a day nobody can see.
+   */
+  @Test
+  fun datePicker_withADayPastItsYears_opensOnToday() {
     setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
     form.onStartDateChange(LocalDate.of(2200, 1, 1))
 
     node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
     node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsNotEnabled().performClick()
-    node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
-
-    // Material3 falls back to the current month when the selected day is out of range: today is
-    // there, and the first day the start can take.
-    val today = LocalDate.now()
-    composeTestRule.onNode(dayCell(today)).performClick()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsEnabled().performClick()
 
-    assertEquals(today, form.uiState.value.startDate)
+    assertEquals(LocalDate.of(2027, 6, 1), form.uiState.value.startDate)
+  }
+
+  @Test
+  fun dateFields_exposeTheirLabelValueAndErrorToAccessibility() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    val choose = string(R.string.pick_placeholder)
+    val labels =
+        mapOf(
+            CreateEventScreenTestTags.START_DATE_FIELD to R.string.create_event_field_start_day,
+            CreateEventScreenTestTags.START_TIME_FIELD to R.string.create_event_field_start_time,
+            CreateEventScreenTestTags.END_DATE_FIELD to R.string.create_event_field_end_day,
+            CreateEventScreenTestTags.END_TIME_FIELD to R.string.create_event_field_end_time,
+        )
+    labels.forEach { (tag, label) ->
+      node(tag).performScrollTo().assert(hasContentDescription("${string(label)}, $choose"))
+    }
+
+    next()
+
+    val startMissing = string(R.string.create_event_error_start_missing)
+    val endMissing = string(R.string.create_event_error_end_missing)
+    mapOf(
+            CreateEventScreenTestTags.START_DATE_FIELD to startMissing,
+            CreateEventScreenTestTags.START_TIME_FIELD to startMissing,
+            CreateEventScreenTestTags.END_DATE_FIELD to endMissing,
+            CreateEventScreenTestTags.END_TIME_FIELD to endMissing,
+        )
+        .forEach { (tag, error) ->
+          node(tag).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, error))
+        }
+
+    form.onStartDateChange(JULY_21)
+    node(CreateEventScreenTestTags.START_DATE_FIELD)
+        .assert(
+            hasContentDescription(
+                "${string(R.string.create_event_field_start_day)}, Wed 21 Jul 2027"
+            )
+        )
   }
 
   @Test

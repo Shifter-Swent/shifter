@@ -4,8 +4,13 @@ package com.swent.shifter.ui.components
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +38,9 @@ class PickerFieldsTest {
       enabled: Boolean = true,
       firstDay: LocalDate? = null,
       lastDay: LocalDate? = null,
+      today: LocalDate = LocalDate.of(2027, 7, 1),
+      showLabel: Boolean = true,
+      error: String? = null,
   ): () -> LocalDate? {
     var day by mutableStateOf(initialDay)
     compose.setContent {
@@ -46,6 +54,9 @@ class PickerFieldsTest {
             pickerTags = tags,
             firstDay = firstDay,
             lastDay = lastDay,
+            today = today,
+            showLabel = showLabel,
+            error = error,
         )
       }
     }
@@ -116,6 +127,149 @@ class PickerFieldsTest {
     setDateField(enabled = false)
 
     compose.onNodeWithTag(FIELD).assertIsNotEnabled().performClick()
+
+    compose.onNodeWithTag(PICKER).assertDoesNotExist()
+  }
+
+  @Test
+  fun dateField_exposesItsLabelValueAndErrorToAccessibility() {
+    setDateField(error = "Choose the start day and time")
+
+    compose
+        .onNodeWithTag(FIELD)
+        .assert(hasContentDescription("Day, Choose"))
+        .assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Choose the start day and time")
+        )
+  }
+
+  @Test
+  fun dateField_withoutItsLabelShown_isStillNamed() {
+    setDateField(initialDay = LocalDate.of(2027, 7, 21), showLabel = false)
+
+    compose.onNodeWithText("Day").assertDoesNotExist()
+    compose.onNodeWithTag(FIELD).assert(hasContentDescription("Day, Wed 21 Jul 2027"))
+  }
+
+  /** The start moved past the end day picked before: the picker no longer offers it (#1215). */
+  @Test
+  fun dateField_withADayBeforeTheFirstDay_opensOnTheFirstDay() {
+    val day =
+        setDateField(initialDay = LocalDate.of(2027, 7, 26), firstDay = LocalDate.of(2027, 7, 28))
+
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(CONFIRM).assertIsEnabled().performClick()
+
+    assertEquals(LocalDate.of(2027, 7, 28), day())
+  }
+
+  /** The mission's day, once the event it belongs to was shortened. */
+  @Test
+  fun dateField_withADayAfterTheLastDay_opensOnTheFirstDay() {
+    val day =
+        setDateField(
+            initialDay = LocalDate.of(2027, 8, 5),
+            firstDay = LocalDate.of(2027, 7, 20),
+            lastDay = LocalDate.of(2027, 7, 31),
+        )
+
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(CONFIRM).performClick()
+
+    assertEquals(LocalDate.of(2027, 7, 20), day())
+  }
+
+  @Test
+  fun dateField_whenTodayIsPastTheLastDay_opensOnTheLastDay() {
+    val day = setDateField(lastDay = LocalDate.of(2027, 6, 30), today = LocalDate.of(2027, 7, 1))
+
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(CONFIRM).performClick()
+
+    assertEquals(LocalDate.of(2027, 6, 30), day())
+  }
+
+  @Test
+  fun dateField_withoutADay_opensOnToday() {
+    val day = setDateField(today = LocalDate.of(2027, 7, 1))
+
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(CONFIRM).performClick()
+
+    assertEquals(LocalDate.of(2027, 7, 1), day())
+  }
+
+  /** Its range may be unknown then, e.g. the mission's before its event is loaded again. */
+  @Test
+  fun dateField_disabledWhileOpen_closesThePicker() {
+    var enabled by mutableStateOf(true)
+    compose.setContent {
+      ShifterTheme {
+        DateField(
+            label = "Day",
+            day = null,
+            onDayChange = {},
+            enabled = enabled,
+            testTag = FIELD,
+            pickerTags = tags,
+        )
+      }
+    }
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(PICKER).assertExists()
+
+    enabled = false
+
+    compose.onNodeWithTag(PICKER).assertDoesNotExist()
+  }
+
+  @Test
+  fun timeField_withoutItsLabelShown_isStillNamedWithItsError() {
+    compose.setContent {
+      ShifterTheme {
+        TimeField(
+            label = "Start time",
+            time = LocalTime.of(9, 30),
+            initial = null,
+            enabled = true,
+            onTimeChange = {},
+            testTag = FIELD,
+            pickerTags = tags,
+            showLabel = false,
+            error = "Choose the start day and time",
+        )
+      }
+    }
+
+    compose.onNodeWithText("Start time").assertDoesNotExist()
+    compose
+        .onNodeWithTag(FIELD)
+        .assert(hasContentDescription("Start time, 09:30"))
+        .assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Choose the start day and time")
+        )
+  }
+
+  @Test
+  fun timeField_disabledWhileOpen_closesThePicker() {
+    var enabled by mutableStateOf(true)
+    compose.setContent {
+      ShifterTheme {
+        TimeField(
+            label = "Start time",
+            time = null,
+            initial = null,
+            enabled = enabled,
+            onTimeChange = {},
+            testTag = FIELD,
+            pickerTags = tags,
+        )
+      }
+    }
+    compose.onNodeWithTag(FIELD).performClick()
+    compose.onNodeWithTag(PICKER).assertExists()
+
+    enabled = false
 
     compose.onNodeWithTag(PICKER).assertDoesNotExist()
   }

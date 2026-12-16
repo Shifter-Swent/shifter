@@ -73,6 +73,8 @@ class ChosenCover(val jpeg: ByteArray)
  * Each end of the event is kept as its day and its time, picked apart like a mission's (#1080), so
  * one chosen without the other is kept until the organizer picks the other.
  *
+ * @property today the first day the event can start, by the ViewModel's clock, so the pickers and
+ *   the validation agree on it.
  * @property errors the current validation errors, of the fields already checked: by a step's Next
  *   ([CreateEventViewModel.checkFields]) or by a submit, which checks them all. Empty until then,
  *   so an untouched field is not shown in red; from then on they are kept up to date on every edit.
@@ -109,6 +111,7 @@ data class CreateEventUiState(
     val startTime: LocalTime? = null,
     val endDate: LocalDate? = null,
     val endTime: LocalTime? = null,
+    val today: LocalDate = LocalDate.now(),
     val errors: Set<EventFormError> = emptySet(),
     val isSaving: Boolean = false,
     val saveFailure: ActionFailure<Unit>? = null,
@@ -154,7 +157,7 @@ class CreateEventViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(savedState.savedForm())
+  private val _uiState = MutableStateFlow(savedState.savedForm().copy(today = LocalDate.now(clock)))
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
   /**

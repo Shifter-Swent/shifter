@@ -24,6 +24,8 @@
     <string name="create_event_location_rule">Optional. Pick the place on the map.</string>
     <string name="create_event_period_title">Activity period</string>
     <string name="create_event_period_instructions">Choose when the event starts, then when it ends.</string>
+    <string name="create_event_period_start">Start</string>
+    <string name="create_event_period_end">End</string>
     <string name="create_event_field_start_day">Start day</string>
     <string name="create_event_field_start_time">Start time</string>
     <string name="create_event_field_end_day">End day</string>

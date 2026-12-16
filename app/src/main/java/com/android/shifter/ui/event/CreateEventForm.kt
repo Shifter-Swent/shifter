@@ -450,7 +450,7 @@ internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActio
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val today = LocalDate.now()
+    val today = state.today
     PeriodEnd(
         state = state,
         field = EventFormField.START,
@@ -475,8 +475,9 @@ internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActio
 }
 
 /**
- * The start or the end of the event, as [field] says: its day and its time side by side, and the
- * error of that end under them.
+ * The start or the end of the event, as [field] says: one label, its day and its time side by side,
+ * the day wider for its longer text, as in the Figma, and the error of that end under them. Each
+ * field still has a name of its own for TalkBack, "Start day" or "Start time", and the error too.
  */
 @Composable
 private fun PeriodEnd(
@@ -490,7 +491,14 @@ private fun PeriodEnd(
     onTimeChange: (LocalTime) -> Unit,
 ) {
   val isStart = field == EventFormField.START
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val error = state.errorFor(field)
+  val errorText = error?.let { stringResource(it.message) }
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FieldLabel(
+        stringResource(
+            if (isStart) R.string.create_event_period_start else R.string.create_event_period_end
+        )
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       DateField(
           label =
@@ -506,7 +514,10 @@ private fun PeriodEnd(
               else CreateEventScreenTestTags.END_DATE_FIELD,
           pickerTags = DATE_PICKER_TAGS,
           firstDay = firstDay,
-          modifier = Modifier.weight(1f),
+          today = state.today,
+          showLabel = false,
+          error = errorText,
+          modifier = Modifier.weight(DATE_WEIGHT),
       )
       TimeField(
           label =
@@ -522,12 +533,18 @@ private fun PeriodEnd(
               if (isStart) CreateEventScreenTestTags.START_TIME_FIELD
               else CreateEventScreenTestTags.END_TIME_FIELD,
           pickerTags = TIME_PICKER_TAGS,
-          modifier = Modifier.weight(1f),
+          showLabel = false,
+          error = errorText,
+          modifier = Modifier.weight(TIME_WEIGHT),
       )
     }
-    state.errorFor(field)?.let { ErrorText(it.message, CreateEventScreenTestTags.error(field)) }
+    error?.let { ErrorText(it.message, CreateEventScreenTestTags.error(field)) }
   }
 }
+
+/** The widths of the day and the time of an end, 203 and 145 in the Figma. */
+private const val DATE_WEIGHT = 203f
+private const val TIME_WEIGHT = 145f
 
 private val DATE_PICKER_TAGS =
     PickerTestTags(

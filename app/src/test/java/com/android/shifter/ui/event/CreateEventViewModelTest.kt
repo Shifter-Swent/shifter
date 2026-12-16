@@ -145,7 +145,13 @@ class CreateEventViewModelTest {
 
   @Test
   fun initialState_isEmptyAndShowsNoError() {
-    assertEquals(CreateEventUiState(), state)
+    assertEquals(CreateEventUiState(today = LocalDate.now(clock)), state)
+  }
+
+  /** The pickers offer the days from the one the validation counts as today. */
+  @Test
+  fun initialState_takesTodayFromTheClock() {
+    assertEquals(LocalDate.ofInstant(now, zone), state.today)
   }
 
   @Test
@@ -1124,7 +1130,7 @@ class CreateEventViewModelTest {
 
     viewModel = restoredFrom(savedState)
 
-    assertEquals(CreateEventUiState(), state)
+    assertEquals(CreateEventUiState(today = LocalDate.now(clock)), state)
   }
 
   @Test
