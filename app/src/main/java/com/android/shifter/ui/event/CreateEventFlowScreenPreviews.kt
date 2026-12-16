@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.LocalDate
+import java.time.LocalTime
 
 /** An event filled in up to Review. */
 private val FILLED =
@@ -13,8 +15,10 @@ private val FILLED =
         description = "Six days of open-air music by the lake.",
         type = EventType.MUSIC,
         address = "Route de Saint-Cergue 312, Nyon",
-        startAt = "21/07/2027 14:00",
-        endAt = "26/07/2027 23:30",
+        startDate = LocalDate.of(2027, 7, 21),
+        startTime = LocalTime.of(14, 0),
+        endDate = LocalDate.of(2027, 7, 26),
+        endTime = LocalTime.of(23, 30),
     )
 
 @Preview(showBackground = true)

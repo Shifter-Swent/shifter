@@ -96,7 +96,8 @@ import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
-import com.swent.shifter.ui.event.pickEventDateTime
+import com.swent.shifter.ui.event.pickEventEnd
+import com.swent.shifter.ui.event.pickEventStart
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.components.EventSwitcherTestTags
 import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
@@ -2724,14 +2725,8 @@ class ShifterNavHostTest {
     next()
     field(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
     next()
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.START_FIELD,
-        LocalDateTime.of(2099, 7, 21, 14, 0),
-    )
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.END_FIELD,
-        LocalDateTime.of(2099, 7, 26, 23, 30),
-    )
+    composeTestRule.pickEventStart(LocalDateTime.of(2099, 7, 21, 14, 0))
+    composeTestRule.pickEventEnd(LocalDateTime.of(2099, 7, 26, 23, 30))
     next()
     composeTestRule.onNodeWithTag(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 

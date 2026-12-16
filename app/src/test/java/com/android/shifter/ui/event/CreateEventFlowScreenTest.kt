@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,6 +33,8 @@ import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -115,8 +118,10 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
     next()
     compose.runOnIdle {
-      form.onStartAtChange("21/07/2027 14:00")
-      form.onEndAtChange("26/07/2027 23:30")
+      form.onStartDateChange(LocalDate.of(2027, 7, 21))
+      form.onStartTimeChange(LocalTime.of(14, 0))
+      form.onEndDateChange(LocalDate.of(2027, 7, 26))
+      form.onEndTimeChange(LocalTime.of(23, 30))
     }
     next()
   }
@@ -200,8 +205,10 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Ouchy")
     next()
     compose.runOnIdle {
-      form.onStartAtChange("21/07/2027 14:00")
-      form.onEndAtChange("26/07/2027 23:30")
+      form.onStartDateChange(LocalDate.of(2027, 7, 21))
+      form.onStartTimeChange(LocalTime.of(14, 0))
+      form.onEndDateChange(LocalDate.of(2027, 7, 26))
+      form.onEndTimeChange(LocalTime.of(23, 30))
     }
     next()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
@@ -220,7 +227,7 @@ class CreateEventFlowScreenTest {
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
         .assertTextContains("Nyon", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DATES))
-        .assertTextContains("21/07/2027 14:00 → 26/07/2027 23:30", substring = true)
+        .assertTextContains("Wed 21 Jul 2027 14:00 → Mon 26 Jul 2027 23:30", substring = true)
     node(CreateEventFlowTestTags.REVIEW_COVER).assertExists()
     assertTrue(repository.events.isEmpty())
   }
@@ -367,11 +374,16 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun dates_showTheirCards() {
-    showContent(CreateEventStep.DATES, CreateEventUiState(startAt = "21/07/2027 14:00"))
+  fun dates_showADayAndATimeForEachEnd() {
+    showContent(
+        CreateEventStep.DATES,
+        CreateEventUiState(startDate = LocalDate.of(2027, 7, 21), startTime = LocalTime.of(14, 0)),
+    )
 
-    node(CreateEventScreenTestTags.START_FIELD).assertIsDisplayed()
-    node(CreateEventScreenTestTags.END_FIELD).assertIsDisplayed()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertTextEquals("Wed 21 Jul 2027")
+    node(CreateEventScreenTestTags.START_TIME_FIELD).assertTextEquals("14:00")
+    node(CreateEventScreenTestTags.END_DATE_FIELD).assertTextEquals("Choose")
+    node(CreateEventScreenTestTags.END_TIME_FIELD).assertTextEquals("Choose")
     compose.onNodeWithContentDescription("Dates, step 3 of 4").assertExists()
   }
 

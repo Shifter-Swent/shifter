@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.time.formatTime
+import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
@@ -58,6 +60,8 @@ import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.components.rememberStepFlowSheetState
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.theme.shifterColors
+import java.time.LocalDate
+import java.time.LocalTime
 
 /** Tags of the steps and buttons of the event creation; the fields keep their form's tags. */
 object CreateEventFlowTestTags {
@@ -152,8 +156,10 @@ internal fun CreateEventFlowScreen(
               onAddressChange = form::onAddressChange,
               onLocationPicked = form::onLocationPicked,
               onClearLocation = form::onClearLocation,
-              onStartAtChange = form::onStartAtChange,
-              onEndAtChange = form::onEndAtChange,
+              onStartDateChange = form::onStartDateChange,
+              onStartTimeChange = form::onStartTimeChange,
+              onEndDateChange = form::onEndDateChange,
+              onEndTimeChange = form::onEndTimeChange,
               onChoosePhoto = picker::pick,
               onRemovePhoto = form::onRemoveCoverPhoto,
           ),
@@ -266,7 +272,7 @@ private fun StepBody(
       CreateEventStep.DETAILS -> DetailsStep(state, actions, flowActions.onNext)
       CreateEventStep.LOCATION ->
           LocationStep(state, actions, placePicker, onMapTouchChange = { mapTouched = it })
-      CreateEventStep.DATES -> ActivityPeriod(state, actions.onStartAtChange, actions.onEndAtChange)
+      CreateEventStep.DATES -> ActivityPeriod(state, actions)
       CreateEventStep.REVIEW -> ReviewStep(state, flowActions.onEdit)
     }
   }
@@ -369,11 +375,19 @@ private fun ReviewStep(state: CreateEventUiState, onEdit: (CreateEventStep) -> U
   }
   ReviewPart(CreateEventStep.DATES, state, onEdit) {
     ReviewLine(
-        stringResource(R.string.create_event_review_period, state.startAt, state.endAt),
+        stringResource(
+            R.string.create_event_review_period,
+            periodEndText(state.startDate, state.startTime),
+            periodEndText(state.endDate, state.endTime),
+        ),
         emphasized = true,
     )
   }
 }
+
+/** "Wed 21 Jul 2027 14:00", or what is chosen of it: Review only opens once both are. */
+private fun periodEndText(date: LocalDate?, time: LocalTime?): String =
+    listOfNotNull(date?.formatWeekday(withYear = true), time?.formatTime()).joinToString(" ")
 
 /** The cover the event will get: the photo chosen, or the default one of its type and title. */
 @Composable

@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -71,9 +70,9 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -234,7 +233,7 @@ class CreateEventScreenTest {
 
   /**
    * Opens [step] by filling the steps before it through [form] and going on with Next. The dates
-   * are filled only to reach Review, so the date step opens with its cards empty.
+   * are filled only to reach Review, so the date step opens with its fields empty.
    */
   private fun openStep(step: CreateEventStep) {
     form.onTitleChange("Paléo Festival")
@@ -242,11 +241,16 @@ class CreateEventScreenTest {
     form.onTypeChange(EventType.MUSIC)
     form.onAddressChange("Nyon")
     if (step == CreateEventStep.REVIEW) {
-      form.onStartAtChange("21/07/2027 14:00")
-      form.onEndAtChange("26/07/2027 23:30")
+      form.onStartDateChange(JULY_21)
+      form.onStartTimeChange(LocalTime.of(14, 0))
+      form.onEndDateChange(LocalDate.of(2027, 7, 26))
+      form.onEndTimeChange(LocalTime.of(23, 30))
     }
     repeat(step.ordinal) { next() }
   }
+
+  /** The day the date tests start from, so the picker opens on July 2027. */
+  private val JULY_21: LocalDate = LocalDate.of(2027, 7, 21)
 
   /** The day picked in place of the 21st, in the month the pickers open on. */
   private val JULY_22: LocalDate = LocalDate.of(2027, 7, 22)
@@ -294,14 +298,8 @@ class CreateEventScreenTest {
     next()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performScrollTo().performTextInput("Nyon")
     next()
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.START_FIELD,
-        LocalDateTime.of(2027, 7, 21, 14, 0),
-    )
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.END_FIELD,
-        LocalDateTime.of(2027, 7, 26, 23, 30),
-    )
+    composeTestRule.pickEventStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+    composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 26, 23, 30))
     next()
   }
 
@@ -339,8 +337,7 @@ class CreateEventScreenTest {
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.LOCATION_MAP).performScrollTo().assertIsDisplayed()
     next()
-    node(CreateEventScreenTestTags.START_FIELD).assertIsDisplayed()
-    node(CreateEventScreenTestTags.END_FIELD).assertIsDisplayed()
+    DATE_FIELDS.forEach { node(it).performScrollTo().assertIsDisplayed() }
   }
 
   @Test
@@ -665,14 +662,8 @@ class CreateEventScreenTest {
   fun startInThePast_showsItsMessageUnderStart() {
     setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.START_FIELD,
-        LocalDateTime.of(2027, 6, 1, 9, 0),
-    )
-    composeTestRule.pickEventDateTime(
-        CreateEventScreenTestTags.END_FIELD,
-        LocalDateTime.of(2027, 7, 26, 23, 30),
-    )
+    composeTestRule.pickEventStart(LocalDateTime.of(2027, 6, 1, 9, 0))
+    composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 26, 23, 30))
 
     next()
 
@@ -731,82 +722,63 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun dateFields_exposeTheirLabelValueAndErrorToAccessibility() {
-    val viewModel = setScreen(RecordingRepository())
+  fun dateFields_showChooseUntilPickedAndCannotBeTyped() {
+    setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val start = context.getString(R.string.create_event_field_start)
-    val end = context.getString(R.string.create_event_field_end)
 
-    val hint = context.getString(R.string.create_event_date_time_hint)
+    // Like a mission's: a day and a time come only from the pickers, never typed in a format.
+    DATE_FIELDS.forEach {
+      node(it)
+          .performScrollTo()
+          .assertTextEquals(string(R.string.pick_placeholder))
+          .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
+    }
+  }
 
-    node(CreateEventScreenTestTags.START_FIELD).assert(hasContentDescription("$start, $hint"))
-    node(CreateEventScreenTestTags.END_FIELD).assert(hasContentDescription("$end, $hint"))
+  @Test
+  fun nextWithoutDates_showsWhatIsMissingUnderEachEnd() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
 
     next()
 
-    val dateError = context.getString(R.string.create_event_error_date_invalid)
-    listOf(CreateEventScreenTestTags.START_FIELD, CreateEventScreenTestTags.END_FIELD).forEach {
-      node(it).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, dateError))
-    }
-
-    viewModel.onStartAtChange("22/07/2027 14:00")
-    node(CreateEventScreenTestTags.START_FIELD)
-        .assert(hasContentDescription("$start, 22/07/2027 14:00"))
+    errorNode(EventFormField.START)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.create_event_error_start_missing))
+    errorNode(EventFormField.END)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.create_event_error_end_missing))
   }
 
   @Test
-  fun tappingADateCard_opensTheDatePicker() {
+  fun pickingTheStartDay_keepsItWhileItsTimeIsNotChosen() {
     setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    val cancel = cancelLabel()
-    // The cards cannot be typed: a date only comes from the pickers.
-    listOf(CreateEventScreenTestTags.START_FIELD, CreateEventScreenTestTags.END_FIELD).forEach {
-      node(it).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
-    }
 
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsDisplayed()
+    composeTestRule.pickEventDay(CreateEventScreenTestTags.START_DATE_FIELD, JULY_21)
 
-    // Close the Start dialog before touching the End card: the dialog is modal, so the End card
-    // cannot be scrolled to or clicked while it is open.
-    composeTestRule.onNodeWithText(cancel).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertDoesNotExist()
-
-    node(CreateEventScreenTestTags.END_FIELD).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsDisplayed()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertTextEquals("Wed 21 Jul 2027")
+    node(CreateEventScreenTestTags.START_TIME_FIELD)
+        .assertTextEquals(string(R.string.pick_placeholder))
+    assertEquals(JULY_21, form.uiState.value.startDate)
+    assertNull(form.uiState.value.startTime)
   }
 
   @Test
-  fun pickingANewDate_writesTheSelectedValueInTheExpectedFormat() {
-    val viewModel = setScreen(RecordingRepository())
+  fun pickingANewDay_writesTheDayPicked() {
+    setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    // Start from a known value so the DatePicker opens on July 2027 with the 21st preselected.
-    viewModel.onStartAtChange("21/07/2027 14:00")
+    // Start from a known day so the picker opens on July 2027 with the 21st preselected.
+    form.onStartDateChange(JULY_21)
 
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    // Actually select a different day (the 22nd) by clicking its day cell, not by coordinates, so
-    // the test fails if the picker does not write the newly selected date back to the field.
+    node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
+    // Select the 22nd by its cell, not by coordinates, so the test fails if the picker does not
+    // write the newly selected day back to the field.
     composeTestRule.onNode(dayCell(JULY_22)).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick() // confirm the date
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick() // confirm the time
+    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
 
-    // The picked 22nd replaced the 21st, in the exact dd/MM/yyyy HH:mm format, time carried.
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("22/07/2027 14:00")
-  }
-
-  @Test
-  fun cancellingTheDatePicker_leavesTheValueUnchanged() {
-    val viewModel = setScreen(RecordingRepository())
-    openStep(CreateEventStep.DATES)
-    viewModel.onStartAtChange("21/07/2027 14:00")
-
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    val cancel = cancelLabel()
-    composeTestRule.onNodeWithText(cancel).performClick()
-
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertDoesNotExist()
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("21/07/2027 14:00")
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertTextEquals("Thu 22 Jul 2027")
+    node(CreateEventScreenTestTags.TIME_PICKER).assertDoesNotExist()
   }
 
   /**
@@ -815,129 +787,120 @@ class CreateEventScreenTest {
    * found by the label the picker itself gives it in that language.
    */
   @Test
-  fun pickingANewDate_inFrench_writesTheSelectedValueInTheExpectedFormat() {
+  fun pickingANewDay_inFrench_writesTheDayPicked() {
     val defaultLocale = Locale.getDefault()
     Locale.setDefault(Locale.FRENCH)
     try {
-      val viewModel = setScreen(RecordingRepository(), locale = Locale.FRENCH)
+      setScreen(RecordingRepository(), locale = Locale.FRENCH)
       openStep(CreateEventStep.DATES)
-      viewModel.onStartAtChange("21/07/2027 14:00")
+      form.onStartDateChange(JULY_21)
 
-      node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
+      node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
       // The English label is not there to be found: the cell is reached by its French one.
       composeTestRule.onNode(hasText("Thursday, July 22, 2027")).assertDoesNotExist()
       composeTestRule.onNode(dayCell(JULY_22, Locale.FRENCH)).performClick()
       node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-      node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
 
-      node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("22/07/2027 14:00")
+      assertEquals(JULY_22, form.uiState.value.startDate)
     } finally {
       Locale.setDefault(defaultLocale)
     }
   }
 
-  /**
-   * The picker reads the value as strictly as the ViewModel does. Read leniently, 31/02 would
-   * preselect the 28th, and two OKs would write a day the organizer never chose.
-   */
   @Test
-  fun pickingFromAnImpossibleDate_doesNotWriteTheAdjustedDate() {
-    val viewModel = setScreen(RecordingRepository())
+  fun cancellingTheDatePicker_leavesTheDayUnchanged() {
+    setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    viewModel.onStartAtChange("31/02/2027 10:00")
+    form.onStartDateChange(JULY_21)
 
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
+    composeTestRule.onNode(dayCell(JULY_22)).performClick()
+    composeTestRule.onNodeWithText(cancelLabel()).performClick()
+
+    node(CreateEventScreenTestTags.PICKER_CONFIRM).assertDoesNotExist()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertTextEquals("Wed 21 Jul 2027")
+  }
+
+  @Test
+  fun cancellingTheTimePicker_leavesTheTimeUnchanged() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    form.onEndTimeChange(LocalTime.of(23, 30))
+
+    node(CreateEventScreenTestTags.END_TIME_FIELD).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.TIME_PICKER).assertIsDisplayed()
+    composeTestRule.onNodeWithText(cancelLabel()).performClick()
+
+    node(CreateEventScreenTestTags.TIME_PICKER).assertDoesNotExist()
+    node(CreateEventScreenTestTags.END_TIME_FIELD).assertTextEquals("23:30")
+  }
+
+  @Test
+  fun endTimePicker_opensOnTheStartTime() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    form.onStartTimeChange(LocalTime.of(14, 0))
+
+    node(CreateEventScreenTestTags.END_TIME_FIELD).performScrollTo().performClick()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
 
-    // Nothing to preselect, so the picker started from today at noon, as it does for an empty
-    // field.
-    val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/uuuu"))
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("$today 12:00")
+    assertEquals(LocalTime.of(14, 0), form.uiState.value.endTime)
+  }
+
+  @Test
+  fun endDayPicker_offersNoDayBeforeTheStartDay() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    form.onStartDateChange(JULY_21)
+
+    node(CreateEventScreenTestTags.END_DATE_FIELD).performScrollTo().performClick()
+
+    // It opens on the start day, and the day before it cannot be picked.
+    composeTestRule.onNode(dayCell(JULY_21.minusDays(1))).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
+    assertEquals(JULY_21, form.uiState.value.endDate)
   }
 
   /**
-   * A year outside the picker's 1900–2100 range parses but cannot be preselected, so the date
-   * dialog opens with no day: its OK must not lead to a time dialog with nothing to write.
+   * A day kept in a year outside the picker's range cannot be preselected, so the dialog opens with
+   * no day: its OK stays disabled until one is picked, so it never writes a day nobody chose.
    */
   @Test
   fun datePicker_withoutASelectedDay_disablesTheConfirmUntilADayIsPicked() {
-    val viewModel = setScreen(RecordingRepository())
+    setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)
-    viewModel.onStartAtChange("01/01/2200 10:00")
+    form.onStartDateChange(LocalDate.of(2200, 1, 1))
 
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
     node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsNotEnabled().performClick()
     node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
-    node(CreateEventScreenTestTags.TIME_PICKER).assertDoesNotExist()
 
-    // Picking a day (the dialog shows the current month) enables the OK and leads to the time.
-    // Material3 falls back to the current month when the selected date is out of range.
-    composeTestRule.onNode(dayCell(LocalDate.now().withDayOfMonth(15))).performClick()
+    // Material3 falls back to the current month when the selected day is out of range: today is
+    // there, and the first day the start can take.
+    val today = LocalDate.now()
+    composeTestRule.onNode(dayCell(today)).performClick()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).assertIsEnabled().performClick()
-    node(CreateEventScreenTestTags.TIME_PICKER).assertIsDisplayed()
 
-    composeTestRule.onNodeWithText(cancelLabel()).performClick()
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("01/01/2200 10:00")
+    assertEquals(today, form.uiState.value.startDate)
   }
 
   @Test
-  fun cancellingTheTimePicker_leavesTheValueUnchangedAndStartsOverFromTheDate() {
-    val viewModel = setScreen(RecordingRepository())
-    openStep(CreateEventStep.DATES)
-    viewModel.onStartAtChange("21/07/2027 14:00")
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    composeTestRule.onNode(dayCell(JULY_22)).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.TIME_PICKER).assertIsDisplayed()
-
-    composeTestRule.onNodeWithText(cancelLabel()).performClick()
-
-    node(CreateEventScreenTestTags.TIME_PICKER).assertDoesNotExist()
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("21/07/2027 14:00")
-    // The 22nd went with the cancelled dialog: picking again starts from the date, and confirming
-    // the preselected 21st twice writes the 21st.
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
-    node(CreateEventScreenTestTags.TIME_PICKER).assertDoesNotExist()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("21/07/2027 14:00")
-  }
-
-  @Test
-  fun confirmingBothDialogsWithoutChanging_keepsTheEndValue() {
-    setScreen(RecordingRepository())
-    openStep(CreateEventStep.DATES)
-    form.onEndAtChange("26/07/2027 23:30")
-
-    node(CreateEventScreenTestTags.END_FIELD).performScrollTo().performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-
-    node(CreateEventScreenTestTags.END_FIELD).assertTextEquals("26/07/2027 23:30")
-  }
-
-  @Test
-  fun restoringWhileTheTimePickerIsOpen_keepsThePickedDay() {
+  fun restoringWhileTheDatePickerIsOpen_keepsItOpen() {
     newViewModels(RecordingRepository())
     val restorationTester = StateRestorationTester(composeTestRule)
     restorationTester.setContent { ShifterTheme { Screen() } }
     openStep(CreateEventStep.DATES)
-    form.onStartAtChange("21/07/2027 14:00")
-    node(CreateEventScreenTestTags.START_FIELD).performScrollTo().performClick()
-    composeTestRule.onNode(dayCell(JULY_22)).performClick()
-    node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.TIME_PICKER).assertIsDisplayed()
+    form.onStartDateChange(JULY_21)
+    node(CreateEventScreenTestTags.START_DATE_FIELD).performScrollTo().performClick()
+    node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
 
     restorationTester.emulateSavedInstanceStateRestore()
     composeTestRule.waitForIdle()
 
-    // The time dialog is back with the day picked before it: confirming writes the 22nd.
-    node(CreateEventScreenTestTags.TIME_PICKER).assertIsDisplayed()
+    node(CreateEventScreenTestTags.DATE_PICKER).assertIsDisplayed()
     node(CreateEventScreenTestTags.PICKER_CONFIRM).performClick()
-    node(CreateEventScreenTestTags.START_FIELD).assertTextEquals("22/07/2027 14:00")
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertTextEquals("Wed 21 Jul 2027")
   }
 
   @Test
@@ -1061,6 +1024,15 @@ class CreateEventScreenTest {
 
     /** The Snackbar of a failed save (#355). */
     const val SAVE_FAILED = "Could not create the event"
+
+    /** The day and the time of the start, then of the end, in the Dates step. */
+    val DATE_FIELDS =
+        listOf(
+            CreateEventScreenTestTags.START_DATE_FIELD,
+            CreateEventScreenTestTags.START_TIME_FIELD,
+            CreateEventScreenTestTags.END_DATE_FIELD,
+            CreateEventScreenTestTags.END_TIME_FIELD,
+        )
   }
 }
 

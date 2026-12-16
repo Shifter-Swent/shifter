@@ -23,11 +23,11 @@
     <string name="create_event_field_address">Address</string>
     <string name="create_event_location_rule">Optional. Pick the place on the map.</string>
     <string name="create_event_period_title">Activity period</string>
-    <string name="create_event_period_instructions">Enter the start date, then the end date.</string>
-    <string name="create_event_field_start">Start</string>
-    <string name="create_event_field_end">End</string>
-    <string name="create_event_date_time_hint">DD/MM/YYYY HH:MM</string>
-    <string name="create_event_pick_date_time">Pick the %1$s date and time</string>
+    <string name="create_event_period_instructions">Choose when the event starts, then when it ends.</string>
+    <string name="create_event_field_start_day">Start day</string>
+    <string name="create_event_field_start_time">Start time</string>
+    <string name="create_event_field_end_day">End day</string>
+    <string name="create_event_field_end_time">End time</string>
     <string name="create_event_submit">Create my event</string>
     <string name="create_event_step_details">Event details</string>
     <string name="create_event_step_location">Location selection</string>
@@ -45,7 +45,8 @@
     <string name="create_event_error_description_too_long">The description is too long</string>
     <string name="create_event_error_type_missing">Choose a type</string>
     <string name="create_event_error_address_empty">Enter an address</string>
-    <string name="create_event_error_date_invalid">Use the format DD/MM/YYYY HH:MM</string>
+    <string name="create_event_error_start_missing">Choose the start day and time</string>
+    <string name="create_event_error_end_missing">Choose the end day and time</string>
     <string name="create_event_error_start_in_past">The event must start in the future</string>
     <string name="create_event_error_end_not_after_start">The event must end after it starts</string>
     <string name="create_event_error_save_failed">Could not create the event</string>

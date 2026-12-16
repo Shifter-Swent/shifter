@@ -10,6 +10,8 @@ import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -64,8 +66,10 @@ class CreateEventFlowViewModelTest {
   }
 
   private fun fillDates() {
-    form.onStartAtChange("21/07/2027 14:00")
-    form.onEndAtChange("26/07/2027 23:30")
+    form.onStartDateChange(LocalDate.of(2027, 7, 21))
+    form.onStartTimeChange(LocalTime.of(14, 0))
+    form.onEndDateChange(LocalDate.of(2027, 7, 26))
+    form.onEndTimeChange(LocalTime.of(23, 30))
   }
 
   /** Fills every step and goes to Review. */
@@ -126,8 +130,10 @@ class CreateEventFlowViewModelTest {
     flow.next()
     form.onAddressChange("Nyon")
     flow.next()
-    form.onStartAtChange("01/06/2027 12:00")
-    form.onEndAtChange("01/06/2027 11:00")
+    form.onStartDateChange(LocalDate.of(2027, 6, 1))
+    form.onStartTimeChange(LocalTime.of(12, 0))
+    form.onEndDateChange(LocalDate.of(2027, 6, 1))
+    form.onEndTimeChange(LocalTime.of(11, 0))
 
     flow.next()
 
@@ -265,14 +271,14 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun create_withAnInvalidDate_opensTheDates() {
+  fun create_withAnEndBeforeTheStart_opensTheDates() {
     reachReview()
-    form.onEndAtChange("not a date")
+    form.onEndDateChange(LocalDate.of(2027, 7, 20))
 
     flow.next()
 
     assertEquals(CreateEventStep.DATES, step)
-    assertEquals(setOf(EventFormError.END_INVALID), errors)
+    assertEquals(setOf(EventFormError.END_NOT_AFTER_START), errors)
   }
 
   @Test
