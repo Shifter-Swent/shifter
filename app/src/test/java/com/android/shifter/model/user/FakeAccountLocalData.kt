@@ -58,10 +58,10 @@ class FakeAccountLocalData(
     return true
   }
 
-  override fun finishDeletion(uid: String, clearCache: Boolean): Boolean {
+  override fun finishDeletion(uid: String): Boolean {
     if (!endsDeletions) return false
     unsynced -= uid
-    if (clearCache) caches += uid
+    caches += uid
     return endDeletion(uid)
   }
 

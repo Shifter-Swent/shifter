@@ -77,7 +77,12 @@ class AccountDeletionViewModelTest {
     // No mark to begin with, so the one seen below can only have been written by the deletion.
     val unmarked = FakeAccountLocalData()
     unmarked.markUnsynced(UID)
-    val model = viewModelWith(localData = unmarked)
+    // The cache holds another account's tombstone and not this one's, which it may have evicted.
+    val cache =
+        object : UserRepository by users {
+          override suspend fun cachedDeletionTombstones(): Set<String> = setOf(OTHER)
+        }
+    val model = viewModelWith(users = cache, localData = unmarked)
     // Read as the first irreversible write runs, and asserted outside: an assertion thrown in
     // there would be caught as a failed deletion instead of failing this test.
     var markedWhileDeleting: Set<String>? = null
@@ -99,26 +104,29 @@ class AccountDeletionViewModelTest {
     assertEquals(0, auth.signOutCalls)
     assertTrue("the deletion is no longer owed", unmarked.pendingDeletions().isEmpty())
     assertTrue("nobody can send what it left", unmarked.unsyncedAccounts().isEmpty())
-    // The tombstones the cache holds are kept before the cache is left to clear.
-    assertEquals(setOf(UID), unmarked.knownDeleted())
+    // The tombstones the cache holds are kept before the cache is left to clear, and the account
+    // itself whether or not its own is cached.
+    assertEquals(setOf(UID, OTHER), unmarked.knownDeleted())
     assertEquals(setOf(UID), unmarked.cachesToClear())
   }
 
   @Test
-  fun resume_whenTheCachedTombstonesCannotBeRead_finishesWithoutClearingTheCache() {
+  fun resume_whenTheCachedTombstonesCannotBeRead_keepsTheAccountAndStillOwesTheCleanup() {
     coEvery { accountDeletion.delete(UID) } returns Unit
     users.cachedTombstonesFailure = UserRepositoryException.Unknown(IllegalStateException("Disk"))
 
     resume()
 
-    // The account is gone all the same; only the cache keeps what it holds, tombstones included.
+    // The account is gone all the same, and kept as deleted; the cleanup, still owed, keeps what
+    // the cache holds before it clears.
     assertEquals(AccountDeletionState.Finished, viewModel.state.value)
     assertTrue(localData.pendingDeletions().isEmpty())
-    assertTrue(localData.cachesToClear().isEmpty())
+    assertEquals(setOf(UID), localData.knownDeleted())
+    assertEquals(setOf(UID), localData.cachesToClear())
   }
 
   @Test
-  fun resume_whenTheCachedTombstonesNeverAnswer_finishesWithoutClearingTheCache() {
+  fun resume_whenTheCachedTombstonesNeverAnswer_keepsTheAccountAndStillOwesTheCleanup() {
     coEvery { accountDeletion.delete(UID) } returns Unit
     val hanging =
         object : UserRepository by users {
@@ -129,23 +137,26 @@ class AccountDeletionViewModelTest {
       it.resume(context, credentialManager)
       advanceUntilIdle()
 
-      // The wait gives up, and the deletion is finished all the same, its cache left as it is.
+      // The wait gives up, and the deletion is finished all the same, its cleanup still owed.
       assertEquals(AccountDeletionState.Finished, it.state.value)
       assertTrue(localData.pendingDeletions().isEmpty())
-      assertTrue(localData.cachesToClear().isEmpty())
+      assertEquals(setOf(UID), localData.knownDeleted())
+      assertEquals(setOf(UID), localData.cachesToClear())
     }
   }
 
   @Test
-  fun resume_whenThePhoneWillNotKeepTheTombstones_finishesWithoutClearingTheCache() {
+  fun resume_whenThePhoneWillNotKeepTheTombstones_stillOwesTheCleanup() {
     coEvery { accountDeletion.delete(UID) } returns Unit
     localData.remembersDeleted = false
 
     resume()
 
+    // A failure here never gives the cleanup up: it keeps the tombstones itself before it clears.
     assertEquals(AccountDeletionState.Finished, viewModel.state.value)
     assertTrue(localData.pendingDeletions().isEmpty())
-    assertTrue(localData.cachesToClear().isEmpty())
+    assertTrue(localData.knownDeleted().isEmpty())
+    assertEquals(setOf(UID), localData.cachesToClear())
   }
 
   @Test
@@ -715,6 +726,7 @@ class AccountDeletionViewModelTest {
 
   private companion object {
     const val UID = "uid-1"
+    const val OTHER = "uid-2"
     val ACCOUNT = AuthUser(uid = UID, email = "ada@example.com", displayName = "Ada")
     val PROFILE = User(uid = UID, displayName = "Ada", email = "ada@example.com")
   }

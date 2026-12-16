@@ -30,9 +30,9 @@ class TestAccountLocalData : AccountLocalData {
   }
 
   @Synchronized
-  override fun finishDeletion(uid: String, clearCache: Boolean): Boolean {
+  override fun finishDeletion(uid: String): Boolean {
     unsynced -= uid
-    if (clearCache) caches += uid
+    caches += uid
     return endDeletion(uid)
   }
 

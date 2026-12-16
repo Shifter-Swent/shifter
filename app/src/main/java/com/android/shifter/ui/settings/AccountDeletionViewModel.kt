@@ -330,26 +330,31 @@ class AccountDeletionViewModel(
     }
     // Last of all: until the account is gone, a launch must find the deletion. Its unsynced mark
     // goes with it, as nobody can sign in again to send those writes, and Firestore's cache is left
-    // to clear once the tombstones it holds are kept.
-    if (!localData.finishDeletion(uid, clearCache = keptTombstones())) {
-      Log.w(TAG, "The deletion is still marked on the phone")
-    }
+    // to clear.
+    keepTombstones(uid)
+    if (!localData.finishDeletion(uid)) Log.w(TAG, "The deletion is still marked on the phone")
     // Deleting the account already ended its session; another account's must never be ended.
     if (auth.currentUser()?.uid == uid) signOut()
     return AccountDeletionState.Finished
   }
 
   /**
-   * Whether the phone now keeps every tombstone Firestore's cache holds, its own included, so that
-   * clearing that cache refuses no fewer accounts offline. A tombstone the cache takes in after
-   * this read is not kept: the cache is cleared at the next launch, so only one read since then is
-   * lost, and the server still refuses that account online.
+   * Keeps [uid] on the phone as deleted, with every tombstone Firestore's cache holds, so they stay
+   * refused offline once that cache is cleared. [uid] is kept even when the cache cannot be read:
+   * its deletion is confirmed by now, whether or not its tombstone is cached. The others are only a
+   * head start: the cleanup may run many launches later, and it keeps the tombstones the cache then
+   * holds right before it clears (see [AccountLocalData.cachesToClear]), so a failure here is only
+   * logged.
    */
-  private suspend fun keptTombstones(): Boolean =
-      orNull("The tombstones the phone holds could not be kept") {
-        withTimeoutOrNull(CONFIRM_TIMEOUT_MILLIS) { users.cachedDeletionTombstones() }
-            ?.let { localData.rememberDeleted(it) }
-      } == true
+  private suspend fun keepTombstones(uid: String) {
+    val cached =
+        orNull("The tombstones the phone holds could not be read") {
+          withTimeoutOrNull(CONFIRM_TIMEOUT_MILLIS) { users.cachedDeletionTombstones() }
+        }
+    if (!localData.rememberDeleted(cached.orEmpty() + uid)) {
+      Log.w(TAG, "The deleted accounts could not be kept on the phone")
+    }
+  }
 
   /**
    * Forgets the deletion of [uid], given up while its authentication account still exists, so the

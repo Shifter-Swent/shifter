@@ -75,7 +75,7 @@ private object PreviewAccountLocalData : AccountLocalData {
 
   override fun endDeletion(uid: String) = true
 
-  override fun finishDeletion(uid: String, clearCache: Boolean) = true
+  override fun finishDeletion(uid: String) = true
 
   override fun cachesToClear(): Set<String> = emptySet()
 

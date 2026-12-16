@@ -42,17 +42,26 @@ interface AccountLocalData {
    * answers whether the phone kept it. Its [unsynced][markUnsynced] mark goes with it: nobody can
    * sign in as the account again to send what it left, so the mark would otherwise stay for ever.
    *
-   * With [clearCache], Firestore's cache is marked [to be cleared][cachesToClear] in the same write
-   * that forgets the deletion, so no process death can lose both. The caller passes `false` when
-   * the tombstones that cache holds could not be [kept][rememberDeleted] first: the cache then
-   * keeps the account's documents rather than drop what refuses other accounts offline.
+   * Firestore's cache is marked [to be cleared][cachesToClear] in the same write that forgets the
+   * deletion, so no process death can lose both. It is marked whether or not the caller could
+   * [keep][rememberDeleted] the tombstones that cache holds: the cleanup keeps them itself right
+   * before it clears, so a failure here never gives the cleanup up.
    */
-  fun finishDeletion(uid: String, clearCache: Boolean): Boolean
+  fun finishDeletion(uid: String): Boolean
 
   /**
-   * The deleted accounts whose documents Firestore's cache may still hold on this phone. The cache
-   * is shared by every account, so it can only be cleared whole, at a launch before Firestore
-   * starts and once no account can lose a write to it (#999).
+   * The deleted accounts whose documents Firestore's cache may still hold on this phone, each a
+   * cleanup owed until the cache is cleared. The cache is shared by every account, so it can only
+   * be cleared whole, and only at a launch where no account can lose a write to it (#999). Other
+   * accounts' pending writes may put that off for many launches, during which the cache takes in
+   * more tombstones, so a mark says only that a cleanup is owed, never that the tombstones are
+   * kept.
+   *
+   * The cleanup must therefore keep every tombstone the cache holds, with [rememberDeleted], right
+   * before it clears it: it reads them from a Firestore instance nothing else uses yet, then
+   * terminates that instance and clears its persistence, which Firestore allows only on an instance
+   * not started or terminated, before the app gets a new one. When they cannot be kept, it does not
+   * clear, and every mark stays for a later launch, whichever deletion left it.
    */
   fun cachesToClear(): Set<String>
 

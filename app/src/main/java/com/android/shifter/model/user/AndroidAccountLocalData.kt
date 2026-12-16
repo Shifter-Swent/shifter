@@ -70,13 +70,13 @@ class AndroidAccountLocalData(
   // The unsynced mark first: the deletion stays owed while the phone still holds it. Then one
   // write forgets the deletion and marks the cache, so the phone never holds one without the other.
   @Synchronized
-  override fun finishDeletion(uid: String, clearCache: Boolean): Boolean {
+  override fun finishDeletion(uid: String): Boolean {
     if (!forgetUnsynced(uid)) return false
     val owed = uid in pendingDeletions()
     val marked = deletions.contains(CACHE + uid)
     val finished = commitDeletions {
       remove(PENDING + uid)
-      if (clearCache) putBoolean(CACHE + uid, true)
+      putBoolean(CACHE + uid, true)
     }
     if (finished) return true
     // Undone in memory, as for a start: only what this call changed is put back.

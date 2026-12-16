@@ -175,7 +175,7 @@ class AndroidAccountLocalDataTest {
     localData.markUnsynced(UID)
     localData.markUnsynced(OTHER)
 
-    assertTrue(localData.finishDeletion(UID, clearCache = true))
+    assertTrue(localData.finishDeletion(UID))
 
     assertEquals("nobody can send what it left", setOf(OTHER), fresh().unsyncedAccounts())
     assertTrue(fresh().pendingDeletions().isEmpty())
@@ -187,7 +187,7 @@ class AndroidAccountLocalDataTest {
     localData.markUnsynced(UID)
     context.refuse = true
 
-    assertFalse(localData.finishDeletion(UID, clearCache = true))
+    assertFalse(localData.finishDeletion(UID))
 
     context.refuse = false
     assertEquals(setOf(UID), fresh().unsyncedAccounts())
@@ -200,23 +200,13 @@ class AndroidAccountLocalDataTest {
     localData.startDeletion(UID)
     localData.startDeletion(OTHER)
 
-    assertTrue(localData.finishDeletion(UID, clearCache = true))
+    assertTrue(localData.finishDeletion(UID))
 
     assertEquals(setOf(UID), fresh().cachesToClear())
     assertEquals("the other deletion is still owed", setOf(OTHER), fresh().pendingDeletions())
     // Again, as a deletion finished twice: the cache is still marked once.
-    assertTrue(localData.finishDeletion(UID, clearCache = true))
+    assertTrue(localData.finishDeletion(UID))
     assertEquals(setOf(UID), fresh().cachesToClear())
-  }
-
-  @Test
-  fun finishDeletion_withoutClearCache_leavesTheCacheUnmarked() {
-    localData.startDeletion(UID)
-
-    assertTrue(localData.finishDeletion(UID, clearCache = false))
-
-    assertTrue(fresh().pendingDeletions().isEmpty())
-    assertTrue(fresh().cachesToClear().isEmpty())
   }
 
   @Test
@@ -224,7 +214,7 @@ class AndroidAccountLocalDataTest {
     localData.startDeletion(UID)
     context.refuse = true
 
-    assertFalse(localData.finishDeletion(UID, clearCache = true))
+    assertFalse(localData.finishDeletion(UID))
 
     context.refuse = false
     assertEquals(setOf(UID), fresh().pendingDeletions())
@@ -234,11 +224,11 @@ class AndroidAccountLocalDataTest {
   @Test
   fun finishDeletion_whenThePhoneRefuses_keepsACacheMarkAlreadyOwed() {
     localData.startDeletion(UID)
-    localData.finishDeletion(UID, clearCache = true)
+    localData.finishDeletion(UID)
     localData.startDeletion(UID)
     context.refuse = true
 
-    assertFalse(localData.finishDeletion(UID, clearCache = true))
+    assertFalse(localData.finishDeletion(UID))
 
     context.refuse = false
     assertEquals("an earlier cleanup is still owed", setOf(UID), fresh().cachesToClear())
