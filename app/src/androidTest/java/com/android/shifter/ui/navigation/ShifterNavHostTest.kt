@@ -72,6 +72,7 @@ import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.scan.TestQrScanner
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.sync.PendingWrites
 import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -120,6 +121,7 @@ import com.swent.shifter.ui.settings.SettingsScreenTestTags
 import com.swent.shifter.ui.sharing.EventSharer
 import com.swent.shifter.ui.sharing.SharingScreenTestTags
 import com.swent.shifter.ui.shifts.ShiftsScreenTestTags
+import com.swent.shifter.ui.sync.PendingWritesTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
@@ -1592,6 +1594,66 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).performClick()
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun pendingWrites_showAboveTheBarOfEveryTabUntilSent() {
+    val organizer = signIn()
+    val event = createEvent(organizer)
+    saveMode(organizer.uid, UserMode.ORGANIZER)
+    val sent = CompletableDeferred<Boolean>()
+    val waitingRepositories =
+        RepositoryProvider(
+            authRepository = repositories.authRepository,
+            eventRepository = repositories.eventRepository,
+            userRepository = repositories.userRepository,
+            membershipRequestRepository = repositories.membershipRequestRepository,
+            missionRepository = repositories.missionRepository,
+            teamRepository = repositories.teamRepository,
+            checkInRepository = repositories.checkInRepository,
+            chatRepository = repositories.chatRepository,
+            liveLocationRepository = repositories.liveLocationRepository,
+            notificationInbox = repositories.notificationInbox,
+            shiftRepository = repositories.shiftRepository,
+            blockRepository = repositories.blockRepository,
+            reportRepository = repositories.reportRepository,
+            readMarkerRepository = repositories.readMarkerRepository,
+            accountLocalData = repositories.accountLocalData,
+            eventCoverRepository = repositories.eventCoverRepository,
+            syncTimeRepository = repositories.syncTimeRepository,
+            themeRepository = repositories.themeRepository,
+            // Changes wait until the test says they are sent.
+            pendingWrites = PendingWrites { sent.await() },
+        )
+    lateinit var navController: NavHostController
+    composeTestRule.setContent {
+      navController = rememberNavController()
+      ShifterTheme {
+        ShifterNavHost(
+            isSignedIn = true,
+            repositories = waitingRepositories,
+            tutorialProgress = tutorialProgress,
+            navController = navController,
+        )
+      }
+    }
+    waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    composeTestRule.runOnUiThread {
+      NavigationActions(navController).enterEvent(OrganizerEvent(event.id, event.title))
+    }
+
+    waitForNode(PendingWritesTestTags.PILL)
+    composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).performClick()
+    composeTestRule.onNodeWithTag(PendingWritesTestTags.PILL).assertIsDisplayed()
+
+    sent.complete(true)
+    val sentText = composeTestRule.activity.getString(R.string.pending_writes_sent)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithText(sentText).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithTag(PendingWritesTestTags.PILL).fetchSemanticsNodes().isEmpty()
+    }
   }
 
   @Test

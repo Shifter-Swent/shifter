@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The pill above the bar of an event's tabs while changes made on the phone wait to be sent, as offline (#1109). -->
+    <string name="pending_writes">Changes waiting to be sent</string>
+    <!-- The same pill for a moment once those changes are sent. -->
+    <string name="pending_writes_sent">Changes sent</string>
+</resources>

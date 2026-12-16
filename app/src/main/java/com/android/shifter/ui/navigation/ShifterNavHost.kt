@@ -34,6 +34,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -48,6 +49,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.swent.shifter.R
 import com.swent.shifter.model.RepositoryProvider
+import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.event.AndroidCoverPhotoCompressor
@@ -146,6 +148,9 @@ import com.swent.shifter.ui.sharing.EventSharer
 import com.swent.shifter.ui.sharing.SharingScreen
 import com.swent.shifter.ui.shifts.ShiftsScreen
 import com.swent.shifter.ui.shifts.ShiftsViewModel
+import com.swent.shifter.ui.sync.LocalPendingWrites
+import com.swent.shifter.ui.sync.PendingWritesStatus
+import com.swent.shifter.ui.sync.PendingWritesViewModel
 import com.swent.shifter.ui.team.TeamSetupMode
 import com.swent.shifter.ui.team.TeamSetupScreen
 import com.swent.shifter.ui.team.TeamSetupViewModel
@@ -225,10 +230,22 @@ fun ShifterNavHost(
           onOpenSettings = nav::openSettings,
           onRefreshStatus = locationProvider::refreshStatus,
       )
+  val refusedWrites: RefusedWritesViewModel =
+      viewModel(factory = RefusedWritesViewModel.factory(repositories))
+  val refusal by refusedWrites.current.collectAsState()
+  val pendingWrites: PendingWritesViewModel =
+      viewModel(factory = PendingWritesViewModel.factory(repositories))
+  // Only while the app is seen: asking Firestore stops in the background.
+  val pending by pendingWrites.status.collectAsStateWithLifecycle()
   // Over every screen, as a change kept on the phone can be refused once its screen is closed.
   Box(modifier = Modifier.fillMaxSize()) {
-    // Every top bar reads the sharing from here, rather than each screen passing it on.
-    CompositionLocalProvider(LocalLocationSharing provides sharing) {
+    // Every top bar reads the sharing from here, and every bar of an event's tabs the pending
+    // writes, rather than each screen passing them on. One message at a time above the bar: the
+    // pill waits while a refusal is told there.
+    CompositionLocalProvider(
+        LocalLocationSharing provides sharing,
+        LocalPendingWrites provides if (refusal == null) pending else PendingWritesStatus.NONE,
+    ) {
       ShifterNavGraph(
           isSignedIn,
           repositories,
@@ -246,7 +263,8 @@ fun ShifterNavHost(
       )
     }
     RefusedWritesMessage(
-        repositories,
+        refusedWrites,
+        refusal,
         navController,
         Modifier.align(Alignment.BottomCenter),
     )
@@ -254,18 +272,17 @@ fun ShifterNavHost(
 }
 
 /**
- * Tells the user about a change the backend refused after it was kept on the phone (#1058), at the
- * bottom of whatever screen is open, above the bar of an event's tabs when it is shown.
+ * Tells the user about the [refusal] of a change the backend refused after it was kept on the phone
+ * (#1058), from [viewModel], at the bottom of whatever screen is open, above the bar of an event's
+ * tabs when it is shown.
  */
 @Composable
 private fun RefusedWritesMessage(
-    repositories: RepositoryProvider,
+    viewModel: RefusedWritesViewModel,
+    refusal: ShownRefusal?,
     navController: NavHostController,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: RefusedWritesViewModel =
-      viewModel(factory = RefusedWritesViewModel.factory(repositories))
-  val refusal by viewModel.current.collectAsState()
   val entry by navController.currentBackStackEntryAsState()
   val aboveTabs = entry?.isEventTabsHost() == true
   RefusedWriteSnackbar(

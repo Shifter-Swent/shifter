@@ -2,8 +2,10 @@
 package com.swent.shifter.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Scaffold
@@ -13,11 +15,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.events.components.EventSwitcher
 import com.swent.shifter.ui.events.components.EventTopBarLayout
+import com.swent.shifter.ui.sync.LocalPendingWrites
+import com.swent.shifter.ui.sync.PendingWritesPill
 import kotlinx.coroutines.launch
 
 /**
@@ -25,7 +31,8 @@ import kotlinx.coroutines.launch
  * in the floating bar, which shows the page on screen and scrolls to the one tapped. They sit under
  * a top bar with the event's [eventTitle], a way out of the event, and the [switcher] to the user's
  * other events. A page that takes horizontal drags itself, such as the map, keeps them: it is left
- * through the bar.
+ * through the bar. Above the bar, a pill says when the changes made on the phone wait to be sent,
+ * as [LocalPendingWrites] tells (#1109).
  *
  * @param requestedTab a tab asked for elsewhere, such as the Map by "View on map", or null: the
  *   pager opens on it, or moves to it, then calls [onRequestShown] with it, even if a drag stopped
@@ -84,13 +91,17 @@ fun EventTabs(
         topBar = topBar,
         bottomBar = {
           if (onlyTab == null)
-              ShifterNavigationBar(
-                  tabs,
-                  current,
-                  onSelect = { tab ->
-                    scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
-                  },
-              )
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Rises out of the bar, where an offline save already says it is kept (#1109).
+                PendingWritesPill(LocalPendingWrites.current, Modifier.padding(horizontal = 16.dp))
+                ShifterNavigationBar(
+                    tabs,
+                    current,
+                    onSelect = { tab ->
+                      scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
+                    },
+                )
+              }
         },
     ) { padding ->
       HorizontalPager(
