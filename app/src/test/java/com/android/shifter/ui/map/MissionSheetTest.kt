@@ -8,15 +8,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +37,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -226,6 +235,38 @@ class MissionSheetTest {
     val title = compose.onNodeWithTag(MissionSheetTestTags.TITLE).getUnclippedBoundsInRoot()
     val button = compose.onNodeWithTag(MissionSheetTestTags.DIRECTIONS).getUnclippedBoundsInRoot()
     assertTrue("on the title row", button.top < title.bottom && title.top < button.bottom)
+  }
+
+  @Test
+  fun keyboardFocus_onAFoldedCard_skipsTheHiddenDetails() {
+    lateinit var focus: FocusManager
+    lateinit var inputMode: InputModeManager
+    val pin = pin(MissionPhase.LIVE, startHour = 11, endHour = 14)
+    // The details are composed even folded, at no height: their full-width button must not take
+    // the focus, where Enter would open the directions from a button nobody sees.
+    compose.setContent {
+      focus = LocalFocusManager.current
+      inputMode = LocalInputModeManager.current
+      ShifterTheme {
+        MissionSheet(
+            missions = listOf(pin),
+            selected = pin,
+            now = NOON,
+            onDismiss = {},
+            onSelect = {},
+            zone = ZoneOffset.UTC,
+            expanded = false,
+            onExpandedChange = {},
+            onDirections = {},
+        )
+      }
+    }
+    compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+
+    repeat(FOCUS_STEPS) {
+      compose.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+      compose.onAllNodes(isFocused()).assertCountEquals(1)
+    }
   }
 
   @Test
@@ -428,6 +469,46 @@ class MissionSheetTest {
   }
 
   @Test
+  fun swipeUp_held_onAFoldedCard_growsItEvenlyFromTheFirstMove() {
+    show(DETAILED)
+    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
+    val height = { sheet.getUnclippedBoundsInRoot().height.value }
+
+    // Past the touch slop: the details grow from this first move, over their real height.
+    sheet.performTouchInput {
+      down(center)
+      moveBy(Offset(0f, -40f))
+    }
+    val first = height()
+    sheet.performTouchInput { moveBy(Offset(0f, -10f)) }
+    val second = height()
+    sheet.performTouchInput { moveBy(Offset(0f, -10f)) }
+    val third = height()
+
+    // Measured over a fallback height at first, the details would jump back once laid out.
+    assertTrue("the card grows with the finger, from $first to $second", second > first)
+    assertEquals(third - second, second - first, 0.5f)
+  }
+
+  @Test
+  fun swipeDown_held_onAnExpandedCard_onlyShortensIt() {
+    expanded = true
+    show(DETAILED)
+    val sheet = compose.onNodeWithTag(MissionSheetTestTags.SHEET)
+    val open = sheet.getUnclippedBoundsInRoot().height
+
+    // The disc of the title row comes back as the card folds: it must not make the row, and the
+    // card, taller at once.
+    sheet.performTouchInput {
+      down(center)
+      repeat(6) { moveBy(Offset(0f, 8f)) }
+    }
+
+    val folding = sheet.getUnclippedBoundsInRoot().height
+    assertTrue("the card shortens as it folds, from $open to $folding", folding < open)
+  }
+
+  @Test
   fun swipeDown_onAnExpandedCard_foldsItThenClosesTheSheet() {
     expanded = true
     show(DETAILED)
@@ -519,6 +600,9 @@ class MissionSheetTest {
   private companion object {
     val DAY: Instant = Instant.parse("2026-06-01T00:00:00Z")
     val NOON: Instant = DAY.plusSeconds(12 * 3600L)
+
+    /** More moves than the folded card has places to focus, so the focus goes round it. */
+    const val FOCUS_STEPS = 6
   }
 
   /** A live mission with every detail of the expanded card. */

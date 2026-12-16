@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.map
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -118,6 +119,13 @@ private val CURRENT_DOT_WIDTH = 18.dp
 private const val END_DOT_SCALE = 0.66f
 
 /**
+ * The space between the time bar and the details, revealed with them: the spacing of the now card's
+ * compact body (`COMPACT_BODY` in `NowCardContainer`), which gave this gap before; change both
+ * together.
+ */
+private val DETAILS_GAP = 10.dp
+
+/**
  * The cards of the map's [missions], rising over the map in the now card's look, opened on
  * [selected]: each one gives its phase, when it starts or ends, its title and its hours. A swipe
  * sideways goes to the next or previous mission, in the order of [missions], and the page it
@@ -177,7 +185,7 @@ fun MissionSheet(
       modifier = modifier.testTag(MissionSheetTestTags.SHEET),
       expanded = expanded,
       onExpandedChange = onExpandedChange,
-  ) {
+  ) { expansion ->
     if (pages.size > 1) {
       PageDots(
           count = pages.size,
@@ -185,7 +193,7 @@ fun MissionSheet(
           modifier = Modifier.padding(bottom = 8.dp),
       )
     }
-    MissionPager(pagerState, pages, now, expanded, zone, onDirections)
+    MissionPager(pagerState, pages, now, expansion, zone, onDirections)
   }
 }
 
@@ -198,7 +206,7 @@ private fun MissionPager(
     pagerState: PagerState,
     pages: List<MissionPin>,
     now: Instant,
-    expanded: Boolean,
+    expansion: SheetExpansion,
     zone: ZoneId,
     onDirections: (MissionPin) -> Unit,
 ) {
@@ -241,7 +249,8 @@ private fun MissionPager(
       verticalAlignment = Alignment.Top,
   ) { page ->
     MissionCard(
-        CardState(pages[page], now, expanded),
+        CardState(pages[page], now),
+        expansion,
         zone,
         isShown = page == pagerState.currentPage,
         onDirections = onDirections,
@@ -333,10 +342,12 @@ private fun dotsWidth(count: Int, first: Int, last: Int): Dp {
 }
 
 /**
- * What the card's body draws, compared by its fields as [NowCardContainer] asks: the mission, the
- * time, and whether the card is expanded, the same for every page.
+ * What the card's body draws, compared by its fields as [NowCardContainer] asks: the mission and
+ * the time. Not how far it is expanded, which follows the finger at each frame (#1130): a change of
+ * the state would run the container's own transition, whose size animation would lag behind the
+ * finger.
  */
-private data class CardState(val pin: MissionPin, val now: Instant, val expanded: Boolean)
+private data class CardState(val pin: MissionPin, val now: Instant)
 
 /** Tags the node with [tag] on the card shown only, not on a neighbour peeking at the edge. */
 private fun Modifier.tagIfShown(isShown: Boolean, tag: String): Modifier =
@@ -353,11 +364,12 @@ private val MissionPhase.tone: NowTone
 
 /**
  * The card of [card]'s mission, compact: its phase and headline on one row, its title and its time
- * bar; expanded, its details under them.
+ * bar; as far as it is expanded ([expansion]), its details under them, which grow with the finger.
  */
 @Composable
 private fun MissionCard(
     card: CardState,
+    expansion: SheetExpansion,
     zone: ZoneId,
     isShown: Boolean,
     onDirections: (MissionPin) -> Unit,
@@ -379,6 +391,9 @@ private fun MissionCard(
       state = card,
       compact = true,
   ) { state ->
+    // Composed again only when the details appear or fill the card, not at each frame of a swipe.
+    val detailsShown by remember(expansion) { derivedStateOf { expansion.fraction > 0f } }
+    val discShown by remember(expansion) { derivedStateOf { expansion.fraction < 1f } }
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
           text = state.pin.marker.title,
@@ -390,21 +405,59 @@ private fun MissionCard(
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f).tagIfShown(isShown, MissionSheetTestTags.TITLE),
       )
-      // Expanded, the full-width button under the details takes its place: one at a time.
-      if (!state.expanded) {
-        DirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
+      // Expanded, the full-width button under the details takes its place: it fades out as they
+      // grow.
+      if (discShown) {
+        DirectionsButton(
+            state.pin.marker.title,
+            isShown,
+            Modifier.foldedShareOf(expansion),
+        ) {
+          onDirections(state.pin)
+        }
       }
     }
-    MissionTimeBar(state.pin, state.now, zone)
-    // Grows under the same header, so nothing above it moves.
-    AnimatedVisibility(visible = state.expanded) {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // One item of the card with the time bar, so the gap above the details grows with them.
+    Column {
+      MissionTimeBar(state.pin, state.now, zone)
+      // Grows under the same header, so nothing above it moves. Composed even folded, at no
+      // height, so their height is known before the first swipe up and a swipe grows them over
+      // it from its first frame; hidden then from a screen reader and the tests.
+      Column(
+          modifier =
+              Modifier.revealedBy(expansion, measures = isShown)
+                  .hiddenUnless(detailsShown)
+                  .padding(top = DETAILS_GAP),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         MissionDetails(state.pin, isShown)
         WideDirectionsButton(state.pin.marker.title, isShown) { onDirections(state.pin) }
       }
     }
   }
 }
+
+/**
+ * Hides the content unless [shown]: from the semantics, so from a screen reader and the tests, and
+ * from the focus, so a keyboard or a D-pad cannot reach a button drawn at no height.
+ */
+private fun Modifier.hiddenUnless(shown: Boolean): Modifier =
+    if (shown) this else clearAndSetSemantics {}.focusProperties { canFocus = false }
+
+/**
+ * Gives the disc of the title row the height it takes in the row as far as the card is folded
+ * ([expansion]): all of it folded, none expanded, and a share that follows the finger in between,
+ * so the row neither grows at once when a fold begins nor shrinks at once when an expand ends: the
+ * card's top edge stays under the finger (#1130). The disc keeps its size, centred on that space,
+ * and fades with it.
+ */
+private fun Modifier.foldedShareOf(expansion: SheetExpansion): Modifier =
+    layout { measurable, constraints ->
+      val placeable = measurable.measure(constraints.copy(minHeight = 0))
+      val height = (placeable.height * (1f - expansion.fraction)).roundToInt()
+      layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
+    }
+    .graphicsLayer { alpha = 1f - expansion.fraction }
 
 /**
  * The bar of [pin]'s hours: a countdown in the minutes before the user's next mission, else the
@@ -474,12 +527,17 @@ private fun MissionDetails(pin: MissionPin, isShown: Boolean) {
  * for the walking route to the mission titled [title]. Only the card shown, [isShown], tags it.
  */
 @Composable
-private fun DirectionsButton(title: String, isShown: Boolean, onClick: () -> Unit) {
+private fun DirectionsButton(
+    title: String,
+    isShown: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
   // Material's filled icon button: a 40 dp primary disc in a 48 dp touch target, its ripple
   // following the disc.
   FilledIconButton(
       onClick = onClick,
-      modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
+      modifier = modifier.tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
   ) {
     Icon(
         imageVector = Icons.Outlined.NearMe,
