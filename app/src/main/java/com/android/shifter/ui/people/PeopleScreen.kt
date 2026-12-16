@@ -30,16 +30,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
-import com.swent.shifter.ui.components.ShifterNavigationBar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
 import com.swent.shifter.ui.components.time.rememberNow
-import com.swent.shifter.ui.events.components.EventSwitcher
-import com.swent.shifter.ui.events.components.EventTopBarLayout
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
-import com.swent.shifter.ui.navigation.OrganizerTabs
-import com.swent.shifter.ui.navigation.Tab
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import kotlinx.coroutines.flow.flowOf
@@ -74,7 +69,7 @@ data class ReportsCallbacks(
 
 /**
  * The organizer's People tab: the event's participants by team, the requests to join it, and the
- * messages reported in it.
+ * messages reported in it. It is a page of the event's tabs, which draw the bars around it.
  *
  * @param onReloadParticipants reloads the participants, on retry and whenever the organizer comes
  *   back to their tab, so a request accepted meanwhile shows its volunteer.
@@ -84,8 +79,7 @@ data class ReportsCallbacks(
  *   remove, after tapping their card.
  * @param onMoveToTeam called with a participant and the team the organizer moves them to, after
  *   picking it from their card.
- * @param eventTitle the event's name, shown in the top bar.
- * @param onBack called to leave the event, from the back button of the top bar.
+ * @param eventTitle the event's name, which the reported messages are said to be from.
  * @param onManagerChangeFailureShown called once a failed change of manager has been reported.
  * @param reports the messages reported in the event; their count shows on the Reports tab.
  * @param onSelectTeam called with the team whose requests to show, or null for all of them.
@@ -93,7 +87,6 @@ data class ReportsCallbacks(
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
- * @param switcher the organizer's other events, which the title of the top bar switches to.
  */
 @Composable
 fun PeopleScreen(
@@ -107,8 +100,6 @@ fun PeopleScreen(
     onRemoveManager: (teamId: String) -> Unit,
     onMoveToTeam: (userId: String, teamId: String) -> Unit,
     eventTitle: String,
-    onBack: () -> Unit,
-    onNavigate: (Tab) -> Unit,
     onManagerChangeFailureShown: () -> Unit,
     onSelectTeam: (String?) -> Unit,
     clock: MinuteClock,
@@ -116,7 +107,6 @@ fun PeopleScreen(
     reports: ReportsUiState = ReportsUiState(isLoading = false),
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
-    switcher: EventSwitcher? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -157,65 +147,60 @@ fun PeopleScreen(
       else onAppointManager(failure.teamId, failure.managerId)
     }
   }
-  // Back leads to the list of events, as from the other tabs of the event.
-  EventTopBarLayout(eventTitle, onBack, switcher, modifier) { topBar ->
-    Scaffold(
-        containerColor = colors.background,
-        topBar = topBar,
-        bottomBar = { ShifterNavigationBar(OrganizerTabs.all, OrganizerTabs.People, onNavigate) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-      Column(Modifier.fillMaxSize().padding(padding)) {
-        PeopleTabs(
-            selected = selectedTab,
-            reviewCount = uiState.reviewCount,
-            reportCount = reports.messages.size,
-            onSelect = {
-              if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
-                  onReloadParticipants()
-              selectedTab = it
-            },
-        )
-        when (selectedTab) {
-          PeopleTab.PARTICIPANTS -> {
-            if (participants.isUpdating) {
-              val updating = stringResource(R.string.participants_updating)
-              LinearProgressIndicator(
-                  modifier =
-                      Modifier.fillMaxWidth()
-                          .semantics { contentDescription = updating }
-                          .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
-              )
-            }
-            ParticipantsList(
-                participants,
-                onReloadParticipants,
-                onManagerAction = { participant, team ->
-                  selection = participant.userId to team.id
-                },
-                onMoveAction = { moving = it.userId },
-                modifier = Modifier.weight(1f),
+  // Only for its Snackbar: the bars are the event's, around the page.
+  Scaffold(
+      modifier = modifier,
+      containerColor = colors.background,
+      snackbarHost = { SnackbarHost(snackbarHostState) },
+  ) { padding ->
+    Column(Modifier.fillMaxSize().padding(padding)) {
+      PeopleTabs(
+          selected = selectedTab,
+          reviewCount = uiState.reviewCount,
+          reportCount = reports.messages.size,
+          onSelect = {
+            if (it == PeopleTab.PARTICIPANTS && selectedTab != PeopleTab.PARTICIPANTS)
+                onReloadParticipants()
+            selectedTab = it
+          },
+      )
+      when (selectedTab) {
+        PeopleTab.PARTICIPANTS -> {
+          if (participants.isUpdating) {
+            val updating = stringResource(R.string.participants_updating)
+            LinearProgressIndicator(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .semantics { contentDescription = updating }
+                        .testTag(PeopleScreenTestTags.UPDATE_PROGRESS)
             )
           }
-          PeopleTab.REQUESTS ->
-              MembershipRequestsScreen(
-                  uiState,
-                  onAccept,
-                  onReject,
-                  onRetry,
-                  onSelectTeam,
-                  now = rememberNow(clock),
-                  modifier = Modifier.weight(1f),
-              )
-          PeopleTab.REPORTS ->
-              ReportsTab(
-                  reports,
-                  eventTitle,
-                  actions = reportsCallbacks.actions,
-                  onRetry = reportsCallbacks.onRetry,
-                  modifier = Modifier.weight(1f),
-              )
+          ParticipantsList(
+              participants,
+              onReloadParticipants,
+              onManagerAction = { participant, team -> selection = participant.userId to team.id },
+              onMoveAction = { moving = it.userId },
+              modifier = Modifier.weight(1f),
+          )
         }
+        PeopleTab.REQUESTS ->
+            MembershipRequestsScreen(
+                uiState,
+                onAccept,
+                onReject,
+                onRetry,
+                onSelectTeam,
+                now = rememberNow(clock),
+                modifier = Modifier.weight(1f),
+            )
+        PeopleTab.REPORTS ->
+            ReportsTab(
+                reports,
+                eventTitle,
+                actions = reportsCallbacks.actions,
+                onRetry = reportsCallbacks.onRetry,
+                modifier = Modifier.weight(1f),
+            )
       }
     }
   }
@@ -353,8 +338,6 @@ private fun PeopleScreenPreview() {
         onRemoveManager = {},
         onMoveToTeam = { _, _ -> },
         eventTitle = "City Marathon",
-        onBack = {},
-        onNavigate = {},
         onManagerChangeFailureShown = {},
         onSelectTeam = {},
         clock =

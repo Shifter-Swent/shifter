@@ -87,8 +87,6 @@ class ReportsTabTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "Summer Festival",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = FakeMinuteClock(),

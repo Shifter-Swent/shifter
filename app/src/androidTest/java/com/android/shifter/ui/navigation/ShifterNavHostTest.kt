@@ -30,6 +30,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
@@ -1239,7 +1242,7 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun tellYourManager_afterTheGeneralChannelWasLeftOpen_opensTheChannelOfTheTeam() {
+  fun tellYourManager_afterTheGeneralChannelWasOpened_opensTheChannelOfTheTeam() {
     // Near the start of an event day (DAY_STARTS_AT_HOUR), the mission falls on the day before.
     assumeFalse(LocalTime.now() in LocalTime.of(4, 0)..LocalTime.of(4, 30))
     val organizerAccount = googleCredential("Olga")
@@ -1271,14 +1274,14 @@ class ShifterNavHostTest {
     signIn(volunteerAccount)
     val nav = NavigationActions(showSignedInApp())
     openEvent(event)
-    // The general channel is left open in the Chat tab, as it was when the bug sent messages there.
+    // The general channel is opened first, as it was when the bug sent messages there.
     waitForNode(NavigationTestTags.CHAT_TAB)
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
     waitForNode(ChatChannelsTestTags.GENERAL)
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
     waitForNode(TeamChatTestTags.INPUT)
-    // A channel has no tab bar: the Overview is opened by the navigation, keeping the channel
-    // saved.
+    // A channel has no tab bar: the Overview is opened by the navigation, which closes the
+    // channel.
     composeTestRule.runOnUiThread { nav.switchTab(VolunteerTabs.Overview) }
     waitForNode(NowCardTestTags.ACTION)
 
@@ -1311,6 +1314,44 @@ class ShifterNavHostTest {
     assertTabsReachable(OrganizerTabs)
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun organizerEvent_swipingMovesBetweenTheTabs() {
+    val nav = setAppAndGetNavigation(UserMode.ORGANIZER)
+    composeTestRule.runOnUiThread { nav.enterEvent(OrganizerEvent("event-1", EVENT_TITLE)) }
+    // Swiped from People, whose content scrolls only vertically, unlike the Overview's rows.
+    composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).performClick()
+    assertPeopleScreenShown()
+
+    swipeTabs(left = false)
+    assertEventTabSelected(OrganizerTabs.Overview)
+
+    composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).performClick()
+    swipeTabs(left = true)
+    assertTabShown(OrganizerTabs.Map)
+  }
+
+  @Test
+  fun volunteerEvent_onTheMap_aSwipePansTheMapWithoutChangingTab() {
+    val nav = setAppAndGetNavigation()
+    composeTestRule.runOnUiThread { nav.enterEvent(VolunteerEvent("event-1", EVENT_TITLE)) }
+    composeTestRule.onNodeWithTag(VolunteerTabs.Map.testTag).performClick()
+    assertTabShown(VolunteerTabs.Map)
+
+    swipeTabs(left = true)
+    assertTabShown(VolunteerTabs.Map)
+
+    swipeTabs(left = false)
+    assertTabShown(VolunteerTabs.Map)
+  }
+
+  /** Swipes the pager of the event's tabs to the [left], or to the right. */
+  private fun swipeTabs(left: Boolean) {
+    composeTestRule.onNodeWithTag(NavigationTestTags.EVENT_TABS).performTouchInput {
+      if (left) swipeLeft() else swipeRight()
+    }
+    composeTestRule.waitForIdle()
   }
 
   /**
@@ -1542,7 +1583,7 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(OrganizerTabs.People.testTag).performClick()
     assertPeopleScreenShown()
 
-    // Its own bottom bar leads to the other tabs.
+    // The event's bar, around the screen, leads to the other tabs.
     composeTestRule.onNodeWithTag(OrganizerTabs.Overview.testTag).performClick()
     composeTestRule.onNodeWithTag(OrganizerTabs.Overview.testTag).assertIsSelected()
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(EVENT_TITLE)
@@ -2751,9 +2792,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(EVENT_TITLE)
   }
 
-  /** The event opens on the set's home tab, then each tab shows its own screen. */
+  /** The event opens on the set's first tab, then each tab shows its own screen. */
   private fun assertTabsReachable(tabs: TabSet) {
-    assertTabShown(tabs.home)
+    assertTabShown(tabs.all.first())
     composeTestRule.onNodeWithTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU).assertIsDisplayed()
     tabs.all.forEach { tab ->
       composeTestRule.onNodeWithTag(tab.testTag).performClick()

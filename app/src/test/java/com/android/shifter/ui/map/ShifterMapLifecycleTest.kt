@@ -7,15 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.navigation
-import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.android.gms.maps.MapView
-import com.swent.shifter.ui.navigation.NavigationActions
-import com.swent.shifter.ui.navigation.VolunteerEventScreen
+import com.swent.shifter.ui.navigation.EventTabs
 import com.swent.shifter.ui.navigation.VolunteerTabs
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
@@ -29,60 +26,60 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewGroup
 
 /**
- * The map stays usable across a quick return to its tab, the steps of #740: the user leaves the Map
- * tab and comes back while it still fades out. The map on screen must then be running, as the Maps
- * SDK only draws and takes gestures while its view is resumed; a stopped one stays frozen on its
- * last frame.
+ * The map stays usable when the user comes back to its tab, quickly as in the steps of #740, or
+ * once the pager has settled on another tab and dropped the map's page. The map on screen must then
+ * be running, as the Maps SDK only draws and takes gestures while its view is resumed; a stopped
+ * one stays frozen on its last frame.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [ShadowMapView::class], instrumentedPackages = ["com.google.android.gms.maps"])
 class ShifterMapLifecycleTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private lateinit var tabs: NavigationActions
-
   @Test
   fun quickReturnToTheMapTab_keepsTheMapRunning() {
     showTabs()
-    tabs.switchTab(VolunteerTabs.Map)
     compose.waitForIdle()
     assertEquals(Lifecycle.State.RESUMED, shownMapState())
 
-    // The user leaves the Map tab, then comes back while it is still fading out.
+    // The user leaves the Map tab, then comes back while the pager still scrolls away from it.
     compose.mainClock.autoAdvance = false
-    compose.runOnIdle { tabs.switchTab(VolunteerTabs.Chat) }
-    compose.mainClock.advanceTimeBy(MID_FADE_MILLIS)
-    compose.runOnIdle { tabs.switchTab(VolunteerTabs.Map) }
+    compose.onNodeWithTag(VolunteerTabs.Chat.testTag).performClick()
+    compose.mainClock.advanceTimeBy(MID_SCROLL_MILLIS)
+    compose.onNodeWithTag(VolunteerTabs.Map.testTag).performClick()
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()
 
     assertEquals(Lifecycle.State.RESUMED, shownMapState())
   }
 
-  /**
-   * The tabs of an event, each a graph of its own as in the app, switched by the bottom bar's own
-   * [NavigationActions].
-   */
+  @Test
+  fun returnToTheMapTab_afterAnotherTabSettled_runsTheMapAgain() {
+    showTabs()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(VolunteerTabs.Chat.testTag).performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag(VolunteerTabs.Map.testTag).performClick()
+    compose.waitForIdle()
+
+    assertEquals(Lifecycle.State.RESUMED, shownMapState())
+  }
+
+  /** The tabs of an event in their pager, as in the app, opened on the map. */
   private fun showTabs() {
     compose.setContent {
-      val navController = rememberNavController()
-      tabs = NavigationActions(navController)
       ShifterTheme {
-        NavHost(navController, startDestination = VolunteerTabs.Overview) {
-          navigation<VolunteerTabs.Overview>(startDestination = VolunteerEventScreen.Overview) {
-            composable<VolunteerEventScreen.Overview> {}
-          }
-          navigation<VolunteerTabs.Map>(startDestination = VolunteerEventScreen.Map) {
-            composable<VolunteerEventScreen.Map> {
-              ShifterMap(
-                  markers = emptyList(),
-                  onMarkerClick = {},
-                  modifier = Modifier.fillMaxSize(),
-              )
-            }
-          }
-          navigation<VolunteerTabs.Chat>(startDestination = VolunteerEventScreen.Chat) {
-            composable<VolunteerEventScreen.Chat> {}
+        EventTabs(
+            VolunteerTabs,
+            eventTitle = "City Marathon",
+            switcher = null,
+            requestedTab = VolunteerTabs.Map,
+            onRequestShown = {},
+            onLeave = {},
+        ) { tab, _ ->
+          if (tab == VolunteerTabs.Map) {
+            ShifterMap(markers = emptyList(), onMarkerClick = {}, modifier = Modifier.fillMaxSize())
           }
         }
       }
@@ -104,8 +101,8 @@ class ShifterMapLifecycleTest {
       }
 
   private companion object {
-    /** Well within the fade between two tabs, which lasts 700 ms. */
-    const val MID_FADE_MILLIS = 200L
+    /** Well within the scroll of the pager from one tab to the next. */
+    const val MID_SCROLL_MILLIS = 100L
   }
 }
 

@@ -33,14 +33,17 @@ import kotlinx.serialization.Serializable
  * ChoosingMode: asks a user without a profile Volunteer or Organizer, once
  * Volunteer
  *   ├── Events (VM-00) (+ Tutorial), ProfileSettings (+ BlockedPeople, Tutorial), QrApply (+ Scan)
- *   └── VolunteerEvent(eventId, eventTitle): Overview (VM-01) (+ AddMission, EditMission),
- *       Map, Chat (+ Channel)
+ *   └── VolunteerEvent(eventId, eventTitle): Tabs, the pager of Overview (VM-01), Map and Chat
+ *       (+ AddMission, EditMission, Channel)
  * Organizer
  *   ├── Events (OR-00) (+ Tutorial), ProfileSettings (+ BlockedPeople, Tutorial),
  *   │     CreateEvent → TeamSetup(eventId)
  *   │     → EventCreated(eventId)
- *   └── OrganizerEvent(eventId, eventTitle): Overview (+ AddMission, ManageTeams, ManageShifts,
- *       AutoSchedule), People, Map, Chat (+ Channel), Sharing
+ *   └── OrganizerEvent(eventId, eventTitle): Tabs, the pager of Overview, People, Map, Chat and
+ *       Sharing (+ AddMission, EditMission, ManageTeams, ManageShifts, AutoSchedule, Channel)
+ *
+ * The tabs of an event are the pages of one screen, Tabs, and not destinations: the screens opened
+ * from a tab are stacked on top of it.
  *
  * Links between types are getters, not vals, to avoid initialization cycles.
  */
@@ -55,19 +58,26 @@ sealed interface App {
  */
 sealed interface Destination
 
+/** A tab of an event: a page of the pager of its [set], picked in the floating bar. */
 sealed interface Tab {
-  val home: Destination
   /** The name under its [icon] in the bar, shared by the tabs of both sets that open one screen. */
   @get:StringRes val label: Int
   val icon: ImageVector
   val testTag: String
   val set: TabSet
+  /**
+   * Whether the page takes horizontal drags itself, as a map pans with them: the pager then leaves
+   * them to it, and the tab is left through the bar.
+   */
+  val takesHorizontalDrags: Boolean
+    get() = false
 }
 
-/** The tabs of one Event mode, in display order. */
+/** The tabs of one Event mode, in display order: the event opens on the first. */
 sealed interface TabSet {
   val all: List<Tab>
-  val home: Tab
+  /** The screen holding the pages of [all], where the event opens. */
+  val host: Destination
 }
 
 /**
@@ -219,14 +229,10 @@ object VolunteerTabs : TabSet {
   override val all
     get() = listOf(Overview, Map, Chat)
 
-  override val home
-    get() = Overview
+  override val host
+    get() = VolunteerEventScreen.Tabs
 
-  @Serializable
   data object Overview : Tab {
-    override val home
-      get() = VolunteerEventScreen.Overview
-
     override val label = R.string.navigation_tab_overview
     override val icon = Icons.Outlined.Dashboard
     override val testTag = NavigationTestTags.OVERVIEW_TAB
@@ -234,23 +240,16 @@ object VolunteerTabs : TabSet {
       get() = VolunteerTabs
   }
 
-  @Serializable
   data object Map : Tab {
-    override val home
-      get() = VolunteerEventScreen.Map
-
     override val label = R.string.navigation_tab_map
     override val icon = Icons.Filled.Map
     override val testTag = NavigationTestTags.MAP_TAB
+    override val takesHorizontalDrags = true
     override val set
       get() = VolunteerTabs
   }
 
-  @Serializable
   data object Chat : Tab {
-    override val home
-      get() = VolunteerEventScreen.Chat
-
     override val label = R.string.navigation_tab_chat
     override val icon = Icons.AutoMirrored.Filled.Chat
     override val testTag = NavigationTestTags.CHAT_TAB
@@ -260,17 +259,14 @@ object VolunteerTabs : TabSet {
 }
 
 sealed interface VolunteerEventScreen : Destination {
-  @Serializable data object Overview : VolunteerEventScreen
+  /** The pages of the [VolunteerTabs], where the event opens on its Overview. */
+  @Serializable data object Tabs : VolunteerEventScreen
 
-  /** Mission creation form of a manager, opened on top of the event's Overview. */
+  /** Mission creation form of a manager, opened on top of the event's tabs from its Overview. */
   @Serializable data object AddMission : VolunteerEventScreen
 
   /** The same form editing [missionId], a mission of a team the manager leads. */
   @Serializable data class EditMission(val missionId: String) : VolunteerEventScreen
-
-  @Serializable data object Map : VolunteerEventScreen
-
-  @Serializable data object Chat : VolunteerEventScreen
 
   /** A chat channel, opened from the Chat tab. */
   @Serializable
@@ -328,14 +324,10 @@ object OrganizerTabs : TabSet {
   override val all
     get() = listOf(Overview, People, Map, Chat, Sharing)
 
-  override val home
-    get() = Overview
+  override val host
+    get() = OrganizerEventScreen.Tabs
 
-  @Serializable
   data object Overview : Tab {
-    override val home
-      get() = OrganizerEventScreen.Overview
-
     override val label = R.string.navigation_tab_overview
     override val icon = Icons.Outlined.Dashboard
     override val testTag = NavigationTestTags.OVERVIEW_TAB
@@ -343,11 +335,7 @@ object OrganizerTabs : TabSet {
       get() = OrganizerTabs
   }
 
-  @Serializable
   data object People : Tab {
-    override val home
-      get() = OrganizerEventScreen.People
-
     override val label = R.string.navigation_tab_people
     override val icon = Icons.Filled.People
     override val testTag = NavigationTestTags.PEOPLE_TAB
@@ -355,23 +343,16 @@ object OrganizerTabs : TabSet {
       get() = OrganizerTabs
   }
 
-  @Serializable
   data object Map : Tab {
-    override val home
-      get() = OrganizerEventScreen.Map
-
     override val label = R.string.navigation_tab_map
     override val icon = Icons.Filled.Map
     override val testTag = NavigationTestTags.MAP_TAB
+    override val takesHorizontalDrags = true
     override val set
       get() = OrganizerTabs
   }
 
-  @Serializable
   data object Chat : Tab {
-    override val home
-      get() = OrganizerEventScreen.Chat
-
     override val label = R.string.navigation_tab_chat
     override val icon = Icons.AutoMirrored.Filled.Chat
     override val testTag = NavigationTestTags.CHAT_TAB
@@ -379,11 +360,7 @@ object OrganizerTabs : TabSet {
       get() = OrganizerTabs
   }
 
-  @Serializable
   data object Sharing : Tab {
-    override val home
-      get() = OrganizerEventScreen.Sharing
-
     override val label = R.string.navigation_tab_share
     override val icon = Icons.Filled.QrCode2
     override val testTag = NavigationTestTags.SHARING_TAB
@@ -393,12 +370,13 @@ object OrganizerTabs : TabSet {
 }
 
 sealed interface OrganizerEventScreen : Destination {
-  @Serializable data object Overview : OrganizerEventScreen
+  /** The pages of the [OrganizerTabs], where the event opens on its Overview. */
+  @Serializable data object Tabs : OrganizerEventScreen
 
-  /** Mission creation form, opened on top of the event's Overview. */
+  /** Mission creation form, opened on top of the event's tabs from its Overview. */
   @Serializable data object AddMission : OrganizerEventScreen
 
-  /** Edit form of the mission [missionId], opened on top of the event's Overview. */
+  /** Edit form of the mission [missionId], opened on top of the event's tabs from its Overview. */
   @Serializable data class EditMission(val missionId: String) : OrganizerEventScreen
 
   /** Teams of an event that already exists, opened on top of its Overview. */
@@ -409,15 +387,6 @@ sealed interface OrganizerEventScreen : Destination {
 
   /** The proposed schedule of the event, opened on top of its Overview by Generate schedule. */
   @Serializable data object AutoSchedule : OrganizerEventScreen
-
-  @Serializable data object People : OrganizerEventScreen
-
-  @Serializable data object Map : OrganizerEventScreen
-
-  @Serializable data object Chat : OrganizerEventScreen
-
-  /** The event's join code and its QR code, to share with volunteers. */
-  @Serializable data object Sharing : OrganizerEventScreen
 
   /** A chat channel, opened from the Chat tab. */
   @Serializable
@@ -468,11 +437,18 @@ fun NavBackStackEntry.isInEventsApp(): Boolean =
     destination.hierarchy.any { it.hasRoute(Volunteer::class) || it.hasRoute(Organizer::class) }
 
 /**
- * Whether this screen is the home of one of an event's tabs, the only screens shown above the
- * floating bar of the tabs. The screens opened on top of a tab are not.
+ * Whether the entry hosts an event's swipeable tabs. Screens opened on top of a tab have their own
+ * destinations.
  */
-fun NavBackStackEntry.isTabHome(): Boolean =
-    (VolunteerTabs.all + OrganizerTabs.all).any { destination.hasRoute(it.home::class) }
+fun NavBackStackEntry.isEventTabsHost(): Boolean =
+    destination.hasRoute(VolunteerTabs.host::class) ||
+        destination.hasRoute(OrganizerTabs.host::class)
+
+/**
+ * The key, in the saved state of an event's pager ([TabSet.host]), of the tab it is asked to show,
+ * as its index in [TabSet.all]: set by [NavigationActions.switchTab], cleared once shown.
+ */
+const val REQUESTED_TAB_KEY = "requestedTab"
 
 /**
  * The key, in the saved state of a volunteer's event graph, asking its Planning to open on a day
@@ -519,10 +495,11 @@ open class NavigationActions(private val navController: NavHostController) {
     if (!isInApp(SignedOut)) enterApp(SignedOut)
   }
 
-  /** Opens an event on top of its events list, replacing any event already open. */
+  /**
+   * Opens an event on top of its events list, replacing any event already open. It opens on its
+   * Overview, unless [switchTab] asks for another tab afterwards.
+   */
   open fun enterEvent(event: EventMode) {
-    // Clear by route class so tabs absent from the current graph are harmless.
-    event.tabs.all.forEach { navController.clearBackStack(it::class) }
     navController.navigate(event) {
       popUpTo(event.list)
       launchSingleTop = true
@@ -530,43 +507,43 @@ open class NavigationActions(private val navController: NavHostController) {
   }
 
   /**
-   * Opens [event] in place of the one open, on the root of its [tab], as the switcher in the title
-   * of the bar does (#1133): the user compares two events on the same tab rather than starting from
-   * the Overview again. [tab] must belong to the mode of [event], or it throws before navigating,
-   * rather than opening a route missing from the event's graph; the screens opened on top of it are
-   * the previous event's, so they are not kept.
+   * Opens [event] in place of the one open, on its [tab], as the switcher in the title of the bar
+   * does (#1133): the user compares two events on the same tab rather than starting from the
+   * Overview again. [tab] must belong to the mode of [event], or it throws before navigating,
+   * rather than asking the event's pager for a tab it does not have; the screens opened on top of
+   * the pager are the previous event's, so they are not kept.
    */
   open fun switchEvent(event: EventMode, tab: Tab) {
     require(tab in event.tabs.all) { "$tab is not a tab of ${event.tabs}" }
     enterEvent(event)
-    // The event just entered opens on its home tab: switching to it again would change nothing.
-    if (tab != event.tabs.home) switchTab(tab)
+    // The event just entered opens on its first tab: asking for it again would change nothing.
+    if (tab != event.tabs.all.first()) switchTab(tab)
   }
 
   open fun exitEvent(event: EventMode) {
     navController.popBackStack(event.list, inclusive = false)
   }
 
-  /** Each tab keeps its own stack. Tapping the current tab goes back to its root. */
+  /**
+   * Shows [tab] in the pager of its event, first closing the screens opened on top of the pager,
+   * such as a channel or a form: the tabs keep no back stack of their own.
+   */
   open fun switchTab(tab: Tab) {
-    if (isOnTab(tab)) {
-      navController.popBackStack(tab.home, inclusive = false)
-      return
+    val host = tab.set.host
+    if (navController.currentDestination?.hasRoute(host::class) != true) {
+      navController.popBackStack(host, inclusive = false)
     }
-    navController.navigate(tab) {
-      popUpTo(tab.set.home.home) { saveState = true }
-      launchSingleTop = true
-      restoreState = true
-    }
+    // Asked of this event's pager alone, and not of one still fading out after leaving its event.
+    // None once the event is left, e.g. by a tap on its Overview during the exit animation.
+    val entry = runCatching { navController.getBackStackEntry(host) }.getOrNull() ?: return
+    entry.savedStateHandle[REQUESTED_TAB_KEY] = tab.set.all.indexOf(tab)
   }
 
   /**
-   * Opens [channel] on top of the root of the Chat [tab] of the mode, wherever the user is: a
-   * channel left open there is dropped, so the one asked for gets its own screen rather than
-   * reusing that channel's.
+   * Opens [channel] on top of the Chat [tab] of the mode, wherever the user is: a channel left open
+   * is closed first, so Back from the one asked for returns to the list of channels.
    */
   open fun openChannel(tab: Tab, channel: ChannelScreen) {
-    navController.clearBackStack(tab::class)
     switchTab(tab)
     navigateTo(channel)
   }
@@ -671,7 +648,4 @@ open class NavigationActions(private val navController: NavHostController) {
   /** Whether the current screen belongs to [app]. */
   open fun isInApp(app: App): Boolean =
       navController.currentDestination?.hierarchy?.any { it.hasRoute(app::class) } == true
-
-  private fun isOnTab(tab: Tab): Boolean =
-      navController.currentDestination?.hierarchy?.any { it.hasRoute(tab::class) } == true
 }

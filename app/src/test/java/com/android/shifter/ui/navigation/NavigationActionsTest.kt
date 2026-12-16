@@ -77,6 +77,8 @@ class NavigationActionsTest {
     assertEquals(Volunteer.Events, options.popUpToRouteObject)
     assertFalse(options.isPopUpToInclusive())
     assertTrue(options.shouldLaunchSingleTop())
+    // The tabs keep no back stack of their own, so there is none left to clear.
+    verify(exactly = 0) { navController.clearBackStack(any<Any>()) }
   }
 
   @Test
@@ -87,43 +89,42 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun switchEvent_onAnotherTab_opensTheEventThenThatTab() {
+  fun switchEvent_onAnotherTab_opensTheEventThenAsksItsPagerForThatTab() {
     val event = VolunteerEvent("b", "Concert")
+    val pager = pagerState(VolunteerEventScreen.Tabs)
+    stubCurrentDestinationIn(VolunteerEventScreen.Tabs, inside = true)
 
     nav.switchEvent(event, VolunteerTabs.Map)
 
     verifyOrder {
-      navController.clearBackStack(VolunteerTabs.Map::class)
       navController.navigate(event, any<NavOptionsBuilder.() -> Unit>())
-      navController.navigate(VolunteerTabs.Map, any<NavOptionsBuilder.() -> Unit>())
+      navController.getBackStackEntry(VolunteerEventScreen.Tabs)
     }
     assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
-    assertEquals(VolunteerEventScreen.Overview, optionsOf(VolunteerTabs.Map).popUpToRouteObject)
+    assertEquals(VolunteerTabs.all.indexOf(VolunteerTabs.Map), pager.get<Int>(REQUESTED_TAB_KEY))
   }
 
   @Test
-  fun switchEvent_organizer_opensTheSameTab() {
+  fun switchEvent_organizer_asksForTheSameTab() {
     val event = OrganizerEvent("b", "Concert")
+    val pager = pagerState(OrganizerEventScreen.Tabs)
+    stubCurrentDestinationIn(OrganizerEventScreen.Tabs, inside = true)
 
     nav.switchEvent(event, OrganizerTabs.People)
 
     assertEquals(Organizer.Events, optionsOf(event).popUpToRouteObject)
-    assertEquals(
-        OrganizerEventScreen.Overview,
-        optionsOf(OrganizerTabs.People).popUpToRouteObject,
-    )
+    assertEquals(OrganizerTabs.all.indexOf(OrganizerTabs.People), pager.get<Int>(REQUESTED_TAB_KEY))
   }
 
   @Test
-  fun switchEvent_onTheHomeTab_staysOnItsOverview() {
+  fun switchEvent_onTheHomeTab_asksForNoTab() {
     val event = VolunteerEvent("b", "Concert")
+    val pager = pagerState(VolunteerEventScreen.Tabs)
 
     nav.switchEvent(event, VolunteerTabs.Overview)
 
     assertEquals(Volunteer.Events, optionsOf(event).popUpToRouteObject)
-    verify(exactly = 0) {
-      navController.navigate(VolunteerTabs.Overview, any<NavOptionsBuilder.() -> Unit>())
-    }
+    assertNull(pager.get<Int>(REQUESTED_TAB_KEY))
     verify(exactly = 0) { navController.popBackStack(any<Any>(), any()) }
   }
 
@@ -138,6 +139,71 @@ class NavigationActionsTest {
   }
 
   @Test
+  fun switchTab_onThePager_asksItForTheTab() {
+    val pager = pagerState(VolunteerEventScreen.Tabs)
+    stubCurrentDestinationIn(VolunteerEventScreen.Tabs, inside = true)
+
+    nav.switchTab(VolunteerTabs.Map)
+
+    assertEquals(1, pager.get<Int>(REQUESTED_TAB_KEY))
+    verify(exactly = 0) { navController.popBackStack(any<Any>(), any()) }
+  }
+
+  @Test
+  fun switchTab_fromAScreenOnTop_closesItThenAsksForTheTab() {
+    val pager = pagerState(VolunteerEventScreen.Tabs)
+    stubCurrentDestinationIn(VolunteerEventScreen.Tabs, inside = false)
+
+    nav.switchTab(VolunteerTabs.Overview)
+
+    verify { navController.popBackStack(VolunteerEventScreen.Tabs, false) }
+    assertEquals(0, pager.get<Int>(REQUESTED_TAB_KEY))
+  }
+
+  @Test
+  fun switchTab_organizer_asksTheOrganizerPager() {
+    val pager = pagerState(OrganizerEventScreen.Tabs)
+
+    nav.switchTab(OrganizerTabs.Sharing)
+
+    verify { navController.popBackStack(OrganizerEventScreen.Tabs, false) }
+    assertEquals(4, pager.get<Int>(REQUESTED_TAB_KEY))
+  }
+
+  @Test
+  fun switchTab_onceTheEventIsLeft_doesNothing() {
+    every { navController.getBackStackEntry(OrganizerEventScreen.Tabs) } throws
+        IllegalArgumentException("No destination on the back stack")
+
+    nav.switchTab(OrganizerTabs.Map)
+
+    verify { navController.popBackStack(OrganizerEventScreen.Tabs, false) }
+  }
+
+  @Test
+  fun openChannel_closesTheScreenOnTopThenOpensTheChannelOverTheChat() {
+    val pager = pagerState(VolunteerEventScreen.Tabs)
+    val channel = VolunteerEventScreen.Channel(ChannelKind.TEAM, "team", name = null)
+
+    nav.openChannel(VolunteerTabs.Chat, channel)
+
+    verifyOrder {
+      navController.popBackStack(VolunteerEventScreen.Tabs, false)
+      navController.navigate(channel, any<NavOptionsBuilder.() -> Unit>())
+    }
+    assertEquals(2, pager.get<Int>(REQUESTED_TAB_KEY))
+  }
+
+  /** The saved state of the pager [host] of an event, where switchTab asks for a tab. */
+  private fun pagerState(host: Destination): SavedStateHandle {
+    val handle = SavedStateHandle()
+    val entry = mockk<NavBackStackEntry>()
+    every { entry.savedStateHandle } returns handle
+    every { navController.getBackStackEntry(host) } returns entry
+    return handle
+  }
+
+  @Test
   fun exitEvent_returnsToTheEventsList() {
     nav.exitEvent(VolunteerEvent("a", "Festival"))
 
@@ -145,60 +211,10 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun switchTab_toAnotherTab_savesAndRestoresStacks() {
-    nav.switchTab(VolunteerTabs.Map)
-
-    val options = optionsOf(VolunteerTabs.Map)
-    assertEquals(VolunteerEventScreen.Overview, options.popUpToRouteObject)
-    assertTrue(options.shouldPopUpToSaveState())
-    assertTrue(options.shouldRestoreState())
-    assertTrue(options.shouldLaunchSingleTop())
-  }
-
-  @Test
-  fun switchTab_organizer_usesTheOrganizerHomeTab() {
-    nav.switchTab(OrganizerTabs.People)
-
-    assertEquals(
-        OrganizerEventScreen.Overview,
-        optionsOf(OrganizerTabs.People).popUpToRouteObject,
-    )
-  }
-
-  @Test
-  fun switchTab_onCurrentTab_returnsToItsRoot() {
-    val destination = mockk<NavDestination>(relaxed = true)
-    every { destination.parent } returns null
-    every { navController.currentDestination } returns destination
-    mockkObject(NavDestination.Companion)
-    every {
-      with(NavDestination.Companion) { destination.hasRoute(VolunteerTabs.Map::class) }
-    } returns true
-
-    nav.switchTab(VolunteerTabs.Map)
-
-    verify { navController.popBackStack(VolunteerEventScreen.Map, false) }
-    verify(exactly = 0) { navController.navigate(any<Any>(), any<NavOptionsBuilder.() -> Unit>()) }
-  }
-
-  @Test
   fun navigateTo_stacksTheScreen() {
     nav.navigateTo(Volunteer.QrApply)
 
     assertTrue(optionsOf(Volunteer.QrApply).shouldLaunchSingleTop())
-  }
-
-  @Test
-  fun openChannel_dropsTheChannelLeftOpenThenOpensTheOneAsked() {
-    val channel = VolunteerEventScreen.Channel(ChannelKind.TEAM, "team", name = null)
-
-    nav.openChannel(VolunteerTabs.Chat, channel)
-
-    verifyOrder {
-      navController.clearBackStack(VolunteerTabs.Chat::class)
-      navController.navigate(VolunteerTabs.Chat, any<NavOptionsBuilder.() -> Unit>())
-      navController.navigate(channel, any<NavOptionsBuilder.() -> Unit>())
-    }
   }
 
   @Test
@@ -220,29 +236,6 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun enterEvent_clearsSavedTabStatesFromPreviousEvents() {
-    nav.enterEvent(VolunteerEvent("b", "Festival"))
-
-    VolunteerTabs.all.forEach { tab -> verify { navController.clearBackStack(tab::class) } }
-  }
-
-  @Test
-  fun enterEvent_withUnavailableTabStates_stillOpensTheEvent() {
-    listOf(VolunteerEvent("b", "Festival"), OrganizerEvent("b", "Festival")).forEach { event ->
-      event.tabs.all.forEach { tab ->
-        every { navController.clearBackStack(tab::class) } returns false
-        every { navController.clearBackStack(tab) } throws
-            IllegalArgumentException("Destination is not registered")
-      }
-
-      nav.enterEvent(event)
-
-      event.tabs.all.forEach { tab -> verify { navController.clearBackStack(tab::class) } }
-      assertEquals(event.list, optionsOf(event).popUpToRouteObject)
-    }
-  }
-
-  @Test
   fun backTo_closesEverythingAbove() {
     nav.backTo(Volunteer.Events)
 
@@ -256,21 +249,6 @@ class NavigationActionsTest {
     nav.goBack()
 
     verify(exactly = 0) { navController.popBackStack() }
-  }
-
-  @Test
-  fun switchTab_fromAnotherTab_navigates() {
-    val destination = mockk<NavDestination>(relaxed = true)
-    every { destination.parent } returns null
-    every { navController.currentDestination } returns destination
-    mockkObject(NavDestination.Companion)
-    every {
-      with(NavDestination.Companion) { destination.hasRoute(VolunteerTabs.Map::class) }
-    } returns false
-
-    nav.switchTab(VolunteerTabs.Map)
-
-    verify { navController.navigate(VolunteerTabs.Map, any<NavOptionsBuilder.() -> Unit>()) }
   }
 
   @Test
@@ -431,6 +409,8 @@ class NavigationActionsTest {
 
   @Test
   fun openTarget_teamChannel_opensItWithoutAName() {
+    val pager = pagerState(VolunteerEventScreen.Tabs)
+
     nav.openTarget(
         NotificationTarget.Channel("e1", "Fest", UserMode.VOLUNTEER, ChannelKind.TEAM, "bar"),
         names,
@@ -439,13 +419,16 @@ class NavigationActionsTest {
     val channel = VolunteerEventScreen.Channel(ChannelKind.TEAM, "bar", name = null)
     verifyOrder {
       navController.navigate(VolunteerEvent("e1", "Fest"), any<NavOptionsBuilder.() -> Unit>())
-      navController.navigate(VolunteerTabs.Chat, any<NavOptionsBuilder.() -> Unit>())
       navController.navigate(channel, any<NavOptionsBuilder.() -> Unit>())
     }
+    // Back from the channel shows the Chat tab.
+    assertEquals(VolunteerTabs.all.indexOf(VolunteerTabs.Chat), pager.get<Int>(REQUESTED_TAB_KEY))
   }
 
   @Test
   fun openTarget_generalChannel_opensItUnderItsName() {
+    val pager = pagerState(OrganizerEventScreen.Tabs)
+
     nav.openTarget(
         NotificationTarget.Channel("e1", "Fest", UserMode.ORGANIZER, ChannelKind.GENERAL, null),
         names,
@@ -454,9 +437,9 @@ class NavigationActionsTest {
     val channel = OrganizerEventScreen.Channel(ChannelKind.GENERAL, null, "General")
     verifyOrder {
       navController.navigate(OrganizerEvent("e1", "Fest"), any<NavOptionsBuilder.() -> Unit>())
-      navController.navigate(OrganizerTabs.Chat, any<NavOptionsBuilder.() -> Unit>())
       navController.navigate(channel, any<NavOptionsBuilder.() -> Unit>())
     }
+    assertEquals(OrganizerTabs.all.indexOf(OrganizerTabs.Chat), pager.get<Int>(REQUESTED_TAB_KEY))
   }
 
   @Test
@@ -476,15 +459,16 @@ class NavigationActionsTest {
     val event = mockk<NavBackStackEntry>()
     every { event.savedStateHandle } returns handle
     every { navController.getBackStackEntry(OrganizerEvent::class) } returns event
+    val pager = pagerState(OrganizerEventScreen.Tabs)
 
     nav.openTarget(NotificationTarget.Requests("e1", "Fest"), names)
 
     verifyOrder {
       navController.navigate(Organizer, any<NavOptionsBuilder.() -> Unit>())
       navController.navigate(OrganizerEvent("e1", "Fest"), any<NavOptionsBuilder.() -> Unit>())
-      navController.navigate(OrganizerTabs.People, any<NavOptionsBuilder.() -> Unit>())
     }
     assertEquals(true, handle.get<Boolean>(OPEN_REQUESTS_KEY))
+    assertEquals(OrganizerTabs.all.indexOf(OrganizerTabs.People), pager.get<Int>(REQUESTED_TAB_KEY))
   }
 
   @Test
@@ -502,24 +486,26 @@ class NavigationActionsTest {
   }
 
   @Test
-  fun isTabHome_onTheHomeOfATab_isTrue() {
-    assertTrue(entryOn(OrganizerTabs.People.home).isTabHome())
+  fun isEventTabsHost_onEitherEventPager_isTrue() {
+    assertTrue(entryOn(VolunteerEventScreen.Tabs).isEventTabsHost())
+    assertTrue(entryOn(OrganizerEventScreen.Tabs).isEventTabsHost())
   }
 
   @Test
-  fun isTabHome_onAScreenOpenedOverATab_isFalse() {
-    assertFalse(entryOn(null).isTabHome())
+  fun isEventTabsHost_onAScreenOpenedOverATab_isFalse() {
+    val channel = OrganizerEventScreen.Channel(ChannelKind.GENERAL, teamId = null, name = "General")
+    assertFalse(entryOn(channel).isEventTabsHost())
   }
 
-  /** A back stack entry whose screen is [home], the home of a tab, or none of them when null. */
-  private fun entryOn(home: Destination?): NavBackStackEntry {
+  /** A back stack entry whose destination matches [route]. */
+  private fun entryOn(route: Destination): NavBackStackEntry {
     val destination = mockk<NavDestination>(relaxed = true)
     val entry = mockk<NavBackStackEntry>()
     every { entry.destination } returns destination
     mockkObject(NavDestination.Companion)
     every {
       with(NavDestination.Companion) { destination.hasRoute(any<kotlin.reflect.KClass<*>>()) }
-    } answers { secondArg<kotlin.reflect.KClass<*>>() == home?.let { it::class } }
+    } answers { secondArg<kotlin.reflect.KClass<*>>() == route::class }
     return entry
   }
 

@@ -57,8 +57,6 @@ class PeopleRequestsBadgeTest {
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "Festival",
-            onBack = {},
-            onNavigate = {},
             onManagerChangeFailureShown = {},
             onSelectTeam = {},
             clock = clock,
