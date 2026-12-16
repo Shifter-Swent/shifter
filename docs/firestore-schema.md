@@ -1205,7 +1205,8 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 - **Offline:** with Firestore's persistent cache, a query made offline returns cached data, which
   can be empty or stale, rather than failing. Transactions need a connection. A write the app
   reported kept on the phone, or left while it waited (a mission created or completed, a team
-  created or edited, a slot closed, a volunteer checked in by hand (#391)), can still be refused by the rules once it is sent, e.g. when
-  the event closed meanwhile: the rules cannot accept it later, so the refusal is reported to
-  `RefusedWrites`, for a message to the user (#1058). Only while the app runs: a write still queued
-  when the process dies goes out at the next launch, and a refusal then is not reported.
+  created or edited, a slot closed, a volunteer checked in by hand (#391)), can still be refused by
+  the rules once it is sent, e.g. when the event closed meanwhile: the rules cannot accept it later,
+  so the refusal is reported to `RefusedWrites`, for a message to the user (#1058). Only while the
+  app runs: a write still queued when the process dies goes out at the next launch, and a refusal
+  then is not reported.

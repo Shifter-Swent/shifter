@@ -723,8 +723,12 @@ class AttendanceViewModel(
      * How long a manual check-in waits for the screen before it is sent anyway, in case the screen
      * never says its "Undo" is gone. Android's accessibility setting "Time to take action" can keep
      * a snackbar up to 2 minutes, and the "Undo" may wait behind a failure shown before it, as
-     * long: 5 minutes covers both, so the fallback never cuts an "Undo" short. The screen sends the
-     * check-in well before, once its "Undo" is gone or the screen is left.
+     * long: 5 minutes covers these two snackbars. The screen sends the check-in well before, once
+     * its "Undo" is gone or the screen is left.
+     *
+     * Known limitation: more messages queued before the "Undo", or a configuration change that
+     * shows it again, can still keep it past these 5 minutes, and the fallback then sends the
+     * check-in while "Undo" is offered. These cases stay open in #391.
      */
     const val UNDO_TIMEOUT_MILLIS = 300_000L
 
