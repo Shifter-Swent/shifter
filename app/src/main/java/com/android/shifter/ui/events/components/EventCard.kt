@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -52,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.ui.components.EventCover
+import com.swent.shifter.ui.components.ShifterLoadingIndicator
+import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.refreshAction
 import com.swent.shifter.ui.events.EventBadge
 import com.swent.shifter.ui.events.EventCardFooter
@@ -251,13 +252,15 @@ private fun CardButton(
                       Modifier.clearAndSetSemantics {
                         contentDescription = readAs
                         role = Role.Button
+                        // While it runs, no action is offered, as the clickable below.
                         if (inProgress) disabled()
-                        onClick(
-                            action = {
-                              onClick()
-                              true
-                            }
-                        )
+                        else
+                            onClick(
+                                action = {
+                                  onClick()
+                                  true
+                                }
+                            )
                       }
               )
               .clickable(
@@ -283,10 +286,11 @@ private fun CardButton(
         modifier = Modifier.alpha(if (inProgress) 0f else 1f),
     )
     if (inProgress) {
-      CircularProgressIndicator(
+      // The button already says what runs, through its description.
+      ShifterLoadingIndicator(
+          contentDescription = null,
+          size = ShifterLoadingIndicatorDefaults.SmallSize,
           color = color,
-          strokeWidth = 2.dp,
-          modifier = Modifier.size(16.dp),
       )
     }
   }
