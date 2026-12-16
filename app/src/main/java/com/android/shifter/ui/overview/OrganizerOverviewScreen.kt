@@ -133,10 +133,15 @@ object OrganizerOverviewScreenTestTags {
   /** "It still didn't finish", after a second failure. */
   const val FINISH_DELETION_ERROR = "OrganizerOverviewFinishDeletionError"
 
+  /** "Finishing a deletion needs a connection", while the phone is offline. */
+  const val FINISH_DELETION_OFFLINE = "OrganizerOverviewFinishDeletionOffline"
+
   /** "Taking longer than expected", while a deletion is being finished. */
   const val FINISH_DELETION_SLOW = "OrganizerOverviewFinishDeletionSlow"
 
-  /** "Back to my events", while a deletion is being finished and takes long. */
+  /**
+   * "Back to my events", while the phone is offline or a deletion is being finished and takes long.
+   */
   const val FINISH_DELETION_LEAVE_BUTTON = "OrganizerOverviewFinishDeletionLeaveButton"
 
   fun teamChip(teamId: String) = "OrganizerOverviewTeamChip_$teamId"
@@ -319,6 +324,7 @@ fun OrganizerOverviewContent(
       DeletionUnfinishedPage(
           state.deletion,
           state.deletionSlow,
+          state.offline,
           actions.onFinishDeletion,
           actions.onLeave,
       )

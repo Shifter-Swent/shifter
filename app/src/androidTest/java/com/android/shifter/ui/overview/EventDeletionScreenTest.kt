@@ -329,6 +329,53 @@ class EventDeletionScreenTest {
   }
 
   @Test
+  fun unfinished_offline_saysFinishingNeedsAConnection_andOffersToGoBack() {
+    var finished = 0
+    var left = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.UNFINISHED, offline = true) },
+        OrganizerOverviewActions(onFinishDeletion = { finished++ }, onLeave = { left++ }),
+    )
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+        .assertIsNotEnabled()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+        .performClick()
+
+    assertEquals(0, finished)
+    assertEquals(1, left)
+  }
+
+  @Test
+  fun unfinished_online_hasNoOfflineMessageNorWayBack() {
+    show(EventDeletion.UNFINISHED)
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun finishing_whenTheConnectionIsLost_keepsTheSpinner_andNoOfflineMessage() {
+    // The deletion already runs: the slow message, not the offline one, tells what to do.
+    show({ loaded.copy(deletion = EventDeletion.FINISHING, offline = true) })
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)
+        .assertDoesNotExist()
+    compose.onNodeWithText("Finishing the deletion…").assertIsDisplayed()
+  }
+
+  @Test
   fun unfinished_withALateFlag_doesNotShowTheSlowMessage() {
     // The flag is only meant while the deletion is being finished.
     show({ loaded.copy(deletion = EventDeletion.UNFINISHED, deletionSlow = true) })

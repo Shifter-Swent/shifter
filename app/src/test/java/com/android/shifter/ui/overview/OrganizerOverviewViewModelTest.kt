@@ -2253,6 +2253,64 @@ class OrganizerOverviewViewModelTest {
     assertEquals(EventDeletion.DELETED, deletion)
   }
 
+  @Test
+  fun finishDeletion_whenOffline_doesNotStart() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.offline)
+
+    viewModel.finishDeletion()
+    // Not idle: the lists are followed again for ever while the connection is lost.
+    runCurrent()
+
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+    assertEquals(0, eventReads.deletions)
+    // The test ends once the connection is back: until then the lists are followed again.
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+  }
+
+  @Test
+  fun finishDeletion_onceTheConnectionIsBack_canBeFinished() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    viewModel.finishDeletion()
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+    assertFalse(viewModel.uiState.value.offline)
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
+  @Test
+  fun finishDeletion_afterAFailureWhileOffline_doesNotStartAgain() = runTest {
+    eventReads.markDeleting(eventId)
+    open()
+    eventReads.deletionFailure = EventRepositoryException.Unavailable()
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.STILL_UNFINISHED, deletion)
+    val deletions = eventReads.deletions
+
+    missions.failure = MissionRepositoryException.Unavailable()
+    runCurrent()
+    viewModel.finishDeletion()
+    runCurrent()
+
+    assertEquals(EventDeletion.STILL_UNFINISHED, deletion)
+    assertEquals(deletions, eventReads.deletions)
+    missions.failure = null
+    advanceTimeBy(OrganizerOverviewViewModel.RETRY_DELAY_MILLIS + 1)
+  }
+
   private companion object {
     /** A mission the backend has, but not the cache. */
     const val RECENT = "recent"

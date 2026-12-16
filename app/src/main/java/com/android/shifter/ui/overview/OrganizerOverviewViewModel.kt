@@ -705,8 +705,12 @@ class OrganizerOverviewViewModel(
     }
   }
 
-  /** Finishes a deletion that did not finish. When it fails again, the screen says so. */
+  /**
+   * Finishes a deletion that did not finish. When it fails again, the screen says so. Offline it is
+   * refused, as it would wait for the network: the page says so and disables its button.
+   */
   fun finishDeletion() {
+    if (_uiState.value.offline && _uiState.value.deletion.isUnfinished) return
     val started =
         moveDeletion(
             EventDeletion.UNFINISHED,
