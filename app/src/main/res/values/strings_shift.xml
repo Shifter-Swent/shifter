@@ -46,9 +46,9 @@
     <string name="shifts_empty_body">Tap Open slots, then the 2 h slots volunteers can pick. Until
         then, volunteers apply to a team only.</string>
     <string name="shifts_open_slots">Open slots</string>
-    <!-- The shifts could not be read and none is known, so the grid has nothing to draw -->
-    <string name="shifts_load_failed_title">The shifts could not be read</string>
-    <string name="shifts_load_failed_body">Leave the screen and open it again to try once more.</string>
+    <!-- The shifts followed stopped: said in place of the grid, or above the one it froze -->
+    <string name="shifts_load_failed">The shifts could not be read, so the slots cannot be edited. Leave the screen and open it again to try once more.</string>
+    <string name="shifts_load_offline">You are offline, so the shifts could not be read. Leave the screen and open it again once you are back online.</string>
     <!-- The event could not be read, so when it runs is unknown and the slots cannot be edited
          until Retry reads it (#785) -->
     <string name="shifts_period_failed">The event could not be read, so the slots cannot be edited.</string>
@@ -62,8 +62,7 @@
         <item quantity="one">%1$d volunteer chose it.</item>
         <item quantity="other">%1$d volunteers chose it.</item>
     </plurals>
-    <!-- The one-off messages of a failure -->
-    <string name="shifts_error_load">The shifts could not be read.</string>
+    <!-- The one-off messages of a failed save -->
     <string name="shifts_error_save">The slot could not be saved.</string>
     <string name="shifts_closed_offline">Slot closed on this phone. It will be sent once you are back online.</string>
     <string name="shifts_error_offline">You are offline. Open a slot once you are back online.</string>

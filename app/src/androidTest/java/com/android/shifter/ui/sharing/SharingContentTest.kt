@@ -7,11 +7,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -233,6 +236,16 @@ class SharingContentTest {
     node(SharingScreenTestTags.RETRY_BUTTON).performScrollTo().performClick()
 
     assertTrue(retried)
+  }
+
+  /** The card's Retry is the only one: the shared message offers none of its own (#1195). */
+  @Test
+  fun offline_offersOneRetry() {
+    setContent(EventCreatedUiState(isLoading = false, error = EventCreatedError.OFFLINE))
+    val retry = string(R.string.retry)
+
+    // The merged tree: the card's button and its icon are one node, as TalkBack reads them.
+    composeTestRule.onAllNodes(hasText(retry) or hasContentDescription(retry)).assertCountEquals(1)
   }
 
   @Test

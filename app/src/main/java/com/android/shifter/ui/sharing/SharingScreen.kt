@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.JOIN_CODE_PLACEHOLDER
 import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.JoinCodeCardSize
@@ -175,13 +176,13 @@ fun SharingContent(
           // only the message below saying why.
           state.error == EventCreatedError.OFFLINE -> JoinCodeUnavailableCard(onRetry)
         }
+        // The shared message of a failed load (#1195). It never offers Retry of its own: offline,
+        // the card above already does, so the screen has one; otherwise trying again cannot help.
         state.error?.let { error ->
-          Text(
-              text = stringResource(error.message),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.error,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.fillMaxWidth().testTag(SharingScreenTestTags.LOAD_ERROR),
+          ErrorMessage(
+              message = stringResource(error.message),
+              testTag = SharingScreenTestTags.LOAD_ERROR,
+              modifier = Modifier.fillMaxWidth(),
           )
         }
       }
