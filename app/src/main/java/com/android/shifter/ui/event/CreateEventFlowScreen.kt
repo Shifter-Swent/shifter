@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.event
 
 import androidx.activity.compose.BackHandler
@@ -55,6 +56,7 @@ import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.PhotoPickerFactory
+import com.swent.shifter.ui.components.StepFlowCloseConfirmation
 import com.swent.shifter.ui.components.StepFlowSheet
 import com.swent.shifter.ui.components.StepFlowSheetState
 import com.swent.shifter.ui.components.label
@@ -138,7 +140,8 @@ internal fun CreateEventFlowScreen(
   BackHandler {
     when {
       state.isSaving -> Unit
-      state.createdEvent != null || step.ordinal == 0 -> sheet.close()
+      state.createdEvent != null -> sheet.close()
+      step == CreateEventStep.DETAILS -> sheet.requestClose()
       else -> flow.back()
     }
   }
@@ -227,6 +230,16 @@ internal fun CreateEventFlowContent(
       onClose = flowActions.onClose,
       state = sheetState,
       dismissible = !state.isSaving,
+      // Once the event is saved, closing loses nothing: no need to ask.
+      confirmClose =
+          if (createdEvent != null) null
+          else
+              StepFlowCloseConfirmation(
+                  title = stringResource(R.string.create_event_leave_title),
+                  message = stringResource(R.string.create_event_leave_message),
+                  confirmLabel = stringResource(R.string.create_event_leave_confirm),
+                  dismissLabel = stringResource(R.string.create_event_leave_dismiss),
+              ),
       bottomBar = {
         SnackbarHost(snackbarHostState)
         if (createdEvent != null) {
