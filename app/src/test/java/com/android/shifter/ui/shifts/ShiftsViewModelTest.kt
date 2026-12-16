@@ -624,17 +624,19 @@ class ShiftsViewModelTest {
   }
 
   @Test
-  fun messageShown_withTheShiftsAndTheEventBothFailing_keepsThePeriodError() = runTest {
+  fun messageShown_withTheShiftsAndTheEventBothFailing_keepsBothErrors() = runTest {
     shifts.failure = ShiftRepositoryException.Unavailable()
     events.failure = EventRepositoryException.Unavailable()
     start()
-    assertEquals(ShiftsError.OFFLINE, state.error)
+    // Both are said on the screen, where they stay, and neither in a Snackbar (#1195).
+    assertNull(state.error)
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
     assertEquals(PeriodError.OFFLINE, state.periodError)
 
     viewModel.messageShown()
 
-    // The snackbar's message goes; the row and its Retry stay until a retry reads the event.
-    assertNull(state.error)
+    // The row and its Retry stay until a retry reads the event, and the shifts' message stays.
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
     assertEquals(PeriodError.OFFLINE, state.periodError)
     assertFalse(state.canEdit)
   }
