@@ -314,13 +314,10 @@ class ReportsTabTest {
         )
     // The clock is held, so the change is sent to the composition by hand.
     Snapshot.sendApplyNotifications()
-    // The first Snackbar is not restarted: it closes on time.
+    // The first Snackbar is not restarted: it closes on time, and dropping it shows the second.
     composeTestRule.mainClock.advanceTimeBy(2_000)
     composeTestRule.runOnIdle { assertEquals(1, noticesShown) }
 
-    // The ViewModel drops it, which shows the second one.
-    peopleReports = peopleReports.copy(notices = peopleReports.notices.drop(1))
-    Snapshot.sendApplyNotifications()
     composeTestRule.mainClock.advanceTimeBy(500)
     text(dismissFailed).assertIsDisplayed()
     composeTestRule.mainClock.advanceTimeBy(5_000)
@@ -429,9 +426,10 @@ class ReportsTabTest {
     expected.forEachIndexed { shown, notice ->
       composeTestRule.mainClock.advanceTimeBy(500)
       text(notice).assertIsDisplayed()
-      // The short duration of a Snackbar.
-      composeTestRule.mainClock.advanceTimeBy(5_000)
-      composeTestRule.runOnIdle { assertEquals(shown + 1, noticesShown) }
+      // Until the Snackbar closes, as the next one opens at once.
+      composeTestRule.mainClock.advanceTimeUntil(timeoutMillis = 5_000) {
+        noticesShown == shown + 1
+      }
     }
   }
 
