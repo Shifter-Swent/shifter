@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import android.os.Looper
@@ -24,6 +25,8 @@ import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.theme.FakeThemeRepository
+import com.swent.shifter.model.theme.ThemeChoice
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
@@ -67,9 +70,10 @@ class SettingsViewModelTest {
   private val requests = FakeMembershipRequestRepository()
   private val teams = FakeTeamRepository()
   private val consent = LocalSharingConsent()
+  private val themes = FakeThemeRepository()
   private val credentialManager = mockk<CredentialManager>()
   private val viewModel by lazy {
-    SettingsViewModel(repository, users, requests, teams, UserMode.VOLUNTEER, consent)
+    SettingsViewModel(repository, users, requests, teams, UserMode.VOLUNTEER, consent, themes)
   }
 
   init {
@@ -204,7 +208,7 @@ class SettingsViewModelTest {
   fun changeMode_fromOrganizer_switchesToVolunteer() {
     users.users[UID] = User(UID, "Ada", "ada@example.com", mode = UserMode.ORGANIZER)
     val organizer =
-        SettingsViewModel(repository, users, requests, teams, UserMode.ORGANIZER, consent)
+        SettingsViewModel(repository, users, requests, teams, UserMode.ORGANIZER, consent, themes)
 
     organizer.changeMode()
     idle()
@@ -221,7 +225,7 @@ class SettingsViewModelTest {
     every { offline.observeDisabledNotifications(UID) } returns emptyFlow()
 
     UserMode.entries.forEach { from ->
-      val waiting = SettingsViewModel(repository, offline, requests, teams, from, consent)
+      val waiting = SettingsViewModel(repository, offline, requests, teams, from, consent, themes)
 
       waiting.changeMode()
       idle()
@@ -457,6 +461,7 @@ class SettingsViewModelTest {
                     slowTeams,
                     UserMode.VOLUNTEER,
                     consent,
+                    themes,
                 )
               }
             },
@@ -538,7 +543,7 @@ class SettingsViewModelTest {
     every { offline.observeDisabledNotifications(UID) } returns
         flow<Set<NotificationKind>> { awaitCancellation() }
     val waiting =
-        SettingsViewModel(repository, offline, requests, teams, UserMode.VOLUNTEER, consent)
+        SettingsViewModel(repository, offline, requests, teams, UserMode.VOLUNTEER, consent, themes)
 
     idle(waiting)
     assertNull(waiting.uiState.value.notificationsNotice)
@@ -562,7 +567,8 @@ class SettingsViewModelTest {
         }
     coEvery { ending.setNotificationEnabled(UID, any(), any()) } throws
         UserRepositoryException.PermissionDenied()
-    val ended = SettingsViewModel(repository, ending, requests, teams, UserMode.VOLUNTEER, consent)
+    val ended =
+        SettingsViewModel(repository, ending, requests, teams, UserMode.VOLUNTEER, consent, themes)
     idle(ended)
     ended.setNotificationEnabled(NotificationKind.ANNOUNCEMENT, false)
     idle()
@@ -590,7 +596,7 @@ class SettingsViewModelTest {
           throw UserRepositoryException.Unavailable()
         }
     val observing =
-        SettingsViewModel(repository, flaky, requests, teams, UserMode.VOLUNTEER, consent)
+        SettingsViewModel(repository, flaky, requests, teams, UserMode.VOLUNTEER, consent, themes)
     idle(observing)
 
     lost.complete(Unit)
@@ -746,7 +752,126 @@ class SettingsViewModelTest {
           FakeAccountLocalData(),
           mockk(),
           FakeSyncTimeRepository(),
+          themes,
       )
+
+  @Test
+  fun uiState_startsOnTheThemeKeptOnThePhone() {
+    runBlocking { themes.choose(ThemeChoice.DARK) }
+
+    // Read before anything runs: the root draws that theme, so the choices must agree at once.
+    assertEquals(ThemeChoice.DARK, viewModel.uiState.value.theme)
+  }
+
+  @Test
+  fun setTheme_keepsTheThemeAndFollowsIt() {
+    idle(viewModel)
+
+    viewModel.setTheme(ThemeChoice.LIGHT)
+    idle()
+
+    assertEquals(listOf(ThemeChoice.LIGHT), themes.chosen)
+    assertEquals(ThemeChoice.LIGHT, themes.choice.value)
+    assertEquals(ThemeChoice.LIGHT, viewModel.uiState.value.theme)
+    assertFalse(viewModel.uiState.value.themeSaveFailed)
+  }
+
+  @Test
+  fun setTheme_whenItCannotBeKept_staysOnTheThemeDrawnAndTellsSo() {
+    themes.refused += ThemeChoice.DARK
+    idle(viewModel)
+
+    viewModel.setTheme(ThemeChoice.DARK)
+    idle()
+
+    assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
+    assertTrue(viewModel.uiState.value.themeSaveFailed)
+  }
+
+  @Test
+  fun setTheme_oneRightAfterTheOther_tellsOfTheLastOneOnly() {
+    themes.refused += ThemeChoice.DARK
+    idle(viewModel)
+    val kept = CompletableDeferred<Unit>()
+    themes.held = kept
+
+    // Both are asked for before either answers: the first one fails, the second one is kept.
+    viewModel.setTheme(ThemeChoice.DARK)
+    viewModel.setTheme(ThemeChoice.LIGHT)
+    kept.complete(Unit)
+    idle()
+
+    assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), themes.chosen)
+    assertEquals(ThemeChoice.LIGHT, viewModel.uiState.value.theme)
+    assertFalse(viewModel.uiState.value.themeSaveFailed)
+  }
+
+  @Test
+  fun setTheme_afterAFailure_takesItBackAndLetsTheThemeBeAskedAgain() {
+    themes.refused += ThemeChoice.DARK
+    idle(viewModel)
+    viewModel.setTheme(ThemeChoice.DARK)
+    idle()
+    assertTrue(viewModel.uiState.value.themeSaveFailed)
+
+    // Choosing another theme takes back what was said about the one it could not keep.
+    viewModel.setTheme(ThemeChoice.SYSTEM)
+    idle()
+    assertFalse(viewModel.uiState.value.themeSaveFailed)
+    assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
+
+    // And the one it refused may be asked for again.
+    themes.refused -= ThemeChoice.DARK
+    viewModel.setTheme(ThemeChoice.DARK)
+    idle()
+
+    assertEquals(ThemeChoice.DARK, viewModel.uiState.value.theme)
+    assertFalse(viewModel.uiState.value.themeSaveFailed)
+  }
+
+  @Test
+  fun setTheme_withTheThemeInUse_asksForItAgain() {
+    idle(viewModel)
+
+    // Nothing is compared away: the repository keeps the order, so a tap is never swallowed.
+    viewModel.setTheme(ThemeChoice.SYSTEM)
+    idle()
+
+    assertEquals(listOf(ThemeChoice.SYSTEM), themes.chosen)
+    assertEquals(ThemeChoice.SYSTEM, viewModel.uiState.value.theme)
+  }
+
+  @Test
+  fun setTheme_whenSettingsLeavesAtOnce_stillKeepsTheTheme() {
+    // As for the change of mode: a test dispatcher queues what viewModelScope launches, where the
+    // main looper runs it inline, so a write merely launched would be cancelled by the clear.
+    val dispatcher = StandardTestDispatcher()
+    Dispatchers.setMain(dispatcher)
+    try {
+      val store = ViewModelStore()
+      val leaving =
+          ViewModelProvider(store, SettingsViewModel.factory(repositories(), UserMode.VOLUNTEER))[
+              SettingsViewModel::class.java]
+
+      leaving.setTheme(ThemeChoice.DARK)
+      store.clear()
+      dispatcher.scheduler.advanceUntilIdle()
+
+      assertEquals(ThemeChoice.DARK, themes.choice.value)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun uiState_whenTheThemeIsChangedElsewhere_followsIt() {
+    idle(viewModel)
+
+    runBlocking { themes.choose(ThemeChoice.DARK) }
+    idle()
+
+    assertEquals(ThemeChoice.DARK, viewModel.uiState.value.theme)
+  }
 
   /** Builds [viewModel] and lets it read the profile. */
   private fun idle(viewModel: SettingsViewModel) {

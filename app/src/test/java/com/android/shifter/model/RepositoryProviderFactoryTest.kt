@@ -34,6 +34,7 @@ import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.sync.FakeSyncTimeRepository
 import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.theme.FakeThemeRepository
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.USERS_COLLECTION
 import com.swent.shifter.ui.settings.AccountDeletionViewModel
@@ -82,7 +83,14 @@ class RepositoryProviderFactoryTest {
   private val localData = FakeAccountLocalData()
 
   private val provider =
-      RepositoryProviderFactory.create(firestore, auth, mockk(), localData, syncTimes)
+      RepositoryProviderFactory.create(
+          firestore,
+          auth,
+          mockk(),
+          localData,
+          syncTimes,
+          FakeThemeRepository(),
+      )
 
   /** The cheapest read of each repository, answered with an already-complete task. */
   @Before

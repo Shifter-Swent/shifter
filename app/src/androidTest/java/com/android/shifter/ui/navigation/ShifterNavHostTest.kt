@@ -73,6 +73,7 @@ import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.theme.TestThemes
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.model.tutorial.TutorialProgress
 import com.swent.shifter.model.user.CURRENT_TERMS_VERSION
@@ -158,6 +159,7 @@ class ShifterNavHostTest {
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
           TestSyncTimes.freshRepository(),
+          TestThemes.freshRepository(),
       )
 
   @Before
@@ -1582,6 +1584,7 @@ class ShifterNavHostTest {
             accountLocalData = repositories.accountLocalData,
             eventCoverRepository = repositories.eventCoverRepository,
             syncTimeRepository = repositories.syncTimeRepository,
+            themeRepository = repositories.themeRepository,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1891,6 +1894,7 @@ class ShifterNavHostTest {
             repositories.accountLocalData,
             repositories.eventCoverRepository,
             repositories.syncTimeRepository,
+            repositories.themeRepository,
         )
     )
 

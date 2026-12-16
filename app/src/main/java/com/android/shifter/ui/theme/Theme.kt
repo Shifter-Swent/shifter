@@ -1,13 +1,19 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.theme
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.swent.shifter.model.theme.ThemeChoice
+import com.swent.shifter.model.theme.isDark
 
 private val DarkColorScheme =
     darkColorScheme(
@@ -92,11 +98,33 @@ private val LightColorScheme =
 /**
  * The app's theme, light or dark like the phone, with every text in Satoshi ([ShifterTypography])
  * and Shifter's own colors in [MaterialTheme.shifterColors]. The system bars are set up once by
- * [enableShifterEdgeToEdge], so the theme leaves them alone.
+ * [enableShifterEdgeToEdge], which this overload leaves alone.
  */
 @Composable
 fun ShifterTheme(content: @Composable () -> Unit) {
   ShifterTheme(darkTheme = isSystemInDarkTheme(), content = content)
+}
+
+/**
+ * The app's theme under [choice]: dark, light, or the phone's own mode. Everything the theme
+ * reaches follows a new choice at once, the colors, [LocalDarkTheme] and the system bars alike,
+ * without the activity being recreated, so no screen loses what it holds.
+ *
+ * The bars belong to the window rather than to the composition, so they are set from an effect
+ * keyed on the theme and the activity: once the composition is applied, before the frame is drawn,
+ * and again only when [choice] or the phone's mode moves. There is nothing to undo when it leaves,
+ * since the next activity sets them for itself. Outside an activity, as in a `@Preview`, only the
+ * colors change.
+ */
+@Composable
+fun ShifterTheme(choice: ThemeChoice, content: @Composable () -> Unit) {
+  val darkTheme = choice.isDark(isSystemInDarkTheme())
+  val activity = LocalActivity.current as? ComponentActivity
+  DisposableEffect(activity, darkTheme) {
+    activity?.enableShifterEdgeToEdge(darkTheme)
+    onDispose {}
+  }
+  ShifterTheme(darkTheme = darkTheme, content = content)
 }
 
 /**

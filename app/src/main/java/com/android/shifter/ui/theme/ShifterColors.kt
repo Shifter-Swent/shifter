@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.theme
 
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,11 @@ data class ShifterColors(
     val divider: Color,
     val avatarBackground: Color,
     val signoutOutline: Color,
+    /**
+     * Behind a menu floating over a card: a step above it in the dark theme, and the card's own
+     * white in the light one, where nothing sits above white and a faint shadow lifts it instead.
+     */
+    val menuBackground: Color,
     val locationIconBackground: Color,
     /** The location icon of Settings, on [locationIconBackground]. */
     val locationIcon: Color,
@@ -124,6 +130,7 @@ val DarkShifterColors =
         divider = Color(0xFF2A3547),
         avatarBackground = Color(0xFF2F3E55),
         signoutOutline = Color(0xFF493044),
+        menuBackground = md_theme_dark_surfaceContainerHigh,
         locationIconBackground = Color(0xFF203452),
         locationIcon = Color(0xFF9FC9FF),
         shiftOpen = Color(0xFF1C365E),
@@ -194,6 +201,7 @@ val LightShifterColors =
         divider = Color(0xFFDDE3EB),
         avatarBackground = Color(0xFFDCE3EC),
         signoutOutline = Color(0xFFE8B4BE),
+        menuBackground = md_theme_light_surfaceContainer,
         locationIconBackground = Color(0xFFDCE8FF),
         locationIcon = md_theme_light_primary,
         shiftOpen = Color(0xFFCFE0FF),

@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -13,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.swent.shifter.R
 import com.swent.shifter.firebase.AuthEmulator
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.model.RepositoryProviderFactory
@@ -20,6 +22,8 @@ import com.swent.shifter.model.chat.TestReadMarkers
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.theme.TestThemes
+import com.swent.shifter.model.theme.ThemeChoice
 import com.swent.shifter.model.user.PublicProfile
 import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.User
@@ -57,6 +61,7 @@ class SettingsRouteTest {
           TestReadMarkers.freshRepository(),
           TestAccountLocalData(),
           TestSyncTimes.freshRepository(),
+          TestThemes.freshRepository(),
       )
   private val repository = repositories.authRepository
   private val credentialManager = RecordingCredentialManager()
@@ -131,6 +136,26 @@ class SettingsRouteTest {
     assertEquals(listOf(UserMode.ORGANIZER), changedTo)
   }
 
+  @Test
+  fun theme_chosenHere_isKeptOnThePhoneAndShownAsInUse() {
+    setRoute(ModeRecorder(), onModeChanged = {})
+
+    composeTestRule.onNodeWithTag(SettingsScreenTestTags.THEME).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTestTags.theme(ThemeChoice.DARK)).performClick()
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      repositories.themeRepository.choice.value == ThemeChoice.DARK
+    }
+    // The theme is kept before the screen hears of it, so let the screen catch up first.
+    composeTestRule.waitForIdle()
+    // The row shows the theme the app really draws, which the repository reports back.
+    val dark =
+        InstrumentationRegistry.getInstrumentation()
+            .targetContext
+            .getString(R.string.settings_theme_dark)
+    composeTestRule.onNodeWithTag(SettingsScreenTestTags.THEME).assertTextContains(dark)
+  }
+
   /** The screen scrolls since the Notifications section (#620): the button may be out of view. */
   private fun changeModeButton() =
       composeTestRule.onNodeWithTag(SettingsScreenTestTags.CHANGE_MODE_BUTTON).performScrollTo()
@@ -145,6 +170,7 @@ class SettingsRouteTest {
             repositories.teamRepository,
             UserMode.VOLUNTEER,
             repositories.localSharingConsent,
+            repositories.themeRepository,
         )
     composeTestRule.setContent {
       ShifterTheme {

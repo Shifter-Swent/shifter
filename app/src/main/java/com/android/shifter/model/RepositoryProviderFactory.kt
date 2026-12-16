@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model
 
 import android.content.Context
@@ -27,6 +28,8 @@ import com.swent.shifter.model.shift.FirestoreShiftRepository
 import com.swent.shifter.model.sync.DataStoreSyncTimeRepository
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.team.FirestoreTeamRepository
+import com.swent.shifter.model.theme.SharedPreferencesThemeRepository
+import com.swent.shifter.model.theme.ThemeRepository
 import com.swent.shifter.model.user.AccountLocalData
 import com.swent.shifter.model.user.AndroidAccountLocalData
 import com.swent.shifter.model.user.UserRepositoryFirestore
@@ -49,14 +52,14 @@ object RepositoryProviderFactory {
    * Only `MainActivity`, `DeviceNotifications` and the notification worker read it:
    * `ShifterNavHost` takes its [RepositoryProvider] as a required parameter with no default, so
    * instrumented tests pass `create(FirestoreEmulator.firestore, AuthEmulator.auth,
-   * TestReadMarkers.freshRepository(), TestAccountLocalData(), TestSyncTimes.freshRepository())`
-   * and cannot reach production by forgetting it, nor the read markers or sync times of the app.
-   * Tests that launch `MainActivity` itself must initialize the emulator instances before the
-   * activity starts. Otherwise this one initializes the shared Firestore instance against the
-   * production backend, and every later `useEmulator` call in the same process throws. The
-   * notification worker reads it too, every 15 minutes once `MainActivity` has scheduled it: on an
-   * AVD kept between two local runs, a run due at the start of the process can read it before the
-   * tests point it at the emulators.
+   * TestReadMarkers.freshRepository(), TestAccountLocalData(), TestSyncTimes.freshRepository(),
+   * TestThemes.freshRepository())` and cannot reach production by forgetting it, nor the read
+   * markers, sync times or theme of the app. Tests that launch `MainActivity` itself must
+   * initialize the emulator instances before the activity starts. Otherwise this one initializes
+   * the shared Firestore instance against the production backend, and every later `useEmulator`
+   * call in the same process throws. The notification worker reads it too, every 15 minutes once
+   * `MainActivity` has scheduled it: on an AVD kept between two local runs, a run due at the start
+   * of the process can read it before the tests point it at the emulators.
    */
   fun production(context: Context): RepositoryProvider =
       process
@@ -74,6 +77,7 @@ object RepositoryProviderFactory {
                             DeviceNotifications.of(app).engine.forget(uid, cleanup)
                           },
                           syncTimes,
+                          SharedPreferencesThemeRepository.of(app),
                       )
                     }
                     .also { process = it }
@@ -84,9 +88,9 @@ object RepositoryProviderFactory {
    * batch or a transaction span two of them, and the authentication repository uses [auth].
    *
    * Both are parameters rather than read from `Firebase`, so a test can point the whole container
-   * at the emulators. [readMarkerRepository], [accountLocalData] and [syncTimeRepository] are kept
-   * on the phone rather than in Firebase, so they are given as they are: the app builds them over
-   * its own files.
+   * at the emulators. [readMarkerRepository], [accountLocalData], [syncTimeRepository] and
+   * [themeRepository] are kept on the phone rather than in Firebase, so they are given as they are:
+   * the app builds them over its own files.
    *
    * The repositories whose writes may be kept on the phone report their late refusals to the
    * provider's [RepositoryProvider.refusedWrites], one instance for all (#1058).
@@ -97,6 +101,7 @@ object RepositoryProviderFactory {
       readMarkerRepository: ReadMarkerRepository,
       accountLocalData: AccountLocalData,
       syncTimeRepository: SyncTimeRepository,
+      themeRepository: ThemeRepository,
   ): RepositoryProvider {
     val refusedWrites = RefusedWrites()
     // The event's deletion deletes its teams through this one.
@@ -122,6 +127,7 @@ object RepositoryProviderFactory {
         accountLocalData = accountLocalData,
         eventCoverRepository = FirestoreEventCoverRepository(firestore, auth),
         syncTimeRepository = syncTimeRepository,
+        themeRepository = themeRepository,
         refusedWrites = refusedWrites,
     )
   }

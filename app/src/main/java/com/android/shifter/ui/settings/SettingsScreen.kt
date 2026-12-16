@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,8 +59,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
@@ -63,6 +72,7 @@ import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.notification.channelDescription
 import com.swent.shifter.model.notification.channelDescriptionArgs
 import com.swent.shifter.model.notification.channelName
+import com.swent.shifter.model.theme.ThemeChoice
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.ShifterTopBar
@@ -84,6 +94,15 @@ object SettingsScreenTestTags {
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
   const val DELETE_ACCOUNT = "SettingsDeleteAccount"
   const val REPLAY_TUTORIAL = "SettingsReplayTutorial"
+
+  /** The row naming the theme in use, which opens the menu of them all. */
+  const val THEME = "SettingsTheme"
+
+  /** An entry of the theme menu, one per theme offered. */
+  fun theme(choice: ThemeChoice) = "SettingsTheme_${choice.name}"
+
+  /** What the Appearance section says when a theme could not be kept on the phone. */
+  const val THEME_NOTICE = "SettingsThemeNotice"
 
   fun notificationGroup(group: NotificationGroup) = "SettingsNotificationGroup_${group.name}"
 
@@ -189,6 +208,7 @@ fun SettingsRoute(
       onReplayTutorial = onReplayTutorial,
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
+      onThemeChange = viewModel::setTheme,
       onOpenBlockedPeople = onOpenBlockedPeople,
       onDeleteAccount = { asking = true },
       deleting = deleting,
@@ -197,10 +217,11 @@ fun SettingsRoute(
 }
 
 /**
- * Profile & Settings screen (Figma "Shifter · Settings"): the Notifications section, with one
- * switch per kind of notification of the mode, then the Privacy and safety section, with the
- * location sharing switch and the people blocked, then the About section, with the privacy policy,
- * the terms of use and the tutorial of the mode, then the change of mode and the Sign out action.
+ * Profile & Settings screen (Figma "Shifter · Settings"): the Appearance section, with the theme
+ * the app draws itself in, then the Notifications section, with one switch per kind of notification
+ * of the mode, then the Privacy and safety section, with the location sharing switch and the people
+ * blocked, then the About section, with the privacy policy, the terms of use and the tutorial of
+ * the mode, then the change of mode and the Sign out action.
  *
  * Stateless: the caller changes the mode, signs the user out and navigates, and saves the switches.
  */
@@ -214,6 +235,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
+    onThemeChange: (ThemeChoice) -> Unit = {},
     onOpenBlockedPeople: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     /** True while a deletion runs: every action that would leave or change the account waits. */
@@ -230,6 +252,7 @@ fun SettingsScreen(
         modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
+      AppearanceSection(state, onThemeChange)
       NotificationsSection(state, onNotificationChange)
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
@@ -343,6 +366,153 @@ private fun PrivacySection(
     }
   }
 }
+
+/**
+ * Figma "Settings section" Appearance: the theme the app draws itself in, and what to do when the
+ * last one could not be kept on the phone.
+ */
+@Composable
+private fun AppearanceSection(state: SettingsUiState, onThemeChange: (ThemeChoice) -> Unit) {
+  SettingsSection(stringResource(R.string.settings_appearance_section)) {
+    SettingsCard { ThemeRow(state.theme, onThemeChange) }
+    if (state.themeSaveFailed) {
+      SettingsNotice(
+          message = stringResource(R.string.settings_theme_save_failed),
+          isError = true,
+          testTag = SettingsScreenTestTags.THEME_NOTICE,
+          modifier = Modifier.padding(horizontal = 14.dp),
+      )
+    }
+  }
+}
+
+/**
+ * Figma "Settings row" Theme: its name, then the [theme] in use and, under it, the menu offering
+ * the others, on the card's own surface and type. The whole row opens it, so TalkBack reads the row
+ * as one.
+ */
+@Composable
+private fun ThemeRow(theme: ThemeChoice, onChange: (ThemeChoice) -> Unit) {
+  // Saved, so a rotation keeps the menu open on what was being picked.
+  var expanded by rememberSaveable { mutableStateOf(false) }
+  val colors = MaterialTheme.colorScheme
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(
+                  role = Role.DropdownList,
+                  onClickLabel = stringResource(R.string.settings_theme_choose),
+              ) {
+                expanded = true
+              }
+              .padding(horizontal = 14.dp, vertical = THEME_ROW_PADDING)
+              .testTag(SettingsScreenTestTags.THEME),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+        text = stringResource(R.string.settings_theme_title),
+        modifier = Modifier.weight(1f),
+        color = colors.onSurface,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    // The selector and its menu are as wide as each other, so the menu opens under the selector,
+    // flush with it on both sides, rather than from the left of the row.
+    Box(modifier = Modifier.width(THEME_MENU_WIDTH)) {
+      Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+            text = stringResource(theme.label),
+            color = colors.onSurfaceVariant,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Icon(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+      }
+      ThemeMenu(
+          expanded = expanded,
+          theme = theme,
+          onChange = {
+            onChange(it)
+            expanded = false
+          },
+          onDismiss = { expanded = false },
+      )
+    }
+  }
+}
+
+/**
+ * Figma "Theme menu": every theme on the card's own surface, the one in use carrying the weight the
+ * rows give a title. As wide as the selector it opens under, and under the card rather than over
+ * the row, so the two read as one setting. No outline: the surface carries it in the dark theme and
+ * the shadow, all the white one needs over a white card, in the light one.
+ */
+@Composable
+private fun ThemeMenu(
+    expanded: Boolean,
+    theme: ThemeChoice,
+    onChange: (ThemeChoice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = onDismiss,
+      modifier = Modifier.width(THEME_MENU_WIDTH),
+      offset = DpOffset(0.dp, THEME_ROW_PADDING + 4.dp),
+      shape = RoundedCornerShape(16.dp),
+      containerColor = MaterialTheme.shifterColors.menuBackground,
+      shadowElevation = 3.dp,
+  ) {
+    ThemeChoice.entries.forEach { choice ->
+      val chosen = choice == theme
+      DropdownMenuItem(
+          text = {
+            Text(
+                text = stringResource(choice.label),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                // The weight rather than the primary blue, which does not reach 4.5:1 on the menu
+                // in the dark theme.
+                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+            )
+          },
+          onClick = { onChange(choice) },
+          contentPadding = PaddingValues(horizontal = 14.dp),
+          // The weight is the only visual sign of it, so it is said out loud too.
+          modifier =
+              Modifier.testTag(SettingsScreenTestTags.theme(choice)).semantics {
+                selected = chosen
+              },
+      )
+    }
+  }
+}
+
+/** Above and below the content of the theme row, which its menu clears to sit under the card. */
+private val THEME_ROW_PADDING = 16.dp
+
+/** Wide enough for the longest theme, so the selector and its menu line up on both sides. */
+private val THEME_MENU_WIDTH = 160.dp
+
+@get:StringRes
+private val ThemeChoice.label: Int
+  get() =
+      when (this) {
+        ThemeChoice.SYSTEM -> R.string.settings_theme_system
+        ThemeChoice.DARK -> R.string.settings_theme_dark
+        ThemeChoice.LIGHT -> R.string.settings_theme_light
+      }
 
 /**
  * Figma "Settings section" Notifications: one switch per kind, in the groups of the mode (see

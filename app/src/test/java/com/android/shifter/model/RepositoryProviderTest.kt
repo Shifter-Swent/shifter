@@ -3,6 +3,7 @@ package com.swent.shifter.model
 
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.sync.FakeSyncTimeRepository
+import com.swent.shifter.model.theme.FakeThemeRepository
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.UserRepository
 import io.mockk.every
@@ -40,6 +41,7 @@ class RepositoryProviderTest {
             FakeAccountLocalData(),
             mockk(),
             FakeSyncTimeRepository(),
+            FakeThemeRepository(),
         )
 
     assertEquals(

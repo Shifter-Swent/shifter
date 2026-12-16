@@ -9,6 +9,15 @@
     <string name="settings_switch_to_organizer">Switch to Organizer mode</string>
     <string name="settings_switch_to_volunteer">Switch to Volunteer mode</string>
 
+    <!-- Appearance: the theme the app draws itself in -->
+    <string name="settings_appearance_section">Appearance</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_choose">Choose</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_save_failed">The theme could not be saved on this phone.</string>
+
     <!-- Notifications (#620). The name and the explanation of each kind are in
          strings_notifications.xml, shared with its Android channel. -->
     <string name="settings_notifications_section">Notifications</string>

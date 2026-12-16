@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.ui.settings
 
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,8 +17,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -31,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
 import com.swent.shifter.model.notification.NotificationKind
+import com.swent.shifter.model.theme.ThemeChoice
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.navigation.NavigationTestTags
@@ -56,6 +61,7 @@ class SettingsScreenTest {
 
   private val sharingChanges = mutableListOf<Boolean>()
   private val notificationChanges = mutableListOf<Pair<NotificationKind, Boolean>>()
+  private val themeChanges = mutableListOf<ThemeChoice>()
 
   /** The links the screen asked to open in the browser. */
   private val openedLinks = mutableListOf<String>()
@@ -87,6 +93,7 @@ class SettingsScreenTest {
               onSignOut = { signOutClicks++ },
               onLocationSharingChange = { sharingChanges += it },
               onNotificationChange = { kind, enabled -> notificationChanges += kind to enabled },
+              onThemeChange = { themeChanges += it },
               onOpenBlockedPeople = { blockedPeopleClicks++ },
               onDeleteAccount = { deleteAccountClicks++ },
               deleting = deleting,
@@ -130,6 +137,79 @@ class SettingsScreenTest {
 
   private fun text(id: Int, vararg args: Any) =
       composeTestRule.onNodeWithText(context.getString(id, *args)).performScrollTo()
+
+  /** The row that says which theme is in use and opens the menu of them all. */
+  private fun themeRow() =
+      composeTestRule.onNodeWithTag(SettingsScreenTestTags.THEME).performScrollTo()
+
+  /** An entry of the theme menu, which is a popup and so is never scrolled to. */
+  private fun themeItem(choice: ThemeChoice) =
+      composeTestRule.onNodeWithTag(SettingsScreenTestTags.theme(choice))
+
+  @Test
+  fun theme_showsTheOneInUseThenOffersThemAllOnceOpened() {
+    setScreen(SettingsUiState(theme = ThemeChoice.LIGHT))
+
+    // The section titles are drawn in capitals, as every other one is.
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.settings_appearance_section).uppercase())
+        .performScrollTo()
+        .assertIsDisplayed()
+    // Closed, the row names the setting and the theme in use.
+    themeRow()
+        .assertIsDisplayed()
+        .assertTextContains(context.getString(R.string.settings_theme_title))
+        .assertTextContains(context.getString(R.string.settings_theme_light))
+    themeItem(ThemeChoice.SYSTEM).assertDoesNotExist()
+
+    themeRow().performClick()
+
+    // Opened, every theme is offered and the one in use is marked. Read on the entries rather
+    // than by their text, which the row itself also carries once a theme is in use.
+    themeItem(ThemeChoice.SYSTEM)
+        .assertIsDisplayed()
+        .assertIsNotSelected()
+        .assertTextEquals(context.getString(R.string.settings_theme_system))
+    themeItem(ThemeChoice.DARK)
+        .assertIsDisplayed()
+        .assertIsNotSelected()
+        .assertTextEquals(context.getString(R.string.settings_theme_dark))
+    themeItem(ThemeChoice.LIGHT).assertIsDisplayed().assertIsSelected()
+    // Offered in that order: the phone's own theme first, then the two that override it.
+    val tops =
+        listOf(ThemeChoice.SYSTEM, ThemeChoice.DARK, ThemeChoice.LIGHT).map {
+          themeItem(it).getUnclippedBoundsInRoot().top
+        }
+    assertEquals(tops.sorted(), tops)
+  }
+
+  @Test
+  fun themeClick_asksForTheThemeChosenAndClosesTheMenu() {
+    setScreen(SettingsUiState(theme = ThemeChoice.SYSTEM))
+
+    themeRow().performClick()
+    themeItem(ThemeChoice.DARK).performClick()
+    themeItem(ThemeChoice.DARK).assertDoesNotExist()
+    themeRow().performClick()
+    themeItem(ThemeChoice.LIGHT).performClick()
+
+    assertEquals(listOf(ThemeChoice.DARK, ThemeChoice.LIGHT), themeChanges)
+  }
+
+  @Test
+  fun theme_whenItCouldNotBeKept_tellsSoUnderTheChoices() {
+    setScreen(SettingsUiState(theme = ThemeChoice.SYSTEM))
+
+    composeTestRule.onNodeWithTag(SettingsScreenTestTags.THEME_NOTICE).assertDoesNotExist()
+    state = SettingsUiState(theme = ThemeChoice.SYSTEM, themeSaveFailed = true)
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTestTags.THEME_NOTICE)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.settings_theme_save_failed))
+    // The row still shows the theme the app is drawing: nothing was kept.
+    themeRow().assertTextContains(context.getString(R.string.settings_theme_system))
+  }
 
   @Test
   fun notifications_inVolunteerMode_showTheVolunteerAndManagerGroups() {

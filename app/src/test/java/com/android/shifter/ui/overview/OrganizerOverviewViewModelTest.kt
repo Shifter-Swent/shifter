@@ -26,6 +26,7 @@ import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
+import com.swent.shifter.model.theme.FakeThemeRepository
 import com.swent.shifter.model.time.clockReading
 import com.swent.shifter.model.user.FakeAccountLocalData
 import com.swent.shifter.model.user.FakeUserRepository
@@ -99,6 +100,7 @@ class OrganizerOverviewViewModelTest {
           FakeAccountLocalData(),
           mockk(),
           syncTimes,
+          FakeThemeRepository(),
       )
 
   private suspend fun storedSyncTime(): Instant? =
