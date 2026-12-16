@@ -29,7 +29,9 @@ Settings. An organizer appoints a **manager** for each team, a volunteer who the
 - **Design**: [Figma](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design)
   (Mockup, Wireframe and Testing boards), in the version delivered for
   [M3](https://www.figma.com/design/mO0rO29TWFRdEhGfm0NPDT/Shifter-Design?version-id=2431524910761803614&node-id=6133-46207&p=f).
-- **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki).
+- **Architecture, diagrams and conventions**: the [wiki](https://github.com/Shifter-Swent/shifter/wiki), and the short
+  version of the parts that are hard to get right on its [Hard parts](https://github.com/Shifter-Swent/shifter/wiki/Hard-parts) page.
+- **New here?** See [Your first contribution](#your-first-contribution).
 - **Backlog**: the [Scrum Board](https://github.com/orgs/Shifter-Swent/projects/2) (team members).
 
 ## What the app does
@@ -160,15 +162,23 @@ emulator with Google APIs or a phone (Android 9, API 28, or newer; the CI tests 
 
 1. Clone the repository. `app/google-services.json` is committed: the app talks to the team's
    Firebase project.
-2. Add the Maps key to `local.properties` (never committed; ask the team):
+2. Tell Gradle where the Android SDK is. Android Studio writes `sdk.dir` to `local.properties` when
+   it opens the project. From the command line, as an agent does, set `ANDROID_HOME` to the SDK, or
+   write that line yourself:
+   ```properties
+   sdk.dir=/path/to/Android/Sdk
+   ```
+3. Add the Maps key to `local.properties` (never committed; ask for it with an access request, see
+   [Your first contribution](#your-first-contribution)):
    ```properties
    MAPS_API_KEY=...
    ```
    Without it the app builds and runs, but the map stays grey.
-3. Run the app: `./gradlew installDebug`, or Run in Android Studio.
-   Google Sign-In only works with a debug key whose SHA-1 is registered in the Firebase project:
-   ask the team for the shared debug keystore (`~/.android/debug.keystore`), or for your SHA-1 to
-   be added.
+4. Run the app: `./gradlew installDebug`, or Run in Android Studio.
+   Google Sign-In only works with a debug key whose SHA-1 is registered in the Firebase project.
+   Ask for yours to be registered with the same access request. The team's shared debug keystore,
+   whose SHA-1 is already registered and which signs the CI's APK, is the alternative: it comes
+   through the same request, sent in private, and goes to `~/.android/debug.keystore`.
 
 ### Tests
 
@@ -185,6 +195,41 @@ npx firebase-tools@15 emulators:start --only auth,firestore   # in another termi
   `.firebaserc`, as the CI does. Restart them after changing `firestore.rules`.
 - Tests never reach the real backend: instrumented tests build their repositories on the emulators.
 - The end-to-end tests are in `app/src/androidTest/.../e2e/`.
+
+### Your first contribution
+
+**What works without asking anyone.** You can build the app, run every unit test (`./gradlew check`), and run every instrumented test, end-to-end tests included, on an Android emulator with the Firebase emulators (see "Tests" above). The tests never reach the real backend, and they sign in through the Auth emulator, so they need neither the Maps key nor a registered SHA-1. Without the key the app still runs, with a grey map.
+
+**What needs access.** Running the app against the team's Firebase project needs two things:
+- **the Maps key**, for the map;
+- **your debug key's SHA-1 registered in Firebase**, for Google Sign-In.
+
+To get them, open an issue from the **Access request** template (`.github/ISSUE_TEMPLATE/access.md`), with your SHA-1 (`./gradlew signingReport`, variant `debug`). Then:
+- add it to the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2), in the Sprint Backlog;
+- say so at the next stand-up: a teammate with access to the Firebase project assigns themself, registers your SHA-1, and sends you the key in private, never in the issue;
+- they close the issue once Google Sign-In works and the map shows its tiles, as its "Done when" says.
+
+**Your first pull request, from the issue to the merge:**
+1. **Pick an issue** of the Sprint Backlog on the [Scrum board](https://github.com/orgs/Shifter-Swent/projects/2). Check that no open pull request or branch already closes it. Assign yourself and move it to In Development.
+2. **Read before writing:**
+   - [`AGENTS.md`](AGENTS.md);
+   - the wiki's [Architecture](https://github.com/Shifter-Swent/shifter/wiki/Architecture) page, for the repositories the feature uses;
+   - the [Hard parts](https://github.com/Shifter-Swent/shifter/wiki/Hard-parts) page, if the issue touches offline writes, the check-in, the location, the schedule, a deletion or the notifications.
+3. **Branch from `main`** as `<type>/<issue>-<slug>`, and write the tests with the code.
+4. **Before pushing:**
+   - run `./gradlew ktfmtCheck` and the tests of the classes you touched;
+   - review your own diff with `.github/skills/SKILL.md`.
+5. **Open the pull request** from the template:
+   - check only what you verified;
+   - say which AI did what, if any, in "Acknowledgement";
+   - end with `Closes #N`.
+6. **Get it merged:**
+   - ask a teammate for a review, and move the issue to In Review;
+   - once the CI and the Sonar quality gate are green and a reviewer approved, merge with a merge commit.
+
+These steps are the path, not every rule. The rules each step must follow are in [Contributing](#contributing) and in `AGENTS.md`: the commit and branch names, staging only your files, the Figma frames of a changed screen, rebasing on `main` before the merge, and updating the wiki's Architecture page after it.
+
+How we work with AI agents along the way is on the wiki's [AI-assisted development](https://github.com/Shifter-Swent/shifter/wiki/AI-assisted-development) page.
 
 ### CI
 
