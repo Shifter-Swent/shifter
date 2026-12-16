@@ -37,6 +37,11 @@ interface CheckInRepository {
    * [occurredAt] is kept as [CheckIn.occurredAt], so a check-in made offline keeps its time once
    * synced; it cannot be before the mission's check-in window opens.
    *
+   * [volunteerName] names the volunteer when a [CheckInMethod.MANAGER] check-in is refused after
+   * its caller stopped waiting, e.g. once the screen that made it is closed: the refusal is then
+   * told to the user by the whole app ([com.swent.shifter.model.RefusedWrites]), as no screen is
+   * left to say it (#391). Null when the name is not known.
+   *
    * @throws CheckInRepositoryException.AlreadyCheckedIn if [userId] is already checked in to the
    *   mission; the existing check-in is left unchanged.
    * @throws CheckInRepositoryException.NotAllowed if the rules above deny it.
@@ -47,6 +52,7 @@ interface CheckInRepository {
       userId: String,
       method: CheckInMethod,
       occurredAt: Instant,
+      volunteerName: String? = null,
   )
 
   /**

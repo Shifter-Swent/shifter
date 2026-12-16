@@ -62,6 +62,9 @@ class FakeCheckInRepository(
    */
   var confirmation: CompletableDeferred<Unit>? = null
 
+  /** The volunteer's name passed with each [checkIn] call, in call order. */
+  val volunteerNames = mutableListOf<String?>()
+
   /** Every check-in recorded so far, in recording order. */
   val checkIns: List<CheckIn>
     get() = state.value
@@ -77,7 +80,9 @@ class FakeCheckInRepository(
       userId: String,
       method: CheckInMethod,
       occurredAt: Instant,
+      volunteerName: String?,
   ) {
+    volunteerNames += volunteerName
     failure?.let { throw it }
     if (method == CheckInMethod.SELF && userId != currentUserId) {
       throw CheckInRepositoryException.NotAllowed()

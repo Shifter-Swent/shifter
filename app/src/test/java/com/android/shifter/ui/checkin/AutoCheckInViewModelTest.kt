@@ -1280,9 +1280,10 @@ class AutoCheckInViewModelTest {
         userId: String,
         method: CheckInMethod,
         occurredAt: Instant,
+        volunteerName: String?,
     ) {
       calls++
-      checkIns.checkIn(eventId, missionId, userId, method, occurredAt)
+      checkIns.checkIn(eventId, missionId, userId, method, occurredAt, volunteerName)
     }
   }
 
@@ -1297,9 +1298,10 @@ class AutoCheckInViewModelTest {
         userId: String,
         method: CheckInMethod,
         occurredAt: Instant,
+        volunteerName: String?,
     ) {
       if (missionId == this.missionId) throw CheckInRepositoryException.NotAllowed()
-      delegate.checkIn(eventId, missionId, userId, method, occurredAt)
+      delegate.checkIn(eventId, missionId, userId, method, occurredAt, volunteerName)
     }
   }
 
@@ -1338,6 +1340,7 @@ class AutoCheckInViewModelTest {
         userId: String,
         method: CheckInMethod,
         occurredAt: Instant,
+        volunteerName: String?,
     ): Unit {
       calls++
       awaitCancellation()

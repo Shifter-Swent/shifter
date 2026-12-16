@@ -40,6 +40,8 @@
     <string name="refused_write_team_updated">The changes to team “%1$s” were not saved: the server refused them.</string>
     <string name="refused_write_team_updated_unnamed">The changes to a team were not saved: the server refused them.</string>
     <string name="refused_write_slot_closed">A shift slot was not closed: the server refused it.</string>
+    <string name="refused_write_manual_check_in">%1$s was not checked in: the server refused it.</string>
+    <string name="refused_write_manual_check_in_unnamed">A volunteer was not checked in: the server refused it.</string>
     <!-- The action that dismisses the message of a refused change -->
     <string name="refused_write_dismiss">OK</string>
 </resources>

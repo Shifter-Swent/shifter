@@ -64,6 +64,7 @@ private fun WriteKind.namedMessage(): Int? =
       WriteKind.MISSION_CREATED -> R.string.refused_write_mission_created
       WriteKind.TEAM_CREATED -> R.string.refused_write_team_created
       WriteKind.TEAM_UPDATED -> R.string.refused_write_team_updated
+      WriteKind.MANUAL_CHECK_IN -> R.string.refused_write_manual_check_in
       WriteKind.MISSION_COMPLETED,
       WriteKind.SLOT_CLOSED -> null
     }
@@ -77,4 +78,5 @@ private fun WriteKind.unnamedMessage(): Int =
       WriteKind.TEAM_CREATED -> R.string.refused_write_team_created_unnamed
       WriteKind.TEAM_UPDATED -> R.string.refused_write_team_updated_unnamed
       WriteKind.SLOT_CLOSED -> R.string.refused_write_slot_closed
+      WriteKind.MANUAL_CHECK_IN -> R.string.refused_write_manual_check_in_unnamed
     }

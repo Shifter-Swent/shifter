@@ -606,8 +606,9 @@ class AttendanceViewModel(
    * is gone, and when it is left or goes to the background, so a check-in is not lost with it.
    *
    * The write is started before this returns: once started, Firestore keeps it queued until the
-   * device is back online, even if the screen and this ViewModel are gone by then. A check-in still
-   * in its undo window when the system kills the app is lost, though: nothing has been written yet.
+   * device is back online, even if the screen and this ViewModel are gone by then; the backend
+   * refusing it then is told by the whole app, through the repository (#391). A check-in still in
+   * its undo window when the system kills the app is lost, though: nothing has been written yet.
    */
   fun sendUndoableCheckIn() {
     val checkIn = undoable ?: return
@@ -621,8 +622,15 @@ class AttendanceViewModel(
   /** Takes the oldest of [AttendanceUiState.checkInErrors] out once the screen has shown it. */
   fun onCheckInErrorShown() = _uiState.update { it.copy(checkInErrors = it.checkInErrors.drop(1)) }
 
+  /**
+   * Queues the failure of a check-in of [displayName] for the screen. A tap outside the window that
+   * is already queued for the same volunteer is not queued again: taps repeated while the screen's
+   * clock lags would stack the same message, and hold back an "Undo" behind them.
+   */
   private fun fail(reason: ManualCheckInError, displayName: String?) = _uiState.update {
-    it.copy(checkInErrors = it.checkInErrors + ManualCheckInFailure(reason, displayName))
+    val failure = ManualCheckInFailure(reason, displayName)
+    if (reason == ManualCheckInError.OUTSIDE_WINDOW && failure in it.checkInErrors) it
+    else it.copy(checkInErrors = it.checkInErrors + failure)
   }
 
   private suspend fun send(checkIn: LocalCheckIn) {
@@ -636,6 +644,8 @@ class AttendanceViewModel(
           checkIn.userId,
           CheckInMethod.MANAGER,
           checkIn.at,
+          // Named if the backend refuses it once this screen is gone, and told by the whole app.
+          volunteerName = checkIn.displayName,
       )
     } catch (e: CancellationException) {
       throw e
@@ -710,10 +720,17 @@ class AttendanceViewModel(
 
   companion object {
     /**
-     * How long a manual check-in waits for the screen before it is sent anyway. Longer than a short
-     * snackbar, even one an accessibility setting has lengthened, so it never cuts an "Undo" short.
+     * How long a manual check-in waits for the screen before it is sent anyway, in case the screen
+     * never says its "Undo" is gone. Android's accessibility setting "Time to take action" can keep
+     * a snackbar up to 2 minutes, and the "Undo" may wait behind a failure shown before it, as
+     * long: 5 minutes covers these two snackbars. The screen sends the check-in well before, once
+     * its "Undo" is gone or the screen is left.
+     *
+     * Known limitation: more messages queued before the "Undo", or a configuration change that
+     * shows it again, can still keep it past these 5 minutes, and the fallback then sends the
+     * check-in while "Undo" is offered. These cases stay open in #391.
      */
-    const val UNDO_TIMEOUT_MILLIS = 30_000L
+    const val UNDO_TIMEOUT_MILLIS = 300_000L
 
     /**
      * How long the teams and missions may come from the phone's cache before the screen says it is

@@ -13,6 +13,9 @@ enum class WriteKind {
   TEAM_CREATED,
   TEAM_UPDATED,
   SLOT_CLOSED,
+
+  /** A volunteer checked in by hand, as their manager or the organizer (#391). */
+  MANUAL_CHECK_IN,
 }
 
 /**

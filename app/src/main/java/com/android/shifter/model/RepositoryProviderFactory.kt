@@ -133,7 +133,8 @@ object RepositoryProviderFactory {
                 connectivity = connectivity,
             ),
         teamRepository = teamRepository,
-        checkInRepository = FirestoreCheckInRepository(firestore, auth),
+        checkInRepository =
+            FirestoreCheckInRepository(firestore, auth, refusedWrites = refusedWrites),
         chatRepository = FirestoreChatRepository(firestore, auth, connectivity),
         liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth, connectivity),
         notificationInbox = FirestoreNotificationInbox(firestore),
