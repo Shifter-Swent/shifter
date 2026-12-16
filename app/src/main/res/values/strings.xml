@@ -4,6 +4,8 @@
     <string name="content_description_back">Back</string>
     <string name="dialog_confirm">OK</string>
     <string name="dialog_cancel">Cancel</string>
+    <!-- A field that opens a picker (a day, a time) and has nothing picked yet. -->
+    <string name="pick_placeholder">Choose</string>
     <!-- The accessibility action of a list that is reloaded by pulling it down. -->
     <string name="refresh">Refresh</string>
     <!-- When a mission runs (missionSlot): times only within a day, the day added when the mission
