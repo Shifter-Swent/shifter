@@ -2,8 +2,10 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assert
@@ -81,7 +83,9 @@ class AddMissionScreenTest {
       state: AddMissionUiState,
       actions: AddMissionActions = AddMissionActions(),
   ) {
-    composeTestRule.setContent { ShifterTheme { AddMissionContent(state, actions) } }
+    composeTestRule.setContent {
+      ShifterTheme { AddMissionContent(state, actions, remember { SnackbarHostState() }) }
+    }
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
@@ -431,7 +435,11 @@ class AddMissionScreenTest {
     // The map would open far from the event, whose place is not known: neither while it loads nor
     // after it failed to.
     var state by mutableStateOf(AddMissionUiState())
-    composeTestRule.setContent { ShifterTheme { AddMissionContent(state, AddMissionActions()) } }
+    composeTestRule.setContent {
+      ShifterTheme {
+        AddMissionContent(state, AddMissionActions(), remember { SnackbarHostState() })
+      }
+    }
 
     node(AddMissionScreenTestTags.LOCATION_MAP).assertDoesNotExist()
 

@@ -223,7 +223,7 @@ data class AddMissionActions(
 fun AddMissionContent(
     state: AddMissionUiState,
     actions: AddMissionActions,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarHostState: SnackbarHostState,
 ) {
   FailureSnackbar(
       failure = state.saveFailure,
@@ -1016,6 +1016,7 @@ private fun AddMissionContentPreview() {
                 startTime = LocalTime.of(14, 0),
             ),
         actions = AddMissionActions(),
+        snackbarHostState = remember { SnackbarHostState() },
     )
   }
 }
