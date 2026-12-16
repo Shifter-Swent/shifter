@@ -1,10 +1,10 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,10 +41,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -81,6 +86,8 @@ object JoinEventScreenTestTags {
   const val NO_SHIFT_LEFT = "JoinEventNoShiftLeft"
   const val SHIFTS_PICKED = "JoinEventShiftsPicked"
   const val PICK_A_SHIFT = "JoinEventPickAShift"
+  const val NEXT_BUTTON = "JoinEventNextButton"
+  const val STEP_BACK_BUTTON = "JoinEventStepBackButton"
 
   fun teamOption(teamId: String) = "JoinEventTeam_$teamId"
 
@@ -124,11 +131,12 @@ fun JoinEventScreen(
 }
 
 /**
- * Joining in two steps: the volunteer types the event's join code, then sees the details of the
- * event it found, picks one of its teams and, when it has shifts, the ones they can work, and
- * applies. On the event, Back, on screen or on the device, returns to the code and calls [onBack].
- * On the code, the back button calls [onLeave], and the device's Back is left to the navigation,
- * which leaves the screen the same way.
+ * Joining: the volunteer types the event's join code, then applies to the event it found in the
+ * step sheet of [JoinEventSteps], over the code: its details, the team to pick and, when it has
+ * shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or Back on its
+ * first step, calls it, which returns to the code with the code kept. On the code, the back button
+ * calls [onLeave], and the device's Back is left to the navigation, which leaves the screen the
+ * same way.
  */
 @Composable
 fun JoinEventContent(
@@ -143,43 +151,48 @@ fun JoinEventContent(
     onShiftPicked: (String) -> Unit = {},
 ) {
   val event = uiState.event
+  val focusManager = LocalFocusManager.current
+  // The sheet covers the code field: the keyboard it opened goes with its focus.
+  LaunchedEffect(event != null) { if (event != null) focusManager.clearFocus() }
   Box(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
-              // The top is left to each step: the event's top bar runs behind the status bar.
+              // The top is left to each step: the sheet runs from under the status bar.
               .windowInsetsPadding(
                   WindowInsets.safeDrawing.only(
                       WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                   )
               )
   ) {
-    if (event == null) {
-      Box(Modifier.statusBarsPadding()) {
-        JoinCodeStep(uiState, onJoinCodeChange, onFindEvent, onScanQrCode)
-        // The back bubble alone, where the shared top bar puts it: the step keeps its own title.
-        BackBubble(onBack = onLeave, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-      }
-    } else {
-      BackHandler(onBack = onBack)
-      EventDetailsContent(
-          event = event,
-          teams = uiState.teams,
-          selectedTeamId = uiState.selectedTeamId,
-          isLoading = uiState.isLoading,
-          requestStatus = uiState.requestStatus,
-          error = uiState.error,
-          hasEnded = uiState.hasEnded,
-          onBack = onBack,
-          onTeamSelected = onTeamSelected,
-          onApply = onApply,
-          canApply = uiState.canApply,
-          shiftPicking = uiState.shiftPicking,
-          onShiftPicked = onShiftPicked,
-      )
+    // The code stays under the sheet, which slides down onto it when closed, out of reach of
+    // touch, TalkBack and a hardware keyboard or D-pad meanwhile.
+    Box(Modifier.statusBarsPadding().then(if (event != null) Modifier.inert() else Modifier)) {
+      JoinCodeStep(uiState, onJoinCodeChange, onFindEvent, onScanQrCode)
+      // The back bubble alone, where the shared top bar puts it: the step keeps its own title.
+      BackBubble(onBack = onLeave, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+    }
+    if (event != null) {
+      JoinEventSteps(uiState, event, onBack, onTeamSelected, onShiftPicked, onApply)
     }
   }
 }
+
+/**
+ * Hides this part from TalkBack, refuses focus entry from a hardware keyboard or D-pad, and takes
+ * every touch before its children can.
+ */
+private fun Modifier.inert(): Modifier =
+    clearAndSetSemantics {}
+    .focusProperties { onEnter = { cancelFocusChange() } }
+    .focusGroup()
+    .pointerInput(Unit) {
+      awaitPointerEventScope {
+        while (true) {
+          awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+      }
+    }
 
 /**
  * The code step scrolls, so the keyboard cannot hide the Find button on a small screen. Typing the

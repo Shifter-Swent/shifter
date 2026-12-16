@@ -480,8 +480,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
 
     val teamId = teamIds.getValue(event.id)
-    waitForNode(JoinEventScreenTestTags.teamOption(teamId))
-    // The team list sits below the event details, out of view on small screens.
+    // The teams are the step after the event's details.
+    waitForNode(JoinEventScreenTestTags.NEXT_BUTTON)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.teamOption(teamId))
         .performScrollTo()
@@ -512,8 +513,8 @@ class ShifterNavHostTest {
 
     waitForNode(JoinEventScreenTestTags.EVENT_TITLE)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertTextEquals(event.title)
-    // The screen's Back returns to the code, filled in with the one read.
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    // Closing the sheet returns to the code, filled in with the one read.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
         .assertTextContains(event.joinCode)
@@ -551,7 +552,8 @@ class ShifterNavHostTest {
     waitForNode(JoinEventScreenTestTags.EVENT_TITLE)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertTextEquals(event.title)
 
-    // Finding the event shows the request already sent instead of the Apply button.
+    // Finding the event shows, on its last step, the request already sent instead of Apply.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     waitForNode(JoinEventScreenTestTags.APPLIED_MESSAGE)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
     val request = runBlocking {
@@ -559,8 +561,8 @@ class ShifterNavHostTest {
     }
     assertEquals(MembershipRequestStatus.PENDING, request?.status)
 
-    // The screen's Back returns to the code, then the device Back leaves to the events list.
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    // Closing the sheet returns to the code, then the device Back leaves to the events list.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).assertIsDisplayed()
     pressBack()
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
@@ -1094,6 +1096,8 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
 
     // Both teams the organizer just made are offered, and neither belongs to another event.
+    waitForNode(JoinEventScreenTestTags.NEXT_BUTTON)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     waitForNode(JoinEventScreenTestTags.teamOption(logistics))
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(bar)).assertExists()
 

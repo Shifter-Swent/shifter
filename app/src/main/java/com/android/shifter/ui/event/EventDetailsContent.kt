@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.LocationOn
@@ -38,13 +35,11 @@ import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.membership.MembershipRequestStatus
-import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.time.formatDay
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
-import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
@@ -59,117 +54,54 @@ object EventDetailsTestTags {
 }
 
 /**
- * The "Event details · Apply" step of the Figma: what the volunteer is applying to, with Apply kept
- * at the bottom of the screen.
+ * The first step of applying, "Event details": what the volunteer is applying to, its kind, title,
+ * when and where, and what it is about.
  *
  * Places and "Organized by" are not shown yet: the event has no capacity field, and organizer
  * profiles cannot be read by other users.
- *
- * @param teams the teams of [event], of which the volunteer picks the one they apply to.
- * @param selectedTeamId the team picked.
- * @param shiftPicking the shifts of [event], of which the volunteer picks the ones they can work,
- *   and the ones picked. The grid is only shown for an event with shifts, and once a request is
- *   sent, only when it holds some.
- * @param canApply whether Apply is enabled: once a team is picked and, for an event with shifts, at
- *   least one of them.
- * @param requestStatus the status of the volunteer's request once sent, shown in place of Apply.
- * @param hasEnded whether the event has ended: it no longer takes applications, so it offers no
- *   team to pick and no Apply, unless the volunteer applied before (#409).
  */
 @Composable
-fun EventDetailsContent(
-    event: Event,
-    teams: List<TeamChoice>,
-    selectedTeamId: String?,
-    isLoading: Boolean,
-    requestStatus: MembershipRequestStatus?,
-    error: JoinEventError?,
-    onBack: () -> Unit,
-    onTeamSelected: (String) -> Unit,
-    onApply: () -> Unit,
-    hasEnded: Boolean,
-    canApply: Boolean,
-    shiftPicking: ShiftPicking = ShiftPicking(),
-    onShiftPicked: (String) -> Unit = {},
-) {
-  val closed = hasEnded && requestStatus == null
+internal fun EventDetailsContent(event: Event) {
   val colors = MaterialTheme.colorScheme
-  Column(modifier = Modifier.fillMaxSize()) {
-    ShifterTopBar(title = stringResource(R.string.event_details_title), onBack = onBack)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        modifier =
-            Modifier.weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-    ) {
-      IconLabel(
-          Icons.Outlined.QrCode2,
-          stringResource(R.string.event_details_opened_from_code),
-          colors.primary,
-      )
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(event.type.label),
-            color = colors.primary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag(EventDetailsTestTags.CATEGORY),
-        )
-        Text(
-            text = event.title,
-            color = colors.onBackground,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag(JoinEventScreenTestTags.EVENT_TITLE),
-        )
-      }
-      WhenAndWhereCard(event)
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.event_details_about),
-            color = colors.onBackground,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = event.description,
-            color = colors.onSurfaceVariant,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
-            modifier = Modifier.testTag(EventDetailsTestTags.DESCRIPTION),
-        )
-      }
-      if (!closed) {
-        TeamSelector(
-            teams = teams,
-            selectedTeamId = selectedTeamId,
-            enabled = !isLoading && requestStatus == null,
-            onTeamSelected = onTeamSelected,
-        )
-        // A request sent before the event had shifts holds none: there is nothing to show.
-        val sentWithoutShifts = requestStatus != null && shiftPicking.picked.isEmpty()
-        if (shiftPicking.eventHasShifts && !sentWithoutShifts) {
-          ShiftSelector(
-              event = event,
-              shiftPicking = shiftPicking,
-              onShiftPicked = onShiftPicked,
-              requestSent = requestStatus != null,
-          )
-        }
-      }
-    }
-    ApplyBar(
-        isLoading = isLoading,
-        requestStatus = requestStatus,
-        error = error,
-        canApply = canApply,
-        // With no shift left, the line above Apply already says so.
-        lacksAShift = shiftPicking.lacksAPick && !shiftPicking.noneLeft,
-        onApply = onApply,
-        closed = closed,
+  Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    IconLabel(
+        Icons.Outlined.QrCode2,
+        stringResource(R.string.event_details_opened_from_code),
+        colors.primary,
     )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(
+          text = stringResource(event.type.label),
+          color = colors.primary,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.testTag(EventDetailsTestTags.CATEGORY),
+      )
+      Text(
+          text = event.title,
+          color = colors.onBackground,
+          fontSize = 28.sp,
+          lineHeight = 34.sp,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.testTag(JoinEventScreenTestTags.EVENT_TITLE),
+      )
+    }
+    WhenAndWhereCard(event)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(
+          text = stringResource(R.string.event_details_about),
+          color = colors.onBackground,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold,
+      )
+      Text(
+          text = event.description,
+          color = colors.onSurfaceVariant,
+          fontSize = 15.sp,
+          lineHeight = 22.sp,
+          modifier = Modifier.testTag(EventDetailsTestTags.DESCRIPTION),
+      )
+    }
   }
 }
 
@@ -236,12 +168,15 @@ private fun IconLabel(icon: ImageVector, text: String, color: Color) {
 }
 
 /**
- * Apply pinned to the bottom, enabled once [canApply], and replaced by the request's status once it
- * is sent. Under it, what applying does, or, while [lacksAShift], that a shift must be picked
- * first.
+ * Apply pinned to the bottom of the last step, enabled once [canApply], and replaced by the
+ * request's status once it is sent. Under it, what applying does, or, while [lacksAShift], that a
+ * shift must be picked first.
+ *
+ * @param onBack returns to the previous step, from a button before Apply; null on a flow of a
+ *   single step, which has none.
  */
 @Composable
-private fun ApplyBar(
+internal fun ApplyBar(
     isLoading: Boolean,
     requestStatus: MembershipRequestStatus?,
     error: JoinEventError?,
@@ -249,6 +184,7 @@ private fun ApplyBar(
     lacksAShift: Boolean,
     onApply: () -> Unit,
     closed: Boolean,
+    onBack: (() -> Unit)?,
 ) {
   val colors = MaterialTheme.colorScheme
   Column(modifier = Modifier.fillMaxWidth()) {
@@ -259,25 +195,16 @@ private fun ApplyBar(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
       error?.let { ErrorText(it) }
-      Box(contentAlignment = Alignment.Center, modifier = Modifier.height(58.dp)) {
-        when {
-          isLoading -> ShifterLoadingIndicator()
-          requestStatus != null -> StatusBadge(requestStatus)
-          closed ->
-              Text(
-                  text = stringResource(R.string.join_event_ended),
-                  color = colors.onSurfaceVariant,
-                  fontSize = 15.sp,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.testTag(JoinEventScreenTestTags.ENDED),
-              )
-          else ->
-              PrimaryButton(
-                  stringResource(R.string.join_event_apply),
-                  onApply,
-                  JoinEventScreenTestTags.APPLY_BUTTON,
-                  canApply,
-              )
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        onBack?.let { StepBackButton(onClick = it, enabled = !isLoading) }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.weight(1f).height(58.dp),
+        ) {
+          ApplyAction(isLoading, requestStatus, closed, canApply, onApply)
         }
       }
       // An ended event takes no request, so nothing is said about sending one.
@@ -300,6 +227,39 @@ private fun ApplyBar(
         )
       }
     }
+  }
+}
+
+/**
+ * What fills the place of Apply: a spinner while the request is sent, its status once it is, a line
+ * saying an ended event takes no request, or Apply itself.
+ */
+@Composable
+private fun ApplyAction(
+    isLoading: Boolean,
+    requestStatus: MembershipRequestStatus?,
+    closed: Boolean,
+    canApply: Boolean,
+    onApply: () -> Unit,
+) {
+  when {
+    isLoading -> ShifterLoadingIndicator()
+    requestStatus != null -> StatusBadge(requestStatus)
+    closed ->
+        Text(
+            text = stringResource(R.string.join_event_ended),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag(JoinEventScreenTestTags.ENDED),
+        )
+    else ->
+        PrimaryButton(
+            stringResource(R.string.join_event_apply),
+            onApply,
+            JoinEventScreenTestTags.APPLY_BUTTON,
+            canApply,
+        )
   }
 }
 

@@ -3,13 +3,14 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,6 +33,7 @@ import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.staff.StaffEventsContent
@@ -46,15 +48,15 @@ import org.junit.runner.RunWith
 
 /**
  * The whole join flow on the real screen and view model, with in-memory repositories: a wrong code
- * shows an error, the right one shows the event, the volunteer can go back to the code, picks a
- * team, Apply sends the request for it, and finding the event again shows that request. Once sent,
- * the request leads back to My Events with a confirmation; a failed one stays on the event. The
- * back button of the code step leaves for My Events.
+ * shows an error, the right one opens the step sheet on the event, the volunteer can close it back
+ * to the code, picks a team on the next step, Apply sends the request for it, and finding the event
+ * again shows that request. Once sent, the request leads back to My Events with a confirmation; a
+ * failed one stays on the event. The back button of the code step leaves for My Events.
  */
 @RunWith(AndroidJUnit4::class)
 class JoinEventFlowTest {
 
-  @get:Rule val composeTestRule = createComposeRule()
+  @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
   private val sentRequests = mutableListOf<Pair<String, MembershipRequest>>()
 
@@ -172,14 +174,17 @@ class JoinEventFlowTest {
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE).assertDoesNotExist()
     composeTestRule.onNodeWithTag(EventDetailsTestTags.VENUE).assertTextEquals("Lausanne")
 
-    // Back returns to the code step with the code kept, and the event can be found again.
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    // Closing the sheet returns to the code step with the code kept, and the event can be found
+    // again.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
         .assertTextContains(EVENT.joinCode)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
 
-    // Apply waits for a team to be picked.
+    // Apply, on Team selection after the details, waits for a team to be picked.
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsNotEnabled()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
@@ -190,8 +195,9 @@ class JoinEventFlowTest {
     assertEquals(TEAM.id, sentRequests.single().second.teamId)
 
     // Finding the event again shows the request already sent instead of offering to apply.
-    composeTestRule.onNodeWithTag(NavigationTestTags.GO_BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
     assertEquals(1, sentRequests.size)
@@ -250,7 +256,7 @@ class JoinEventFlowTest {
 
     findEventAndApply()
 
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE)
         .assertTextEquals("You are offline, try again later")
@@ -270,6 +276,41 @@ class JoinEventFlowTest {
 
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithText("Request sent to Lakeside").assertDoesNotExist()
+  }
+
+  @Test
+  fun deviceBack_onTeamSelection_returnsToTheEventDetails() {
+    showMyEventsThenJoin()
+    typeCodeAndFind(EVENT.joinCode)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
+
+    pressBack()
+
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).assertDoesNotExist()
+  }
+
+  @Test
+  fun deviceBack_onEventDetails_returnsToTheCodeWithTheCodeKept() {
+    showMyEventsThenJoin()
+    typeCodeAndFind(EVENT.joinCode)
+
+    pressBack()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
+        .assertTextContains(EVENT.joinCode)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
+  }
+
+  /** Presses the device's Back, which the join screen's `BackHandler` takes before the NavHost. */
+  private fun pressBack() {
+    // Like Espresso, let the last action settle so the screen's BackHandler is registered.
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnUiThread {
+      composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+    }
   }
 
   /**
@@ -316,6 +357,7 @@ class JoinEventFlowTest {
 
   private fun findEventAndApply() {
     typeCodeAndFind(EVENT.joinCode)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).performClick()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
   }
