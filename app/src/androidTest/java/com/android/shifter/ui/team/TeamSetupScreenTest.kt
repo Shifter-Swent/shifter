@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,6 +137,15 @@ class TeamSetupScreenTest {
       composeTestRule.onNode(
           matcher and hasAnyAncestor(hasTestTag(TeamSetupScreenTestTags.savedTeam(teamId)))
       )
+
+  /**
+   * Presses Back once a field was typed in. The system gives that first Back to the open keyboard,
+   * so it is closed first for the Back to reach the screen.
+   */
+  private fun pressBackOverTheKeyboard() {
+    closeSoftKeyboard()
+    pressBack()
+  }
 
   /** Picks Edit in the menu of the team [teamId], whose card is read-only until then. */
   private fun startEditing(teamId: String) {
@@ -634,7 +644,7 @@ class TeamSetupScreenTest {
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
 
-    pressBack()
+    pressBackOverTheKeyboard()
 
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.DIALOG).assertIsDisplayed()
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.SAVE_BUTTON).assertIsDisplayed()
@@ -672,7 +682,7 @@ class TeamSetupScreenTest {
     open(teams)
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    pressBack()
+    pressBackOverTheKeyboard()
 
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.KEEP_EDITING).performClick()
 
@@ -686,7 +696,7 @@ class TeamSetupScreenTest {
     open(FakeTeams(listOf(team("team-1", "Logistics"))))
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    pressBack()
+    pressBackOverTheKeyboard()
 
     // The system's dismissal of the dialog, which a tap outside it also triggers.
     pressBack()
@@ -701,7 +711,7 @@ class TeamSetupScreenTest {
     open(teams)
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    pressBack()
+    pressBackOverTheKeyboard()
 
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.SAVE_BUTTON).performClick()
 
@@ -716,7 +726,7 @@ class TeamSetupScreenTest {
     open(teams)
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("")
-    pressBack()
+    pressBackOverTheKeyboard()
 
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.SAVE_BUTTON).performClick()
 
@@ -734,7 +744,7 @@ class TeamSetupScreenTest {
     val events = open(teams)
     startEditing("team-1")
     inSavedTeam("team-1", CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Supply")
-    pressBack()
+    pressBackOverTheKeyboard()
 
     composeTestRule.onNodeWithTag(UnsavedChangesDialogTestTags.DISCARD_BUTTON).performClick()
 
