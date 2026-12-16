@@ -11,8 +11,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
 import com.swent.shifter.e2e.EndToEndDriver.GoogleAccount
+import com.swent.shifter.model.event.Event
+import com.swent.shifter.model.event.EventLocation
+import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionLocation
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
@@ -20,15 +24,18 @@ import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
+import com.swent.shifter.ui.people.MoveDialogTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +49,9 @@ import org.junit.runner.RunWith
  * team. The organizer comes back, adds a mission for the team from the event's Overview, accepts
  * the request and sees the volunteer among the team's participants, and the volunteer finally sees
  * the event confirmed in My Events.
+ *
+ * A second flow recruits before the event has any team (#1083): the volunteer applies to none, and
+ * the organizer accepts them, then puts them in a team from People.
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Firestore is read along the way to check that what the
@@ -205,6 +215,85 @@ class RecruitmentEndToEndTest {
       app.textOrNull(MyEventsTestTags.statusPill(event.id)) ==
           app.badge(R.string.my_events_badge_confirmed)
     }
+  }
+
+  @Test
+  fun recruitment_beforeTheEventHasATeam_letsTheOrganizerPlaceTheVolunteerLater() {
+    app.launchApp()
+
+    // ── 1. The organizer has an event, without any team ──
+    val organizerId = app.signInAs(organizer, chooses = UserMode.ORGANIZER)
+    val event = runBlocking {
+      repositories.eventRepository.createEvent(
+          Event(
+              organizerId = organizerId,
+              title = "Paléo Festival",
+              description = "A festival by the lake.",
+              type = EventType.MUSIC,
+              startAt = Instant.parse("2099-07-21T12:00:00Z"),
+              endAt = Instant.parse("2099-07-26T20:00:00Z"),
+              location = EventLocation("Nyon"),
+              createdAt = Instant.now(),
+          )
+      )
+    }
+    app.createdPaths += "events/${event.id}"
+    app.signOut()
+
+    // ── 2. A volunteer applies to the event, without a team ──
+    val volunteerId = app.signInAs(volunteer)
+    app.createdPaths.add(0, "events/${event.id}/membershipRequests/$volunteerId")
+    app.createdPaths.add(0, "eventParticipants/${event.id}")
+    app.waitForNode(MyEventsTestTags.EMPTY_STATE)
+    app.applyWithCode(event.joinCode, event.title, teamId = null)
+
+    val pending = requestOf(event.id, volunteerId)
+    assertEquals(MembershipRequestStatus.PENDING, pending.status)
+    assertNull(pending.teamId)
+    app.backTo(MyEventsTestTags.STAFF_SCREEN)
+    app.signOut()
+
+    // ── 3. The organizer creates a team, then accepts the volunteer, who is in none ──
+    app.signInAs(organizer, enters = UserMode.ORGANIZER)
+    val team = runBlocking {
+      repositories.teamRepository
+          .createTeam(
+              Team(
+                  eventId = event.id,
+                  name = "Logistics",
+                  description = "",
+                  icon = "star",
+                  createdAt = Instant.now(),
+              )
+          )
+          .value
+    }
+    app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
+    app.click(MyEventsTestTags.eventCard(event.id))
+    app.acceptRequests(volunteerId)
+    assertNull(requestOf(event.id, volunteerId).teamId)
+
+    app.click(PeopleScreenTestTags.PARTICIPANTS_TAB)
+    app.waitForNode(ParticipantsListTestTags.participantCard(volunteerId))
+    composeTestRule
+        .onNodeWithTag(ParticipantsListTestTags.teamBar(null))
+        .assertTextContains("· 1", substring = true)
+
+    // ── 4. The organizer puts them in the team from People ──
+    app.click(ParticipantsListTestTags.participantCard(volunteerId))
+    app.click(ParticipantsListTestTags.moveButton(volunteerId))
+    app.click(MoveDialogTestTags.teamOption(team.id))
+    app.click(MoveDialogTestTags.CONFIRM_BUTTON)
+
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      app.textOrNull(ParticipantsListTestTags.teamBar(team.id))?.contains("· 1") == true
+    }
+    composeTestRule.onNodeWithTag(ParticipantsListTestTags.teamBar(null)).assertDoesNotExist()
+    val placed = requestOf(event.id, volunteerId)
+    assertEquals(MembershipRequestStatus.ACCEPTED, placed.status)
+    assertEquals(team.id, placed.teamId)
+    val joined = runBlocking { repositories.teamRepository.getTeam(event.id, team.id) }
+    assertEquals(listOf(volunteerId), joined?.memberIds)
   }
 
   private fun requestOf(eventId: String, userId: String) =

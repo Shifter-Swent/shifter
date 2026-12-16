@@ -342,12 +342,13 @@ class EndToEndDriver(
 
   /**
    * From the volunteer events, finds the event titled [eventTitle] by [joinCode] and applies to the
-   * team [teamId], picking the open slots of [shifts], each a day and the hour its slot starts at.
+   * team [teamId], or to none when null, for an event that has no team (#1083), picking the open
+   * slots of [shifts], each a day and the hour its slot starts at.
    */
   fun applyWithCode(
       joinCode: String,
       eventTitle: String,
-      teamId: String,
+      teamId: String?,
       shifts: List<Pair<LocalDate, Int>> = emptyList(),
   ) {
     click(MyEventsTestTags.SCAN_QR_BUTTON)
@@ -361,11 +362,15 @@ class EndToEndDriver(
         .onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE)
         .assertTextContains(eventTitle)
     click(JoinEventScreenTestTags.NEXT_BUTTON)
-    waitForNode(JoinEventScreenTestTags.teamOption(teamId))
-    composeTestRule
-        .onNodeWithTag(JoinEventScreenTestTags.teamOption(teamId))
-        .performScrollTo()
-        .performClick()
+    if (teamId == null) {
+      waitForNode(JoinEventScreenTestTags.NO_TEAMS)
+    } else {
+      waitForNode(JoinEventScreenTestTags.teamOption(teamId))
+      composeTestRule
+          .onNodeWithTag(JoinEventScreenTestTags.teamOption(teamId))
+          .performScrollTo()
+          .performClick()
+    }
     // An event with shifts has them on a last step, after the team.
     if (shifts.isNotEmpty()) click(JoinEventScreenTestTags.NEXT_BUTTON)
     shifts.forEach { (day, hour) ->
