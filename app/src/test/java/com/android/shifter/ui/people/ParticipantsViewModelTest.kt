@@ -862,7 +862,8 @@ class ParticipantsViewModelTest {
     team("bar", memberIds = listOf("ann", "bob"))
     val viewModel = viewModel()
     advanceUntilIdle()
-    teams.failure = TeamRepositoryException.Unavailable()
+    // Not a lost connection, which would follow the list again every few seconds, forever.
+    teams.failure = IllegalStateException("Offline")
     viewModel.appointManager("bar", "ann")
     advanceUntilIdle()
     assertManagerChangeFailure(
