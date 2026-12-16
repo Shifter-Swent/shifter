@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.events
 
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.event.DeletedEvent
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
@@ -302,6 +303,112 @@ class RepositoryMyEventsLoadersTest {
     requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED).copy(userId = "someone"))
 
     assertEquals(emptyList<EventCardUi>(), staffLoader().load())
+  }
+
+  private fun notice(
+      id: String = "deleted",
+      endAt: String = "2025-06-14T12:00:00Z",
+  ) =
+      DeletedEvent(
+          eventId = id,
+          title = "Closing party",
+          startAt = Instant.parse("2025-06-14T06:00:00Z"),
+          endAt = Instant.parse(endAt),
+      )
+
+  private fun leaveNotices(vararg notices: DeletedEvent) {
+    events.deletedEvents["volunteer"] = notices.toMutableList()
+  }
+
+  @Test
+  fun staff_showsTheEventsTheirOrganizerDeleted() = runTest {
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
+    leaveNotices(notice())
+
+    val cards = staffLoader().load()
+
+    assertEquals(listOf("upcoming", "deleted"), cards.map { it.id })
+    assertEquals(EventBadge.DELETED, cards.last().badge)
+    assertEquals("Closing party", cards.last().title)
+  }
+
+  @Test
+  fun staff_withoutAnyRequest_stillShowsTheDeletedEvents() = runTest {
+    leaveNotices(notice())
+
+    assertEquals(listOf("deleted"), staffLoader().load().map { it.id })
+  }
+
+  @Test
+  fun staff_whenTheEventIsStillThere_showsOnlyTheNotice() = runTest {
+    // A deletion interrupted half way leaves the notice and the event.
+    events.events += upcoming.copy(id = "deleted")
+    requests.add("deleted", request(MembershipRequestStatus.ACCEPTED))
+    leaveNotices(notice())
+
+    val card = staffLoader().load().single()
+
+    assertEquals(EventBadge.DELETED, card.badge)
+  }
+
+  @Test
+  fun staff_withAnExpiredNotice_hidesAndRemovesIt() = runTest {
+    leaveNotices(notice("expired", endAt = "2025-06-01T10:00:00Z"), notice("current"))
+
+    val cards = staffLoader().load()
+
+    assertEquals(listOf("current"), cards.map { it.id })
+    assertEquals(listOf("current"), events.deletedEvents["volunteer"]?.map { it.eventId })
+  }
+
+  @Test
+  fun staff_whenAnExpiredNoticeCannotBeRemoved_stillShowsTheList() = runTest {
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
+    leaveNotices(notice("expired", endAt = "2025-06-01T10:00:00Z"), notice("current"))
+    val failing =
+        object : EventRepository by events {
+          override suspend fun removeDeletedEvent(userId: String, eventId: String) =
+              throw EventRepositoryException.Unavailable(Exception("offline"))
+        }
+
+    val cards =
+        StaffEventsLoader(failing, requests, teams, { "volunteer" }, { now }, { zone }).load()
+
+    assertEquals(listOf("upcoming", "current"), cards.map { it.id })
+  }
+
+  @Test
+  fun staff_whenTheNoticesCannotBeRead_stillShowsTheEvents() = runTest {
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
+    val failing =
+        object : EventRepository by events {
+          override suspend fun getDeletedEvents(userId: String): List<DeletedEvent> =
+              throw EventRepositoryException.Unavailable(Exception("offline"))
+        }
+
+    val cards =
+        StaffEventsLoader(failing, requests, teams, { "volunteer" }, { now }, { zone }).load()
+
+    assertEquals(listOf("upcoming"), cards.map { it.id })
+  }
+
+  @Test
+  fun staff_whenTheNoticeReadIsCancelled_cancelsTheLoad() = runTest {
+    val cancelling =
+        object : EventRepository by events {
+          override suspend fun getDeletedEvents(userId: String): List<DeletedEvent> =
+              throw CancellationException("cancelled")
+        }
+
+    val failure = runCatching {
+      StaffEventsLoader(cancelling, requests, teams, { "volunteer" }, { now }, { zone }).load()
+    }
+        .exceptionOrNull()
+
+    assertTrue("got $failure", failure is CancellationException)
   }
 
   @Test
