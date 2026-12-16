@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
@@ -6,6 +7,7 @@ import android.Manifest
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -31,8 +33,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
@@ -87,6 +91,7 @@ import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.chat.ChatChannelsTestTags
 import com.swent.shifter.ui.chat.ChatTestTags
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
@@ -94,7 +99,6 @@ import com.swent.shifter.ui.components.nowcard.NowCardTestTags
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
-import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.event.JoinEventScreenTestTags
 import com.swent.shifter.ui.event.pickEventEnd
 import com.swent.shifter.ui.event.pickEventStart
@@ -614,83 +618,42 @@ class ShifterNavHostTest {
 
   @Test
   fun createEvent_showsTheCodeOfTheSavedEventAndDoneReturnsToTheEvents() {
-    val organizer = openCreateEventForm()
-
-    val event = submitValidEventForm(organizer)
-    createTeamInSetup(event, "Logistics")
-    proceedFromTeamSetup()
+    val event = submitValidEventForm(openCreateEventForm())
 
     composeTestRule
-        .onNodeWithTag(EventCreatedScreenTestTags.EVENT_TITLE)
-        .assertTextEquals(event.title)
-    composeTestRule
-        .onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE)
-        .assertTextEquals(event.joinCode)
+        .onNodeWithTag(CreateEventFlowTestTags.CREATED_COVER)
+        .assertTextContains(event.title)
+    composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
+    composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
 
-    composeTestRule.onNodeWithTag(EventCreatedScreenTestTags.DONE_BUTTON).performClick()
-    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
-    waitForNode(MyEventsTestTags.eventCard(event.id))
+    assertReturnedToEvents(event)
   }
 
   @Test
-  fun eventCreated_deviceBackSkipsTheFormAndReturnsToTheEvents() {
-    val organizer = openCreateEventForm()
-    val event = submitValidEventForm(organizer)
-    createTeamInSetup(event, "Logistics")
-    proceedFromTeamSetup()
+  fun eventCreated_deviceBackReturnsToTheEvents() {
+    val event = submitValidEventForm(openCreateEventForm())
 
     pressBack()
 
-    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(CreateEventScreenTestTags.TITLE_FIELD).assertDoesNotExist()
+    assertReturnedToEvents(event)
   }
 
   @Test
-  fun createEvent_opensTheTeamsOfTheEventBeforeItsJoinCode() {
-    val organizer = openCreateEventForm()
+  fun eventCreated_pullDownReturnsToTheEvents() {
+    val event = submitValidEventForm(openCreateEventForm())
 
-    submitValidEventForm(organizer)
+    val distance = with(composeTestRule.density) { 210.dp.toPx() }
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
+      swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
+    }
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertIsDisplayed()
-    // The code is the step after the teams, not instead of them.
-    composeTestRule.onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE).assertDoesNotExist()
+    assertReturnedToEvents(event)
   }
 
-  @Test
-  fun teamSetup_savesTheTeamUnderTheEventAndLeadsToItsCode() {
-    val organizer = openCreateEventForm()
-    val event = submitValidEventForm(organizer)
-
-    createTeamInSetup(event, "Logistics")
-    proceedFromTeamSetup()
-
-    // The team belongs to the event the step was opened for, and the code is that event's.
-    val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
-    assertEquals(listOf("Logistics"), teams.map { it.name })
-    assertEquals(event.id, teams.single().eventId)
-    composeTestRule
-        .onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE)
-        .assertTextEquals(event.joinCode)
-  }
-
-  @Test
-  fun teamSetup_deviceBackReturnsToTheEventsAndLeavesTheEventSaved() {
-    val organizer = openCreateEventForm()
-    val event = submitValidEventForm(organizer)
-
-    pressBack()
-
-    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
-    // Neither the form that would create a second event, nor the teams step, comes back.
-    composeTestRule.onNodeWithTag(CreateEventScreenTestTags.TITLE_FIELD).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertDoesNotExist()
-    // The event stays: leaving the teams behind does not undo it, nor create it twice.
-    assertEquals(
-        listOf(event.id),
-        runBlocking { repositories.eventRepository.getEventsByOrganizer(organizer.uid) }
-            .map { it.id },
-    )
+  private fun assertReturnedToEvents(event: Event) {
     waitForNode(MyEventsTestTags.eventCard(event.id))
+    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
   }
 
   @Test
@@ -1074,21 +1037,24 @@ class ShifterNavHostTest {
     composeTestRule.runOnUiThread { NavigationActions(navController).enterApp(Organizer) }
     composeTestRule.onNodeWithTag(MyEventsTestTags.CREATE_EVENT_BUTTON).performClick()
     val event = submitValidEventForm(organizer)
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
+    composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
+    waitForNode(MyEventsTestTags.eventCard(event.id))
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).performClick()
+    waitForNode(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON)
+    composeTestRule
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON)
+        .performClick()
+    waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
 
     val logistics = createTeamInSetup(event, "Logistics")
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
     val bar = createTeamInSetup(event, "Bar")
-
-    // Both teams belong to this event, and nothing created a third.
     val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
     assertEquals(setOf("Logistics", "Bar"), teams.map { it.name }.toSet())
     assertEquals(listOf(event.id, event.id), teams.map { it.eventId })
-
-    proceedFromTeamSetup()
-    composeTestRule
-        .onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE)
-        .assertTextEquals(event.joinCode)
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
+    waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
 
     // ── A volunteer takes over the session and applies with that code ──
     val volunteer = signIn()
@@ -2734,9 +2700,7 @@ class ShifterNavHostTest {
   }
 
   /**
-   * Fills the steps of the creation, creates the event on Review and waits for the teams step it
-   * hands over to; returns the event saved in Firestore, the only one of [organizer]. The join code
-   * comes after the teams now, through [proceedFromTeamSetup].
+   * Submits the creation sheet and waits for the join code. Returns [organizer]’s saved event.
    */
   private fun submitValidEventForm(organizer: AuthUser): Event {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
@@ -2752,7 +2716,7 @@ class ShifterNavHostTest {
     next()
     composeTestRule.onNodeWithTag(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
-    waitForNode(TeamSetupScreenTestTags.PROCEED_BUTTON)
+    waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizer.uid).single()
     }
@@ -2787,12 +2751,6 @@ class ShifterNavHostTest {
     createdPaths.add(0, "events/${event.id}/teams/${team.id}")
     waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
     return team.id
-  }
-
-  /** Leaves the teams step forward, onto the join code of the event. */
-  private fun proceedFromTeamSetup() {
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
-    waitForNode(EventCreatedScreenTestTags.JOIN_CODE)
   }
 
   /**

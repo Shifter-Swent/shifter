@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.e2e
@@ -27,9 +28,10 @@ import com.swent.shifter.model.location.accurate
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
-import com.swent.shifter.ui.event.EventCreatedScreenTestTags
+import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
@@ -39,7 +41,6 @@ import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.planning.PlanningScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -246,23 +247,20 @@ class EventDayEndToEndTest {
     app.click(MyEventsTestTags.CREATE_EVENT_BUTTON)
     app.fillAndSubmitEventForm("Paléo Festival", start = start, end = start.plusDays(1))
 
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+    app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
     assertEquals(start.atZone(ZoneId.systemDefault()).toInstant(), event.startAt)
 
-    app.createTeam("Welcome")
+    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
+
+    app.createTeamFromEvents(event.id, "Welcome")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
-
-    app.waitForNode(EventCreatedScreenTestTags.JOIN_CODE)
-    val joinCode = app.textOf(composeTestRule.onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE))
-    app.click(EventCreatedScreenTestTags.DONE_BUTTON)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
     app.signOut()
 

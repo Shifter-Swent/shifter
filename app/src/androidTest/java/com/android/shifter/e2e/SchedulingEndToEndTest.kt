@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.e2e
 
@@ -16,12 +17,12 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.user.UserMode
-import com.swent.shifter.ui.event.EventCreatedScreenTestTags
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
+import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -71,22 +72,19 @@ class SchedulingEndToEndTest {
         end = EVENT_DAY.plusDays(1).atTime(EVENT_START_HOUR, 0),
     )
 
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+    app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
 
-    app.createTeam("Logistics")
+    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
+
+    app.createTeamFromEvents(event.id, "Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
-
-    app.waitForNode(EventCreatedScreenTestTags.JOIN_CODE)
-    val joinCode = app.textOf(composeTestRule.onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE))
-    app.click(EventCreatedScreenTestTags.DONE_BUTTON)
 
     // ── 2. The organizer opens two shifts of the event ──
     app.click(MyEventsTestTags.eventCard(event.id))

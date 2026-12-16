@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -27,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,20 +43,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
-import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
+import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.StepFlowSheet
 import com.swent.shifter.ui.components.StepFlowSheetState
 import com.swent.shifter.ui.components.label
+import com.swent.shifter.ui.components.rememberCopyJoinCode
 import com.swent.shifter.ui.components.rememberStepFlowSheetState
 import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.theme.shifterColors
@@ -68,6 +70,8 @@ object CreateEventFlowTestTags {
   const val NEXT_BUTTON = "CreateEventFlowNext"
   const val BACK_BUTTON = "CreateEventFlowBack"
   const val REVIEW_COVER = "CreateEventReviewCover"
+  const val CREATED_COVER = "CreateEventCreatedCover"
+  const val DONE_BUTTON = "CreateEventFlowDone"
 
   /** The scrolling body of [step]. */
   fun step(step: CreateEventStep) = "CreateEventFlowStep_${step.name}"
@@ -104,10 +108,7 @@ data class CreateEventFlowActions(
  *
  * @param flow holds the step.
  * @param form holds the event's fields, checks them and saves the event; the [flow]'s own.
- * @param onEventCreated called once with the persisted event, e.g. to set up its teams, even if the
- *   screen is recomposed or recreated afterwards.
- * @param onClose called when the organizer leaves without creating the event, once the sheet slid
- *   down.
+ * @param onClose returns to the events after the sheet slides down.
  * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
  *   Picker, or a fake in tests.
  */
@@ -115,17 +116,15 @@ data class CreateEventFlowActions(
 fun CreateEventFlowScreen(
     flow: CreateEventFlowViewModel,
     form: CreateEventViewModel,
-    onEventCreated: (Event) -> Unit,
     onClose: () -> Unit,
     photoPicker: PhotoPickerFactory = { rememberSystemPhotoPicker(it) },
-) = CreateEventFlowScreen(flow, form, onEventCreated, onClose, photoPicker, DefaultEventPlacePicker)
+) = CreateEventFlowScreen(flow, form, onClose, photoPicker, DefaultEventPlacePicker)
 
 /** The [CreateEventFlowScreen] drawing the map of the location step with [placePicker]. */
 @Composable
 internal fun CreateEventFlowScreen(
     flow: CreateEventFlowViewModel,
     form: CreateEventViewModel,
-    onEventCreated: (Event) -> Unit,
     onClose: () -> Unit,
     photoPicker: PhotoPickerFactory,
     placePicker: EventPlacePicker,
@@ -135,15 +134,13 @@ internal fun CreateEventFlowScreen(
   val picker = photoPicker(form::onCoverPhotoPicked)
   val sheet = rememberStepFlowSheetState()
 
-  val createdEvent = state.createdEvent
-  LaunchedEffect(createdEvent, state.createdEventHandled) {
-    if (createdEvent != null && !state.createdEventHandled) {
-      form.onEventCreatedHandled()
-      onEventCreated(createdEvent)
+  BackHandler {
+    when {
+      state.isSaving -> Unit
+      state.createdEvent != null || step.ordinal == 0 -> sheet.close()
+      else -> flow.back()
     }
   }
-  // Back goes to the previous step, keeping what was entered; on the first, it closes the sheet.
-  BackHandler { if (step.ordinal == 0) sheet.close() else flow.back() }
 
   CreateEventFlowContent(
       step = step,
@@ -218,22 +215,42 @@ internal fun CreateEventFlowContent(
       onShown = flowActions.onErrorShown,
       onRetry = { flowActions.onRetry() },
   )
+  val createdEvent = state.createdEvent
+  val createdIndex = CreateEventStep.entries.size
+  val copy = rememberCopyJoinCode(snackbarHostState)
   StepFlowSheet(
-      stepCount = CreateEventStep.entries.size,
-      currentStep = step.ordinal,
-      title = stringResource(step.title),
+      stepCount = createdIndex + 1,
+      currentStep = if (createdEvent != null) createdIndex else step.ordinal,
+      title =
+          stringResource(if (createdEvent != null) R.string.event_created_title else step.title),
       onClose = flowActions.onClose,
       state = sheetState,
-      // Leaving while the event is written would pop the screen before the team setup opens.
       dismissible = !state.isSaving,
       bottomBar = {
-        // Above the buttons, so that a failed save does not hide Create.
         SnackbarHost(snackbarHostState)
-        StepButtons(step, state, flowActions)
+        if (createdEvent != null) {
+          Box(
+              Modifier.fillMaxWidth()
+                  .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+          ) {
+            FormPrimaryButton(
+                text = stringResource(R.string.event_created_done),
+                onClick = sheetState::close,
+                enabled = !sheetState.isClosing,
+                testTag = CreateEventFlowTestTags.DONE_BUTTON,
+            )
+          }
+        } else {
+          StepButtons(step, state, flowActions)
+        }
       },
   ) { index ->
-    // Both steps are drawn while one slides in for the other: each is drawn from its own index.
-    StepBody(CreateEventStep.entries[index], state, actions, flowActions, placePicker)
+    // Both steps are drawn during the slide. The outgoing one keeps its original index.
+    if (index == createdIndex && createdEvent != null) {
+      CreatedStep(createdEvent, state.cover) { copy(createdEvent.joinCode) }
+    } else if (index < createdIndex) {
+      StepBody(CreateEventStep.entries[index], state, actions, flowActions, placePicker)
+    }
   }
 }
 
@@ -358,7 +375,12 @@ private fun ReviewStep(state: CreateEventUiState, onEdit: (CreateEventStep) -> U
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.shifterColors.mutedText,
   )
-  ReviewCover(state)
+  CreationCover(
+      state.type ?: EventType.OTHER,
+      state.title.trim(),
+      state.cover,
+      CreateEventFlowTestTags.REVIEW_COVER,
+  )
   ReviewPart(CreateEventStep.DETAILS, state, onEdit) {
     ReviewLine(state.title.trim(), emphasized = true)
     state.type?.let { ReviewLine(stringResource(it.label)) }
@@ -389,23 +411,42 @@ private fun ReviewStep(state: CreateEventUiState, onEdit: (CreateEventStep) -> U
 private fun periodEndText(date: LocalDate?, time: LocalTime?): String =
     listOfNotNull(date?.formatWeekday(withYear = true), time?.formatTime()).joinToString(" ")
 
-/** The cover the event will get: the photo chosen, or the default one of its type and title. */
+/** The cover and shareable code of the event that was saved. */
 @Composable
-private fun ReviewCover(state: CreateEventUiState) {
-  val cover = state.cover
-  // Decoded once per photo: a JPEG of at most 1600 px, quick enough for the main thread.
+private fun CreatedStep(event: CreatedEventSummary, cover: ChosenCover?, onCopy: () -> Unit) {
+  Column(
+      modifier =
+          Modifier.fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(20.dp),
+  ) {
+    CreationCover(event.type, event.title, cover, CreateEventFlowTestTags.CREATED_COVER)
+    JoinCodeCard(event.joinCode, onCopy = onCopy)
+    Text(
+        text = stringResource(R.string.event_created_code_hint),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.shifterColors.mutedText,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+  }
+}
+
+/** The selected photo or the default cover, shared by Review and the confirmation. */
+@Composable
+private fun CreationCover(type: EventType, title: String, cover: ChosenCover?, testTag: String) {
   val photo = remember(cover) { cover?.let(::decodeCover) }
   EventCover(
-      type = state.type ?: EventType.OTHER,
-      title = state.title.trim(),
+      type = type,
+      title = title,
       photo = photo,
       modifier =
           Modifier.fillMaxWidth()
               .aspectRatio(COVER_RATIO)
               .clip(MaterialTheme.shapes.large)
-              // One stop for TalkBack, the pill and the title.
               .semantics(mergeDescendants = true) {}
-              .testTag(CreateEventFlowTestTags.REVIEW_COVER),
+              .testTag(testTag),
   )
 }
 

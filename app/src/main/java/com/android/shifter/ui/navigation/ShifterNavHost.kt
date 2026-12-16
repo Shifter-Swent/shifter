@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
@@ -83,7 +84,6 @@ import com.swent.shifter.ui.components.rememberSystemPhotoPicker
 import com.swent.shifter.ui.event.CreateEventFlowScreen
 import com.swent.shifter.ui.event.CreateEventFlowViewModel
 import com.swent.shifter.ui.event.CreateEventViewModel
-import com.swent.shifter.ui.event.EventCreatedScreen
 import com.swent.shifter.ui.event.EventCreatedViewModel
 import com.swent.shifter.ui.event.JoinEventScreen
 import com.swent.shifter.ui.event.JoinEventViewModel
@@ -815,42 +815,8 @@ private fun ShifterNavGraph(
             flow =
                 viewModel(factory = CreateEventFlowViewModel.factory(form, entry.savedStateHandle)),
             form = form,
-            onEventCreated = { event ->
-              // The form gives way to the teams of the event it just saved. Dropping the form
-              // first means Back from there returns to the events list instead of to a form that
-              // would create a second event.
-              nav.backTo(Organizer.Events)
-              nav.navigateTo(Organizer.TeamSetup(event.id))
-            },
-            onClose = nav::goBack,
+            onClose = { nav.backTo(Organizer.Events) },
             photoPicker = photoPicker,
-        )
-      }
-      composable<Organizer.TeamSetup> { entry ->
-        val eventId = entry.toRoute<Organizer.TeamSetup>().eventId
-        TeamSetupScreen(
-            viewModel =
-                viewModel(
-                    factory = TeamSetupViewModel.factory(eventId, repositories.teamRepository)
-                ),
-            // The event is saved either way: both ways out of here lead forward, never back to
-            // the form, and neither deletes it.
-            onBack = { nav.backTo(Organizer.Events) },
-            onProceed = {
-              nav.backTo(Organizer.Events)
-              nav.navigateTo(Organizer.EventCreated(eventId))
-            },
-        )
-      }
-      composable<Organizer.EventCreated> { entry ->
-        // The code is read back from the backend, as the route only carries the event's id.
-        val eventId = entry.toRoute<Organizer.EventCreated>().eventId
-        EventCreatedScreen(
-            viewModel =
-                viewModel(
-                    factory = EventCreatedViewModel.factory(repositories.eventRepository, eventId)
-                ),
-            onDone = { nav.backTo(Organizer.Events) },
         )
       }
       navigation<OrganizerEvent>(startDestination = OrganizerTabs.host) {

@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -208,8 +209,8 @@ class CreateEventFlowViewModelTest {
     flow.next()
     advanceUntilIdle()
 
-    val created = checkNotNull(form.uiState.value.createdEvent)
-    assertEquals(listOf(created), repository.events)
+    val created = repository.events.single()
+    assertEquals(created.joinCode, form.uiState.value.createdEvent?.joinCode)
     assertEquals("Paléo Festival", created.title)
     assertEquals("Nyon", created.location.address)
   }

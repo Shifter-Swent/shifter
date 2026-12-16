@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -91,7 +92,7 @@ enum class TeamSetupMode(
     @get:StringRes val proceedLabel: Int,
     val requiresTeam: Boolean,
 ) {
-  /** Part of the event creation flow, between the form and the join code. */
+  /** The team setup variant that requires a team before proceeding. */
   CREATION(
       R.string.create_event_title,
       R.string.team_setup_proceed,
@@ -106,11 +107,7 @@ enum class TeamSetupMode(
 }
 
 /**
- * The teams step of the organizer's event creation flow: the teams of the event, one form to add
- * the next, and the way on to its join code.
- *
- * The event is already persisted by the screen before this one, and each team is persisted on its
- * own as it is created.
+ * Lets an organizer manage an existing event’s teams. Each new team is persisted as it is created.
  *
  * @param onBack called from the header, to leave the flow.
  * @param onProceed called once the organizer is done adding teams, which in

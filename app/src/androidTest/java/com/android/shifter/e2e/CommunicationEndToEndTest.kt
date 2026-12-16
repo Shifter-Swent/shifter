@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.e2e
 
@@ -22,13 +23,13 @@ import com.swent.shifter.ui.chat.ChatChannelsTestTags
 import com.swent.shifter.ui.chat.ChatTestTags
 import com.swent.shifter.ui.chat.MessageActionsTestTags
 import com.swent.shifter.ui.chat.ReportDialogTestTags
-import com.swent.shifter.ui.event.EventCreatedScreenTestTags
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
+import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.people.ReportsTabTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -229,22 +230,19 @@ class CommunicationEndToEndTest {
         start = LocalDateTime.of(2099, 7, 21, 14, 0),
         end = LocalDateTime.of(2099, 7, 26, 23, 30),
     )
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+    app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
 
-    app.createTeam("Logistics")
+    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
+
+    app.createTeamFromEvents(event.id, "Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
-
-    app.waitForNode(EventCreatedScreenTestTags.JOIN_CODE)
-    val joinCode = app.textOf(composeTestRule.onNodeWithTag(EventCreatedScreenTestTags.JOIN_CODE))
-    app.click(EventCreatedScreenTestTags.DONE_BUTTON)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
     app.signOut()
     return Triple(event.id, team.id, joinCode)

@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -61,6 +63,7 @@ import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
@@ -79,7 +82,6 @@ import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -198,11 +200,10 @@ class CreateEventScreenTest {
 
   /** The screen over [form] and [flow], with a fake photo picker. */
   @Composable
-  private fun Screen(onEventCreated: (Event) -> Unit = {}, onClose: () -> Unit = {}) {
+  private fun Screen(onClose: () -> Unit = {}) {
     CreateEventFlowScreen(
         flow,
         form,
-        onEventCreated = onEventCreated,
         onClose = onClose,
         photoPicker = { onPicked ->
           PhotoPicker {
@@ -215,15 +216,12 @@ class CreateEventScreenTest {
 
   private fun setScreen(
       repository: EventRepository,
-      onEventCreated: (Event) -> Unit = {},
       onClose: () -> Unit = {},
       locale: Locale? = null,
       covers: EventCoverRepository = RecordingCovers(),
   ): CreateEventViewModel {
     newViewModels(repository, covers)
-    composeTestRule.setContent {
-      InLocale(locale) { ShifterTheme { Screen(onEventCreated, onClose) } }
-    }
+    composeTestRule.setContent { InLocale(locale) { ShifterTheme { Screen(onClose) } } }
     return form
   }
 
@@ -602,17 +600,20 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun submittingValidForm_createsEventAndReportsIt() {
+  fun submittingValidForm_showsTheSavedJoinCode() {
     val repository = RecordingRepository()
-    var reported: Event? = null
-    setScreen(repository, onEventCreated = { reported = it })
-
+    setScreen(repository)
     fillValidForm()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
-    composeTestRule.waitUntil { reported != null }
-    assertEquals(repository.created.single(), reported)
-    assertEquals("Paléo Festival", reported?.title)
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithTag(JoinCodeCardTestTags.CODE)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    node(JoinCodeCardTestTags.CODE).assertTextEquals(repository.created.single().joinCode)
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
   }
 
   @Test
@@ -681,8 +682,7 @@ class CreateEventScreenTest {
   @Test
   fun repositoryFailure_showsErrorAndLetsTheOrganizerRetry() {
     val repository = RecordingRepository().apply { failure = IllegalStateException("offline") }
-    var reported: Event? = null
-    setScreen(repository, onEventCreated = { reported = it })
+    setScreen(repository)
 
     fillValidForm()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
@@ -691,37 +691,27 @@ class CreateEventScreenTest {
       composeTestRule.onAllNodesWithText(SAVE_FAILED).fetchSemanticsNodes().isNotEmpty()
     }
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
-    assertNull(reported)
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertDoesNotExist()
   }
 
   @Test
-  fun createdEvent_isReportedOnlyOnce() {
-    var reports = 0
-    setScreen(RecordingRepository(), onEventCreated = { reports++ })
-
-    fillValidForm()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    composeTestRule.waitUntil { reports > 0 }
-    form.onTitleChange("Paléo Festival 2027")
-    composeTestRule.waitForIdle()
-
-    assertEquals(1, reports)
-  }
-
-  @Test
-  fun createdEvent_isNotReportedAgainAfterRecreation() {
-    var reports = 0
-    newViewModels(RecordingRepository())
+  fun createdEvent_afterRecomposition_keepsTheConfirmation() {
+    val repository = RecordingRepository()
+    newViewModels(repository)
     val restorationTester = StateRestorationTester(composeTestRule)
-    restorationTester.setContent { ShifterTheme { Screen(onEventCreated = { reports++ }) } }
+    restorationTester.setContent { ShifterTheme { Screen() } }
 
     fillValidForm()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    composeTestRule.waitUntil { reports > 0 }
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithTag(JoinCodeCardTestTags.CODE)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
     restorationTester.emulateSavedInstanceStateRestore()
-    composeTestRule.waitForIdle()
 
-    assertEquals(1, reports)
+    node(JoinCodeCardTestTags.CODE).assertTextEquals(repository.created.single().joinCode)
   }
 
   @Test

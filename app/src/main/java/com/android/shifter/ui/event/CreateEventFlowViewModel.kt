@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -44,7 +45,7 @@ class CreateEventFlowViewModel(
 
   /**
    * Whether the form is saving or already created the event, when the step must not change: the
-   * fields being saved stay in view, and the screen leaves once the event exists.
+   * fields stay in view during saving, then the sheet shows the saved event’s confirmation.
    */
   private val isLocked: Boolean
     get() = form.uiState.value.let { it.isSaving || it.createdEvent != null }
