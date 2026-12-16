@@ -876,11 +876,11 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
 
 - **A request of no team is refused only by the app in an event that has teams** (#1083). A rule
   cannot list an event's teams, so the rules accept a request without `teamId` in any event. The
-  app checks that the event has no team before sending it, outside the transaction (which cannot
-  query the teams): if the organizer adds the first team in between, or the volunteer's cache is
-  stale, the request still arrives without a team, as one from another client would. It is
-  decided like any other, and an accepted volunteer stays in no team until the organizer moves
-  them into one from People.
+  app reads the teams' public cards again right before sending it, outside the transaction (which
+  cannot query them): if the organizer adds the first team in between, if the volunteer's cache is
+  stale, or if the teams have no public card yet, the request still arrives without a team, as one
+  from another client would. It is decided like any other, and an accepted volunteer stays in no
+  team until the organizer moves them into one from People.
 - **Anyone signed in can write in anyone's inbox.** Which actions concern whom cannot be checked
   by the rules: requiring the sender and each recipient to share the event would take a read per
   recipient, and a batch is allowed 20, so an announcement to a large event would be refused with

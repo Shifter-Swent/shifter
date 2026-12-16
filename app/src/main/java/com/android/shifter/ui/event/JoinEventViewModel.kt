@@ -22,6 +22,7 @@ import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.availabilityOf
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ enum class JoinEventError {
   NOT_SIGNED_IN,
   OFFLINE,
   PERMISSION_DENIED,
+  /** Teams were added to the event since it was found without any: the volunteer must pick one. */
+  TEAMS_ADDED,
   UNEXPECTED,
 }
 
@@ -139,9 +142,9 @@ data class ShiftPicking(
  * the ones picked, and where the volunteer's request stands.
  *
  * @property teams the teams of [event] the volunteer can apply to, by name. Empty while no event is
- *   shown, or when the event has no team yet, in which case nobody can apply.
+ *   shown, or when the event has no team yet: the volunteer then applies without one (#1083).
  * @property selectedTeamId the team of [event] the volunteer applies to, null until they pick one.
- *   Once a request is sent, the team it was sent to.
+ *   Once a request is sent, the team it was sent to, null when it named none.
  * @property shiftPicking the shifts of [event] and the ones the volunteer picked.
  * @property requestStatus the status of the volunteer's request for the event, null while they have
  *   none. Finding an event they already applied to shows that request, possibly decided.
@@ -169,9 +172,16 @@ data class JoinEventUiState(
   val hasUnusedCharacter: Boolean
     get() = !joinCode.all(JoinCode::isUsed)
 
-  /** Whether the volunteer has picked a team and, when the event has shifts, at least one. */
+  /**
+   * Whether the event has teams and none is picked yet: the volunteer must pick one to apply. Never
+   * once a request is sent, as it may name no team while the event has some by now.
+   */
+  val lacksATeam: Boolean
+    get() = requestStatus == null && teams.isNotEmpty() && selectedTeamId == null
+
+  /** Whether the volunteer has picked a team and a shift, each only when the event has some. */
   val canApply: Boolean
-    get() = selectedTeamId != null && !shiftPicking.lacksAPick
+    get() = !lacksATeam && !shiftPicking.lacksAPick
 }
 
 /**
@@ -226,7 +236,7 @@ class JoinEventViewModel(
       val request =
           if (event == null || userId == null) null
           else membershipRequestRepository.getMembershipRequest(event.id, userId)
-      val teams = event?.let { teamRepository.getTeamChoices(it.id).sortedBy(TeamChoice::name) }
+      val teams = event?.let { teamChoicesOf(it.id) }
       val shifts = event?.let { shiftRepository.getShiftSlots(it.id) }.orEmpty()
       _uiState.update {
         it.copy(
@@ -242,6 +252,10 @@ class JoinEventViewModel(
       if (event != null && request != null) followStatus(event.id, request.userId)
     }
   }
+
+  /** The teams of the event [eventId] a volunteer can apply to, by name. */
+  private suspend fun teamChoicesOf(eventId: String): List<TeamChoice> =
+      teamRepository.getTeamChoices(eventId).sortedBy(TeamChoice::name)
 
   /**
    * Shows each new status of the request from [userId] for [eventId] until [changeCode]. A request
@@ -314,7 +328,7 @@ class JoinEventViewModel(
     val state = _uiState.value
     if (state.isLoading || state.requestStatus != null || state.hasEnded) return
     if (state.teams.none { it.id == teamId }) return
-    _uiState.update { it.copy(selectedTeamId = teamId) }
+    _uiState.update { it.copy(selectedTeamId = teamId, error = null) }
   }
 
   /**
@@ -332,17 +346,21 @@ class JoinEventViewModel(
   }
 
   /**
-   * Applies to the selected team of the loaded event, for the shifts picked; does nothing until
-   * [JoinEventUiState.canApply]. The request holds the shifts picked, and their slots joined back
-   * to back as the volunteer's availability; for an event without shifts, the whole event.
+   * Applies to the selected team of the loaded event, or to none when it has no team, for the
+   * shifts picked; does nothing until [JoinEventUiState.canApply]. The request holds the shifts
+   * picked, and their slots joined back to back as the volunteer's availability; for an event
+   * without shifts, the whole event.
    *
    * A shift picked that has started since is not sent: the shifts that have started are dropped
    * from the picking instead, and the volunteer applies again with the ones left.
+   *
+   * Without a team, the teams are read again first: the organizer may have added some since the
+   * event was found. Nothing is sent then, and the volunteer picks one of them. The rules cannot
+   * check it, as they cannot list the teams.
    */
   fun applyToEvent() {
     val state = _uiState.value
     val event = state.event ?: return
-    val teamId = state.selectedTeamId ?: return
     if (!state.canApply || state.isLoading || state.requestStatus != null) return
     // The event may end while the screen is open: it no longer recruits, which the rules enforce
     // too.
@@ -353,11 +371,18 @@ class JoinEventViewModel(
     }
     val userId = currentUserId() ?: return showError(JoinEventError.NOT_SIGNED_IN)
     launchLoading {
+      if (state.selectedTeamId == null) {
+        val added = teamChoicesOf(event.id)
+        if (added.isNotEmpty()) {
+          _uiState.update { it.copy(teams = added, error = JoinEventError.TEAMS_ADDED) }
+          return@launchLoading
+        }
+      }
       val picked = state.shiftPicking.picked
       val request =
           MembershipRequest(
               userId = userId,
-              teamId = teamId,
+              teamId = state.selectedTeamId,
               availability =
                   if (picked.isEmpty()) listOf(AvailabilitySlot(event.startAt, event.endAt))
                   else availabilityOf(picked),
@@ -406,8 +431,10 @@ class JoinEventViewModel(
       when (e) {
         is EventRepositoryException.Unavailable,
         is MembershipRequestRepositoryException.Unavailable,
+        is TeamRepositoryException.Unavailable,
         is ShiftRepositoryException.Unavailable -> JoinEventError.OFFLINE
         is MembershipRequestRepositoryException.PermissionDenied,
+        is TeamRepositoryException.PermissionDenied,
         is ShiftRepositoryException.PermissionDenied -> JoinEventError.PERMISSION_DENIED
         else -> JoinEventError.UNEXPECTED
       }

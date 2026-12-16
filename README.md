@@ -63,8 +63,8 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   Assigning people and saving a generated schedule say they need a connection.
 
 **Joining an event**
-- Join with the code, typed or scanned with the camera, and pick a team and the shifts one can
-  work.
+- Join with the code, typed or scanned with the camera, and pick a team, if the event has any,
+  and the shifts one can work.
 - My Events: the events one organizes or volunteers in, with the state of each application; change
   one's shifts while the application is pending, or withdraw from the event.
 - The organizer accepts or rejects each application, in a list that updates live.

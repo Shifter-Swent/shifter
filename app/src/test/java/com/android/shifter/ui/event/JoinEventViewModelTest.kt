@@ -19,6 +19,7 @@ import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
+import com.swent.shifter.model.team.TeamRepositoryException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -508,6 +509,97 @@ class JoinEventViewModelTest {
     assertNull(viewModel.uiState.value.requestStatus)
     assertNull(viewModel.uiState.value.requestSentTo)
     assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  // ── An event with no team (#1083) ──
+
+  @Test
+  fun apply_toAnEventWithoutTeam_sendsARequestOfNoTeam() {
+    teams.teams.clear()
+    loadEvent(team = null)
+    coEvery { requests.apply(any(), any()) } answers { secondArg() }
+    assertFalse(viewModel.uiState.value.lacksATeam)
+    assertTrue(viewModel.uiState.value.canApply)
+
+    viewModel.applyToEvent()
+
+    coVerify(exactly = 1) { requests.apply(EVENT.id, match { it.teamId == null }) }
+    assertEquals(MembershipRequestStatus.PENDING, viewModel.uiState.value.requestStatus)
+    assertEquals(EVENT.title, viewModel.uiState.value.requestSentTo)
+  }
+
+  @Test
+  fun apply_toAnEventWithShiftsButNoTeam_waitsForAShift() {
+    teams.teams.clear()
+    shifts.put(shift(FRIDAY_18))
+    loadEvent(team = null)
+    coEvery { requests.apply(any(), any()) } answers { secondArg() }
+
+    viewModel.applyToEvent()
+    coVerify(exactly = 0) { requests.apply(any(), any()) }
+
+    viewModel.onShiftPicked(shift(FRIDAY_18).id)
+    viewModel.applyToEvent()
+    coVerify(exactly = 1) {
+      requests.apply(
+          EVENT.id,
+          match { it.teamId == null && it.shiftIds == listOf(shift(FRIDAY_18).id) },
+      )
+    }
+  }
+
+  @Test
+  fun apply_withoutATeamOnceTheEventHasSome_sendsNothingAndOffersThem() {
+    val welcome = team(TEAM_ID, "Welcome")
+    teams.teams.clear()
+    loadEvent(team = null)
+    coEvery { requests.apply(any(), any()) } answers { secondArg() }
+    teams.teams += welcome
+
+    viewModel.applyToEvent()
+
+    coVerify(exactly = 0) { requests.apply(any(), any()) }
+    val offered = viewModel.uiState.value
+    assertEquals(listOf(TEAM_ID), offered.teams.map(TeamChoice::id))
+    assertEquals(JoinEventError.TEAMS_ADDED, offered.error)
+    assertFalse(offered.canApply)
+    assertFalse(offered.isLoading)
+
+    viewModel.onTeamSelected(TEAM_ID)
+    assertNull(viewModel.uiState.value.error)
+    viewModel.applyToEvent()
+    coVerify(exactly = 1) { requests.apply(EVENT.id, match { it.teamId == TEAM_ID }) }
+  }
+
+  @Test
+  fun apply_withoutATeamWhenTheTeamsCannotBeRead_sendsNothing() {
+    teams.teams.clear()
+    loadEvent(team = null)
+    fun failWith(error: Exception): JoinEventError? {
+      teams.failure = error
+      viewModel.applyToEvent()
+      return viewModel.uiState.value.error
+    }
+
+    assertEquals(JoinEventError.OFFLINE, failWith(TeamRepositoryException.Unavailable()))
+    assertEquals(
+        JoinEventError.PERMISSION_DENIED,
+        failWith(TeamRepositoryException.PermissionDenied()),
+    )
+    coVerify(exactly = 0) { requests.apply(any(), any()) }
+    assertNull(viewModel.uiState.value.requestStatus)
+  }
+
+  @Test
+  fun findEvent_withARequestOfNoTeamSent_lacksNoTeam() {
+    // The event has teams by now, but the request named none: there is nothing left to pick.
+    coEvery { requests.getMembershipRequest(EVENT.id, UID) } returns
+        request(MembershipRequestStatus.PENDING).copy(teamId = null)
+
+    loadEvent(team = null)
+
+    assertNull(viewModel.uiState.value.selectedTeamId)
+    assertFalse(viewModel.uiState.value.lacksATeam)
   }
 
   /** Finds [EVENT], then picks [team] in it unless it is null. */

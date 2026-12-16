@@ -18,9 +18,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,10 +59,11 @@ private fun applyStepsOf(state: JoinEventUiState): List<ApplyStep> {
 
 /**
  * Applying to the [event] found by its code in the step sheet (#414): Event details, Team selection
- * and, for an event with shifts, Shift selection. Next waits for a team on Team selection, and the
- * last step holds Apply. Back, on screen or on the device, returns to the previous step; on the
- * first step the device's Back closes the sheet, as its close button and a pull down do, and
- * [onClose] then returns to the code.
+ * and, for an event with shifts, Shift selection. Next waits for a team on Team selection, unless
+ * the event has none (#1083), and the last step holds Apply. When teams were added to it meanwhile,
+ * the sheet goes back to Team selection to pick one. Back, on screen or on the device, returns to
+ * the previous step; on the first step the device's Back closes the sheet, as its close button and
+ * a pull down do, and [onClose] then returns to the code.
  *
  * The code step does not take a request being sent back: [onClose] is then ignored, and the sheet
  * comes back up instead of leaving the volunteer on an empty screen.
@@ -78,6 +81,14 @@ internal fun JoinEventSteps(
   var index by rememberSaveable(event.id) { mutableIntStateOf(0) }
   // The steps shrink to the event alone when it ends while the volunteer applies.
   val current = index.coerceAtMost(steps.lastIndex)
+  val teamsAdded = uiState.error == JoinEventError.TEAMS_ADDED
+  // Apply may be on the shifts: the teams to choose from are a step back. Saved, so that a rotation
+  // does not send the volunteer back again from where they went since.
+  var sentBack by rememberSaveable(event.id) { mutableStateOf(false) }
+  LaunchedEffect(teamsAdded) {
+    if (teamsAdded && !sentBack) index = steps.indexOf(ApplyStep.TEAM)
+    sentBack = teamsAdded
+  }
   var closings by rememberSaveable(event.id) { mutableIntStateOf(0) }
   key(closings) {
     val sheetState = rememberStepFlowSheetState()
@@ -142,6 +153,7 @@ private fun StepContent(
               teams = uiState.teams,
               selectedTeamId = uiState.selectedTeamId,
               enabled = !uiState.isLoading && uiState.requestStatus == null,
+              requestSent = uiState.requestStatus != null,
               onTeamSelected = onTeamSelected,
           )
       ApplyStep.SHIFTS ->
@@ -181,18 +193,36 @@ private fun StepActions(
     )
   } else {
     NextBar(
-        canGoOn = step != ApplyStep.TEAM || uiState.selectedTeamId != null,
+        canGoOn = step != ApplyStep.TEAM || !uiState.lacksATeam,
+        // The other errors are those of Apply, shown with it on the last step.
+        error = uiState.error.takeIf { it == JoinEventError.TEAMS_ADDED },
         onBack = onBack.takeUnless { isFirst },
         onNext = onNext,
     )
   }
 }
 
-/** Next, enabled once the step is complete, after Back when there is a step to go back to. */
+/**
+ * Next, enabled once the step is complete, after Back when there is a step to go back to, and under
+ * the [error] that sent the volunteer back to this step, if any.
+ */
 @Composable
-private fun NextBar(canGoOn: Boolean, onBack: (() -> Unit)?, onNext: () -> Unit) {
+private fun NextBar(
+    canGoOn: Boolean,
+    error: JoinEventError?,
+    onBack: (() -> Unit)?,
+    onNext: () -> Unit,
+) {
   Column(Modifier.fillMaxWidth()) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    error?.let {
+      Box(
+          Modifier.align(Alignment.CenterHorizontally)
+              .padding(start = 24.dp, top = 16.dp, end = 24.dp)
+      ) {
+        ErrorText(it)
+      }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
