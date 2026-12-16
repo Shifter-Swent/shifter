@@ -122,6 +122,8 @@ object MembershipRequestsTestTags {
 
   fun acceptButton(userId: String) = "MembershipRequestAccept_$userId"
 
+  fun rejectButton(userId: String) = "MembershipRequestReject_$userId"
+
   /** The header of the shifts the volunteer chose, which folds and unfolds them. */
   fun shiftsFold(userId: String) = "MembershipRequestShifts_$userId"
 
@@ -428,7 +430,10 @@ private fun RequestDecision(
         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         // Alone once the event has ended, it takes the width Accept leaves.
-        modifier = if (canAccept) Modifier else Modifier.weight(1f),
+        modifier =
+            (if (canAccept) Modifier else Modifier.weight(1f)).testTag(
+                MembershipRequestsTestTags.rejectButton(item.request.userId)
+            ),
     ) {
       ActionLabel(stringResource(R.string.membership_requests_reject))
     }

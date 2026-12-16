@@ -256,6 +256,14 @@ class MembershipRequestsScreenTest {
   }
 
   @Test
+  fun decidedRows_offerNoUndo() {
+    // A rejection is undone from the snackbar shown right after it, not from its row (#200).
+    setContent(state(item("alice", status = MembershipRequestStatus.REJECTED)))
+    tag(MembershipRequestsTestTags.decided("alice")).assertExists()
+    compose.onNodeWithText("Undo").assertDoesNotExist()
+  }
+
+  @Test
   fun pendingCard_withoutAName_saysUnknownVolunteer() {
     setContent(state(item("alice", name = null)))
 

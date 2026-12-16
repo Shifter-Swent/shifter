@@ -1077,6 +1077,8 @@ private fun ShifterNavGraph(
                   uiState = requests.uiState.collectAsState().value,
                   onAccept = requests::accept,
                   onReject = requests::reject,
+                  onUndoRejection = requests::undoRejection,
+                  onRejectionShown = requests::rejectionShown,
                   onRetry = requests::loadRequests,
                   onSelectTeam = requests::selectTeam,
                   participants = participants.uiState.collectAsState().value,

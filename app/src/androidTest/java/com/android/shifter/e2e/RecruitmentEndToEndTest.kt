@@ -6,7 +6,10 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.e2e.EndToEndDriver.Companion.TIMEOUT_MILLIS
@@ -22,7 +25,9 @@ import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.event.CreateEventScreenTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
+import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
+import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.MoveDialogTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
@@ -46,9 +51,9 @@ import org.junit.runner.RunWith
  *
  * An organizer signs in, creates an event with a cover photo and its team, and reads its join code.
  * A volunteer then signs in on the same phone, finds the event by that code and applies to the
- * team. The organizer comes back, adds a mission for the team from the event's Overview, accepts
- * the request and sees the volunteer among the team's participants, and the volunteer finally sees
- * the event confirmed in My Events.
+ * team. The organizer comes back, adds a mission for the team from the event's Overview, rejects
+ * the request by mistake and undoes it (#200), accepts it and sees the volunteer among the team's
+ * participants, and the volunteer finally sees the event confirmed in My Events.
  *
  * A second flow recruits before the event has any team (#1083): the volunteer applies to none, and
  * the organizer accepts them, then puts them in a team from People.
@@ -189,7 +194,25 @@ class RecruitmentEndToEndTest {
     app.click(OrganizerOverviewScreenTestTags.teamChip(team.id))
     app.waitForNode(OrganizerOverviewScreenTestTags.mission(mission.id))
 
-    // ── 4. The organizer accepts the request and finds the volunteer in the team ──
+    // ── 4. The organizer rejects the request by mistake, undoes it, then accepts it ──
+    app.click(OrganizerTabs.People.testTag)
+    app.click(PeopleScreenTestTags.REQUESTS_TAB)
+
+    app.click(MembershipRequestsTestTags.rejectButton(volunteerId))
+    // Undone from the snackbar shown right after the rejection, the only way to undo it (#200).
+    val undo = context.getString(R.string.membership_requests_undo)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule.onAllNodesWithText(undo).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText(undo).performClick()
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      runBlocking {
+        repositories.membershipRequestRepository
+            .getMembershipRequest(event.id, volunteerId)
+            ?.status == MembershipRequestStatus.PENDING
+      }
+    }
+
     app.acceptRequests(volunteerId)
 
     val accepted = requestOf(event.id, volunteerId)
