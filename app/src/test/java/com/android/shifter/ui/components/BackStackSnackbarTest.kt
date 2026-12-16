@@ -123,6 +123,14 @@ class BackStackSnackbarTest {
     composeTestRule.runOnIdle { assertNull(hostState.currentSnackbarData) }
   }
 
+  @Test
+  fun leaveMissionSavedOffline_withoutAScreenUnder_doesNothing() {
+    // As when the form was opened with nothing under it, e.g. from a deep link.
+    leaveMissionSavedOffline(null, Saved(Unit, pending = true))
+
+    assertNull(handle.get<Boolean>(MissionSavedOffline.key))
+  }
+
   private companion object {
     const val SAVED_OFFLINE =
         "Mission saved on this phone. It will be sent once you are back online."
