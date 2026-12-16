@@ -1036,6 +1036,7 @@ private fun ShifterNavGraph(
                               repositories.userRepository,
                               repositories.eventRepository,
                               repositories.teamRepository,
+                              repositories.connectivity,
                           )
                   )
               val participants: ParticipantsViewModel =
@@ -1046,6 +1047,7 @@ private fun ShifterNavGraph(
                               repositories.membershipRequestRepository,
                               repositories.teamRepository,
                               repositories.userRepository,
+                              repositories.connectivity,
                           )
                   )
               val reports: ReportsViewModel =
@@ -1059,6 +1061,7 @@ private fun ShifterNavGraph(
                               repositories.chatRepository,
                               repositories.membershipRequestRepository,
                               currentUserId,
+                              repositories.connectivity,
                           )
                   )
               // Shows the participants that changed while another tab was shown; the requests and
@@ -1077,6 +1080,8 @@ private fun ShifterNavGraph(
                   onMoveToTeam = participants::moveToTeam,
                   eventTitle = event.eventTitle,
                   onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
+                  onMoveFailureShown = participants::onMoveFailureShown,
+                  onDecisionFailureShown = requests::onDecisionFailureShown,
                   reports = reports.uiState.collectAsState().value,
                   reportsCallbacks =
                       ReportsCallbacks(

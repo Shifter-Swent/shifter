@@ -12,6 +12,7 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.report.FakeReportRepository
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
@@ -409,6 +410,43 @@ class ReportsViewModelTest {
   }
 
   @Test
+  fun removeSender_whenKnownOffline_saysItNeedsAConnectionAtOnce() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    // Neither the read of the request nor the removal is tried offline.
+    val untouched =
+        object : MembershipRequestRepository by requests {
+          override suspend fun getMembershipRequest(eventId: String, userId: String) =
+              throw AssertionError("The request was read offline")
+
+          override suspend fun reject(eventId: String, userId: String) =
+              throw AssertionError("The sender was removed offline")
+        }
+    val viewModel =
+        ReportsViewModel(
+            EVENT,
+            reports,
+            users,
+            teams,
+            chat,
+            untouched,
+            currentUserId = { ORGANIZER },
+            connectivity = { true },
+        )
+
+    viewModel.removeSender(IN_BAR)
+
+    assertEquals(
+        listOf(ReportNotice.RemoveNeedsConnection("Maya Bernard")),
+        viewModel.uiState.value.notices.map { it.notice },
+    )
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertFalse(viewModel.uiState.value.messages.single().isHandling)
+  }
+
+  @Test
   fun removeSender_whenOnlyTheDeletionFails_keepsTheReportToDeleteItAgain() = runTest {
     requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
     chat.add(IN_BAR.channel, chatMessage(IN_BAR))
@@ -561,7 +599,16 @@ class ReportsViewModelTest {
     reports.add(report("r1", IN_BAR, SAM))
 
     val built =
-        ReportsViewModel.factory(EVENT, reports, users, teams, chat, requests) { ORGANIZER }
+        ReportsViewModel.factory(
+                EVENT,
+                reports,
+                users,
+                teams,
+                chat,
+                requests,
+                currentUserId = { ORGANIZER },
+                connectivity = Connectivity.UNKNOWN,
+            )
             .create(ReportsViewModel::class.java, CreationExtras.Empty)
 
     assertEquals(listOf(MESSAGE_ID), built.uiState.value.messages.map { it.messageId })

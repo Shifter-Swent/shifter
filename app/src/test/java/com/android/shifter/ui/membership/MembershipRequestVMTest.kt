@@ -13,6 +13,7 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -260,7 +261,65 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun failedDecision_keepsItsErrorWhenANewListArrives() =
+  fun accept_whenKnownOffline_saysItNeedsAConnectionAtOnce() =
+      runTest(dispatcher) {
+        val vm = vmOffline()
+        advanceUntilIdle()
+
+        vm.accept("alice")
+
+        // Told before any time passes, for the Snackbar, without Retry; nothing is tried.
+        val failure = vm.uiState.value.decisionFailure
+        assertEquals(
+            FailedDecision(
+                "alice",
+                MembershipRequestStatus.ACCEPTED,
+                R.string.membership_requests_needs_connection,
+            ),
+            failure?.target,
+        )
+        assertFalse(failure?.retryable ?: true)
+        assertNull(vm.uiState.value.errorMsg)
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.accept(any(), any()) }
+        assertEquals(items(requests), vm.uiState.value.requests)
+      }
+
+  @Test
+  fun reject_whenKnownOffline_saysItNeedsAConnectionAtOnce() =
+      runTest(dispatcher) {
+        val vm = vmOffline()
+        advanceUntilIdle()
+
+        vm.reject("bob")
+
+        assertEquals(
+            FailedDecision(
+                "bob",
+                MembershipRequestStatus.REJECTED,
+                R.string.membership_requests_needs_connection,
+            ),
+            vm.uiState.value.decisionFailure?.target,
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.reject(any(), any()) }
+      }
+
+  @Test
+  fun onDecisionFailureShown_forgetsIt() =
+      runTest(dispatcher) {
+        val vm = vmOffline()
+        advanceUntilIdle()
+        vm.accept("alice")
+
+        vm.onDecisionFailureShown()
+
+        assertNull(vm.uiState.value.decisionFailure)
+      }
+
+  @Test
+  fun failedDecision_keepsItsFailureWhenANewListArrives() =
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
@@ -268,14 +327,33 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.Unavailable()
         vm.accept("alice")
         advanceUntilIdle()
+        val failure = vm.uiState.value.decisionFailure
 
         val updated = requests + request("carol")
         listener.value = Result.success(updated)
         advanceUntilIdle()
 
         assertEquals(items(updated), vm.uiState.value.requests)
+        // Said in the Snackbar, with a Retry, rather than above the list.
+        assertTrue(vm.uiState.value.decisionFailure === failure)
+        assertEquals(
+            R.string.membership_requests_error_unavailable,
+            failure?.target?.message,
+        )
+        assertTrue(failure?.retryable ?: false)
+        assertNull(vm.uiState.value.errorMsg)
+      }
+
+  @Test
+  fun clearError_clearsTheErrorAboveTheList() =
+      runTest(dispatcher) {
+        listener.value = Result.failure(MembershipRequestRepositoryException.Unavailable())
+        val vm = vm()
+        advanceUntilIdle()
         assertEquals(R.string.membership_requests_error_unavailable, vm.uiState.value.errorMsg)
+
         vm.clearError()
+
         assertNull(vm.uiState.value.errorMsg)
       }
 
@@ -344,14 +422,26 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.PermissionDenied()
         vm.accept("alice")
         advanceUntilIdle()
-        assertEquals(R.string.membership_requests_error_permission, vm.uiState.value.errorMsg)
+        // A refusal fails the same way again, so it offers no Retry.
+        val refused = vm.uiState.value.decisionFailure
+        assertEquals(R.string.membership_requests_error_permission, refused?.target?.message)
+        assertFalse(refused?.retryable ?: true)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
         coEvery { repository.reject("event", "alice") } throws
             MembershipRequestRepositoryException.Unknown()
         vm.reject("alice")
         advanceUntilIdle()
-        assertEquals(R.string.membership_requests_error_unknown, vm.uiState.value.errorMsg)
+        val failed = vm.uiState.value.decisionFailure
+        assertEquals(
+            FailedDecision(
+                "alice",
+                MembershipRequestStatus.REJECTED,
+                R.string.membership_requests_error_unknown,
+            ),
+            failed?.target,
+        )
+        assertTrue(failed?.retryable ?: false)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
         coEvery { repository.accept("event", "alice") } returns Unit
@@ -370,7 +460,10 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.Conflict(MembershipRequestStatus.ACCEPTED)
         vm.reject("alice")
         advanceUntilIdle()
-        assertEquals(R.string.membership_requests_error_conflict, vm.uiState.value.errorMsg)
+        // The list shows the decision taken meanwhile, so trying again cannot help.
+        val failure = vm.uiState.value.decisionFailure
+        assertEquals(R.string.membership_requests_error_conflict, failure?.target?.message)
+        assertFalse(failure?.retryable ?: true)
         assertEquals(items(requests), vm.uiState.value.requests)
       }
 
@@ -383,7 +476,10 @@ class MembershipRequestVMTest {
             MembershipRequestRepositoryException.ShiftClosed("shift0")
         vm.accept("alice")
         advanceUntilIdle()
-        assertEquals(R.string.membership_requests_error_unknown, vm.uiState.value.errorMsg)
+        assertEquals(
+            R.string.membership_requests_error_unknown,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
       }
 
   @Test
@@ -396,6 +492,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        assertNull(vm.uiState.value.decisionFailure)
         assertNull(vm.uiState.value.errorMsg)
       }
 
@@ -796,6 +893,17 @@ class MembershipRequestVMTest {
   /** A view model over an event still running, as the ended one is tested on its own. */
   private fun vm() =
       MembershipRequestVM("event", repository, userRepository, eventRepository, teamRepository)
+
+  /** A view model like [vm], on a phone known to be offline. */
+  private fun vmOffline() =
+      MembershipRequestVM(
+          "event",
+          repository,
+          userRepository,
+          eventRepository,
+          teamRepository,
+          connectivity = Connectivity { true },
+      )
 
   private fun items(requests: List<MembershipRequest>) = requests.map {
     MembershipRequestItemUIState(it, "${it.userId} Smith")

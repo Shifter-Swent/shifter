@@ -10,11 +10,13 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.components.ActionFailure
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -36,9 +38,13 @@ enum class ParticipantsError {
   OFFLINE,
   PERMISSION_DENIED,
   UNEXPECTED,
-  /** Moving a volunteer to another team failed. */
-  MOVE_FAILED,
 }
+
+/**
+ * A move of a volunteer that failed, or that was not tried because the phone is known to be offline
+ * (#1107), with what a Retry needs.
+ */
+data class FailedMove(val userId: String, val teamId: String, val needsConnection: Boolean)
 
 /**
  * A change of a team's manager that failed, until the screen has reported it.
@@ -46,8 +52,15 @@ enum class ParticipantsError {
  * @property managerId the manager the change tried to set, or null when it tried to remove one.
  * @property canRetry whether trying again can help: not when the change no longer applies, as the
  *   volunteer left or the team was deleted, nor when the organizer may not make it.
+ * @property needsConnection whether the change was not tried, as the phone is known to be offline
+ *   (#1107): trying again cannot help before the connection is back.
  */
-data class ManagerChangeFailure(val teamId: String, val managerId: String?, val canRetry: Boolean)
+data class ManagerChangeFailure(
+    val teamId: String,
+    val managerId: String?,
+    val canRetry: Boolean,
+    val needsConnection: Boolean = false,
+)
 
 /**
  * A volunteer whose request to join the event was accepted.
@@ -78,6 +91,8 @@ data class ParticipantGroup(val team: Team?, val participants: List<ParticipantI
  * @property isUpdating whether a team's manager is being changed, or a volunteer moved.
  * @property managerChangeFailure the last change of manager that failed, until it has been shown.
  *   Loading the list does not clear it, so a new list cannot hide it.
+ * @property moveFailure the last move that failed or needed a connection, until the screen has said
+ *   it in its Snackbar. Loading the list does not clear it.
  */
 data class ParticipantsUiState(
     val groups: List<ParticipantGroup> = emptyList(),
@@ -86,6 +101,7 @@ data class ParticipantsUiState(
     val error: ParticipantsError? = null,
     val isUpdating: Boolean = false,
     val managerChangeFailure: ManagerChangeFailure? = null,
+    val moveFailure: ActionFailure<FailedMove>? = null,
 )
 
 /**
@@ -96,13 +112,17 @@ data class ParticipantsUiState(
  * manager is promoted from the members and leaves them. Someone appointed manager without an
  * accepted request is not a participant, so they are not listed.
  *
- * It also lets the organizer choose the manager of each team, the only one who sees this list.
+ * It also lets the organizer choose the manager of each team, the only one who sees this list, and
+ * move a volunteer to another team. Both run a transaction, which needs the backend, so they are
+ * not tried when [connectivity] knows the phone is offline: the screen says at once that they need
+ * a connection (#1107).
  */
 class ParticipantsViewModel(
     private val eventId: String,
     private val membershipRequestRepository: MembershipRequestRepository,
     private val teamRepository: TeamRepository,
     private val userRepository: UserRepository,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ParticipantsUiState())
@@ -146,16 +166,7 @@ class ParticipantsViewModel(
             .retryWhen { cause, _ ->
               val retry = _uiState.value.hasLoaded && cause.isLostConnection()
               if (retry) {
-                // Ends the loading, as showError() does, but a move failure stays shown, as show()
-                // keeps it.
-                _uiState.update {
-                  it.copy(
-                      error =
-                          it.error.takeIf { error -> error == ParticipantsError.MOVE_FAILED }
-                              ?: ParticipantsError.OFFLINE,
-                      isLoading = false,
-                  )
-                }
+                showError(ParticipantsError.OFFLINE)
                 delay(RETRY_DELAY_MILLIS)
               }
               retry
@@ -179,8 +190,7 @@ class ParticipantsViewModel(
           groups = group(participantIds, teams, names),
           isLoading = false,
           hasLoaded = true,
-          // Keeps the failure of a move, which a new list does not answer.
-          error = it.error.takeIf { error -> error == ParticipantsError.MOVE_FAILED },
+          error = null,
       )
     }
   }
@@ -209,7 +219,15 @@ class ParticipantsViewModel(
   fun moveToTeam(userId: String, teamId: String) =
       change(
           write = { membershipRequestRepository.moveToTeam(eventId, userId, teamId) },
-          onFailure = { _uiState.update { it.copy(error = ParticipantsError.MOVE_FAILED) } },
+          onFailure = { e ->
+            // A refusal fails the same way again, so it offers no Retry.
+            val retryable = e !is MembershipRequestRepositoryException.PermissionDenied
+            showMoveFailure(ActionFailure(FailedMove(userId, teamId, false), retryable))
+          },
+          onOffline = {
+            // Trying again cannot help before the connection is back.
+            showMoveFailure(ActionFailure(FailedMove(userId, teamId, true), retryable = false))
+          },
       )
 
   /**
@@ -232,7 +250,21 @@ class ParticipantsViewModel(
           val failure = ManagerChangeFailure(teamId, managerId, canRetry = canRetryAfter(e))
           _uiState.update { it.copy(managerChangeFailure = failure) }
         },
+        onOffline = {
+          val failure =
+              ManagerChangeFailure(teamId, managerId, canRetry = false, needsConnection = true)
+          _uiState.update { it.copy(managerChangeFailure = failure) }
+        },
     )
+  }
+
+  private fun showMoveFailure(failure: ActionFailure<FailedMove>) = _uiState.update {
+    it.copy(moveFailure = failure)
+  }
+
+  /** Marks the failed move as said, so it is not said again. */
+  fun onMoveFailureShown() {
+    _uiState.update { it.copy(moveFailure = null) }
   }
 
   /** Marks the failed change of manager as shown, so it is not reported again. */
@@ -244,15 +276,21 @@ class ParticipantsViewModel(
    * Runs [write], or reports its failure with [onFailure]. The list followed shows what was
    * written, as well as a volunteer who left or a team deleted meanwhile; when its following has
    * stopped after a failure, it is followed again, so the change still shows.
+   *
+   * When the phone is known to be offline, [write] is not tried, as its transaction would only fail
+   * after its retries: [onOffline] says so at once instead.
    */
-  private fun change(write: suspend () -> Unit, onFailure: (Exception) -> Unit) {
+  private fun change(
+      write: suspend () -> Unit,
+      onFailure: (Exception) -> Unit,
+      onOffline: () -> Unit,
+  ) {
     if (_uiState.value.isUpdating) return
-    _uiState.update {
-      it.copy(
-          isUpdating = true,
-          error = it.error.takeUnless { error -> error == ParticipantsError.MOVE_FAILED },
-      )
+    if (connectivity.isKnownOffline()) {
+      onOffline()
+      return
     }
+    _uiState.update { it.copy(isUpdating = true) }
     viewModelScope.launch {
       val failure =
           try {
@@ -314,9 +352,16 @@ class ParticipantsViewModel(
         membershipRequestRepository: MembershipRequestRepository,
         teamRepository: TeamRepository,
         userRepository: UserRepository,
+        connectivity: Connectivity,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
-        ParticipantsViewModel(eventId, membershipRequestRepository, teamRepository, userRepository)
+        ParticipantsViewModel(
+            eventId,
+            membershipRequestRepository,
+            teamRepository,
+            userRepository,
+            connectivity,
+        )
       }
     }
 

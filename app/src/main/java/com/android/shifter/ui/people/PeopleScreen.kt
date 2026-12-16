@@ -29,7 +29,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
 import com.swent.shifter.ui.components.time.rememberNow
@@ -87,6 +89,9 @@ data class ReportsCallbacks(
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
+ * @param onMoveFailureShown called once the Snackbar said that a move failed or needs a connection.
+ * @param onDecisionFailureShown called once the Snackbar said that accepting or rejecting a request
+ *   failed or needs a connection.
  */
 @Composable
 fun PeopleScreen(
@@ -107,6 +112,8 @@ fun PeopleScreen(
     reports: ReportsUiState = ReportsUiState(isLoading = false),
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
+    onMoveFailureShown: () -> Unit = {},
+    onDecisionFailureShown: () -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -117,6 +124,7 @@ fun PeopleScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   val updateFailed = stringResource(R.string.participants_manager_update_failed)
   val updateRefused = stringResource(R.string.participants_manager_update_refused)
+  val updateNeedsConnection = stringResource(R.string.participants_manager_needs_connection)
   val retry = stringResource(R.string.retry)
   val queued = reports.notices.firstOrNull()
   val notice = queued?.let { noticeText(it.notice) }
@@ -130,7 +138,9 @@ fun PeopleScreen(
   LaunchedEffect(participants.managerChangeFailure) {
     val failure = participants.managerChangeFailure ?: return@LaunchedEffect
     if (!failure.canRetry) {
-      snackbarHostState.showSnackbar(updateRefused)
+      snackbarHostState.showSnackbar(
+          if (failure.needsConnection) updateNeedsConnection else updateRefused
+      )
       onManagerChangeFailureShown()
       return@LaunchedEffect
     }
@@ -147,6 +157,32 @@ fun PeopleScreen(
       else onAppointManager(failure.teamId, failure.managerId)
     }
   }
+  // A failed move or decision keeps the list, and is said in the same Snackbar.
+  FailureSnackbar(
+      failure = participants.moveFailure,
+      message =
+          stringResource(
+              if (participants.moveFailure?.target?.needsConnection == true)
+                  R.string.participants_move_needs_connection
+              else R.string.participants_move_failed
+          ),
+      hostState = snackbarHostState,
+      onShown = onMoveFailureShown,
+      onRetry = { onMoveToTeam(it.userId, it.teamId) },
+  )
+  FailureSnackbar(
+      failure = uiState.decisionFailure,
+      message =
+          stringResource(
+              uiState.decisionFailure?.target?.message ?: R.string.membership_requests_error_unknown
+          ),
+      hostState = snackbarHostState,
+      onShown = onDecisionFailureShown,
+      onRetry = {
+        if (it.status == MembershipRequestStatus.ACCEPTED) onAccept(it.userId)
+        else onReject(it.userId)
+      },
+  )
   // Only for its Snackbar: the bars are the event's, around the page.
   Scaffold(
       modifier = modifier,
@@ -267,6 +303,8 @@ private fun noticeText(notice: ReportNotice): String {
         stringResource(R.string.reports_member_removed, notice.name ?: unnamed)
     is ReportNotice.RemoveFailed ->
         stringResource(R.string.reports_remove_failed, notice.name ?: unnamed)
+    is ReportNotice.RemoveNeedsConnection ->
+        stringResource(R.string.reports_remove_needs_connection, notice.name ?: unnamed)
     is ReportNotice.SenderGone ->
         stringResource(R.string.reports_sender_gone, notice.name ?: unnamed)
   }

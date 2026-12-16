@@ -400,6 +400,7 @@ class ReportsTabTest {
                     ReportNotice.DeleteFailed,
                     ReportNotice.RemoveFailed(null),
                     ReportNotice.SenderGone("Maya Bernard"),
+                    ReportNotice.RemoveNeedsConnection("Maya Bernard"),
                 ),
         )
     )
@@ -410,6 +411,7 @@ class ReportsTabTest {
             "The message could not be deleted, try again",
             "Unnamed member could not be removed from the event, try again",
             "Maya Bernard is no longer in the event. You can still delete their message.",
+            "Removing Maya Bernard from the event needs a connection",
         )
 
     expected.forEachIndexed { shown, notice ->

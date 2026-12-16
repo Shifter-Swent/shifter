@@ -223,21 +223,6 @@ class ParticipantsListTest {
   }
 
   @Test
-  fun moveFailed_keepsTheListAndShowsTheFailureWithoutRetry() {
-    setList(
-        ParticipantsUiState(
-            groups = listOf(ParticipantGroup(bar, listOf(alice, bob))),
-            error = ParticipantsError.MOVE_FAILED,
-        )
-    )
-
-    node(ParticipantsListTestTags.ERROR)
-        .assertTextContains("The volunteer could not be moved, try again")
-    node(ParticipantsListTestTags.RETRY_BUTTON).assertDoesNotExist()
-    node(ParticipantsListTestTags.participantCard("bob")).assertHasClickAction()
-  }
-
-  @Test
   fun tappingACard_unfoldsItAndTappingAgainFoldsIt() {
     setList(ParticipantsUiState(groups = listOf(ParticipantGroup(bar, listOf(bob)))))
     managerButton("bob").assertDoesNotExist()

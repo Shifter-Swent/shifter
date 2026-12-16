@@ -21,6 +21,8 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.ActionFailure
+import com.swent.shifter.ui.membership.FailedDecision
 import com.swent.shifter.ui.membership.MembershipRequestCard
 import com.swent.shifter.ui.membership.MembershipRequestItemUIState
 import com.swent.shifter.ui.membership.MembershipRequestUIState
@@ -540,6 +542,189 @@ class PeopleScreenTest {
 
     compose.mainClock.advanceTimeBy(5_000)
     compose.runOnIdle { assertEquals(1, shown) }
+  }
+
+  @Test
+  fun managerChangeNeedingAConnection_saysSoWithoutARetry() {
+    var shown = 0
+    setParticipantsState(
+        state = {
+          ParticipantsUiState(
+              groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
+              managerChangeFailure =
+                  ManagerChangeFailure("bar", "bob", canRetry = false, needsConnection = true),
+          )
+        },
+        onFailureShown = { shown++ },
+    )
+
+    compose.onNodeWithText("Changing a team's manager needs a connection").assertIsDisplayed()
+    compose.onNodeWithText("Retry").assertDoesNotExist()
+
+    compose.mainClock.advanceTimeBy(5_000)
+    compose.runOnIdle { assertEquals(1, shown) }
+  }
+
+  @Test
+  fun moveNeedingAConnection_saysSoInTheSnackbarWithoutARetry() {
+    var shown = 0
+    setPeopleScreen(
+        participants =
+            ParticipantsUiState(
+                groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
+                moveFailure = ActionFailure(FailedMove("bob", "kitchen", true), retryable = false),
+            ),
+        onMoveFailureShown = { shown++ },
+    )
+
+    compose.onNodeWithText("Moving a volunteer needs a connection").assertIsDisplayed()
+    compose.onNodeWithText("Retry").assertDoesNotExist()
+    // The list stays, with no error above it.
+    compose.onNodeWithTag(ParticipantsListTestTags.ERROR).assertDoesNotExist()
+
+    compose.mainClock.advanceTimeBy(5_000)
+    compose.runOnIdle { assertEquals(1, shown) }
+  }
+
+  @Test
+  fun failedMove_saysSoInTheSnackbarWhoseRetryMovesAgain() {
+    var moved: Pair<String, String>? = null
+    var shown = 0
+    setPeopleScreen(
+        participants =
+            ParticipantsUiState(
+                groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
+                moveFailure = ActionFailure(FailedMove("bob", "kitchen", false)),
+            ),
+        onMoveToTeam = { userId, teamId -> moved = userId to teamId },
+        onMoveFailureShown = { shown++ },
+    )
+
+    compose.onNodeWithText("The volunteer could not be moved").assertIsDisplayed()
+    compose.onNodeWithTag(ParticipantsListTestTags.ERROR).assertDoesNotExist()
+    compose.onNodeWithText("Retry").performClick()
+
+    compose.runOnIdle {
+      assertEquals("bob" to "kitchen", moved)
+      assertEquals(1, shown)
+    }
+  }
+
+  @Test
+  fun decisionNeedingAConnection_saysSoInTheSnackbarWithoutARetry() {
+    var shown = 0
+    setPeopleScreen(
+        requests =
+            MembershipRequestUIState(
+                isLoading = false,
+                decisionFailure =
+                    ActionFailure(
+                        FailedDecision(
+                            "alice",
+                            MembershipRequestStatus.ACCEPTED,
+                            R.string.membership_requests_needs_connection,
+                        ),
+                        retryable = false,
+                    ),
+            ),
+        onDecisionFailureShown = { shown++ },
+    )
+
+    compose
+        .onNodeWithText("Accepting or rejecting a request needs a connection")
+        .assertIsDisplayed()
+    compose.onNodeWithText("Retry").assertDoesNotExist()
+
+    compose.mainClock.advanceTimeBy(5_000)
+    compose.runOnIdle { assertEquals(1, shown) }
+  }
+
+  @Test
+  fun failedDecision_saysSoInTheSnackbarWhoseRetryDecidesAgain() {
+    var accepted: String? = null
+    var rejected: String? = null
+    var failure by
+        mutableStateOf(
+            ActionFailure(
+                FailedDecision(
+                    "alice",
+                    MembershipRequestStatus.ACCEPTED,
+                    R.string.membership_requests_error_unavailable,
+                )
+            )
+        )
+    setPeopleScreen(
+        requests = { MembershipRequestUIState(isLoading = false, decisionFailure = failure) },
+        onAccept = { accepted = it },
+        onReject = { rejected = it },
+    )
+
+    compose
+        .onNodeWithText("The membership service is unavailable. Please try again.")
+        .assertIsDisplayed()
+    compose.onNodeWithText("Retry").performClick()
+    compose.runOnIdle { assertEquals("alice", accepted) }
+
+    // A rejection is retried as a rejection.
+    failure =
+        ActionFailure(
+            FailedDecision(
+                "bob",
+                MembershipRequestStatus.REJECTED,
+                R.string.membership_requests_error_unknown,
+            )
+        )
+    compose.onNodeWithText("Retry").performClick()
+    compose.runOnIdle { assertEquals("bob", rejected) }
+  }
+
+  /** The People screen with [requests] and [participants], recording the Snackbars said. */
+  private fun setPeopleScreen(
+      requests: MembershipRequestUIState = MembershipRequestUIState(isLoading = false),
+      participants: ParticipantsUiState = ParticipantsUiState(),
+      onMoveToTeam: (String, String) -> Unit = { _, _ -> },
+      onMoveFailureShown: () -> Unit = {},
+      onDecisionFailureShown: () -> Unit = {},
+  ) =
+      setPeopleScreen(
+          { requests },
+          participants,
+          onMoveToTeam = onMoveToTeam,
+          onMoveFailureShown = onMoveFailureShown,
+          onDecisionFailureShown = onDecisionFailureShown,
+      )
+
+  /** The People screen with the requests [requests] gives, which a test may change. */
+  private fun setPeopleScreen(
+      requests: () -> MembershipRequestUIState,
+      participants: ParticipantsUiState = ParticipantsUiState(),
+      onAccept: (String) -> Unit = {},
+      onReject: (String) -> Unit = {},
+      onMoveToTeam: (String, String) -> Unit = { _, _ -> },
+      onMoveFailureShown: () -> Unit = {},
+      onDecisionFailureShown: () -> Unit = {},
+  ) {
+    compose.setContent {
+      MaterialTheme {
+        PeopleScreen(
+            uiState = requests(),
+            onAccept = onAccept,
+            onReject = onReject,
+            onRetry = {},
+            participants = participants,
+            onReloadParticipants = {},
+            onAppointManager = { _, _ -> },
+            onRemoveManager = {},
+            onMoveToTeam = onMoveToTeam,
+            eventTitle = "City Marathon",
+            onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
+            onMoveFailureShown = onMoveFailureShown,
+            onDecisionFailureShown = onDecisionFailureShown,
+        )
+      }
+    }
   }
 
   @Test

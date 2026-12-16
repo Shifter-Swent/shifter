@@ -13,6 +13,7 @@ import com.swent.shifter.model.location.LiveLocationRepository
 import com.swent.shifter.model.location.LocalSharingConsent
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.mission.MissionRepository
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.NotificationInbox
 import com.swent.shifter.model.notification.NotificationPreferences
 import com.swent.shifter.model.report.ReportRepository
@@ -83,6 +84,13 @@ class RepositoryProvider(
      * the repositories that fill it, and a test passes its own to check what was reported.
      */
     val refusedWrites: RefusedWrites = RefusedWrites(),
+    /**
+     * Whether the phone is known to be offline (#992): the repositories that wait for the backend
+     * answer at once with it, and the People screen says at once that an action needs a connection
+     * (#1107). [RepositoryProviderFactory] reads the device; by default nothing is known, so every
+     * action is tried as before.
+     */
+    val connectivity: Connectivity = Connectivity.UNKNOWN,
     /**
      * The one clock the screens follow, so they share a single minute timer (#518). It reads the
      * device and starts ticking only while collected, so it is held here with a default, like

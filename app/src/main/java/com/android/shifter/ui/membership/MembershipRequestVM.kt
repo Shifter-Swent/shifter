@@ -15,10 +15,12 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -67,7 +69,10 @@ data class RequestTeam(val id: String, val name: String)
  * @property teams the teams of the event, followed with the requests, to filter them by; empty
  *   until they are read.
  * @property selectedTeamId the team whose requests are shown, or null for all of them.
- * @property errorMsg the message shown above the list, as a string resource, or null for none.
+ * @property errorMsg why the list could not be read or followed, shown above it as a string
+ *   resource, or null for none.
+ * @property decisionFailure the last decision that failed or needed a connection, until the screen
+ *   has said it in its Snackbar.
  */
 data class MembershipRequestUIState(
     val requests: List<MembershipRequestItemUIState> = emptyList(),
@@ -78,6 +83,7 @@ data class MembershipRequestUIState(
     val hasEnded: Boolean = false,
     val teams: List<RequestTeam> = emptyList(),
     val selectedTeamId: String? = null,
+    val decisionFailure: ActionFailure<FailedDecision>? = null,
 ) {
   private val shown: List<MembershipRequestItemUIState>
     get() = requests.filter { selectedTeamId == null || it.request.teamId == selectedTeamId }
@@ -95,12 +101,34 @@ data class MembershipRequestUIState(
     get() = requests.count { it.request.status == MembershipRequestStatus.PENDING }
 }
 
+/**
+ * A decision on the request of [userId] that failed, or that was not tried because the phone is
+ * known to be offline (#1107), with what a Retry needs.
+ *
+ * @property status the decision: [MembershipRequestStatus.ACCEPTED] or
+ *   [MembershipRequestStatus.REJECTED].
+ * @property message why it failed, as a string resource.
+ */
+data class FailedDecision(
+    val userId: String,
+    val status: MembershipRequestStatus,
+    @StringRes val message: Int,
+)
+
+/**
+ * Follows the requests to join the event [eventId] for its organizer, who accepts or rejects them.
+ *
+ * A decision runs a transaction, which needs the backend, so it is not tried when [connectivity]
+ * knows the phone is offline: the organizer is told at once that it needs a connection (#1107). A
+ * decision that fails is said in the screen's Snackbar, with a Retry when trying again can help.
+ */
 class MembershipRequestVM(
     private val eventId: String,
     private val membershipRequestRepository: MembershipRequestRepository,
     private val userRepository: UserRepository,
     private val eventRepository: EventRepository,
     private val teamRepository: TeamRepository,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
   private val _uiState = MutableStateFlow(MembershipRequestUIState(isLoading = false))
@@ -188,8 +216,8 @@ class MembershipRequestVM(
           requests = items,
           isLoading = false,
           hasLoaded = true,
-          // Keeps the error of a decision, which a new list does not answer.
-          errorMsg = profileError ?: it.errorMsg.takeUnless { msg -> msg.isAListNotice() },
+          // A new list answers the notices about the last one.
+          errorMsg = profileError,
           hasEnded = hasEnded,
       )
     }
@@ -266,6 +294,11 @@ class MembershipRequestVM(
 
   fun reject(userId: String) = decide(userId, MembershipRequestStatus.REJECTED)
 
+  /** Marks the failed decision as said, so it is not said again. */
+  fun onDecisionFailureShown() {
+    _uiState.update { it.copy(decisionFailure = null) }
+  }
+
   fun clearError() {
     _uiState.update { it.copy(errorMsg = null) }
   }
@@ -274,12 +307,13 @@ class MembershipRequestVM(
     val state = _uiState.value
     val request = state.requests.firstOrNull { it.request.userId == userId }?.request ?: return
     if (request.id in state.processingRequestIds) return
-    _uiState.update {
-      it.copy(
-          processingRequestIds = it.processingRequestIds + request.id,
-          errorMsg = it.errorMsg.keptByADecision(),
-      )
+    if (connectivity.isKnownOffline()) {
+      // Trying again cannot help before the connection is back.
+      val failed = FailedDecision(userId, status, R.string.membership_requests_needs_connection)
+      _uiState.update { it.copy(decisionFailure = ActionFailure(failed, retryable = false)) }
+      return
     }
+    _uiState.update { it.copy(processingRequestIds = it.processingRequestIds + request.id) }
     viewModelScope.launch {
       try {
         if (status == MembershipRequestStatus.ACCEPTED) {
@@ -300,7 +334,8 @@ class MembershipRequestVM(
           )
         }
       } catch (e: MembershipRequestRepositoryException) {
-        _uiState.update { it.copy(errorMsg = e.toMessage()) }
+        val failed = FailedDecision(userId, status, e.toMessage())
+        _uiState.update { it.copy(decisionFailure = ActionFailure(failed, e.canBeRetried())) }
       } finally {
         _uiState.update { it.copy(processingRequestIds = it.processingRequestIds - request.id) }
       }
@@ -308,15 +343,12 @@ class MembershipRequestVM(
   }
 
   /**
-   * The message a new decision leaves on screen: only [R.string.membership_requests_outdated],
-   * since the list is still not followed until the next retry.
+   * Whether trying the decision again can help: not after a refusal, which fails the same way
+   * again, nor after a conflict, as the list shows the decision taken meanwhile.
    */
-  private fun Int?.keptByADecision(): Int? = takeIf { it == R.string.membership_requests_outdated }
-
-  /** Whether this message is about the list, which a new list answers, rather than a decision. */
-  private fun Int?.isAListNotice(): Boolean =
-      this == R.string.membership_requests_outdated ||
-          this == R.string.membership_requests_names_failed
+  private fun MembershipRequestRepositoryException.canBeRetried(): Boolean =
+      this !is MembershipRequestRepositoryException.PermissionDenied &&
+          this !is MembershipRequestRepositoryException.Conflict
 
   /** The message of this failure, as a string resource: never the text of the exception. */
   @StringRes
@@ -349,6 +381,7 @@ class MembershipRequestVM(
         userRepository: UserRepository,
         eventRepository: EventRepository,
         teamRepository: TeamRepository,
+        connectivity: Connectivity,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         MembershipRequestVM(
@@ -357,6 +390,7 @@ class MembershipRequestVM(
             userRepository,
             eventRepository,
             teamRepository,
+            connectivity,
         )
       }
     }

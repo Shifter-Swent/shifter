@@ -10,6 +10,7 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
@@ -105,6 +106,12 @@ sealed interface ReportNotice {
   data class RemoveFailed(val name: String?) : ReportNotice
 
   /**
+   * [name], or an unnamed member, was not removed, as the phone is known to be offline and the
+   * removal needs the backend (#1107); nothing changed.
+   */
+  data class RemoveNeedsConnection(val name: String?) : ReportNotice
+
+  /**
    * [name], or an unnamed member, is not in the event, having withdrawn, been removed already or
    * never been accepted: there is nobody to remove, but their message can still be deleted.
    */
@@ -141,8 +148,9 @@ data class ReportsUiState(
  * that could not be read is tried again the next time the reports change, and all of them are read
  * again on [load], so a retry shows a name changed or an account deleted since. Dismissing is
  * recorded on the phone at once, so the card leaves the list right away, also offline, and so is
- * deleting a message; removing its sender waits for the backend, so it fails offline and changes
- * nothing then.
+ * deleting a message; removing its sender waits for the backend, so it is not tried when
+ * [connectivity] knows the phone is offline, and the organizer is told at once that it needs a
+ * connection (#1107).
  *
  * @param currentUserId the signed-in organizer, who cannot remove themself from their event.
  */
@@ -154,6 +162,7 @@ class ReportsViewModel(
     private val chatRepository: ChatRepository,
     private val membershipRequestRepository: MembershipRequestRepository,
     private val currentUserId: () -> String?,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ReportsUiState())
@@ -246,6 +255,10 @@ class ReportsViewModel(
   fun removeSender(message: ReportSubject.Message) {
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
     if (reported.isHandling || !reported.canRemoveSender) return
+    if (connectivity.isKnownOffline()) {
+      tell(ReportNotice.RemoveNeedsConnection(reported.senderName))
+      return
+    }
     handle(message) {
       try {
         val request = membershipRequestRepository.getMembershipRequest(eventId, message.senderId)
@@ -388,6 +401,7 @@ class ReportsViewModel(
         chatRepository: ChatRepository,
         membershipRequestRepository: MembershipRequestRepository,
         currentUserId: () -> String?,
+        connectivity: Connectivity,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         ReportsViewModel(
@@ -398,6 +412,7 @@ class ReportsViewModel(
             chatRepository,
             membershipRequestRepository,
             currentUserId,
+            connectivity,
         )
       }
     }
