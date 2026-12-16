@@ -1,6 +1,6 @@
 ---
 name: Access request
-about: Ask for the Maps key and for your SHA-1 to be registered, to run the app on the team's Firebase project.
+about: Ask for the Maps key and for your SHA-1 to be registered, or for the shared debug keystore, to run the app on the team's Firebase project.
 title: "Give access to the Firebase project and the Maps key"
 type: Task
 ---
