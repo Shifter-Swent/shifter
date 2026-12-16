@@ -1083,6 +1083,7 @@ private fun ShifterNavGraph(
                               ),
                           onRetry = reports::load,
                           onNoticeShown = reports::onNoticeShown,
+                          onRemovalNeedsConnectionShown = reports::onRemovalNeedsConnectionShown,
                       ),
                   clock = repositories.minuteClock,
                   initialTab = initialTab,

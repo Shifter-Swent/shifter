@@ -47,18 +47,14 @@ enum class ParticipantsError {
 data class FailedMove(val userId: String, val teamId: String, val needsConnection: Boolean)
 
 /**
- * A change of a team's manager that failed, until the screen has reported it.
+ * A change of a team's manager that failed, or that was not tried because the phone is known to be
+ * offline (#1107), with what a Retry needs.
  *
  * @property managerId the manager the change tried to set, or null when it tried to remove one.
- * @property canRetry whether trying again can help: not when the change no longer applies, as the
- *   volunteer left or the team was deleted, nor when the organizer may not make it.
- * @property needsConnection whether the change was not tried, as the phone is known to be offline
- *   (#1107): trying again cannot help before the connection is back.
  */
-data class ManagerChangeFailure(
+data class FailedManagerChange(
     val teamId: String,
     val managerId: String?,
-    val canRetry: Boolean,
     val needsConnection: Boolean = false,
 )
 
@@ -89,10 +85,14 @@ data class ParticipantGroup(val team: Team?, val participants: List<ParticipantI
  * @property hasLoaded whether a load has succeeded: until then, a load shows the spinner instead of
  *   the list, or of the message that there is nobody.
  * @property isUpdating whether a team's manager is being changed, or a volunteer moved.
- * @property managerChangeFailure the last change of manager that failed, until it has been shown.
- *   Loading the list does not clear it, so a new list cannot hide it.
+ * @property managerChangeFailure the last change of manager that failed or needed a connection,
+ *   until the screen has said it in its Snackbar. Its Retry is offered only when trying again can
+ *   help: not when the change no longer applies, as the volunteer left or the team was deleted, nor
+ *   when the organizer may not make it, nor offline. Loading the list does not clear it, so a new
+ *   list cannot hide it; a new change of the same team's manager does, as its Retry would undo it.
  * @property moveFailure the last move that failed or needed a connection, until the screen has said
- *   it in its Snackbar. Loading the list does not clear it.
+ *   it in its Snackbar. Loading the list does not clear it; a new move of the same volunteer does,
+ *   as its Retry would undo it.
  */
 data class ParticipantsUiState(
     val groups: List<ParticipantGroup> = emptyList(),
@@ -100,7 +100,7 @@ data class ParticipantsUiState(
     val hasLoaded: Boolean = false,
     val error: ParticipantsError? = null,
     val isUpdating: Boolean = false,
-    val managerChangeFailure: ManagerChangeFailure? = null,
+    val managerChangeFailure: ActionFailure<FailedManagerChange>? = null,
     val moveFailure: ActionFailure<FailedMove>? = null,
 )
 
@@ -216,19 +216,25 @@ class ParticipantsViewModel(
    * Moves [userId], a member of a team or of none, into the team [teamId]. They leave their team
    * and the missions of it they were assigned to. Ignored while another change runs.
    */
-  fun moveToTeam(userId: String, teamId: String) =
-      change(
-          write = { membershipRequestRepository.moveToTeam(eventId, userId, teamId) },
-          onFailure = { e ->
-            // A refusal fails the same way again, so it offers no Retry.
-            val retryable = e !is MembershipRequestRepositoryException.PermissionDenied
-            showMoveFailure(ActionFailure(FailedMove(userId, teamId, false), retryable))
-          },
-          onOffline = {
-            // Trying again cannot help before the connection is back.
-            showMoveFailure(ActionFailure(FailedMove(userId, teamId, true), retryable = false))
-          },
-      )
+  fun moveToTeam(userId: String, teamId: String) {
+    if (_uiState.value.isUpdating) return
+    // A failed move of the same volunteer is superseded: its Retry would undo this one.
+    _uiState.update {
+      it.copy(moveFailure = it.moveFailure?.takeUnless { f -> f.target.userId == userId })
+    }
+    change(
+        write = { membershipRequestRepository.moveToTeam(eventId, userId, teamId) },
+        onFailure = { e ->
+          // A refusal fails the same way again, so it offers no Retry.
+          val retryable = e !is MembershipRequestRepositoryException.PermissionDenied
+          showMoveFailure(ActionFailure(FailedMove(userId, teamId, false), retryable))
+        },
+        onOffline = {
+          // Trying again cannot help before the connection is back.
+          showMoveFailure(ActionFailure(FailedMove(userId, teamId, true), retryable = false))
+        },
+    )
+  }
 
   /**
    * Writes [managerId] as the manager of the team [teamId], waiting at most
@@ -238,8 +244,13 @@ class ParticipantsViewModel(
    */
   private fun changeManager(teamId: String, managerId: String?) {
     if (_uiState.value.isUpdating) return
-    // A failure equal to one still shown must be reported again.
-    _uiState.update { it.copy(managerChangeFailure = null) }
+    // A failed change of the same team is superseded: its Retry would undo this one.
+    _uiState.update {
+      it.copy(
+          managerChangeFailure =
+              it.managerChangeFailure?.takeUnless { f -> f.target.teamId == teamId }
+      )
+    }
     change(
         write = {
           withTimeout(MANAGER_CHANGE_TIMEOUT_MILLIS) {
@@ -247,13 +258,15 @@ class ParticipantsViewModel(
           }
         },
         onFailure = { e ->
-          val failure = ManagerChangeFailure(teamId, managerId, canRetry = canRetryAfter(e))
+          val failure = ActionFailure(FailedManagerChange(teamId, managerId), canRetryAfter(e))
           _uiState.update { it.copy(managerChangeFailure = failure) }
         },
         onOffline = {
-          val failure =
-              ManagerChangeFailure(teamId, managerId, canRetry = false, needsConnection = true)
-          _uiState.update { it.copy(managerChangeFailure = failure) }
+          // Trying again cannot help before the connection is back.
+          val failed = FailedManagerChange(teamId, managerId, needsConnection = true)
+          _uiState.update {
+            it.copy(managerChangeFailure = ActionFailure(failed, retryable = false))
+          }
         },
     )
   }
@@ -267,7 +280,7 @@ class ParticipantsViewModel(
     _uiState.update { it.copy(moveFailure = null) }
   }
 
-  /** Marks the failed change of manager as shown, so it is not reported again. */
+  /** Marks the failed change of manager as said, so it is not said again. */
   fun onManagerChangeFailureShown() {
     _uiState.update { it.copy(managerChangeFailure = null) }
   }

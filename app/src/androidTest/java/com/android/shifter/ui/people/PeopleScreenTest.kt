@@ -451,7 +451,7 @@ class PeopleScreenTest {
   private fun failed(managerId: String?, canRetry: Boolean) =
       ParticipantsUiState(
           groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
-          managerChangeFailure = ManagerChangeFailure("bar", managerId, canRetry),
+          managerChangeFailure = ActionFailure(FailedManagerChange("bar", managerId), canRetry),
       )
 
   @Test
@@ -483,7 +483,7 @@ class PeopleScreenTest {
         onAppointManager = { teamId, userId ->
           appointed += teamId to userId
           participants =
-              loaded.copy(managerChangeFailure = ManagerChangeFailure(teamId, userId, true))
+              loaded.copy(managerChangeFailure = ActionFailure(FailedManagerChange(teamId, userId)))
         },
         onFailureShown = { participants = participants.copy(managerChangeFailure = null) },
     )
@@ -552,7 +552,10 @@ class PeopleScreenTest {
           ParticipantsUiState(
               groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
               managerChangeFailure =
-                  ManagerChangeFailure("bar", "bob", canRetry = false, needsConnection = true),
+                  ActionFailure(
+                      FailedManagerChange("bar", "bob", needsConnection = true),
+                      retryable = false,
+                  ),
           )
         },
         onFailureShown = { shown++ },
@@ -738,7 +741,8 @@ class PeopleScreenTest {
         .performScrollToNode(hasTestTag(ParticipantsListTestTags.participantCard("user40")))
     compose.onNodeWithTag(ParticipantsListTestTags.participantCard("user1")).assertDoesNotExist()
 
-    participants = loaded.copy(managerChangeFailure = ManagerChangeFailure("bar", "user40", true))
+    participants =
+        loaded.copy(managerChangeFailure = ActionFailure(FailedManagerChange("bar", "user40")))
 
     compose.onNodeWithText("The manager could not be changed").assertIsDisplayed()
     compose.onNodeWithTag(ParticipantsListTestTags.participantCard("user40")).assertIsDisplayed()

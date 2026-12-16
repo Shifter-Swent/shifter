@@ -21,6 +21,7 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.time.FakeMinuteClock
+import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Duration
@@ -49,6 +50,8 @@ class ReportsTabTest {
   private var noticesShown = 0
   // Changed by a test to show the screen update.
   private var peopleReports by mutableStateOf(ReportsUiState())
+
+  private var peopleParticipants by mutableStateOf(ParticipantsUiState())
 
   // Changed by a test to show the tab update.
   private var tabState by mutableStateOf(ReportsUiState())
@@ -81,18 +84,29 @@ class ReportsTabTest {
             onAccept = {},
             onReject = {},
             onRetry = {},
-            participants = ParticipantsUiState(),
+            participants = peopleParticipants,
             onReloadParticipants = {},
             onAppointManager = { _, _ -> },
             onRemoveManager = {},
             onMoveToTeam = { _, _ -> },
             eventTitle = "Summer Festival",
-            onManagerChangeFailureShown = {},
+            onManagerChangeFailureShown = {
+              peopleParticipants = peopleParticipants.copy(managerChangeFailure = null)
+            },
             onSelectTeam = {},
             clock = FakeMinuteClock(),
             reports = peopleReports,
             reportsCallbacks =
-                ReportsCallbacks(actions = actions, onNoticeShown = { noticesShown++ }),
+                ReportsCallbacks(
+                    actions = actions,
+                    onNoticeShown = {
+                      noticesShown++
+                      peopleReports = peopleReports.copy(notices = peopleReports.notices.drop(1))
+                    },
+                    onRemovalNeedsConnectionShown = {
+                      peopleReports = peopleReports.copy(removalNeedsConnection = null)
+                    },
+                ),
         )
       }
     }
@@ -400,7 +414,6 @@ class ReportsTabTest {
                     ReportNotice.DeleteFailed,
                     ReportNotice.RemoveFailed(null),
                     ReportNotice.SenderGone("Maya Bernard"),
-                    ReportNotice.RemoveNeedsConnection("Maya Bernard"),
                 ),
         )
     )
@@ -411,7 +424,6 @@ class ReportsTabTest {
             "The message could not be deleted, try again",
             "Unnamed member could not be removed from the event, try again",
             "Maya Bernard is no longer in the event. You can still delete their message.",
-            "Removing Maya Bernard from the event needs a connection",
         )
 
     expected.forEachIndexed { shown, notice ->
@@ -420,9 +432,56 @@ class ReportsTabTest {
       // The short duration of a Snackbar.
       composeTestRule.mainClock.advanceTimeBy(5_000)
       composeTestRule.runOnIdle { assertEquals(shown + 1, noticesShown) }
-      peopleReports = peopleReports.copy(notices = peopleReports.notices.drop(1))
-      Snapshot.sendApplyNotifications()
     }
+  }
+
+  @Test
+  fun peopleScreen_removalNeedsConnection_whileANoticeShows_isSaidAtOnceThenTheNoticeAgain() {
+    composeTestRule.mainClock.autoAdvance = false
+    setPeopleScreen(
+        ReportsUiState(isLoading = false, notices = queued(ReportNotice.MessageDeleted))
+    )
+    composeTestRule.mainClock.advanceTimeBy(500)
+    text(DELETED).assertIsDisplayed()
+
+    peopleReports =
+        peopleReports.copy(
+            removalNeedsConnection = ActionFailure(OfflineRemoval("Maya Bernard"), false)
+        )
+    Snapshot.sendApplyNotifications()
+    // Within a second (#1107), in place of the notice, which was not told yet.
+    composeTestRule.mainClock.advanceTimeBy(900)
+    text(REMOVAL_NEEDS_CONNECTION).assertIsDisplayed()
+    text(DELETED).assertDoesNotExist()
+    composeTestRule.runOnIdle { assertEquals(0, noticesShown) }
+
+    // Once it is said, the notice comes back, whole.
+    composeTestRule.mainClock.advanceTimeBy(5_000)
+    text(DELETED).assertIsDisplayed()
+    composeTestRule.mainClock.advanceTimeBy(5_000)
+    composeTestRule.runOnIdle { assertEquals(1, noticesShown) }
+  }
+
+  @Test
+  fun peopleScreen_offlineManagerChange_whileANoticeShows_isSaidAtOnce() {
+    composeTestRule.mainClock.autoAdvance = false
+    setPeopleScreen(
+        ReportsUiState(isLoading = false, notices = queued(ReportNotice.MessageDeleted))
+    )
+    composeTestRule.mainClock.advanceTimeBy(500)
+    text(DELETED).assertIsDisplayed()
+
+    val failed = FailedManagerChange("bar", "bob", needsConnection = true)
+    peopleParticipants =
+        peopleParticipants.copy(managerChangeFailure = ActionFailure(failed, retryable = false))
+    Snapshot.sendApplyNotifications()
+    composeTestRule.mainClock.advanceTimeBy(900)
+
+    text(MANAGER_NEEDS_CONNECTION).assertIsDisplayed()
+    text(DELETED).assertDoesNotExist()
+    // The notice is told once the failure was said, not lost.
+    composeTestRule.mainClock.advanceTimeBy(5_000)
+    text(DELETED).assertIsDisplayed()
   }
 
   @Test
@@ -460,6 +519,9 @@ class ReportsTabTest {
 
   private companion object {
     const val EVENT = "event-1"
+    const val DELETED = "Message deleted. Report closed."
+    const val REMOVAL_NEEDS_CONNECTION = "Removing Maya Bernard from the event needs a connection"
+    const val MANAGER_NEEDS_CONNECTION = "Changing a team's manager needs a connection"
     val NOW: Instant = Instant.parse("2027-06-20T11:30:00Z")
     val IN_BAR =
         ReportSubject.Message(

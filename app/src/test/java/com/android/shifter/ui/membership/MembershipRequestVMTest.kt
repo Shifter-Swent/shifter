@@ -319,6 +319,46 @@ class MembershipRequestVMTest {
       }
 
   @Test
+  fun accept_afterAFailedRejection_dropsItsRetry() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        coEvery { repository.reject("event", "alice") } throws
+            MembershipRequestRepositoryException.Unavailable()
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            vm.uiState.value.decisionFailure?.target?.status,
+        )
+
+        vm.accept("alice")
+        advanceUntilIdle()
+
+        // Its Retry would reject the volunteer just accepted.
+        assertNull(vm.uiState.value.decisionFailure)
+        coVerify { repository.accept("event", "alice") }
+      }
+
+  @Test
+  fun accept_ofAnotherRequest_keepsTheFailedDecision() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        coEvery { repository.reject("event", "alice") } throws
+            MembershipRequestRepositoryException.Unavailable()
+        vm.reject("alice")
+        advanceUntilIdle()
+        val failure = vm.uiState.value.decisionFailure
+
+        vm.accept("bob")
+        advanceUntilIdle()
+
+        // Alice's rejection still failed: its Retry still applies.
+        assertTrue(vm.uiState.value.decisionFailure === failure)
+      }
+
+  @Test
   fun failedDecision_keepsItsFailureWhenANewListArrives() =
       runTest(dispatcher) {
         val vm = vm()

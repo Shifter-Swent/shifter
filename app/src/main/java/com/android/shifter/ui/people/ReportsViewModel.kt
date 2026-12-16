@@ -20,6 +20,7 @@ import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -107,17 +108,17 @@ sealed interface ReportNotice {
   data class RemoveFailed(val name: String?) : ReportNotice
 
   /**
-   * [name], or an unnamed member, was not removed, as the phone is known to be offline and the
-   * removal needs the backend (#1107); nothing changed.
-   */
-  data class RemoveNeedsConnection(val name: String?) : ReportNotice
-
-  /**
    * [name], or an unnamed member, is not in the event, having withdrawn, been removed already or
    * never been accepted: there is nobody to remove, but their message can still be deleted.
    */
   data class SenderGone(val name: String?) : ReportNotice
 }
+
+/**
+ * A removal of [name], or of an unnamed member, that was not tried, as the phone is known to be
+ * offline and the removal needs the backend (#1107); nothing changed.
+ */
+data class OfflineRemoval(val name: String?)
 
 /** A [notice] waiting to be shown, with an [id] of its own, so two alike are told twice. */
 data class QueuedNotice(val id: Long, val notice: ReportNotice)
@@ -132,12 +133,16 @@ data class QueuedNotice(val id: Long, val notice: ReportNotice)
  *   before stay, unless the user was refused them.
  * @property notices what to tell the organizer about their actions, the oldest first, each until it
  *   was shown, so a failure repeated is told again.
+ * @property removalNeedsConnection the last removal of a sender not tried for lack of connection,
+ *   until the screen has said it. Apart from [notices], so it is said at once rather than after
+ *   them.
  */
 data class ReportsUiState(
     val messages: List<ReportedMessage> = emptyList(),
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
     val notices: List<QueuedNotice> = emptyList(),
+    val removalNeedsConnection: ActionFailure<OfflineRemoval>? = null,
 )
 
 /**
@@ -257,7 +262,9 @@ class ReportsViewModel(
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
     if (reported.isHandling || !reported.canRemoveSender) return
     if (connectivity.isKnownOffline()) {
-      tell(ReportNotice.RemoveNeedsConnection(reported.senderName))
+      // Trying again cannot help before the connection is back.
+      val failure = ActionFailure(OfflineRemoval(reported.senderName), retryable = false)
+      _uiState.update { it.copy(removalNeedsConnection = failure) }
       return
     }
     handle(message) {
@@ -278,6 +285,11 @@ class ReportsViewModel(
       tell(ReportNotice.SenderRemoved(reported.senderName))
       deleteAndClose(reported)?.let(::tell)
     }
+  }
+
+  /** Forgets the removal not tried offline once the organizer was told of it. */
+  fun onRemovalNeedsConnectionShown() {
+    _uiState.update { it.copy(removalNeedsConnection = null) }
   }
 
   /** Forgets the oldest notice once the organizer was told of it. */

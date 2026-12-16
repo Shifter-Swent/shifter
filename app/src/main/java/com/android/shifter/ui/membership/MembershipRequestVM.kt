@@ -72,7 +72,8 @@ data class RequestTeam(val id: String, val name: String)
  * @property errorMsg why the list could not be read or followed, shown above it as a string
  *   resource, or null for none.
  * @property decisionFailure the last decision that failed or needed a connection, until the screen
- *   has said it in its Snackbar.
+ *   has said it in its Snackbar. A new decision on the same request clears it, as its Retry would
+ *   undo that decision.
  */
 data class MembershipRequestUIState(
     val requests: List<MembershipRequestItemUIState> = emptyList(),
@@ -307,6 +308,10 @@ class MembershipRequestVM(
     val state = _uiState.value
     val request = state.requests.firstOrNull { it.request.userId == userId }?.request ?: return
     if (request.id in state.processingRequestIds) return
+    // A failed decision on the same request is superseded: its Retry would undo this one.
+    _uiState.update {
+      it.copy(decisionFailure = it.decisionFailure?.takeUnless { f -> f.target.userId == userId })
+    }
     if (connectivity.isKnownOffline()) {
       // Trying again cannot help before the connection is back.
       val failed = FailedDecision(userId, status, R.string.membership_requests_needs_connection)

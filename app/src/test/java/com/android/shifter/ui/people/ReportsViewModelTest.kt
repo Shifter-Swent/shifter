@@ -438,13 +438,17 @@ class ReportsViewModelTest {
 
     viewModel.removeSender(IN_BAR)
 
-    assertEquals(
-        listOf(ReportNotice.RemoveNeedsConnection("Maya Bernard")),
-        viewModel.uiState.value.notices.map { it.notice },
-    )
+    // Apart from the notices, so it is said at once, without Retry.
+    val failure = viewModel.uiState.value.removalNeedsConnection
+    assertEquals(OfflineRemoval("Maya Bernard"), failure?.target)
+    assertFalse(failure?.retryable ?: true)
+    assertTrue(viewModel.uiState.value.notices.isEmpty())
     assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
     assertEquals(listOf("r1"), reportsOf().map { it.id })
     assertFalse(viewModel.uiState.value.messages.single().isHandling)
+
+    viewModel.onRemovalNeedsConnectionShown()
+    assertNull(viewModel.uiState.value.removalNeedsConnection)
   }
 
   @Test
