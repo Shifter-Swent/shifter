@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.swent.shifter.R
 import com.swent.shifter.model.notification.NotificationKind
 import com.swent.shifter.model.notification.channelDescription
@@ -79,6 +80,8 @@ import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.showFailure
 import com.swent.shifter.ui.legal.LegalPage
 import com.swent.shifter.ui.legal.LegalPageRow
+import com.swent.shifter.ui.permission.notificationsEnabled
+import com.swent.shifter.ui.permission.openAppSettings
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
 
@@ -89,6 +92,8 @@ object SettingsScreenTestTags {
   const val LOCATION_SHARING_SWITCH = "SettingsLocationSharingSwitch"
   const val LOCATION_SHARING_NOTICE = "SettingsLocationSharingNotice"
   const val NOTIFICATIONS_NOTICE = "SettingsNotificationsNotice"
+  const val NOTIFICATIONS_OFF_BANNER = "SettingsNotificationsOffBanner"
+  const val OPEN_NOTIFICATION_SETTINGS_BUTTON = "SettingsOpenNotificationSettingsButton"
   const val PRIVACY_POLICY = "SettingsPrivacyPolicy"
   const val TERMS_OF_USE = "SettingsTermsOfUse"
   const val BLOCKED_PEOPLE = "SettingsBlockedPeople"
@@ -141,6 +146,13 @@ fun SettingsRoute(
   val deleting = deletionState is AccountDeletionState.Running
   // The button and the Retry of a failed sign-out wait for the same actions to end.
   val signOut = { if (canSignOut(uiState, deleting)) viewModel.signOut(credentialManager) }
+  // Read again on each resume, so the banner leaves once notifications are turned on in Android,
+  // where its button leads, without restarting the app (#764).
+  var notificationsOff by remember { mutableStateOf(!context.notificationsEnabled()) }
+  LifecycleResumeEffect(Unit) {
+    notificationsOff = !context.notificationsEnabled()
+    onPauseOrDispose {}
+  }
 
   LaunchedEffect(uiState.modeChanged) {
     uiState.modeChanged?.let {
@@ -209,6 +221,8 @@ fun SettingsRoute(
       onLocationSharingChange = viewModel::setLocationSharing,
       onNotificationChange = viewModel::setNotificationEnabled,
       onThemeChange = viewModel::setTheme,
+      notificationsOff = notificationsOff,
+      onOpenNotificationSettings = context::openAppSettings,
       onOpenBlockedPeople = onOpenBlockedPeople,
       onDeleteAccount = { asking = true },
       deleting = deleting,
@@ -236,6 +250,9 @@ fun SettingsScreen(
     onLocationSharingChange: (Boolean) -> Unit = {},
     onNotificationChange: (NotificationKind, Boolean) -> Unit = { _, _ -> },
     onThemeChange: (ThemeChoice) -> Unit = {},
+    /** True when Android shows no notification of Shifter, whatever the switches say. */
+    notificationsOff: Boolean = false,
+    onOpenNotificationSettings: () -> Unit = {},
     onOpenBlockedPeople: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     /** True while a deletion runs: every action that would leave or change the account waits. */
@@ -253,7 +270,12 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
       AppearanceSection(state, onThemeChange)
-      NotificationsSection(state, onNotificationChange)
+      NotificationsSection(
+          state,
+          onNotificationChange,
+          notificationsOff,
+          onOpenNotificationSettings,
+      )
       // In both modes: the position is published whatever the mode, since the same account may
       // volunteer at another event, and the sharing indicator opens this screen to stop it.
       PrivacySection(state, onLocationSharingChange, onOpenBlockedPeople)
@@ -517,13 +539,18 @@ private val ThemeChoice.label: Int
 /**
  * Figma "Settings section" Notifications: one switch per kind, in the groups of the mode (see
  * [NotificationGroup.shownIn]), then where the choices are saved and why they could not be read.
+ * Above them, while Android shows no notification of Shifter, the [NotificationsOffBanner].
  */
 @Composable
 private fun NotificationsSection(
     state: SettingsUiState,
     onChange: (NotificationKind, Boolean) -> Unit,
+    notificationsOff: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
   SettingsSection(stringResource(R.string.settings_notifications_section)) {
+    // The switches stay as they are: they keep the user's choices for when notifications are back.
+    if (notificationsOff) NotificationsOffBanner(onOpenSettings)
     NotificationGroup.shownIn(state.mode).forEach { group ->
       Column(
           modifier = Modifier.testTag(SettingsScreenTestTags.notificationGroup(group)),
