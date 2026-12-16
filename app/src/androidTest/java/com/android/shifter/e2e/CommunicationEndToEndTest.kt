@@ -30,7 +30,6 @@ import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.people.PeopleScreenTestTags
 import com.swent.shifter.ui.people.ReportsTabTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -230,24 +229,20 @@ class CommunicationEndToEndTest {
         "Paléo Festival",
         start = LocalDateTime.of(2099, 7, 21, 14, 0),
         end = LocalDateTime.of(2099, 7, 26, 23, 30),
+        team = "Logistics",
     )
+    // The event and its team are written once Create is tapped, then the join code shows.
     app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
 
-    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
-    // Closing the code opens the teams of the event, which volunteers pick when they apply.
-    app.click(CreateEventFlowTestTags.DONE_BUTTON)
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
-
-    app.createTeam("Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
+    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
     app.signOut()
     return Triple(event.id, team.id, joinCode)

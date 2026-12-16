@@ -17,7 +17,6 @@ import com.swent.shifter.ui.event.CreateEventFlowTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -66,21 +65,17 @@ class OrganizerOfflineEndToEndTest {
         "Fête de la Musique",
         start = EVENT_DAY.atTime(EVENT_START_HOUR, 0),
         end = EVENT_DAY.plusDays(1).atTime(EVENT_START_HOUR, 0),
+        team = "Stage",
     )
     app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
     app.createdPaths += "events/${event.id}"
-    // Closing the code opens the teams of the event.
-    app.click(CreateEventFlowTestTags.DONE_BUTTON)
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
-    app.createTeam("Stage")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
 
     // ── 2. The organizer opens the form of a new mission, then loses the connection ──
     app.click(MyEventsTestTags.eventCard(event.id))

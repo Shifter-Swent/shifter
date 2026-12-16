@@ -621,7 +621,7 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun createEvent_showsTheCodeOfTheSavedEventThenDoneOpensItsTeams() {
+  fun createEvent_showsTheCodeOfTheSavedEventThenDoneReturnsToTheEvents() {
     val event = submitValidEventForm(openCreateEventForm())
 
     composeTestRule
@@ -630,56 +630,18 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
     composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
 
-    assertOpenedTheTeams()
-  }
-
-  @Test
-  fun eventCreated_deviceBackOpensTheTeams() {
-    submitValidEventForm(openCreateEventForm())
-
-    pressBack()
-
-    assertOpenedTheTeams()
-  }
-
-  @Test
-  fun eventCreated_pullDownOpensTheTeams() {
-    submitValidEventForm(openCreateEventForm())
-
-    val distance = with(composeTestRule.density) { 210.dp.toPx() }
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
-      swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
-    }
-
-    assertOpenedTheTeams()
-  }
-
-  @Test
-  fun teamSetup_savesTheTeamUnderTheEventAndReturnsToTheEvents() {
-    val event = submitValidEventForm(openCreateEventForm())
-    closeTheJoinCode()
-
-    createTeamInSetup(event, "Logistics")
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
-
-    // The team belongs to the event the step was opened for.
-    val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
-    assertEquals(listOf("Logistics"), teams.map { it.name })
-    assertEquals(event.id, teams.single().eventId)
     assertReturnedToEvents(event)
   }
 
   @Test
-  fun teamSetup_deviceBackReturnsToTheEventsAndLeavesTheEventSaved() {
+  fun eventCreated_deviceBackReturnsToTheEventsAndLeavesTheEventSaved() {
     val organizer = openCreateEventForm()
     val event = submitValidEventForm(organizer)
-    closeTheJoinCode()
 
     pressBack()
 
     assertReturnedToEvents(event)
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertDoesNotExist()
-    // The event stays: leaving the teams behind does not undo it, nor create it twice.
+    // The event stays: leaving its code does not undo it, nor create it twice.
     assertEquals(
         listOf(event.id),
         runBlocking { repositories.eventRepository.getEventsByOrganizer(organizer.uid) }
@@ -687,20 +649,31 @@ class ShifterNavHostTest {
     )
   }
 
-  /** Leaves the join code of the saved event with Done, onto its teams. */
-  private fun closeTheJoinCode() {
-    composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
-    waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+  @Test
+  fun eventCreated_pullDownReturnsToTheEvents() {
+    val event = submitValidEventForm(openCreateEventForm())
+
+    val distance = with(composeTestRule.density) { 210.dp.toPx() }
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
+      swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
+    }
+
+    assertReturnedToEvents(event)
   }
 
-  /**
-   * The teams step replaced the creation sheet, which cannot come back to create a second event.
-   */
-  private fun assertOpenedTheTeams() {
-    waitForNode(TeamSetupScreenTestTags.SECTION_TITLE)
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+  @Test
+  fun createEvent_savesItsTeamsUnderItAndGoesStraightToItsCode() {
+    val event = submitValidEventForm(openCreateEventForm())
+
+    // The teams of the step belong to the event, written with it, and no team setup comes between.
+    val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
+    assertEquals(listOf("Logistics"), teams.map { it.name })
+    assertEquals(event.id, teams.single().eventId)
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
   }
 
+  /** The creation sheet is gone, and cannot come back to create a second event. */
   private fun assertReturnedToEvents(event: Event) {
     waitForNode(MyEventsTestTags.eventCard(event.id))
     composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertIsDisplayed()
@@ -1087,18 +1060,16 @@ class ShifterNavHostTest {
     // ── The organizer creates the event, then its teams, through the forms ──
     composeTestRule.runOnUiThread { NavigationActions(navController).enterApp(Organizer) }
     composeTestRule.onNodeWithTag(MyEventsTestTags.CREATE_EVENT_BUTTON).performClick()
-    val event = submitValidEventForm(organizer)
-    composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
-    closeTheJoinCode()
+    val event = submitValidEventForm(organizer, teams = listOf("Logistics", "Bar"))
 
-    val logistics = createTeamInSetup(event, "Logistics")
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
-    val bar = createTeamInSetup(event, "Bar")
+    // Both teams belong to this event, and nothing created a third.
     val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
     assertEquals(setOf("Logistics", "Bar"), teams.map { it.name }.toSet())
     assertEquals(listOf(event.id, event.id), teams.map { it.eventId })
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
-    waitForNode(MyEventsTestTags.eventCard(event.id))
+    val logistics = teams.single { it.name == "Logistics" }.id
+    val bar = teams.single { it.name == "Bar" }.id
+
+    composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
 
     // ── A volunteer takes over the session and applies with that code ──
     val volunteer = signIn()
@@ -2792,8 +2763,15 @@ class ShifterNavHostTest {
     return organizer
   }
 
-  /** Submits the creation sheet and waits for the join code. Returns [organizer]’s saved event. */
-  private fun submitValidEventForm(organizer: AuthUser): Event {
+  /**
+   * Fills the steps of the creation, with a team for each of [teams], creates the event on Review
+   * and waits for its join code; returns the event saved in Firestore, the only one of [organizer],
+   * its teams registered for cleanup.
+   */
+  private fun submitValidEventForm(
+      organizer: AuthUser,
+      teams: List<String> = listOf("Logistics"),
+  ): Event {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
     fun next() = composeTestRule.onNodeWithTag(CreateEventFlowTestTags.NEXT_BUTTON).performClick()
     field(CreateEventScreenTestTags.TITLE_FIELD).performTextInput("Paléo Festival")
@@ -2805,6 +2783,14 @@ class ShifterNavHostTest {
     composeTestRule.pickEventStart(LocalDateTime.of(2099, 7, 21, 14, 0))
     composeTestRule.pickEventEnd(LocalDateTime.of(2099, 7, 26, 23, 30))
     next()
+    teams.forEachIndexed { index, name ->
+      if (index > 0) {
+        field(CreateEventFlowTestTags.ADD_TEAM_BUTTON).performClick()
+      }
+      fillTeamForm(name)
+      field(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performClick()
+    }
+    next()
     composeTestRule.onNodeWithTag(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
 
     waitForNode(JoinCodeCardTestTags.CODE)
@@ -2812,7 +2798,21 @@ class ShifterNavHostTest {
       repositories.eventRepository.getEventsByOrganizer(organizer.uid).single()
     }
     createdPaths += "events/${event.id}"
+    runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
+        .forEach { team ->
+          // Deleted before its event, as Firestore does not cascade the deletion.
+          createdPaths.add(0, "events/${event.id}/teams/${team.id}")
+        }
     return event
+  }
+
+  /** Fills the team form of the creation's Teams with a team called [name]. */
+  private fun fillTeamForm(name: String) {
+    fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
+    field(CreateTeamFormTestTags.NAME_FIELD).performTextInput(name)
+    field(CreateTeamFormTestTags.ICON_SELECTOR).performClick()
+    composeTestRule.onNodeWithTag(CreateTeamFormTestTags.iconOption(TeamIcon.TRUCK)).performClick()
+    field(CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput("What $name does")
   }
 
   /** A node of the team form that is open, told apart from the cards of the saved teams. */

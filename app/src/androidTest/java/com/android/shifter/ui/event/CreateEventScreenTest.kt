@@ -67,6 +67,8 @@ import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
+import com.swent.shifter.ui.team.FakeTeams
+import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -196,7 +198,7 @@ class CreateEventScreenTest {
     val savedState = SavedStateHandle()
     form =
         CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock, savedState)
-    flow = CreateEventFlowViewModel(form, savedState)
+    flow = CreateEventFlowViewModel(form, FakeTeams(), savedState, clock)
   }
 
   /** The screen over [form] and [flow], with a fake photo picker. */
@@ -245,12 +247,20 @@ class CreateEventScreenTest {
       form.onStartTimeChange(LocalTime.of(14, 0))
       form.onEndDateChange(LocalDate.of(2027, 7, 26))
       form.onEndTimeChange(LocalTime.of(23, 30))
+      fillTeam()
     }
     repeat(step.ordinal) { next() }
   }
 
   /** The day the date tests start from, so the picker opens on July 2027. */
   private val JULY_21: LocalDate = LocalDate.of(2027, 7, 21)
+
+  /** Fills the team form of Teams, open until a team is kept, which its Next then keeps. */
+  private fun fillTeam() {
+    flow.onTeamNameChange("Logistics")
+    flow.onTeamIconChange(TeamIcon.TRUCK.id)
+    flow.onTeamDescriptionChange("Set up the site")
+  }
 
   /** The day picked in place of the 21st, in the month the pickers open on. */
   private val JULY_22: LocalDate = LocalDate.of(2027, 7, 22)
@@ -302,6 +312,8 @@ class CreateEventScreenTest {
     next()
     composeTestRule.pickEventStart(LocalDateTime.of(2027, 7, 21, 14, 0))
     composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 26, 23, 30))
+    next()
+    composeTestRule.runOnIdle { fillTeam() }
     next()
   }
 

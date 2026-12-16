@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -75,7 +74,6 @@ import com.swent.shifter.ui.settings.SettingsScreenTestTags
 import com.swent.shifter.ui.shifts.ShiftsScreenTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamIcon
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.tutorial.TutorialTestTags
 import java.io.File
@@ -277,10 +275,15 @@ class EndToEndDriver(
 
   /**
    * Fills every step of the event creation with valid values, the event lasting from [start] to
-   * [end], and creates it on Review. Both fall on a fifth minute, the only ones the time picker's
-   * dial offers (see [pickEventStart]).
+   * [end] and holding a team called [team], and creates it on Review, with its team. Both dates
+   * fall on a fifth minute, the only ones the time picker's dial offers (see [pickEventStart]).
    */
-  fun fillAndSubmitEventForm(title: String, start: LocalDateTime, end: LocalDateTime) {
+  fun fillAndSubmitEventForm(
+      title: String,
+      start: LocalDateTime,
+      end: LocalDateTime,
+      team: String,
+  ) {
     fun field(tag: String) = composeTestRule.onNodeWithTag(tag).performScrollTo()
     field(CreateEventScreenTestTags.TITLE_FIELD).performTextInput(title)
     field(CreateEventScreenTestTags.DESCRIPTION_FIELD).performTextInput("Open-air festival")
@@ -291,26 +294,13 @@ class EndToEndDriver(
     composeTestRule.pickEventStart(start)
     composeTestRule.pickEventEnd(end)
     click(CreateEventFlowTestTags.NEXT_BUTTON)
-    click(CreateEventScreenTestTags.SUBMIT_BUTTON)
-  }
-
-  /** Fills the open team form with a team called [name] and creates it. */
-  fun createTeam(name: String) {
-    fun inForm(tag: String) =
-        composeTestRule.onNode(
-            hasTestTag(tag) and hasAnyAncestor(hasTestTag(TeamSetupScreenTestTags.ACTIVE_FORM))
-        )
-    inForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput(name)
-    inForm(CreateTeamFormTestTags.ICON_SELECTOR).performClick()
+    // Teams opens on the form of its first team, which Next keeps.
+    field(CreateTeamFormTestTags.NAME_FIELD).performTextInput(team)
+    field(CreateTeamFormTestTags.ICON_SELECTOR).performClick()
     composeTestRule.onNodeWithTag(CreateTeamFormTestTags.iconOption(TeamIcon.TRUCK)).performClick()
-    inForm(CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput("What $name does")
-    inForm(CreateTeamFormTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule
-          .onAllNodesWithTag(TeamSetupScreenTestTags.ACTIVE_FORM)
-          .fetchSemanticsNodes()
-          .isEmpty()
-    }
+    field(CreateTeamFormTestTags.DESCRIPTION_FIELD).performTextInput("What $team does")
+    click(CreateEventFlowTestTags.NEXT_BUTTON)
+    click(CreateEventScreenTestTags.SUBMIT_BUTTON)
   }
 
   /**
