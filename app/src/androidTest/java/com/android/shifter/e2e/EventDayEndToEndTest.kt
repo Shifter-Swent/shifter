@@ -3,6 +3,7 @@
 package com.swent.shifter.e2e
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
@@ -24,14 +27,17 @@ import com.swent.shifter.model.location.accurate
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
+import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
+import com.swent.shifter.ui.overview.VolunteerOverviewTestTags
 import com.swent.shifter.ui.people.ManagerDialogTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
+import com.swent.shifter.ui.planning.PlanningScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
 import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.Duration
@@ -61,7 +67,10 @@ import org.junit.runner.RunWith
  * the mission in their Planning, and is checked in automatically once their position reaches it,
  * but not while they are still away. The manager finally sees them present in the Attendance. The
  * same day is also played with the volunteer offline when they reach the mission: the check-in is
- * kept on the phone and reaches the manager once the connection is back.
+ * kept on the phone and reaches the manager once the connection is back. Last, the volunteer opens
+ * their event once online, then again without a connection, as on site: My Events, their role,
+ * their Planning with the mission's address and what they do there still show, saying since when
+ * they were saved (#35).
  *
  * Everything goes through the screens and the production repositories, on the Auth and Firestore
  * emulators, driven by [EndToEndDriver]. Only the position is a fake, [MovableLocationProvider], as
@@ -160,6 +169,54 @@ class EventDayEndToEndTest {
 
     // ── 7. The manager sees the volunteer present in the Attendance ──
     assertPresentForTheManager(day)
+  }
+
+  @Test
+  fun eventDay_offlineAfterOneOpening_showsTheVolunteersEssentials() {
+    val day = prepareEventDay()
+
+    // ── 5. The volunteer opens their event once online, then loses the connection on site ──
+    openPlanningAsVolunteer(day)
+    app.backTo(MyEventsTestTags.STAFF_SCREEN)
+    app.withoutConnection {
+      // My Events says its cards were saved, since when, and still names the volunteer's role.
+      waitForNodeIn(hasTestTag(OfflineNoticeTestTags.LAST_SYNCED), MyEventsTestTags.OFFLINE_NOTICE)
+      waitForNodeIn(
+          hasText(context.getString(R.string.my_events_role_volunteer)),
+          MyEventsTestTags.eventCard(day.eventId),
+      )
+
+      // The event opens on the volunteer's Overview, not on an endless wait for their role.
+      app.click(MyEventsTestTags.eventCard(day.eventId))
+      app.waitForNode(VolunteerOverviewTestTags.SCREEN)
+      app.waitForNode(PlanningTestTags.mission(day.missionId))
+      composeTestRule
+          .onNodeWithTag(PlanningTestTags.address(day.missionId), useUnmergedTree = true)
+          .assertTextContains(DESK.address)
+      // What they do there, under the mission once expanded.
+      composeTestRule
+          .onNodeWithTag(PlanningTestTags.mission(day.missionId))
+          .performScrollTo()
+          .performClick()
+      app.waitForNode(PlanningTestTags.description(day.missionId), useUnmergedTree = true)
+      waitForNodeIn(
+          hasTestTag(OfflineNoticeTestTags.LAST_SYNCED),
+          PlanningScreenTestTags.OFFLINE_NOTICE,
+      )
+      assertNoNode(PlanningScreenTestTags.LOADING)
+      assertNoNode(PlanningScreenTestTags.ERROR)
+    }
+
+    // ── 6. Back online, the Planning is followed from the backend again, on its own ──
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(PlanningScreenTestTags.OFFLINE_NOTICE)
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+    app.waitForNode(PlanningTestTags.mission(day.missionId))
+    app.backTo(MyEventsTestTags.STAFF_SCREEN)
+    app.signOut()
   }
 
   /** What [prepareEventDay] set up, for the steps that follow. */
@@ -353,6 +410,19 @@ class EventDayEndToEndTest {
   private fun checkInsOf(eventId: String, userId: String): List<CheckIn> = runBlocking {
     withTimeout(TIMEOUT_MILLIS) {
       repositories.checkInRepository.observeMyCheckIns(eventId, userId).first()
+    }
+  }
+
+  /**
+   * Waits until a node matching [matcher] shows inside the node tagged [ancestorTag], which may
+   * merge it into itself, as a card or a notice does.
+   */
+  private fun waitForNodeIn(matcher: SemanticsMatcher, ancestorTag: String) {
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodes(matcher and hasAnyAncestor(hasTestTag(ancestorTag)), useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
     }
   }
 
