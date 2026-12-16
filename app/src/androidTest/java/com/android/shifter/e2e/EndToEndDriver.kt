@@ -565,10 +565,15 @@ class EndToEndDriver(
 
   /**
    * Waits until the node tagged [tag] shows. [useUnmergedTree] finds one that a clickable parent
-   * merges into itself, such as a badge on a card.
+   * merges into itself, such as a badge on a card. [timeoutMillis] lengthens the wait for a node
+   * that only shows once a write has timed out.
    */
-  fun waitForNode(tag: String, useUnmergedTree: Boolean = false) {
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+  fun waitForNode(
+      tag: String,
+      useUnmergedTree: Boolean = false,
+      timeoutMillis: Long = TIMEOUT_MILLIS,
+  ) {
+    composeTestRule.waitUntil(timeoutMillis) {
       composeTestRule.onAllNodesWithTag(tag, useUnmergedTree).fetchSemanticsNodes().isNotEmpty()
     }
   }
