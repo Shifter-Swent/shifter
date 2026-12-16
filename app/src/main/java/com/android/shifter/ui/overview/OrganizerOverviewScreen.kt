@@ -367,6 +367,7 @@ fun OrganizerOverviewContent(
       onConfirm = actions.onDeleteEvent,
       onKeep = actions.onKeepEvent,
       onLeave = actions.onLeave,
+      membersWillBeTold = state.membersWillBeTold(now),
   )
 }
 

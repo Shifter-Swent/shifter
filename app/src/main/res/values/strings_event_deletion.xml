@@ -8,6 +8,7 @@
 
     <string name="event_deletion_confirm_title">Are you sure you want to delete %1$s?</string>
     <string name="event_deletion_confirm_message">This deletes the event for everyone: its teams, missions, shifts, messages and requests. Volunteers lose access to it.</string>
+    <string name="event_deletion_confirm_members_told">Members will see that it was deleted and can remove it from their events.</string>
     <string name="event_deletion_confirm_irreversible">This can\'t be undone.</string>
     <string name="event_deletion_keep">No, keep it</string>
     <string name="event_deletion_confirm">Yes, delete it</string>
