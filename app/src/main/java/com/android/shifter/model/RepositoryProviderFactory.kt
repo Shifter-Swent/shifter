@@ -97,8 +97,10 @@ object RepositoryProviderFactory {
    *
    * The repositories whose writes may be kept on the phone report their late refusals to the
    * provider's [RepositoryProvider.refusedWrites], one instance for all (#1058), and answer at once
-   * that such a write is kept on the phone when [connectivity] knows it is offline (#992). It is
-   * [Connectivity.UNKNOWN] by default, so the instrumented tests keep waiting for the emulators.
+   * that such a write is kept on the phone when [connectivity] knows it is offline (#992). The
+   * provider holds the same [connectivity], so the screens can say at once that an action needs a
+   * connection (#1107). It is [Connectivity.UNKNOWN] by default, so the instrumented tests keep
+   * waiting for the emulators.
    */
   fun create(
       firestore: FirebaseFirestore,
@@ -153,6 +155,7 @@ object RepositoryProviderFactory {
         syncTimeRepository = syncTimeRepository,
         themeRepository = themeRepository,
         refusedWrites = refusedWrites,
+        connectivity = connectivity,
     )
   }
 }

@@ -30,6 +30,7 @@
     <string name="participants_manager_cancel">Cancel</string>
     <string name="participants_manager_update_failed">The manager could not be changed</string>
     <string name="participants_manager_update_refused">This change is no longer possible</string>
+    <string name="participants_manager_needs_connection">Changing a team\'s manager needs a connection</string>
     <string name="participants_updating">Updating participants</string>
     <!-- The actions of an open participant card. -->
     <string name="participants_show_actions">Show the actions</string>
@@ -46,7 +47,8 @@
     <string name="participants_move_confirm">Move</string>
     <string name="participants_add_title">Add %1$s to a team</string>
     <string name="participants_move_no_other_team">There is no other team to choose.</string>
-    <string name="participants_move_failed">The volunteer could not be moved, try again</string>
+    <string name="participants_move_failed">The volunteer could not be moved</string>
+    <string name="participants_move_needs_connection">Moving a volunteer needs a connection</string>
     <!-- Reports: the messages reported in the event, for its organizer. -->
     <string name="reports_reason_harassment">Harassment</string>
     <string name="reports_reason_hate_speech">Hate speech</string>
@@ -98,6 +100,7 @@
     <string name="reports_member_removed">%1$s removed from the event. Report closed.</string>
     <string name="reports_sender_gone">%1$s is no longer in the event. You can still delete their message.</string>
     <string name="reports_remove_failed">%1$s could not be removed from the event, try again</string>
+    <string name="reports_remove_needs_connection">Removing %1$s from the event needs a connection</string>
     <string name="reports_empty_title">No reports</string>
     <string name="reports_empty_message">When someone reports a message of %1$s, it shows up here.</string>
     <string name="reports_load_failed">The reports could not be loaded</string>

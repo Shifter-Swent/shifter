@@ -2,6 +2,7 @@
 package com.swent.shifter.ui.people
 
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
@@ -25,6 +26,7 @@ import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
+import io.mockk.mockk
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -409,6 +411,47 @@ class ReportsViewModelTest {
   }
 
   @Test
+  fun removeSender_whenKnownOffline_saysItNeedsAConnectionAtOnce() = runTest {
+    requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
+    chat.add(IN_BAR.channel, chatMessage(IN_BAR))
+    reports.add(report("r1", IN_BAR, SAM))
+    // Neither the read of the request nor the removal is tried offline.
+    val untouched =
+        object : MembershipRequestRepository by requests {
+          override suspend fun getMembershipRequest(eventId: String, userId: String) =
+              throw AssertionError("The request was read offline")
+
+          override suspend fun reject(eventId: String, userId: String) =
+              throw AssertionError("The sender was removed offline")
+        }
+    val viewModel =
+        ReportsViewModel(
+            EVENT,
+            reports,
+            users,
+            teams,
+            chat,
+            untouched,
+            currentUserId = { ORGANIZER },
+            connectivity = { true },
+        )
+
+    viewModel.removeSender(IN_BAR)
+
+    // Apart from the notices, so it is said at once, without Retry.
+    val failure = viewModel.uiState.value.removalNeedsConnection
+    assertEquals(OfflineRemoval("Maya Bernard"), failure?.target)
+    assertFalse(failure?.retryable ?: true)
+    assertTrue(viewModel.uiState.value.notices.isEmpty())
+    assertFalse(chat.messages(IN_BAR.channel).first().single().removed)
+    assertEquals(listOf("r1"), reportsOf().map { it.id })
+    assertFalse(viewModel.uiState.value.messages.single().isHandling)
+
+    viewModel.onRemovalNeedsConnectionShown()
+    assertNull(viewModel.uiState.value.removalNeedsConnection)
+  }
+
+  @Test
   fun removeSender_whenOnlyTheDeletionFails_keepsTheReportToDeleteItAgain() = runTest {
     requests.add(EVENT, request(MAYA, MembershipRequestStatus.ACCEPTED))
     chat.add(IN_BAR.channel, chatMessage(IN_BAR))
@@ -561,7 +604,30 @@ class ReportsViewModelTest {
     reports.add(report("r1", IN_BAR, SAM))
 
     val built =
-        ReportsViewModel.factory(EVENT, reports, users, teams, chat, requests) { ORGANIZER }
+        ReportsViewModel.factory(
+                EVENT,
+                RepositoryProvider(
+                    authRepository = mockk(),
+                    eventRepository = mockk(),
+                    userRepository = users,
+                    membershipRequestRepository = requests,
+                    missionRepository = mockk(),
+                    teamRepository = teams,
+                    checkInRepository = mockk(),
+                    chatRepository = chat,
+                    liveLocationRepository = mockk(),
+                    notificationInbox = mockk(),
+                    shiftRepository = mockk(),
+                    blockRepository = mockk(),
+                    reportRepository = reports,
+                    readMarkerRepository = mockk(),
+                    accountLocalData = mockk(),
+                    eventCoverRepository = mockk(),
+                    syncTimeRepository = mockk(),
+                    themeRepository = mockk(),
+                ),
+                currentUserId = { ORGANIZER },
+            )
             .create(ReportsViewModel::class.java, CreationExtras.Empty)
 
     assertEquals(listOf(MESSAGE_ID), built.uiState.value.messages.map { it.messageId })

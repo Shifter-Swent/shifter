@@ -30,6 +30,7 @@ import com.swent.shifter.model.location.LiveLocationRepositoryException
 import com.swent.shifter.model.location.LiveLocationSchema
 import com.swent.shifter.model.membership.MembershipRequestSchema
 import com.swent.shifter.model.mission.MissionSchema
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.InboxNotification
 import com.swent.shifter.model.notification.InboxSchema
 import com.swent.shifter.model.shift.PublicShiftSchema
@@ -121,6 +122,25 @@ class RepositoryProviderFactoryTest {
     every { absent.data } returns null
     every { empty.documents } returns emptyList()
     every { empty.metadata.isFromCache } returns false
+  }
+
+  /** The screens read the same connectivity as the repositories, so it is handed over as it is. */
+  @Test
+  fun create_keepsTheSuppliedConnectivity() {
+    val offline = Connectivity { true }
+
+    val built =
+        RepositoryProviderFactory.create(
+            firestore,
+            auth,
+            mockk(),
+            localData,
+            syncTimes,
+            FakeThemeRepository(),
+            offline,
+        )
+
+    assertSame(offline, built.connectivity)
   }
 
   /** Kept on the phone rather than in Firebase, the sync times are handed over as they are. */

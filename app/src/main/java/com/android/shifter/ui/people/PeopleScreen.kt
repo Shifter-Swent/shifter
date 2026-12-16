@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +27,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.swent.shifter.R
+import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.time.MinuteClock
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
 import com.swent.shifter.ui.components.time.rememberNow
@@ -60,11 +60,14 @@ enum class PeopleTab {
  * @property actions what they do with a report, from its card.
  * @property onRetry reads the reports again after they could not be read.
  * @property onNoticeShown called once the oldest notice of [ReportsUiState.notices] was shown.
+ * @property onRemovalNeedsConnectionShown called once the Snackbar said that removing a sender
+ *   needs a connection.
  */
 data class ReportsCallbacks(
     val actions: ReportActions = ReportActions(),
     val onRetry: () -> Unit = {},
     val onNoticeShown: () -> Unit = {},
+    val onRemovalNeedsConnectionShown: () -> Unit = {},
 )
 
 /**
@@ -80,13 +83,17 @@ data class ReportsCallbacks(
  * @param onMoveToTeam called with a participant and the team the organizer moves them to, after
  *   picking it from their card.
  * @param eventTitle the event's name, which the reported messages are said to be from.
- * @param onManagerChangeFailureShown called once a failed change of manager has been reported.
+ * @param onManagerChangeFailureShown called once the Snackbar said that a change of manager failed
+ *   or needs a connection.
  * @param reports the messages reported in the event; their count shows on the Reports tab.
  * @param onSelectTeam called with the team whose requests to show, or null for all of them.
  * @param clock moves on the time the requests are dated from, so "applied just now" ages with the
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
  *   tab picked afterwards survives a configuration change.
+ * @param onMoveFailureShown called once the Snackbar said that a move failed or needs a connection.
+ * @param onDecisionFailureShown called once the Snackbar said that accepting or rejecting a request
+ *   failed or needs a connection.
  */
 @Composable
 fun PeopleScreen(
@@ -107,6 +114,8 @@ fun PeopleScreen(
     reports: ReportsUiState = ReportsUiState(isLoading = false),
     reportsCallbacks: ReportsCallbacks = ReportsCallbacks(),
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
+    onMoveFailureShown: () -> Unit = {},
+    onDecisionFailureShown: () -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -115,38 +124,39 @@ fun PeopleScreen(
   // The participant being moved, by id for the same reasons.
   var moving by rememberSaveable { mutableStateOf<String?>(null) }
   val snackbarHostState = remember { SnackbarHostState() }
-  val updateFailed = stringResource(R.string.participants_manager_update_failed)
-  val updateRefused = stringResource(R.string.participants_manager_update_refused)
-  val retry = stringResource(R.string.retry)
   val queued = reports.notices.firstOrNull()
   val notice = queued?.let { noticeText(it.notice) }
+  // A failure of an action is said at once (#1107): a notice gives way to it, its Snackbar going
+  // away unfinished, and is shown again, whole, once the failure has been said.
+  val failurePending =
+      participants.managerChangeFailure != null ||
+          participants.moveFailure != null ||
+          uiState.decisionFailure != null ||
+          reports.removalNeedsConnection != null
   // Keyed by the id of the oldest notice, so each is shown once, whole, then the next one.
-  LaunchedEffect(queued?.id) {
-    if (notice == null) return@LaunchedEffect
+  LaunchedEffect(queued?.id, failurePending) {
+    if (notice == null || failurePending) return@LaunchedEffect
     snackbarHostState.showSnackbar(notice)
     reportsCallbacks.onNoticeShown()
   }
-  // In a Snackbar, so it shows wherever the list is scrolled.
-  LaunchedEffect(participants.managerChangeFailure) {
-    val failure = participants.managerChangeFailure ?: return@LaunchedEffect
-    if (!failure.canRetry) {
-      snackbarHostState.showSnackbar(updateRefused)
-      onManagerChangeFailureShown()
-      return@LaunchedEffect
-    }
-    // With an action, the default duration is indefinite, and it would never go away.
-    val result =
-        snackbarHostState.showSnackbar(
-            updateFailed,
-            actionLabel = retry,
-            duration = SnackbarDuration.Long,
-        )
-    onManagerChangeFailureShown()
-    if (result == SnackbarResult.ActionPerformed) {
-      if (failure.managerId == null) onRemoveManager(failure.teamId)
-      else onAppointManager(failure.teamId, failure.managerId)
-    }
-  }
+  ActionFailures(
+      participants = participants,
+      requests = uiState,
+      reports = reports,
+      hostState = snackbarHostState,
+      callbacks =
+          FailureCallbacks(
+              onAppointManager = onAppointManager,
+              onRemoveManager = onRemoveManager,
+              onMoveToTeam = onMoveToTeam,
+              onAccept = onAccept,
+              onReject = onReject,
+              onManagerChangeFailureShown = onManagerChangeFailureShown,
+              onMoveFailureShown = onMoveFailureShown,
+              onDecisionFailureShown = onDecisionFailureShown,
+              onRemovalNeedsConnectionShown = reportsCallbacks.onRemovalNeedsConnectionShown,
+          ),
+  )
   // Only for its Snackbar: the bars are the event's, around the page.
   Scaffold(
       modifier = modifier,
@@ -253,6 +263,91 @@ fun PeopleScreen(
         onDismiss = { moving = null },
     )
   }
+}
+
+/** What [ActionFailures] calls: a Retry runs the action again, and each `on…Shown` forgets it. */
+private data class FailureCallbacks(
+    val onAppointManager: (teamId: String, userId: String) -> Unit,
+    val onRemoveManager: (teamId: String) -> Unit,
+    val onMoveToTeam: (userId: String, teamId: String) -> Unit,
+    val onAccept: (String) -> Unit,
+    val onReject: (String) -> Unit,
+    val onManagerChangeFailureShown: () -> Unit,
+    val onMoveFailureShown: () -> Unit,
+    val onDecisionFailureShown: () -> Unit,
+    val onRemovalNeedsConnectionShown: () -> Unit,
+)
+
+/**
+ * Says each failed action of the People screen in its Snackbar of [hostState], at once, each
+ * replacing the one shown: a change of manager, a move, a decision on a request, or a removal of a
+ * reported sender, whether it failed or needs a connection. The list stays as it is, wherever it is
+ * scrolled.
+ */
+@Composable
+private fun ActionFailures(
+    participants: ParticipantsUiState,
+    requests: MembershipRequestUIState,
+    reports: ReportsUiState,
+    hostState: SnackbarHostState,
+    callbacks: FailureCallbacks,
+) {
+  val managerChange = participants.managerChangeFailure
+  FailureSnackbar(
+      failure = managerChange,
+      message =
+          stringResource(
+              when {
+                managerChange?.target?.needsConnection == true ->
+                    R.string.participants_manager_needs_connection
+                managerChange?.retryable == false -> R.string.participants_manager_update_refused
+                else -> R.string.participants_manager_update_failed
+              }
+          ),
+      hostState = hostState,
+      onShown = callbacks.onManagerChangeFailureShown,
+      onRetry = {
+        if (it.managerId == null) callbacks.onRemoveManager(it.teamId)
+        else callbacks.onAppointManager(it.teamId, it.managerId)
+      },
+  )
+  FailureSnackbar(
+      failure = participants.moveFailure,
+      message =
+          stringResource(
+              if (participants.moveFailure?.target?.needsConnection == true)
+                  R.string.participants_move_needs_connection
+              else R.string.participants_move_failed
+          ),
+      hostState = hostState,
+      onShown = callbacks.onMoveFailureShown,
+      onRetry = { callbacks.onMoveToTeam(it.userId, it.teamId) },
+  )
+  FailureSnackbar(
+      failure = requests.decisionFailure,
+      message =
+          stringResource(
+              requests.decisionFailure?.target?.message
+                  ?: R.string.membership_requests_error_unknown
+          ),
+      hostState = hostState,
+      onShown = callbacks.onDecisionFailureShown,
+      onRetry = {
+        if (it.status == MembershipRequestStatus.ACCEPTED) callbacks.onAccept(it.userId)
+        else callbacks.onReject(it.userId)
+      },
+  )
+  FailureSnackbar(
+      failure = reports.removalNeedsConnection,
+      message =
+          stringResource(
+              R.string.reports_remove_needs_connection,
+              reports.removalNeedsConnection?.target?.name
+                  ?: stringResource(R.string.reports_unnamed),
+          ),
+      hostState = hostState,
+      onShown = callbacks.onRemovalNeedsConnectionShown,
+  )
 }
 
 /** The text of the Snackbar that tells the organizer of [notice]. */

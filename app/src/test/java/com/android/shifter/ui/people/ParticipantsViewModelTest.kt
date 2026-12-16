@@ -7,6 +7,7 @@ import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -14,6 +15,7 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.User
 import com.swent.shifter.model.user.UserRepositoryException
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,7 +48,21 @@ class ParticipantsViewModelTest {
 
   @After fun tearDown() = Dispatchers.resetMain()
 
-  private fun viewModel() = ParticipantsViewModel(EVENT_ID, requests, teams, users)
+  /** Whether the phone is known to be offline, as the ViewModel of [viewModel] reads it. */
+  private var offline = false
+
+  private fun viewModel() =
+      ParticipantsViewModel(EVENT_ID, requests, teams, users, Connectivity { offline })
+
+  /** Checks that [failure] is about [expected], with a Retry only when [retryable]. */
+  private fun assertManagerChangeFailure(
+      expected: FailedManagerChange,
+      retryable: Boolean,
+      failure: ActionFailure<FailedManagerChange>?,
+  ) {
+    assertEquals(expected, failure?.target)
+    assertEquals(retryable, failure?.retryable)
+  }
 
   /** A ViewModel whose changes of manager throw [failure], while its reads keep working. */
   private fun viewModelWhoseChangeThrows(failure: Exception) =
@@ -415,7 +431,11 @@ class ParticipantsViewModelTest {
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertEquals(ManagerChangeFailure("bar", "ann", canRetry = true), state.managerChangeFailure)
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", "ann"),
+        retryable = true,
+        state.managerChangeFailure,
+    )
     // The following failed too, and says so above the list it kept.
     assertEquals(ParticipantsError.UNEXPECTED, state.error)
     assertFalse(state.isUpdating)
@@ -446,8 +466,9 @@ class ParticipantsViewModelTest {
     viewModel.appointManager("bar", "bob")
     advanceUntilIdle()
 
-    assertEquals(
-        ManagerChangeFailure("bar", "bob", canRetry = false),
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", "bob"),
+        retryable = false,
         viewModel.uiState.value.managerChangeFailure,
     )
     assertEquals(listOf("ann"), viewModel.userIdsOf("bar"))
@@ -465,8 +486,9 @@ class ParticipantsViewModelTest {
     viewModel.removeManager("bar")
     advanceUntilIdle()
 
-    assertEquals(
-        ManagerChangeFailure("bar", null, canRetry = false),
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", null),
+        retryable = false,
         viewModel.uiState.value.managerChangeFailure,
     )
     assertEquals(
@@ -496,7 +518,7 @@ class ParticipantsViewModelTest {
       assertEquals(
           "after $failure",
           canRetry,
-          viewModel.uiState.value.managerChangeFailure?.canRetry,
+          viewModel.uiState.value.managerChangeFailure?.retryable,
       )
     }
   }
@@ -522,8 +544,9 @@ class ParticipantsViewModelTest {
     advanceTimeBy(2)
     runCurrent()
     assertFalse(viewModel.uiState.value.isUpdating)
-    assertEquals(
-        ManagerChangeFailure("bar", "ann", canRetry = true),
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", "ann"),
+        retryable = true,
         viewModel.uiState.value.managerChangeFailure,
     )
   }
@@ -541,7 +564,7 @@ class ParticipantsViewModelTest {
     viewModel.load()
     advanceUntilIdle()
 
-    assertEquals(ManagerChangeFailure("bar", "ann", canRetry = true), failure)
+    assertManagerChangeFailure(FailedManagerChange("bar", "ann"), retryable = true, failure)
     assertEquals(failure, viewModel.uiState.value.managerChangeFailure)
   }
 
@@ -636,9 +659,47 @@ class ParticipantsViewModelTest {
     viewModel.moveToTeam("ann", "kitchen")
     advanceUntilIdle()
 
-    assertEquals(ParticipantsError.MOVE_FAILED, viewModel.uiState.value.error)
+    // Said in the Snackbar, with a Retry, rather than above the list.
+    val failure = viewModel.uiState.value.moveFailure
+    assertEquals(FailedMove("ann", "kitchen", needsConnection = false), failure?.target)
+    assertTrue(failure?.retryable ?: false)
+    assertNull(viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isUpdating)
     assertEquals(before, viewModel.uiState.value.groups)
+  }
+
+  @Test
+  fun moveToTeam_whenRefused_offersNoRetry() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+
+    requests.failure = MembershipRequestRepositoryException.PermissionDenied()
+    viewModel.moveToTeam("ann", "kitchen")
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.moveFailure?.retryable ?: true)
+  }
+
+  @Test
+  fun moveToTeam_afterAFailure_keepsItWhenANewListArrives() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.moveToTeam("ann", "kitchen")
+    advanceUntilIdle()
+    val failure = viewModel.uiState.value.moveFailure
+
+    requests.failure = null
+    request("bob", MembershipRequestStatus.ACCEPTED)
+    advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.moveFailure === failure)
   }
 
   @Test
@@ -655,6 +716,206 @@ class ParticipantsViewModelTest {
 
     assertEquals("ann", teamOf("bar").managerId)
     assertEquals(emptyList<String>(), teamOf("kitchen").memberIds)
+  }
+
+  @Test
+  fun appointManager_whenKnownOffline_saysItNeedsAConnectionAtOnce() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", memberIds = listOf("ann", "bob"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    offline = true
+
+    viewModel.appointManager("bar", "bob")
+
+    // Told before any time passes: no transaction is tried, so nothing waits for its timeout.
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", "bob", needsConnection = true),
+        retryable = false,
+        viewModel.uiState.value.managerChangeFailure,
+    )
+    assertFalse(viewModel.uiState.value.isUpdating)
+    advanceUntilIdle()
+    assertNull(teamOf("bar").managerId)
+  }
+
+  @Test
+  fun removeManager_whenKnownOffline_saysItNeedsAConnectionAtOnce() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", managerId = "ann", memberIds = listOf("bob"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    offline = true
+
+    viewModel.removeManager("bar")
+
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", null, needsConnection = true),
+        retryable = false,
+        viewModel.uiState.value.managerChangeFailure,
+    )
+    advanceUntilIdle()
+    assertEquals("ann", teamOf("bar").managerId)
+  }
+
+  @Test
+  fun appointManager_whenTheWriteFailsOnline_doesNotSayItNeedsAConnection() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", memberIds = listOf("ann", "bob"))
+    val viewModel = viewModelWhoseChangeThrows(TeamRepositoryException.Unavailable())
+    advanceUntilIdle()
+
+    viewModel.appointManager("bar", "bob")
+    advanceUntilIdle()
+
+    val failure = viewModel.uiState.value.managerChangeFailure
+    assertTrue(failure?.retryable == true)
+    assertFalse(failure?.target?.needsConnection == true)
+  }
+
+  @Test
+  fun moveToTeam_whenKnownOffline_saysItNeedsAConnectionAtOnceAndKeepsTheList() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    val before = viewModel.uiState.value.groups
+    offline = true
+
+    viewModel.moveToTeam("ann", "kitchen")
+
+    // Told before any time passes, for the Snackbar, without Retry; the list is not touched.
+    val failure = viewModel.uiState.value.moveFailure
+    assertEquals(FailedMove("ann", "kitchen", needsConnection = true), failure?.target)
+    assertFalse(failure?.retryable ?: true)
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isUpdating)
+    advanceUntilIdle()
+    assertEquals(listOf("ann"), teamOf("bar").memberIds)
+    assertEquals(before, viewModel.uiState.value.groups)
+  }
+
+  @Test
+  fun moveToTeam_afterAFailedMove_dropsItsRetry() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    team("stage")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.moveToTeam("ann", "kitchen")
+    advanceUntilIdle()
+    assertEquals(FailedMove("ann", "kitchen", false), viewModel.uiState.value.moveFailure?.target)
+
+    requests.failure = null
+    viewModel.moveToTeam("ann", "stage")
+    advanceUntilIdle()
+
+    // Its Retry would move her back from the stage to the kitchen.
+    assertNull(viewModel.uiState.value.moveFailure)
+    assertEquals(listOf("ann"), teamOf("stage").memberIds)
+  }
+
+  @Test
+  fun moveToTeam_ofAnotherVolunteer_keepsTheFailedMove() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", memberIds = listOf("ann", "bob"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    requests.failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.moveToTeam("ann", "kitchen")
+    advanceUntilIdle()
+    val failure = viewModel.uiState.value.moveFailure
+
+    requests.failure = null
+    viewModel.moveToTeam("bob", "kitchen")
+    advanceUntilIdle()
+
+    // Ann's move still failed: its Retry still applies.
+    assertTrue(viewModel.uiState.value.moveFailure === failure)
+  }
+
+  @Test
+  fun appointManager_whenKnownOfflineTwice_saysItAgain() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    offline = true
+
+    viewModel.appointManager("bar", "ann")
+    val first = viewModel.uiState.value.managerChangeFailure
+    viewModel.appointManager("bar", "ann")
+
+    // Equal to the first, yet a new failure, so the screen says it again.
+    val second = viewModel.uiState.value.managerChangeFailure
+    assertEquals(first?.target, second?.target)
+    assertTrue(second != null && second !== first)
+  }
+
+  @Test
+  fun appointManager_afterAFailedChange_dropsItsRetry() = runTest {
+    listOf("ann", "bob").forEach { request(it, MembershipRequestStatus.ACCEPTED) }
+    team("bar", memberIds = listOf("ann", "bob"))
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    // Not a lost connection, which would follow the list again every few seconds, forever.
+    teams.failure = IllegalStateException("Offline")
+    viewModel.appointManager("bar", "ann")
+    advanceUntilIdle()
+    assertManagerChangeFailure(
+        FailedManagerChange("bar", "ann"),
+        retryable = true,
+        viewModel.uiState.value.managerChangeFailure,
+    )
+
+    teams.failure = null
+    viewModel.appointManager("bar", "bob")
+    advanceUntilIdle()
+
+    // Its Retry would make Ann the manager in place of Bob.
+    assertNull(viewModel.uiState.value.managerChangeFailure)
+    assertEquals("bob", teamOf("bar").managerId)
+  }
+
+  @Test
+  fun moveToTeam_whenKnownOfflineTwice_saysItAgain() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    offline = true
+
+    viewModel.moveToTeam("ann", "kitchen")
+    val first = viewModel.uiState.value.moveFailure
+    viewModel.moveToTeam("ann", "kitchen")
+
+    // A new failure, so the screen says it again.
+    assertTrue(viewModel.uiState.value.moveFailure !== first)
+  }
+
+  @Test
+  fun onMoveFailureShown_forgetsIt_andAMoveOnlineWorks() = runTest {
+    request("ann", MembershipRequestStatus.ACCEPTED)
+    team("bar", memberIds = listOf("ann"))
+    team("kitchen")
+    val viewModel = viewModel()
+    advanceUntilIdle()
+    offline = true
+    viewModel.moveToTeam("ann", "kitchen")
+
+    viewModel.onMoveFailureShown()
+    assertNull(viewModel.uiState.value.moveFailure)
+
+    offline = false
+    viewModel.moveToTeam("ann", "kitchen")
+    advanceUntilIdle()
+    assertNull(viewModel.uiState.value.moveFailure)
+    assertEquals(listOf("ann"), teamOf("kitchen").memberIds)
   }
 
   private fun request(userId: String, status: MembershipRequestStatus) {

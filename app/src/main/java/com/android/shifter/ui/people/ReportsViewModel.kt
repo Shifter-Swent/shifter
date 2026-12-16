@@ -6,10 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatRepository
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestStatus
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.report.Report
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
@@ -18,6 +20,7 @@ import com.swent.shifter.model.report.ReportSubject
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.components.ActionFailure
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -111,6 +114,12 @@ sealed interface ReportNotice {
   data class SenderGone(val name: String?) : ReportNotice
 }
 
+/**
+ * A removal of [name], or of an unnamed member, that was not tried, as the phone is known to be
+ * offline and the removal needs the backend (#1107); nothing changed.
+ */
+data class OfflineRemoval(val name: String?)
+
 /** A [notice] waiting to be shown, with an [id] of its own, so two alike are told twice. */
 data class QueuedNotice(val id: Long, val notice: ReportNotice)
 
@@ -124,12 +133,16 @@ data class QueuedNotice(val id: Long, val notice: ReportNotice)
  *   before stay, unless the user was refused them.
  * @property notices what to tell the organizer about their actions, the oldest first, each until it
  *   was shown, so a failure repeated is told again.
+ * @property removalNeedsConnection the last removal of a sender not tried for lack of connection,
+ *   until the screen has said it. Apart from [notices], so it is said at once rather than after
+ *   them.
  */
 data class ReportsUiState(
     val messages: List<ReportedMessage> = emptyList(),
     val isLoading: Boolean = true,
     val loadFailed: Boolean = false,
     val notices: List<QueuedNotice> = emptyList(),
+    val removalNeedsConnection: ActionFailure<OfflineRemoval>? = null,
 )
 
 /**
@@ -141,8 +154,9 @@ data class ReportsUiState(
  * that could not be read is tried again the next time the reports change, and all of them are read
  * again on [load], so a retry shows a name changed or an account deleted since. Dismissing is
  * recorded on the phone at once, so the card leaves the list right away, also offline, and so is
- * deleting a message; removing its sender waits for the backend, so it fails offline and changes
- * nothing then.
+ * deleting a message; removing its sender waits for the backend, so it is not tried when
+ * [connectivity] knows the phone is offline, and the organizer is told at once that it needs a
+ * connection (#1107).
  *
  * @param currentUserId the signed-in organizer, who cannot remove themself from their event.
  */
@@ -154,6 +168,7 @@ class ReportsViewModel(
     private val chatRepository: ChatRepository,
     private val membershipRequestRepository: MembershipRequestRepository,
     private val currentUserId: () -> String?,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ReportsUiState())
@@ -246,6 +261,12 @@ class ReportsViewModel(
   fun removeSender(message: ReportSubject.Message) {
     val reported = _uiState.value.messages.firstOrNull { it.message == message } ?: return
     if (reported.isHandling || !reported.canRemoveSender) return
+    if (connectivity.isKnownOffline()) {
+      // Trying again cannot help before the connection is back.
+      val failure = ActionFailure(OfflineRemoval(reported.senderName), retryable = false)
+      _uiState.update { it.copy(removalNeedsConnection = failure) }
+      return
+    }
     handle(message) {
       try {
         val request = membershipRequestRepository.getMembershipRequest(eventId, message.senderId)
@@ -264,6 +285,11 @@ class ReportsViewModel(
       tell(ReportNotice.SenderRemoved(reported.senderName))
       deleteAndClose(reported)?.let(::tell)
     }
+  }
+
+  /** Forgets the removal not tried offline once the organizer was told of it. */
+  fun onRemovalNeedsConnectionShown() {
+    _uiState.update { it.copy(removalNeedsConnection = null) }
   }
 
   /** Forgets the oldest notice once the organizer was told of it. */
@@ -378,26 +404,23 @@ class ReportsViewModel(
   companion object {
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments.
+     * arguments. It takes the event's repositories and the connectivity out of [repositories].
      */
     fun factory(
         eventId: String,
-        reportRepository: ReportRepository,
-        userRepository: UserRepository,
-        teamRepository: TeamRepository,
-        chatRepository: ChatRepository,
-        membershipRequestRepository: MembershipRequestRepository,
+        repositories: RepositoryProvider,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
         ReportsViewModel(
             eventId,
-            reportRepository,
-            userRepository,
-            teamRepository,
-            chatRepository,
-            membershipRequestRepository,
+            repositories.reportRepository,
+            repositories.userRepository,
+            repositories.teamRepository,
+            repositories.chatRepository,
+            repositories.membershipRequestRepository,
             currentUserId,
+            repositories.connectivity,
         )
       }
     }

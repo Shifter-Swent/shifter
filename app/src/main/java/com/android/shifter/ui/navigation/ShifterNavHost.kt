@@ -1036,6 +1036,7 @@ private fun ShifterNavGraph(
                               repositories.userRepository,
                               repositories.eventRepository,
                               repositories.teamRepository,
+                              repositories.connectivity,
                           )
                   )
               val participants: ParticipantsViewModel =
@@ -1046,20 +1047,12 @@ private fun ShifterNavGraph(
                               repositories.membershipRequestRepository,
                               repositories.teamRepository,
                               repositories.userRepository,
+                              repositories.connectivity,
                           )
                   )
               val reports: ReportsViewModel =
                   viewModel(
-                      factory =
-                          ReportsViewModel.factory(
-                              eventId,
-                              repositories.reportRepository,
-                              repositories.userRepository,
-                              repositories.teamRepository,
-                              repositories.chatRepository,
-                              repositories.membershipRequestRepository,
-                              currentUserId,
-                          )
+                      factory = ReportsViewModel.factory(eventId, repositories, currentUserId)
                   )
               // Shows the participants that changed while another tab was shown; the requests and
               // the reports are followed live.
@@ -1077,6 +1070,8 @@ private fun ShifterNavGraph(
                   onMoveToTeam = participants::moveToTeam,
                   eventTitle = event.eventTitle,
                   onManagerChangeFailureShown = participants::onManagerChangeFailureShown,
+                  onMoveFailureShown = participants::onMoveFailureShown,
+                  onDecisionFailureShown = requests::onDecisionFailureShown,
                   reports = reports.uiState.collectAsState().value,
                   reportsCallbacks =
                       ReportsCallbacks(
@@ -1088,6 +1083,7 @@ private fun ShifterNavGraph(
                               ),
                           onRetry = reports::load,
                           onNoticeShown = reports::onNoticeShown,
+                          onRemovalNeedsConnectionShown = reports::onRemovalNeedsConnectionShown,
                       ),
                   clock = repositories.minuteClock,
                   initialTab = initialTab,
