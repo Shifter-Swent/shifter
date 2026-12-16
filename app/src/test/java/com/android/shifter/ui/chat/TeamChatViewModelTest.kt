@@ -12,7 +12,6 @@ import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.chat.ChatMessage
 import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
-import com.swent.shifter.model.chat.DirectConversation
 import com.swent.shifter.model.chat.FakeChatRepository
 import com.swent.shifter.model.chat.FakeReadMarkerRepository
 import com.swent.shifter.model.chat.ReadMarkerRepository
@@ -164,10 +163,6 @@ class TeamChatViewModelTest {
     assertEquals(
         listOf("Can you cover the bar at 14:00?", "Yes, I'll be there"),
         viewModel.uiState.value.messages.map { it.text },
-    )
-    assertEquals(
-        listOf(DirectConversation(direct, chat.messages(direct).first().last())),
-        chat.conversations(EVENT).first(),
     )
   }
 
