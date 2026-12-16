@@ -115,6 +115,7 @@ import com.swent.shifter.ui.membership.MembershipRequestVM
 import com.swent.shifter.ui.mission.AddMissionScreen
 import com.swent.shifter.ui.mission.AddMissionViewModel
 import com.swent.shifter.ui.mission.MissionSavedOffline
+import com.swent.shifter.ui.mission.leaveMissionSavedOffline
 import com.swent.shifter.ui.overview.DeleteEventMenu
 import com.swent.shifter.ui.overview.ManagerAutoCheckIn
 import com.swent.shifter.ui.overview.OrganizerOverviewScreen
@@ -1445,10 +1446,7 @@ private fun AddMissionRoute(
           ),
       // Back to the event's overview, the mission saved, which says it if it waits to be sent.
       onMissionSaved = { saved ->
-        if (saved.pending)
-            navController.previousBackStackEntry
-                ?.savedStateHandle
-                ?.putMessage(MissionSavedOffline, true)
+        leaveMissionSavedOffline(navController.previousBackStackEntry?.savedStateHandle, saved)
         onBack()
       },
       onBack = onBack,
