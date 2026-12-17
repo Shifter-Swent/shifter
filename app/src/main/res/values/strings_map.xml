@@ -90,7 +90,7 @@
     <string name="map_center_pin_hint">Move the map to choose the place</string>
     <string name="map_picker_loading">Loading the map… Without a connection, the place can be chosen later.</string>
     <string name="map_picker_selected_loading">Place chosen. The map is loading: it can be moved once it shows.</string>
-    <string name="map_center_pin_description">Map to pick a place. Move it to put the place under the pin.</string>
+    <string name="map_center_pin_description">Map to pick a place. Move the map to choose the place.</string>
     <string name="map_pin_event_location">Event location</string>
     <string name="map_pin_mission_location">Mission location</string>
     <!-- Over the map while the positions of the people it follows cannot be read, e.g. offline. -->
