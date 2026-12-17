@@ -35,7 +35,13 @@ private fun JoinEventDetailsStepPreview() {
 private fun JoinEventTeamStepPreview() {
   ShifterTheme {
     Column {
-      TeamSelector(PREVIEW_TEAMS, selectedTeamId = "welcome", enabled = true, onTeamSelected = {})
+      TeamSelector(
+          PREVIEW_TEAMS,
+          selectedTeamId = "welcome",
+          enabled = true,
+          requestSent = false,
+          onTeamSelected = {},
+      )
       ApplyBar(
           isLoading = false,
           requestStatus = null,
@@ -47,6 +53,20 @@ private fun JoinEventTeamStepPreview() {
           onBack = {},
       )
     }
+  }
+}
+
+@Preview(name = "Step sheet: an event with no team", showBackground = true)
+@Composable
+private fun JoinEventNoTeamPreview() {
+  ShifterTheme {
+    TeamSelector(
+        teams = emptyList(),
+        selectedTeamId = null,
+        enabled = true,
+        requestSent = false,
+        onTeamSelected = {},
+    )
   }
 }
 

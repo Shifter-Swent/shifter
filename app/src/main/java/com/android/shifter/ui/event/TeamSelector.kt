@@ -33,15 +33,33 @@ import com.swent.shifter.model.team.TeamChoice
  *
  * @param enabled false once the request is sent or while it is being sent, which leaves the pick
  *   shown but fixed.
+ * @param requestSent whether the request is sent: without a team of the event, the selector then
+ *   says so, rather than show [teams] none of which is picked. Before that, an event with no team
+ *   says that the volunteer can apply without one (#1083).
  */
 @Composable
 internal fun TeamSelector(
     teams: List<TeamChoice>,
     selectedTeamId: String?,
     enabled: Boolean,
+    requestSent: Boolean,
     onTeamSelected: (String) -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
+  val sentWithoutTeam = requestSent && teams.none { it.id == selectedTeamId }
+  if (teams.isEmpty() || sentWithoutTeam) {
+    Text(
+        text =
+            stringResource(
+                if (sentWithoutTeam) R.string.join_event_request_without_team
+                else R.string.join_event_no_teams
+            ),
+        color = colors.onSurfaceVariant,
+        fontSize = 15.sp,
+        modifier = Modifier.testTag(JoinEventScreenTestTags.NO_TEAMS),
+    )
+    return
+  }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
         text = stringResource(R.string.join_event_choose_team),
@@ -49,14 +67,6 @@ internal fun TeamSelector(
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
     )
-    if (teams.isEmpty()) {
-      Text(
-          text = stringResource(R.string.join_event_no_teams),
-          color = colors.onSurfaceVariant,
-          fontSize = 15.sp,
-          modifier = Modifier.testTag(JoinEventScreenTestTags.NO_TEAMS),
-      )
-    }
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.selectableGroup(),

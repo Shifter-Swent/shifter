@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -360,14 +361,116 @@ class JoinEventScreenTest {
       InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
   @Test
-  fun eventWithoutTeam_tellsItHasNoTeam() {
-    composeTestRule.setContent { Content(uiState = JoinEventUiState(event = EVENT)) }
+  fun eventWithoutTeam_saysSoAndTakesARequest() {
+    var applyClicks = 0
+    composeTestRule.setContent {
+      Content(uiState = JoinEventUiState(event = EVENT), onApply = { applyClicks++ })
+    }
 
     next()
 
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NO_TEAMS).assertIsDisplayed()
+    noTeams().assertTextEquals(string(R.string.join_event_no_teams))
+    composeTestRule.onNodeWithText(string(R.string.join_event_choose_team)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
+    assertEquals(1, applyClicks)
+  }
+
+  @Test
+  fun eventWithShiftsButNoTeam_goesOnToItsShifts() {
+    composeTestRule.setContent {
+      Content(uiState = shiftsState().copy(teams = emptyList(), selectedTeamId = null))
+    }
+
+    goToShifts()
+
+    composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).assertExists()
+  }
+
+  @Test
+  fun requestSentWithoutATeam_saysSoAndStillLeadsToItsShifts() {
+    // The organizer added teams since: the request still names none of them.
+    composeTestRule.setContent {
+      Content(
+          uiState =
+              shiftsState(picked = setOf(shiftAt(FRIDAY, 18).shiftId))
+                  .copy(selectedTeamId = null, requestStatus = MembershipRequestStatus.PENDING)
+      )
+    }
+
+    next()
+    noTeams().assertTextEquals(string(R.string.join_event_request_without_team))
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertDoesNotExist()
+
+    next()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.SHIFTS_PICKED).assertIsDisplayed()
+  }
+
+  @Test
+  fun teamsAddedMeanwhile_asksToChooseOne() {
+    composeTestRule.setContent {
+      Content(
+          uiState =
+              JoinEventUiState(event = EVENT, teams = TEAMS, error = JoinEventError.TEAMS_ADDED)
+      )
+    }
+
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE)
+        .assertTextEquals(string(R.string.join_event_error_teams_added))
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertIsNotEnabled()
   }
+
+  @Test
+  fun teamsAddedWhileOnTheShifts_goesBackToTheTeams() {
+    var uiState by
+        mutableStateOf(
+            shiftsState(picked = setOf(shiftAt(FRIDAY, 18).shiftId))
+                .copy(teams = emptyList(), selectedTeamId = null)
+        )
+    composeTestRule.setContent { Content(uiState = uiState) }
+    goToShifts()
+
+    uiState = uiState.copy(teams = TEAMS, error = JoinEventError.TEAMS_ADDED)
+
+    header(R.string.join_event_step_team, step = 2, of = 3).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE)
+        .assertTextEquals(string(R.string.join_event_error_teams_added))
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun rotation_afterTheTeamsWereAdded_keepsTheStepTheVolunteerWentTo() {
+    val restoration = StateRestorationTester(composeTestRule)
+    restoration.setContent {
+      Content(
+          uiState = shiftsState().copy(selectedTeamId = null, error = JoinEventError.TEAMS_ADDED)
+      )
+    }
+    stepBack()
+
+    restoration.emulateSavedInstanceStateRestore()
+
+    header(R.string.event_details_title, step = 1, of = 3).assertIsDisplayed()
+  }
+
+  @Test
+  fun requestToATeamDeletedSince_saysItHasNoTeam() {
+    composeTestRule.setContent {
+      Content(
+          uiState = sentState(MembershipRequestStatus.ACCEPTED).copy(selectedTeamId = "deleted")
+      )
+    }
+
+    next()
+
+    noTeams().assertTextEquals(string(R.string.join_event_request_without_team))
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertDoesNotExist()
+  }
+
+  private fun noTeams() = composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NO_TEAMS)
 
   @Test
   fun codeStep_keepsItsTitleAndLeavesWithTheBackButton() {

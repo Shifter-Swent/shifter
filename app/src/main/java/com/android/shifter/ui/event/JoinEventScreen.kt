@@ -133,11 +133,11 @@ fun JoinEventScreen(
 
 /**
  * Joining: the volunteer types the event's join code, then applies to the event it found in the
- * step sheet of [JoinEventSteps], over the code: its details, the team to pick and, when it has
- * shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or Back on its
- * first step, calls it, which returns to the code with the code kept. On the code, the back button
- * calls [onLeave], and the device's Back is left to the navigation, which leaves the screen the
- * same way.
+ * step sheet of [JoinEventSteps], over the code: its details, the team to pick, if it has any, and,
+ * when it has shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or
+ * Back on its first step, calls it, which returns to the code with the code kept. On the code, the
+ * back button calls [onLeave], and the device's Back is left to the navigation, which leaves the
+ * screen the same way.
  */
 @Composable
 fun JoinEventContent(
@@ -394,5 +394,6 @@ internal fun JoinEventError.messageRes(): Int =
       JoinEventError.NOT_SIGNED_IN -> R.string.join_event_error_not_signed_in
       JoinEventError.OFFLINE -> R.string.join_event_error_offline
       JoinEventError.PERMISSION_DENIED -> R.string.join_event_error_permission_denied
+      JoinEventError.TEAMS_ADDED -> R.string.join_event_error_teams_added
       JoinEventError.UNEXPECTED -> R.string.join_event_error_unexpected
     }
