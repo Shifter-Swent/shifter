@@ -143,7 +143,7 @@ class PersonSheetTest {
   }
 
   @Test
-  fun contact_opensTheirChannelOnce() {
+  fun contact_opensTheirChannel() {
     show(MAYA.copy(channel = ChatChannelId.Admin("festival")))
 
     compose.onNodeWithTag(PersonSheetTestTags.CONTACT).assertTextEquals("Contact").performClick()
@@ -154,6 +154,15 @@ class PersonSheetTest {
 
   @Test
   fun contact_namesThePersonForAScreenReader() {
+    show()
+
+    compose
+        .onNodeWithTag(PersonSheetTestTags.CONTACT)
+        .assertContentDescriptionEquals("Contact Maya Rossi")
+  }
+
+  @Test
+  fun contact_ofAPersonWithNoName_namesTheGenericOne() {
     show(MAYA.copy(name = null))
 
     compose
