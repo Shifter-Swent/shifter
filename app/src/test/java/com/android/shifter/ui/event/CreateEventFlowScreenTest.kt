@@ -293,6 +293,10 @@ class CreateEventFlowScreenTest {
     node(CreateEventFlowTestTags.CREATED_COVER).assertTextContains(event.title)
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
     node(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
+    compose
+        .onNodeWithText("Share this code with volunteers so they can join your event.")
+        .performScrollTo()
+        .assertIsDisplayed()
     node(JoinCodeCardTestTags.COPY_BUTTON).performScrollTo().performClick()
     compose.onNodeWithText("Code copied").assertIsDisplayed()
     assertEquals(event.joinCode, copiedEntry?.clipData?.getItemAt(0)?.text?.toString())

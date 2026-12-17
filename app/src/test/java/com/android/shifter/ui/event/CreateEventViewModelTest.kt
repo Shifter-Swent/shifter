@@ -374,6 +374,30 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun restoredAfterSuccess_withTheCoverUnreadable_showsTheDefaultCoverAndKeepsTheCode() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = restoredFrom(savedState)
+    fillValidForm()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    val saved = repository.events.single()
+    covers.failure = EventCoverRepositoryException.Unavailable()
+
+    val restored = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+    restored.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val state = restored.uiState.value
+    assertNull(state.cover)
+    assertNull(state.saveFailure)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
+    assertEquals(listOf(saved), repository.events)
+  }
+
+  @Test
   fun secondSubmitAfterSuccess_createsNothing() = runTest {
     fillValidForm()
     viewModel.createEvent()
