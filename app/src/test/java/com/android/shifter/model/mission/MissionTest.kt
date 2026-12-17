@@ -129,6 +129,30 @@ class MissionTest {
     assertTrue(isCompleted(completed = false, endAt = at(12), now = at(13)))
   }
 
+  // ── requireValidCreation of a mission written after the fact (#1122) ──
+
+  /**
+   * A mission may be created already completed, closed by hand or over, with the assignees it is
+   * written with: recording a shift after the fact is allowed on purpose, by the app and the rules
+   * alike (#1122).
+   */
+  @Test
+  fun requireValidCreation_ofAMissionClosedByHand_keepsItsAssignees() {
+    requireValidCreation(geoTimed(9, 10).copy(assigneeIds = listOf("ann"), completed = true))
+  }
+
+  /**
+   * It takes no clock, so a mission past its end is created like any other; from its very end, it
+   * is already completed.
+   */
+  @Test
+  fun requireValidCreation_ofAMissionPastItsEnd_keepsItsAssignees() {
+    val mission = geoTimed(9, 10).copy(assigneeIds = listOf("ann"))
+
+    assertTrue(isCompleted(mission.completed, mission.endAt, now = mission.endAt))
+    requireValidCreation(mission)
+  }
+
   // ── requireFreeAssignees (#784) ──
 
   @Test

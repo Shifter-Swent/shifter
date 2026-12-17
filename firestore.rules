@@ -1561,7 +1561,9 @@ service cloud.firestore {
               && request.auth.uid in resource.data.get('assigneeIds', [])
               && accountBeingDeleted());
         // While the event is being deleted (#799), no mission is added or changed, and only the
-        // organizer deletes them, with the event.
+        // organizer deletes them, with the event. A mission created already completed, closed by
+        // hand or over, keeps its assignees on purpose, as requireValidCreation allows: recording a
+        // shift after the fact (#1122). So addsNobodyOnceCompleted bounds the updates alone.
         allow create: if request.resource.data.completed is bool
           && isEventOpen(eventId)
           && isValidMission()

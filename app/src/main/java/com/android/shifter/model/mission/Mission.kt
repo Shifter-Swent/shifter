@@ -117,6 +117,10 @@ internal fun requireNotCompleted(stored: Mission, now: Instant) {
 /**
  * Checks the input of [MissionRepository.createMission] that needs no stored data: a valid
  * [mission], whose assignees are listed once and fit in the volunteers needed.
+ *
+ * The slot is deliberately not compared to the clock: a mission created already completed, closed
+ * by hand or over, keeps the assignees it is written with, so a shift can be recorded after the
+ * fact and its volunteers show in the attendance. The `create` rule allows the same (#1122).
  */
 internal fun requireValidCreation(mission: Mission) {
   requireValidMission(mission)

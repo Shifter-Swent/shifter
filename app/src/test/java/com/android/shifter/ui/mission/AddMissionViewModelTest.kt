@@ -17,6 +17,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -863,6 +864,52 @@ class AddMissionViewModelTest {
     advanceUntilIdle()
 
     assertEquals(listOf("cleo", "ana"), missions.created.single().assigneeIds)
+  }
+
+  /**
+   * A mission recorded once it is over keeps the people picked, so they show in its attendance: the
+   * app allows it on purpose, as the rules do (#1122). From its very end, where it is completed.
+   */
+  @Test
+  fun save_ofAMissionEndingNow_keepsThePeoplePicked() = runTest {
+    saveWithAnaAt(eventDay.atTime(15, 30).atZone(zone).toInstant())
+
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+  }
+
+  @Test
+  fun save_ofAMissionAlreadyOver_keepsThePeoplePicked() = runTest {
+    saveWithAnaAt(eventDay.plusDays(1).atTime(9, 0).atZone(zone).toInstant())
+
+    assertEquals(listOf("ana"), missions.created.single().assigneeIds)
+    assertTrue(state.errors.isEmpty())
+  }
+
+  /**
+   * Fills the form for 14:00 to 15:30 with Ana, and saves it with the clock at [at], for the form
+   * and for the repository alike, so the mission is completed when it is created.
+   */
+  private fun TestScope.saveWithAnaAt(at: Instant) {
+    val clockAt = Clock.fixed(at, zone)
+    missions = FakeMissionRepository(clockAt)
+    viewModel =
+        AddMissionViewModel(
+            event.id,
+            missions,
+            events,
+            teamRepository,
+            candidates,
+            { userId },
+            clockAt,
+        )
+    advanceUntilIdle()
+    fillValidForm()
+    advanceUntilIdle()
+    viewModel.onToggleAssignee("ana")
+    viewModel.save()
+    advanceUntilIdle()
+    val created = missions.created.single()
+    assertTrue(isCompleted(created.completed, created.endAt, at))
   }
 
   /** Opens the form with Ana free from 14:00 to 16:00 only, and fills it for 14:00 to 15:30. */
