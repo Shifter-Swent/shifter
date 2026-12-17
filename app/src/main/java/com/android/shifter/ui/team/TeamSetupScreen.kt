@@ -6,6 +6,7 @@ package com.swent.shifter.ui.team
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +25,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,10 +34,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -51,6 +54,7 @@ import com.swent.shifter.R
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.ErrorMessage
+import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -143,14 +147,11 @@ fun TeamSetupScreen(
   }
   val snackbarHostState = remember { SnackbarHostState() }
   val focusManager = LocalFocusManager.current
-  // Submit the focused field while its ViewModel is still alive, before removing the entry.
-  val leave: (() -> Unit) -> Unit = { navigate ->
-    focusManager.clearFocus(force = true)
-    navigate()
-  }
-  // Around the team being edited, which a tap on misses to leave its edit.
-  val editArea = remember { TapOutsideArea() }
-  BackHandler { leave(onBack) }
+  // What Back does while a team is being edited, set by its card, which may ask what to do with
+  // the changes first.
+  val editBack = remember { EditBack() }
+  val back = { editBack.onBack?.invoke() ?: onBack() }
+  BackHandler(onBack = back)
   val deleteFailed = stringResource(R.string.team_setup_delete_failed)
   val deleteNeedsConnection = stringResource(R.string.team_setup_delete_needs_connection)
   val resources = LocalResources.current
@@ -158,38 +159,45 @@ fun TeamSetupScreen(
   val retry = stringResource(R.string.retry)
   // Said as every failed action is (see FailureSnackbar), one at a time.
   LaunchedEffect(viewModel) {
-    viewModel.saveFailures.collect { team ->
-      snackbarHostState.showFailure(resources.getString(R.string.team_setup_save_failed, team.name))
-    }
-  }
-  LaunchedEffect(viewModel) {
     viewModel.deleteFailures.collect { failure ->
       val message = if (failure.needsConnection) deleteNeedsConnection else deleteFailed
       if (snackbarHostState.showFailure(message, retry)) viewModel.deleteTeam(failure.team)
     }
   }
 
-  Box(Modifier.fillMaxSize().onTapOutside(editArea)) {
+  // A tap on nothing closes the keyboard, and does nothing else: leaving an edit is Save, Cancel or
+  // Back (#1078). A field or a button taps first, so the keyboard stays for the field.
+  Box(
+      Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
+  ) {
     TeamSetupContent(
         state = state,
         mode = mode,
         snackbarHostState = snackbarHostState,
         editingTeamId = editingTeamId,
         onEditTeam = { team -> editingTeamId = team.id },
-        onLeaveEdit = { editArea.onTapOutside() },
         editCard = { team, enabled ->
           EditableTeamCard(
               team = team,
               factory = remember(team.id) { viewModel.editTeamFactory(team) },
               enabled = enabled,
-              area = editArea,
-              // The card saved its fields first.
+              editBack = editBack,
+              snackbarHostState = snackbarHostState,
               onFinish = { editingTeamId = null },
+              onSaved = { saved ->
+                editingTeamId = null
+                val message =
+                    if (saved.pending) R.string.team_setup_saved_offline
+                    else R.string.team_setup_saved
+                scope.launch {
+                  snackbarHostState.showSnackbar(resources.getString(message, saved.value.name))
+                }
+              },
           )
         },
         onDeleteTeam = viewModel::deleteTeam,
-        onBack = { leave(onBack) },
-        onProceed = { leave(onProceed) },
+        onBack = back,
+        onProceed = onProceed,
         onRetry = viewModel::refresh,
         onAddAnotherTeam = { formShown = true },
         form =
@@ -236,9 +244,8 @@ fun TeamSetupScreen(
  *   this stays free of the [CreateTeamViewModel] one needs.
  * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
  *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
- *   being edited.
- * @param onLeaveEdit tries to end the edit, as a tap around it does, for a click on another team's
- *   menu that no touch came with, e.g. from TalkBack.
+ *   being edited. Proceeding and adding a team wait for that too, so a draft is never dropped
+ *   without a word.
  * @param editCard draws the team being edited. A slot, like [form], so this stays free of the
  *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
  *   from its Snackbar.
@@ -251,7 +258,6 @@ fun TeamSetupContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     editingTeamId: String?,
     onEditTeam: (Team) -> Unit,
-    onLeaveEdit: () -> Unit,
     editCard: @Composable (team: Team, enabled: Boolean) -> Unit,
     onDeleteTeam: (Team) -> Unit = {},
     onBack: () -> Unit,
@@ -280,10 +286,11 @@ fun TeamSetupContent(
       bottomBar = {
         BottomActions(
             mode = mode,
-            canProceed = state.canProceed,
+            // Not while a team is being edited, whose draft would be dropped.
+            canProceed = (state.canProceed || !mode.requiresTeam) && editingTeamId == null,
             // A first load that failed leaves the teams unknown, and a team added over them could
             // repeat one the event already has.
-            canAddTeam = !teamsUnknown,
+            canAddTeam = !teamsUnknown && editingTeamId == null,
             onAddAnotherTeam = onAddAnotherTeam,
             onProceed = onProceed,
         )
@@ -318,7 +325,6 @@ fun TeamSetupContent(
                     TeamCard(
                         team = team,
                         canOpenMenu = editingTeamId == null,
-                        onLeaveEdit = onLeaveEdit,
                         deleting = deleting,
                         onEdit = { onEditTeam(team) },
                         onDelete = { teamToDelete = team.id },
@@ -385,60 +391,113 @@ private fun sectionTitle(mode: TeamSetupMode, teamCount: Int): String {
 }
 
 /**
+ * What Back does while a team is being edited, set by the card of that team for as long as it is
+ * shown. The top bar's arrow and the system's Back both go through it, so neither can leave a draft
+ * behind unasked.
+ */
+internal class EditBack {
+  var onBack: (() -> Unit)? = null
+}
+
+/**
  * The [team], edited in place over the [CreateTeamViewModel] it keeps for as long as the step is
- * open (#226): every edit of a team goes through the same one, so its saves are written in the
- * order they were asked for. A field is saved when it loses the focus, which leaving the edit or
- * the screen also does, and the icon as soon as it is picked; a failed save is reported by the
- * screen, even once the edit is closed.
+ * open (#226). What the organizer types is a draft: nothing is written until Save (#1078), and
+ * Cancel puts the team back as it was. Back closes the card when nothing changed, and otherwise
+ * asks whether to save or discard the changes, or to keep editing.
  *
  * Each newer value of [team], e.g. the backend's after the cache it first opened on, or another
  * organizer's save, reaches the fields the organizer has not changed, while one being edited keeps
- * its text: its next save then writes only the fields changed from the value it last saved or took
- * in, so a newer one is not taken back.
+ * its text: Save then writes only the fields changed, so a newer one is not taken back.
  *
- * @param area where the card is laid out, a tap around which saves its fields and closes the
- *   keyboard, as Back does.
- * @param onFinish leaves the edit, on that tap or on Back, once every field is valid: an invalid
- *   one is never saved, so leaving would drop it without a word. It stays shown with its error
- *   instead.
+ * @param editBack where the card registers what Back does while it is shown.
+ * @param snackbarHostState the screen's, where a save that failed is said, with Retry when trying
+ *   again can help.
+ * @param onFinish closes the edit, for Cancel, Discard or Back with nothing changed.
+ * @param onSaved called once Save wrote the team, for the screen to close the edit and say it.
  */
 @Composable
 private fun EditableTeamCard(
     team: Team,
     factory: ViewModelProvider.Factory,
     enabled: Boolean,
-    area: TapOutsideArea,
+    editBack: EditBack,
+    snackbarHostState: SnackbarHostState,
     onFinish: () -> Unit,
+    onSaved: (Saved<Team>) -> Unit,
 ) {
   val form: CreateTeamViewModel =
       viewModel(key = "$EDIT_TEAM_FORM_KEY${team.id}", factory = factory)
   val state by form.uiState.collectAsState()
-  val canFinish = state.errors.isEmpty()
+  var askingToLeave by rememberSaveable { mutableStateOf(false) }
+  // Read when a tap or Back comes, not when the card was drawn: a deletion may have started since.
+  val currentEnabled by rememberUpdatedState(enabled)
+  val saveIfEnabled = { if (currentEnabled) form.save() }
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
-  val focusManager = LocalFocusManager.current
-  // Saves the field being edited, whose error then shows if it is invalid, and closes the keyboard.
-  val tryFinish = {
-    focusManager.clearFocus(force = true)
-    if (canFinish) onFinish()
+  LaunchedEffect(state.saved) {
+    state.saved?.let {
+      form.onSavedHandled()
+      onSaved(it)
+    }
   }
-  SideEffect { area.onTapOutside = tryFinish }
-  // Registered after the screen's, so Back leaves the edit first.
-  BackHandler(onBack = tryFinish)
-  CreateTeamContent(
-      state = state,
-      actions =
-          CreateTeamActions(
-              onNameChange = form::onNameChange,
-              onIconChange = {
-                form.onIconChange(it)
-                form.saveChanges()
-              },
-              onDescriptionChange = form::onDescriptionChange,
-              onFieldDone = form::saveChanges,
-          ),
-      enabled = enabled,
-      modifier = Modifier.tapOutsideArea(area),
+  FailureSnackbar(
+      failure = state.saveFailure,
+      message = stringResource(R.string.team_setup_save_failed, team.name),
+      hostState = snackbarHostState,
+      onShown = form::onErrorShown,
+      onRetry = { saveIfEnabled() },
   )
+  val cancel = {
+    form.discard()
+    onFinish()
+  }
+  val currentState by rememberUpdatedState(state)
+  DisposableEffect(editBack) {
+    editBack.onBack = {
+      // A save that runs cannot be taken back, and its card is about to close; a card disabled by a
+      // deletion has nothing to leave.
+      if (currentEnabled && currentState.isEditable) {
+        if (currentState.hasChanges) askingToLeave = true else onFinish()
+      }
+    }
+    onDispose { editBack.onBack = null }
+  }
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    CreateTeamContent(
+        state = state,
+        actions =
+            CreateTeamActions(
+                onNameChange = form::onNameChange,
+                onIconChange = form::onIconChange,
+                onDescriptionChange = form::onDescriptionChange,
+            ),
+        enabled = enabled,
+    )
+    TeamFormActions(
+        submitLabel = stringResource(R.string.team_setup_save),
+        canSubmit = enabled && state.canSubmit,
+        isSaving = state.isSaving,
+        cancelEnabled = enabled && state.isEditable,
+        onSubmit = form::save,
+        onCancel = cancel,
+        cancelTestTag = EditTeamTestTags.CANCEL_BUTTON,
+        submitTestTag = EditTeamTestTags.SAVE_BUTTON,
+        savingTestTag = EditTeamTestTags.SAVING_INDICATOR,
+    )
+  }
+  if (askingToLeave) {
+    UnsavedChangesDialog(
+        team = team,
+        onSave = {
+          askingToLeave = false
+          saveIfEnabled()
+        },
+        onDiscard = {
+          askingToLeave = false
+          cancel()
+        },
+        onKeepEditing = { askingToLeave = false },
+    )
+  }
 }
 
 /**
@@ -496,7 +555,8 @@ private fun LoadError(onRetry: () -> Unit) =
 
 /**
  * The two actions of the step, which stay put while the teams above them scroll. Proceeding waits
- * for a team to exist, which [TeamSetupUiState.canProceed] answers.
+ * for a team to exist, which [TeamSetupUiState.canProceed] answers; [canProceed] says whether it
+ * may be tapped, which the caller works out from that and from the mode.
  */
 @Composable
 private fun BottomActions(
@@ -535,7 +595,7 @@ private fun BottomActions(
         text = stringResource(mode.proceedLabel),
         onClick = onProceed,
         testTag = TeamSetupScreenTestTags.PROCEED_BUTTON,
-        enabled = canProceed || !mode.requiresTeam,
+        enabled = canProceed,
     )
   }
 }

@@ -124,36 +124,70 @@ fun CreateTeamFormContent(
   ) {
     CreateTeamContent(state = state, actions = actions)
 
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedButton(
-          onClick = onCancel,
-          enabled = state.isEditable,
-          shape = MaterialTheme.shapes.medium,
-          modifier =
-              Modifier.weight(1f)
-                  .height(ACTION_HEIGHT)
-                  .testTag(CreateTeamFormTestTags.CANCEL_BUTTON),
-      ) {
-        Text(
-            text = stringResource(R.string.create_team_cancel),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-        )
-      }
-      // FormPrimaryButton fills the width it is given, so the box is what gives it half the row.
-      Box(modifier = Modifier.weight(1f)) {
-        FormPrimaryButton(
-            text = stringResource(R.string.create_team_submit),
-            onClick = onSubmit,
-            testTag = CreateTeamFormTestTags.SUBMIT_BUTTON,
-            // False once the team exists, so a second tap cannot create it twice.
-            enabled = state.canSubmit,
-            isLoading = state.isSaving,
-            loadingIndicatorTestTag = CreateTeamFormTestTags.SAVING_INDICATOR,
-        )
-      }
+    TeamFormActions(
+        submitLabel = stringResource(R.string.create_team_submit),
+        // False once the team exists, so a second tap cannot create it twice.
+        canSubmit = state.canSubmit,
+        isSaving = state.isSaving,
+        cancelEnabled = state.isEditable,
+        onSubmit = onSubmit,
+        onCancel = onCancel,
+        cancelTestTag = CreateTeamFormTestTags.CANCEL_BUTTON,
+        submitTestTag = CreateTeamFormTestTags.SUBMIT_BUTTON,
+        savingTestTag = CreateTeamFormTestTags.SAVING_INDICATOR,
+    )
+  }
+}
+
+/**
+ * The two actions under the form of a team: Cancel, then the primary one, which shows a spinner
+ * while it runs. Shared by the creation form, which ends with Create the team, and by the card of a
+ * team being edited, which ends with Save, each under the tags it gives.
+ */
+@Composable
+internal fun TeamFormActions(
+    submitLabel: String,
+    canSubmit: Boolean,
+    isSaving: Boolean,
+    cancelEnabled: Boolean,
+    onSubmit: () -> Unit,
+    onCancel: () -> Unit,
+    cancelTestTag: String,
+    submitTestTag: String,
+    savingTestTag: String,
+) {
+  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    OutlinedButton(
+        onClick = onCancel,
+        enabled = cancelEnabled,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.weight(1f).height(ACTION_HEIGHT).testTag(cancelTestTag),
+    ) {
+      Text(
+          text = stringResource(R.string.create_team_cancel),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.SemiBold,
+      )
+    }
+    // FormPrimaryButton fills the width it is given, so the box is what gives it half the row.
+    Box(modifier = Modifier.weight(1f)) {
+      FormPrimaryButton(
+          text = submitLabel,
+          onClick = onSubmit,
+          testTag = submitTestTag,
+          enabled = canSubmit,
+          isLoading = isSaving,
+          loadingIndicatorTestTag = savingTestTag,
+      )
     }
   }
+}
+
+/** Tags of the card of a team being edited: its two actions, under the fields of the form. */
+object EditTeamTestTags {
+  const val SAVE_BUTTON = "EditTeamSaveButton"
+  const val CANCEL_BUTTON = "EditTeamCancelButton"
+  const val SAVING_INDICATOR = "EditTeamSavingIndicator"
 }
 
 /** Height of both actions, which is the one [FormPrimaryButton] gives itself. */

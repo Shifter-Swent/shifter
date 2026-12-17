@@ -14,10 +14,14 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -132,7 +136,6 @@ class TeamSetupDeletionTest {
             form = null,
             editingTeamId = null,
             onEditTeam = {},
-            onLeaveEdit = {},
             editCard = { _, _ -> },
         )
       }
@@ -251,6 +254,69 @@ class TeamSetupDeletionTest {
     node(TeamCardTestTags.menuButton("team-1")).assertIsEnabled()
     text(context.getString(R.string.team_setup_delete_failed)).assertDoesNotExist()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
+  }
+
+  /**
+   * Opens the step on a team being edited with a new name, then starts the deletion of that team,
+   * which waits for the test: what a second phone's deletion does to the card left open.
+   */
+  private fun editThenStartItsDeletion(): TeamSetupViewModel {
+    teams.deletionAnswer = CompletableDeferred()
+    val viewModel = TeamSetupViewModel(eventId, teams)
+    composeTestRule.setContent {
+      ShifterTheme {
+        TeamSetupScreen(
+            viewModel = viewModel,
+            onBack = {},
+            onProceed = {},
+            mode = TeamSetupMode.MANAGEMENT,
+        )
+      }
+    }
+    node(TeamCardTestTags.menuButton("team-1")).performScrollTo().performClick()
+    node(TeamCardTestTags.editButton("team-1")).performClick()
+    composeTestRule
+        .onAllNodesWithTag(CreateTeamFormTestTags.NAME_FIELD)
+        .onFirst()
+        .performTextReplacement("Supply")
+    closeSoftKeyboard()
+    return viewModel
+  }
+
+  @Test
+  fun editedTeam_whoseDeletionRuns_cannotBeSaved() {
+    val viewModel = editThenStartItsDeletion()
+
+    composeTestRule.runOnIdle { viewModel.deleteTeam(teams.teams.first { it.id == "team-1" }) }
+    composeTestRule.waitForIdle()
+
+    node(EditTeamTestTags.SAVE_BUTTON).assertIsNotEnabled()
+    assertEquals(emptyList<String>(), teams.updatedNames)
+  }
+
+  @Test
+  fun editedTeam_whoseDeletionRuns_ignoresBack() {
+    val viewModel = editThenStartItsDeletion()
+    composeTestRule.runOnIdle { viewModel.deleteTeam(teams.teams.first { it.id == "team-1" }) }
+    composeTestRule.waitForIdle()
+
+    pressBack()
+
+    node(UnsavedChangesDialogTestTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun backDialog_save_whileTheDeletionRuns_writesNothing() {
+    val viewModel = editThenStartItsDeletion()
+    pressBack()
+    node(UnsavedChangesDialogTestTags.DIALOG).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { viewModel.deleteTeam(teams.teams.first { it.id == "team-1" }) }
+    composeTestRule.waitForIdle()
+    node(UnsavedChangesDialogTestTags.SAVE_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(emptyList<String>(), teams.updatedNames)
   }
 
   private companion object {

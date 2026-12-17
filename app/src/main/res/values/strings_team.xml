@@ -48,6 +48,14 @@
     <!-- A saved team is read-only until the organizer asks to edit it (#929). -->
     <string name="team_setup_edit">Edit</string>
     <string name="team_setup_actions">More options for %1$s</string>
+    <string name="team_setup_save">Save</string>
+    <string name="team_setup_saved">%1$s saved</string>
+    <string name="team_setup_saved_offline">%1$s saved on this phone. It will be sent once you are back online.</string>
+    <string name="team_setup_unsaved_title">Save your changes?</string>
+    <string name="team_setup_unsaved_message">You changed %1$s without saving it.</string>
+    <string name="team_setup_unsaved_save">Save</string>
+    <string name="team_setup_unsaved_discard">Discard</string>
+    <string name="team_setup_unsaved_keep_editing">Keep editing</string>
     <string name="team_setup_created">%1$s created</string>
     <!-- A team created offline is kept on the phone until the connection is back (#181). -->
     <string name="team_setup_created_offline">%1$s saved on this phone. It will be sent once you are back online.</string>

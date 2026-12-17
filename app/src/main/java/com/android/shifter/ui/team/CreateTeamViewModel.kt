@@ -17,16 +17,11 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /** A form field of the team creation screen. */
 enum class TeamFormField {
@@ -56,13 +51,18 @@ enum class TeamFormError(val field: TeamFormField) {
  * @property saveFailure the last creation failed, for a network or server reason or a refusal of
  *   the rules, which offers no Retry. Kept, with everything typed, until the screen has said it
  *   ([CreateTeamViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
- *   stays until it times out. A failed save of a team edited is reported through `onSaveFailed`
- *   instead, as it outlives the card.
+ *   stays until it times out. So does a failed [CreateTeamViewModel.save] of a team edited: the
+ *   card stays open with the fields as the organizer left them.
  * @property createdTeam the persisted team once creation succeeded, null before. It is
  *   [Saved.pending] when the backend did not confirm it in time, e.g. offline: the team is then
  *   kept on this phone and sent once the connection is back (#181).
  * @property createdTeamHandled whether the screen already reacted to [createdTeam], e.g. by going
  *   back, so it does not react again after a recomposition or configuration change.
+ * @property hasChanges for a team edited, whether its fields differ from the team as last known,
+ *   once trimmed: what Back asks the organizer about. Always false for a new team.
+ * @property saved the team edited once [CreateTeamViewModel.save] wrote it, null before and again
+ *   once the screen reacted to it, e.g. by closing the card ([CreateTeamViewModel.onSavedHandled]).
+ *   [Saved.pending] when the backend did not confirm it in time, e.g. offline.
  */
 data class CreateTeamUiState(
     val name: String = "",
@@ -73,20 +73,22 @@ data class CreateTeamUiState(
     val saveFailure: ActionFailure<Unit>? = null,
     val createdTeam: Saved<Team>? = null,
     val createdTeamHandled: Boolean = false,
+    val hasChanges: Boolean = false,
+    val saved: Saved<Team>? = null,
 ) {
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: TeamFormField): TeamFormError? = errors.firstOrNull { it.field == field }
 
   /**
-   * Whether the organizer can still work on the form: nothing is being saved and the team has not
-   * been created yet, after which the form only waits for the screen to take it away.
+   * Whether the organizer can still work on the form: nothing is being saved and the team has been
+   * neither created nor saved yet, after which the form only waits for the screen to take it away.
    */
   val isEditable: Boolean
-    get() = !isSaving && createdTeam == null
+    get() = !isSaving && createdTeam == null && saved == null
 
   /**
    * Whether the form can be submitted, which is while it is still editable: a second tap before
-   * leaving the screen cannot create the team twice.
+   * leaving the screen cannot create or save the team twice.
    */
   val canSubmit: Boolean
     get() = isEditable
@@ -103,21 +105,18 @@ data class CreateTeamUiState(
  * is created without a manager and without members, which the organizer assigns afterwards from the
  * team itself; its staffing need is configured on its own later, for the same reason.
  *
- * Given an existing [team], it edits that team instead (#226): the form opens on its values, shows
- * its errors as they appear, and [saveChanges] writes them, with no submit.
+ * Given an existing [team], it edits that team instead (#226): the form opens on its values and
+ * shows its errors as they appear. What the organizer types is a draft: nothing is written until
+ * [save], and [discard] puts the team back as it was (#1078).
  *
  * @param clock source of the current time, used to stamp [Team.createdAt]. Inject a fixed clock in
  *   tests.
- * @param onSaveFailed called once per failed save of the team edited, with the team kept. It
- *   outlives the card the form is shown in, so a refusal that arrives once the edit is closed is
- *   still reported.
  */
 class CreateTeamViewModel(
     private val eventId: String,
     private val teamRepository: TeamRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
     team: Team? = null,
-    private val onSaveFailed: (Team) -> Unit,
 ) : ViewModel() {
 
   private val _uiState =
@@ -128,8 +127,6 @@ class CreateTeamViewModel(
 
   /** Becomes true on the first submit, after which errors follow every edit. */
   private var submitAttempted = team != null
-
-  private val saveMutex = Mutex()
 
   /**
    * The id of the team [createTeam] creates, made once and kept across retries: a creation that
@@ -145,10 +142,10 @@ class CreateTeamViewModel(
   private var newTeamCreatedAt: Instant? = null
 
   /**
-   * The team edited as last known, which each save starts from: the last value this form saved, the
-   * newer one [onTeamChanged] took in, or the one kept when a save was refused. Any may hold local
-   * writes the server has not confirmed yet, e.g. offline, since Firestore lists them before it
-   * confirms them.
+   * The team edited as last known: what [save] starts from, what [discard] goes back to and what
+   * [CreateTeamUiState.hasChanges] compares with. It is the last value this form saved, or the
+   * newer one [onTeamChanged] took in. Either may hold local writes the server has not confirmed
+   * yet, e.g. offline, since Firestore lists them before it confirms them.
    */
   private var confirmed: Team? = team
 
@@ -198,28 +195,46 @@ class CreateTeamViewModel(
   }
 
   /**
-   * Saves valid fields independently, keeping the confirmed value of any invalid field. Snapshots
-   * are processed in order, so a slow or failed write cannot overwrite a newer confirmed save. Does
-   * nothing for a new team; failures are reported once through [onSaveFailed].
+   * Validates the team edited and writes its changes, or shows every error in its field and writes
+   * nothing. Only the fields changed are written, so one another organizer changed meanwhile is not
+   * overwritten; a team left as it was is not written at all. The outcome is
+   * [CreateTeamUiState.saved] or, with the fields kept for another try,
+   * [CreateTeamUiState.saveFailure]. Ignored for a new team, and until the form can be submitted,
+   * so a second tap while it runs cannot save twice.
    */
-  fun saveChanges() {
-    if (confirmed == null) return
-    // Enter before navigation can clear this ViewModel. Once accepted, the write and any
-    // preceding writes must finish even if its destination is removed. This never delays Back;
-    // offline, each write waits a bounded time, then counts as done while kept on the phone.
-    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      withContext(NonCancellable) {
-        saveMutex.withLock {
-          // Read under the lock, so each save starts from the one confirmed before it, and from
-          // the form as it is then: a field the organizer left alone has followed any newer value
-          // taken in by onTeamChanged while this save waited, and is not written back older.
-          val previous = checkNotNull(confirmed)
-          val form = _uiState.value
-          val invalidFields = validate(form).map { it.field }.toSet()
-          write(previous, mergeValidFields(previous, form, invalidFields))
-        }
-      }
+  fun save() {
+    val previous = confirmed ?: return
+    val form = _uiState.value
+    if (!form.canSubmit) return
+    val errors = validate(form)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errors = errors) }
+      return
     }
+    // Validation guarantees a non-blank icon has been chosen.
+    val next =
+        previous.copy(
+            name = form.name.trim(),
+            description = form.description.trim(),
+            icon = checkNotNull(form.icon).trim(),
+        )
+    if (next == previous) {
+      // Nothing to write, and a failure still held would come back on the next edit of the team.
+      _uiState.update { it.copy(saved = Saved(previous, previous.pending), saveFailure = null) }
+      return
+    }
+    _uiState.update { it.copy(isSaving = true, saveFailure = null) }
+    viewModelScope.launch { write(previous, next) }
+  }
+
+  /**
+   * Puts the team edited back as it was, in its fields, its errors and its last failure, and writes
+   * nothing. Ignored for a new team, and while a save runs, which cannot be taken back.
+   */
+  fun discard() {
+    val team = confirmed ?: return
+    if (!_uiState.value.isEditable) return
+    _uiState.value = CreateTeamUiState(team.name, team.icon, team.description)
   }
 
   /**
@@ -231,6 +246,7 @@ class CreateTeamViewModel(
   fun onTeamChanged(team: Team) {
     val previous = confirmed ?: return
     if (team.id != previous.id) return
+    confirmed = team
     edit { form ->
       form.copy(
           name = if (form.name == previous.name) team.name else form.name,
@@ -239,79 +255,96 @@ class CreateTeamViewModel(
               if (form.description == previous.description) team.description else form.description,
       )
     }
-    confirmed = team
   }
 
   /**
-   * [previous] with the trimmed values of [form], except for the [invalidFields], which keep their
-   * confirmed value.
-   */
-  private fun mergeValidFields(
-      previous: Team,
-      form: CreateTeamUiState,
-      invalidFields: Set<TeamFormField>,
-  ): Team =
-      previous.copy(
-          name = if (TeamFormField.NAME in invalidFields) previous.name else form.name.trim(),
-          description =
-              if (TeamFormField.DESCRIPTION in invalidFields) previous.description
-              else form.description.trim(),
-          // A valid icon is a non-blank one.
-          icon =
-              if (TeamFormField.ICON in invalidFields) previous.icon
-              else checkNotNull(form.icon).trim(),
-      )
-
-  /**
-   * [form] with each field the refused write [next] changed from [previous] back to [previous],
-   * while it still shows the refused value. A field changed again since keeps its text, which the
-   * next save sends.
-   */
-  private fun takeBackRefused(form: CreateTeamUiState, previous: Team, next: Team) =
-      form.copy(
-          name = refusedOr(form.name, previous.name, next.name),
-          icon = form.icon?.let { refusedOr(it, previous.icon, next.icon) },
-          description = refusedOr(form.description, previous.description, next.description),
-      )
-
-  /** [previous] when [shown] is the value [refused] the write changed it to, else [shown]. */
-  private fun refusedOr(shown: String, previous: String, refused: String) =
-      if (refused != previous && shown.trim() == refused) previous else shown
-
-  /**
-   * Writes the fields of [next] that differ from [previous], and only them, so a field another
-   * organizer changed meanwhile is not overwritten, and makes [next] the confirmed team. A write
-   * kept on the phone offline counts as done, so the next save starts at once rather than behind
-   * it: the team's card says it is not synced yet. A failed write keeps [previous], which a field
-   * still showing the refused value goes back to, and is reported through [onSaveFailed]: sending
-   * the same value again would be refused too, and the card already shows [previous].
+   * Writes the fields of [next] that differ from [previous], and only them, then makes them the
+   * confirmed team. A write kept on the phone offline counts as done, saved but pending. A failed
+   * write leaves everything as the organizer left it, for another save, after taking back the
+   * fields [onTeamChanged] already took in from the local write the server then refused.
    */
   private suspend fun write(previous: Team, next: Team) {
-    if (next == previous) return
     try {
-      teamRepository.updateTeam(
-          eventId,
-          next.id,
-          name = next.name.takeIf { it != previous.name },
-          description = next.description.takeIf { it != previous.description },
-          icon = next.icon.takeIf { it != previous.icon },
-          // The card in full, so a team without one, created before the cards, gets it complete.
-          updated = next,
-      )
-      confirmed = next
+      val written =
+          teamRepository.updateTeam(
+              eventId,
+              next.id,
+              name = next.name.takeIf { it != previous.name },
+              description = next.description.takeIf { it != previous.description },
+              icon = next.icon.takeIf { it != previous.icon },
+              // The card in full, so a team without one, created before the cards, gets it
+              // complete.
+              updated = next,
+          )
+      confirmWritten(previous, next)
+      // The fields are trimmed as written, but a field not changed keeps what onTeamChanged took
+      // in.
+      edit {
+        it.copy(
+            name = it.name.trim(),
+            icon = it.icon?.trim(),
+            description = it.description.trim(),
+            isSaving = false,
+            saveFailure = null,
+            saved = Saved(next, written.pending),
+        )
+      }
     } catch (e: CancellationException) {
       throw e
-    } catch (_: Exception) {
-      // Unless a newer value came in meanwhile, e.g. the rollback of this very write.
-      if (confirmed == next) confirmed = previous
-      edit { form -> takeBackRefused(form, previous, next) }
-      onSaveFailed(previous)
+    } catch (e: Exception) {
+      takeBackRefused(previous, next)
+      edit {
+        it.copy(isSaving = false, saveFailure = ActionFailure(Unit, retryable = e.mayClear()))
+      }
     }
   }
 
-  /** Forgets the failed creation once the screen has said it, so that it is said only once. */
+  /**
+   * Puts back the fields of [previous] that a refused write changed to those of [next]. Firestore
+   * lists a write on the phone before the server answers, so [onTeamChanged] may have made the
+   * refused values the confirmed ones; left so, the rollback that follows would overwrite the
+   * organizer's draft with the old values, and a retry would find nothing to write. A field another
+   * value has replaced since, e.g. another organizer's, is left alone.
+   */
+  private fun takeBackRefused(previous: Team, next: Team) {
+    val latest = confirmed ?: return
+    confirmed =
+        latest.copy(
+            name = if (latest.name == next.name) previous.name else latest.name,
+            description =
+                if (latest.description == next.description) previous.description
+                else latest.description,
+            icon = if (latest.icon == next.icon) previous.icon else latest.icon,
+        )
+  }
+
+  /**
+   * Forgets the failed creation or save once the screen has said it, so that it is said only once.
+   */
   fun onErrorShown() {
     _uiState.update { it.copy(saveFailure = null) }
+  }
+
+  /**
+   * Makes the fields [next] changed from [previous] the confirmed ones, on top of the latest team
+   * [onTeamChanged] took in while the write ran, so another organizer's newer value of a field not
+   * written is not taken back by the next save.
+   */
+  private fun confirmWritten(previous: Team, next: Team) {
+    val latest = confirmed ?: previous
+    confirmed =
+        latest.copy(
+            name = if (next.name != previous.name) next.name else latest.name,
+            description =
+                if (next.description != previous.description) next.description
+                else latest.description,
+            icon = if (next.icon != previous.icon) next.icon else latest.icon,
+        )
+  }
+
+  /** Forgets [CreateTeamUiState.saved] once the screen reacted to it, e.g. by closing the card. */
+  fun onSavedHandled() {
+    _uiState.update { it.copy(saved = null) }
   }
 
   /**
@@ -325,8 +358,17 @@ class CreateTeamViewModel(
   private fun edit(change: (CreateTeamUiState) -> CreateTeamUiState) {
     _uiState.update { state ->
       val edited = change(state)
-      if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+      val validated = if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+      validated.copy(hasChanges = differsFromConfirmed(validated))
     }
+  }
+
+  /** Whether [form], trimmed, is not the team edited as last known; false for a new team. */
+  private fun differsFromConfirmed(form: CreateTeamUiState): Boolean {
+    val team = confirmed ?: return false
+    return form.name.trim() != team.name ||
+        form.description.trim() != team.description ||
+        form.icon?.trim() != team.icon
   }
 
   /** The limits apply to the trimmed texts, so padding cannot push a valid entry over them. */
@@ -359,9 +401,14 @@ class CreateTeamViewModel(
         teamRepository: TeamRepository,
         clock: Clock = Clock.systemDefaultZone(),
         team: Team? = null,
-        onSaveFailed: (Team) -> Unit,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateTeamViewModel(eventId, teamRepository, clock, team, onSaveFailed) }
+      initializer { CreateTeamViewModel(eventId, teamRepository, clock, team) }
     }
   }
 }
+
+/**
+ * Whether trying again can help: a failure of the backend, not a refusal or a team that is gone.
+ */
+private fun Throwable.mayClear(): Boolean =
+    this is TeamRepositoryException.Unavailable || this is TeamRepositoryException.Unknown
