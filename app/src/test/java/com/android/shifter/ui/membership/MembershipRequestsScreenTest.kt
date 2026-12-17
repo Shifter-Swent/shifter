@@ -273,6 +273,19 @@ class MembershipRequestsScreenTest {
   }
 
   @Test
+  fun teamFilter_onATeamTheTeamsDoNotList_staysToClearIt() {
+    // A deleted team, or teams read from a cache that does not have them yet.
+    setContent(
+        state(item("alice", team = null, teamId = "gone"))
+            .copy(teams = emptyList(), teamFilter = RequestTeamFilter.Team("gone"))
+    )
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose.onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_ALL).performClick()
+
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.All), picked)
+  }
+
+  @Test
   fun teamFilter_withoutTeams_isHidden() {
     setContent(state(item("alice")).copy(teams = emptyList()))
 
