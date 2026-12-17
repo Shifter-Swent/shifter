@@ -233,10 +233,9 @@ fun ShifterNavHost(
   val refusedWrites: RefusedWritesViewModel =
       viewModel(factory = RefusedWritesViewModel.factory(repositories))
   val refusal by refusedWrites.current.collectAsState()
-  val pendingWrites: PendingWritesViewModel =
-      viewModel(factory = PendingWritesViewModel.factory(repositories))
-  // Only while the app is seen: asking Firestore stops in the background.
-  val pending by pendingWrites.status.collectAsStateWithLifecycle()
+  val entry by navController.currentBackStackEntryAsState()
+  val onEventTabs = entry?.isEventTabsHost() == true
+  val pending = pendingWritesStatus(repositories, asked = onEventTabs)
   // Over every screen, as a change kept on the phone can be refused once its screen is closed.
   Box(modifier = Modifier.fillMaxSize()) {
     // Every top bar reads the sharing from here, and every bar of an event's tabs the pending
@@ -265,26 +264,40 @@ fun ShifterNavHost(
     RefusedWritesMessage(
         refusedWrites,
         refusal,
-        navController,
+        onEventTabs,
         Modifier.align(Alignment.BottomCenter),
     )
   }
 }
 
 /**
+ * What the pill of an event's tabs says about the changes waiting to be sent (#1109), asked of
+ * Firestore only while [asked], when an event's tabs, the only screens that show the pill, are on
+ * screen, and while the app is seen: the asking stops elsewhere and in the background.
+ */
+@Composable
+private fun pendingWritesStatus(
+    repositories: RepositoryProvider,
+    asked: Boolean,
+): PendingWritesStatus {
+  val viewModel: PendingWritesViewModel =
+      viewModel(factory = PendingWritesViewModel.factory(repositories))
+  return if (asked) viewModel.status.collectAsStateWithLifecycle().value
+  else PendingWritesStatus.NONE
+}
+
+/**
  * Tells the user about the [refusal] of a change the backend refused after it was kept on the phone
  * (#1058), from [viewModel], at the bottom of whatever screen is open, above the bar of an event's
- * tabs when it is shown.
+ * tabs when it is shown, as [aboveTabs] says.
  */
 @Composable
 private fun RefusedWritesMessage(
     viewModel: RefusedWritesViewModel,
     refusal: ShownRefusal?,
-    navController: NavHostController,
+    aboveTabs: Boolean,
     modifier: Modifier = Modifier,
 ) {
-  val entry by navController.currentBackStackEntryAsState()
-  val aboveTabs = entry?.isEventTabsHost() == true
   RefusedWriteSnackbar(
       refusal,
       onDismiss = viewModel::dismiss,

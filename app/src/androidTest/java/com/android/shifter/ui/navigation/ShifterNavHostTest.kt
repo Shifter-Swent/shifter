@@ -135,6 +135,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -1602,10 +1603,15 @@ class ShifterNavHostTest {
     val event = createEvent(organizer)
     saveMode(organizer.uid, UserMode.ORGANIZER)
     val sent = CompletableDeferred<Boolean>()
+    val asked = AtomicInteger()
     val waitingRepositories =
         repositories.copy(
             // Changes wait until the test says they are sent.
-            pendingWrites = PendingWrites { sent.await() }
+            pendingWrites =
+                PendingWrites {
+                  asked.incrementAndGet()
+                  sent.await()
+                }
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1620,6 +1626,8 @@ class ShifterNavHostTest {
       }
     }
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    composeTestRule.waitForIdle()
+    assertEquals("nothing is asked off an event's tabs", 0, asked.get())
     composeTestRule.runOnUiThread {
       NavigationActions(navController).enterEvent(OrganizerEvent(event.id, event.title))
     }

@@ -32,10 +32,10 @@ enum class PendingWritesStatus {
  * screen made them.
  *
  * Firestore has no listener for its queue, so this asks it again and again, only while [status] is
- * collected, which the root does while the app is in the foreground. A change sent within [GRACE]
- * says nothing, so a save online never shows the pill. [GRACE] is as long as a short Snackbar, so
- * the pill comes once the "saved on this phone" message of an offline save is gone. Once the
- * changes that waited are sent, it says so for [SENT_SHOWN].
+ * collected, which the root does while an event's tabs are seen. A change sent within [GRACE] says
+ * nothing, so a save online never shows the pill. [GRACE] is as long as a short Snackbar, so the
+ * pill comes once the "saved on this phone" message of an offline save is gone. Once the changes
+ * that waited are sent, it says so for [SENT_SHOWN].
  */
 class PendingWritesViewModel(private val pendingWrites: PendingWrites) : ViewModel() {
 
@@ -45,7 +45,10 @@ class PendingWritesViewModel(private val pendingWrites: PendingWrites) : ViewMod
       val sentInTime = withTimeoutOrNull(GRACE) { pendingWrites.awaitSent() }
       if (sentInTime == null) {
         emit(PendingWritesStatus.WAITING)
-        // A wait given up, as when the user changes, says nothing it does not know.
+        // A wait given up, as when the user changes, says nothing it does not know. This waits for
+        // the writes queued when it is asked only: one made meanwhile may still wait once it says
+        // "sent", if the connection drops again before it goes out. The next ask, POLL later,
+        // shows the pill again after GRACE.
         if (pendingWrites.awaitSent()) {
           emit(PendingWritesStatus.SENT)
           delay(SENT_SHOWN)
