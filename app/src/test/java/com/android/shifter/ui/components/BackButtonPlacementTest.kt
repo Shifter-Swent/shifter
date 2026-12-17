@@ -63,7 +63,6 @@ class BackButtonPlacementTest {
             uiState = JoinEventUiState(),
             onJoinCodeChange = {},
             onFindEvent = {},
-            onBack = {},
             onLeave = {},
             onTeamSelected = {},
             onApply = {},

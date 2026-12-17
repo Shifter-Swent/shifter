@@ -291,53 +291,147 @@ class JoinEventScreenTest {
     assertEquals(1, applyClicks)
   }
 
+  // ── Leaving the application (#1223) ──
+
   @Test
-  fun closingTheSheet_callsOnBackRatherThanOnLeave() {
-    var backClicks = 0
+  fun close_onEventDetails_asksThenLeaveLeavesTheScreen() {
+    var leaves = 0
+    composeTestRule.setContent { Content(uiState = shiftsState(), onLeave = { leaves++ }) }
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.join_event_leave_title)).assertIsDisplayed()
+    assertEquals(0, leaves)
+    composeTestRule
+        .onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE)
+        .assertTextEquals(string(R.string.join_event_leave_confirm))
+        .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, leaves)
+  }
+
+  @Test
+  fun keepApplying_keepsTheStepAndTheTeamPicked() {
+    var leaves = 0
+    composeTestRule.setContent { Content(uiState = shiftsState(), onLeave = { leaves++ }) }
+    next()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule
+        .onNodeWithTag(StepFlowSheetTestTags.KEEP_EDITING)
+        .assertTextEquals(string(R.string.join_event_leave_dismiss))
+        .performClick()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    header(R.string.join_event_step_team, step = 2, of = 3).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption("bar")).assertIsSelected()
+    assertEquals(0, leaves)
+  }
+
+  @Test
+  fun keepApplying_onShiftSelection_keepsTheShiftsPicked() {
+    composeTestRule.setContent {
+      Content(uiState = shiftsState(picked = setOf(shiftAt(FRIDAY, 18).shiftId)))
+    }
+    goToShifts()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.KEEP_EDITING).performClick()
+
+    header(R.string.join_event_step_shifts, step = 3, of = 3).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.SHIFTS_PICKED)
+        .assertTextEquals("1 shift picked: Fri 18–20")
+  }
+
+  @Test
+  fun pullingTheSheetDown_asksBeforeLeaving() {
+    var leaves = 0
+    composeTestRule.setContent { Content(uiState = shiftsState(), onLeave = { leaves++ }) }
+
+    pullTheSheetDown()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertExists()
+    assertEquals(0, leaves)
+  }
+
+  @Test
+  fun leave_onTheLastStep_disablesApplyWhileNavigationCompletes() {
     var leaves = 0
     composeTestRule.setContent {
       Content(
-          uiState = JoinEventUiState(event = EVENT),
-          onBack = { backClicks++ },
+          uiState = shiftsState(picked = setOf(shiftAt(FRIDAY, 18).shiftId)),
           onLeave = { leaves++ },
       )
+    }
+    goToShifts()
+    val apply = composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON)
+    apply.assertIsEnabled()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+
+    apply.assertIsNotEnabled()
+    assertEquals(1, leaves)
+  }
+
+  @Test
+  fun close_afterTheRequestIsSent_leavesWithoutAsking() {
+    var leaves = 0
+    composeTestRule.setContent {
+      Content(uiState = sentState(MembershipRequestStatus.PENDING), onLeave = { leaves++ })
     }
 
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
     composeTestRule.waitForIdle()
 
-    // Closing returns to the code rather than leaving the screen.
-    assertEquals(1, backClicks)
-    assertEquals(0, leaves)
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    assertEquals(1, leaves)
+  }
+
+  @Test
+  fun close_onAnEndedEvent_leavesWithoutAsking() {
+    var leaves = 0
+    composeTestRule.setContent {
+      Content(uiState = JoinEventUiState(event = EVENT, hasEnded = true), onLeave = { leaves++ })
+    }
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    assertEquals(1, leaves)
   }
 
   @Test
   fun sending_blocksClosingTheSheetUntilTheRequestFails() {
     var uiState by mutableStateOf(shiftsState().copy(isLoading = true))
-    var backClicks = 0
-    composeTestRule.setContent { Content(uiState = uiState, onBack = { backClicks++ }) }
+    var leaves = 0
+    composeTestRule.setContent { Content(uiState = uiState, onLeave = { leaves++ }) }
 
     val header = composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER)
     val originalTop = header.getUnclippedBoundsInRoot().top
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
     pullTheSheetDown()
-    // The device's Back on the first step, like the close button, leaves the sheet open.
     pressBack()
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
-    // The pulled sheet returns to where it was, rather than staying halfway down.
-    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
-    assertEquals(0, backClicks)
+    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
+    assertEquals(0, leaves)
 
     composeTestRule.runOnIdle {
       uiState = uiState.copy(isLoading = false, error = JoinEventError.OFFLINE)
     }
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsEnabled().performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(1, backClicks)
+    assertEquals(1, leaves)
   }
 
   @Test
@@ -721,7 +815,7 @@ class JoinEventScreenTest {
 
   /** Pulls the header of the sheet down far enough to close it, when it can be closed. */
   private fun pullTheSheetDown() {
-    val distance = with(composeTestRule.density) { 300.dp.toPx() }
+    val distance = with(composeTestRule.density) { PULL_DISTANCE.toPx() }
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
       swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
     }
@@ -742,7 +836,6 @@ class JoinEventScreenTest {
       uiState: JoinEventUiState,
       onJoinCodeChange: (String) -> Unit = {},
       onFindEvent: () -> Unit = {},
-      onBack: () -> Unit = {},
       onLeave: () -> Unit = {},
       onTeamSelected: (String) -> Unit = {},
       onApply: () -> Unit = {},
@@ -752,7 +845,6 @@ class JoinEventScreenTest {
           uiState,
           onJoinCodeChange,
           onFindEvent,
-          onBack,
           onLeave,
           onTeamSelected,
           onApply,
@@ -777,6 +869,9 @@ class JoinEventScreenTest {
 
   private companion object {
     val NARROW_SCREEN = 320.dp
+
+    /** A slow pull of the header past the sheet's dismiss distance. */
+    val PULL_DISTANCE = 210.dp
 
     /** More Tabs than the sheet has focusable elements, so focus would wrap past them. */
     const val TAB_PRESSES = 20

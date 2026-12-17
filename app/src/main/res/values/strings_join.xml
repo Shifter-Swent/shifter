@@ -49,6 +49,11 @@
     <string name="join_event_step_shifts">Shift selection</string>
     <string name="join_event_next">Next</string>
     <string name="join_event_back">Back</string>
+    <!-- Leaving an application that has not been sent (#1223) -->
+    <string name="join_event_leave_title">Leave this application?</string>
+    <string name="join_event_leave_message">Your request has not been sent yet.</string>
+    <string name="join_event_leave_confirm">Leave</string>
+    <string name="join_event_leave_dismiss">Keep applying</string>
     <!-- Scan a QR code -->
     <string name="scan_title">Scan a QR code</string>
     <string name="scan_hint">Point your camera at the event\'s QR code</string>

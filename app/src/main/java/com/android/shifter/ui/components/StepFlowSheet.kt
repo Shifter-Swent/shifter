@@ -98,7 +98,7 @@ data class StepFlowCloseConfirmation(
 /** Lets callers request dismissal, for example from system Back on the first step. */
 @Stable
 class StepFlowSheetState {
-  /** Whether the sheet is sliding down, after which it calls its `onClose`. */
+  /** Whether the sheet has committed to closing. */
   var isClosing by mutableStateOf(false)
     private set
 
@@ -114,7 +114,7 @@ class StepFlowSheetState {
     isCloseRequested = false
   }
 
-  /** Slides the sheet down, then calls its `onClose`; does nothing once it is closing. */
+  /** Commits to closing the sheet and calling its `onClose`. */
   fun close() {
     cancelCloseRequest()
     isClosing = true
@@ -126,7 +126,8 @@ class StepFlowSheetState {
 
 /**
  * Presents a full-height step of a flow. The caller owns the zero-based [currentStep], its [title],
- * the actions in [bottomBar], and removal of the sheet in [onClose] after the exit animation.
+ * the actions in [bottomBar], and removal of the sheet in [onClose]. With [animateClose] disabled,
+ * the caller can use its destination transition for the exit.
  *
  * Host it in a full-height destination. The caller handles system Back: on a later step it returns
  * to the previous one, and on the first step it calls [StepFlowSheetState.requestClose] on its
@@ -149,6 +150,7 @@ fun StepFlowSheet(
     state: StepFlowSheetState = rememberStepFlowSheetState(),
     dismissible: Boolean = true,
     confirmClose: StepFlowCloseConfirmation? = null,
+    animateClose: Boolean = true,
     bottomBar: @Composable ColumnScope.() -> Unit = {},
     content: @Composable (step: Int) -> Unit,
 ) {
@@ -183,7 +185,11 @@ fun StepFlowSheet(
         }
     SideEffect { drag.dismissible = dismissible && !showConfirmation }
     LaunchedEffect(drag) { drag.open() }
-    LaunchedEffect(drag, state.isClosing) { if (state.isClosing) drag.close() }
+    LaunchedEffect(drag, state.isClosing) {
+      if (state.isClosing) {
+        if (animateClose) drag.close() else latestOnClose()
+      }
+    }
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
       Column(

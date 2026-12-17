@@ -565,12 +565,13 @@ private fun ShifterNavGraph(
         TutorialScreen(mode = UserMode.VOLUNTEER, onDone = nav::goBack)
       }
       composable<Volunteer.QrApply> { entry ->
-        // On the event, Back returns to the code; on the code, the screen's Back and the device's
-        // leave it, back to the events list. Once a request is sent, the list confirms it.
+        // Leaving the event's sheet, or the code with the screen's Back or the device's, returns to
+        // the events list, whether the code was typed or scanned (#1223). Once a request is sent,
+        // the list confirms it.
         val joinEvent = joinEventViewModel(entry, repositories, currentUserId)
         JoinEventScreen(
             viewModel = joinEvent,
-            onLeave = nav::goBack,
+            onLeave = { nav.backTo(Volunteer.Events) },
             onScanQrCode = {
               // The error of a code typed before would show as the result of the scan.
               joinEvent.changeCode()
