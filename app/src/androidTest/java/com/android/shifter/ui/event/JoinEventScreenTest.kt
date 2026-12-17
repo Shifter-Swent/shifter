@@ -317,6 +317,8 @@ class JoinEventScreenTest {
     var backClicks = 0
     composeTestRule.setContent { Content(uiState = uiState, onBack = { backClicks++ }) }
 
+    val header = composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER)
+    val originalTop = header.getUnclippedBoundsInRoot().top
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
     pullTheSheetDown()
     // The device's Back on the first step, like the close button, leaves the sheet open.
@@ -324,6 +326,8 @@ class JoinEventScreenTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
+    // The pulled sheet returns to where it was, rather than staying halfway down.
+    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
     assertEquals(0, backClicks)
 
