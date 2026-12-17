@@ -317,8 +317,7 @@ class CreateEventFlowViewModel(
   private fun place(period: ClosedRange<Instant>?) {
     if (period == null) return _shifts.update { it.copy(period = null) }
     val placed = _shifts.updateAndGet { state ->
-      val kept =
-          state.slots.filterTo(mutableSetOf()) { it.overlaps(period.start, period.endInclusive) }
+      val kept = state.slots.filter { it.overlaps(period.start, period.endInclusive) }.toSet()
       state.copy(period = period, days = daysOf(period, state.zone)).withSlots(kept)
     }
     savedState.putSlots(placed.slots)
