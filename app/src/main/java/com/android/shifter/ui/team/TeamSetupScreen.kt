@@ -10,12 +10,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -213,11 +220,11 @@ fun TeamSetupScreen(
  * Stateless content of [TeamSetupScreen]: renders [state] and reports every interaction.
  *
  * @param form the creation form to show under the teams, or null while none is open. A slot, so
- *   this stays free of the [CreateTeamViewModel] one needs.
+ *   this stays free of the [CreateTeamViewModel] one needs. Proceeding and adding a team wait for
+ *   it to close, so what is typed in it is never dropped without a word.
  * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
  *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
- *   being edited. Proceeding and adding a team wait for that too, so a draft is never dropped
- *   without a word.
+ *   being edited. Proceeding and adding a team wait for that too, for the same reason.
  * @param editCard draws the team being edited. A slot, like [form], so this stays free of the
  *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
  *   from its Snackbar.
@@ -242,6 +249,8 @@ fun TeamSetupContent(
 ) {
   // The first load failed and left nothing to show: the error takes the place of the teams.
   val teamsUnknown = state.loadFailed && state.teams.isEmpty()
+  // A team is being typed, in the form of a new one or in the card of one being edited.
+  val typingATeam = form != null || editingTeamId != null
   // The id of the team whose deletion waits for the organizer to confirm it.
   var teamToDelete by rememberSaveable { mutableStateOf<String?>(null) }
   // A team gone from the list, e.g. after a reload, is forgotten, so its dialog never comes back
@@ -259,12 +268,12 @@ fun TeamSetupContent(
       },
       bottomBar = {
         BottomActions(
-            // Not while a team is being edited, whose draft would be dropped. No team is needed:
-            // the event exists already.
-            canProceed = editingTeamId == null,
+            // Not while a team is being typed, which would be dropped. No team is needed: the
+            // event exists already.
+            canProceed = !typingATeam,
             // A first load that failed leaves the teams unknown, and a team added over them could
             // repeat one the event already has.
-            canAddTeam = !teamsUnknown && editingTeamId == null,
+            canAddTeam = !teamsUnknown && !typingATeam,
             onAddAnotherTeam = onAddAnotherTeam,
             onProceed = onProceed,
         )
@@ -274,6 +283,9 @@ fun TeamSetupContent(
         modifier =
             Modifier.fillMaxSize()
                 .padding(padding)
+                // The keyboard covers the actions of the step: the teams scroll above it instead.
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 10.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -294,7 +306,7 @@ fun TeamSetupContent(
             key(team.id) {
               val deleting = team.id in state.deletingTeamIds
               SavedTeamFrame(team) {
-                if (team.id == editingTeamId) editCard(team, !deleting)
+                if (team.id == editingTeamId) WholeAboveTheKeyboard { editCard(team, !deleting) }
                 else
                     TeamCard(
                         team = team,
@@ -306,7 +318,9 @@ fun TeamSetupContent(
               }
             }
           }
-          form?.let { Box(Modifier.testTag(TeamSetupScreenTestTags.ACTIVE_FORM)) { it() } }
+          form?.let {
+            WholeAboveTheKeyboard(Modifier.testTag(TeamSetupScreenTestTags.ACTIVE_FORM)) { it() }
+          }
           // A refresh that failed over teams an earlier load brought in: they stay listed above.
           if (state.loadFailed) LoadError(onRetry)
         }
@@ -331,6 +345,28 @@ fun TeamSetupContent(
     state.keptApplications.firstOrNull()?.let {
       KeptApplicationsDialog(kept = it, onDismiss = onKeptApplicationsSeen)
     }
+  }
+}
+
+/**
+ * The form of a team, scrolled whole into view while the keyboard is open over one of its fields.
+ * The page alone would only keep the field being typed in above the keyboard, and the form's own
+ * actions under it out of sight.
+ */
+@Composable
+private fun WholeAboveTheKeyboard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+  val requester = remember { BringIntoViewRequester() }
+  var typedIn by remember { mutableStateOf(false) }
+  val keyboardHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+  // Again as the keyboard grows, so the last request is made over the room it finally leaves.
+  LaunchedEffect(typedIn, keyboardHeight) {
+    if (typedIn && keyboardHeight > 0) requester.bringIntoView()
+  }
+  Box(modifier.bringIntoViewRequester(requester).onFocusChanged { typedIn = it.hasFocus }) {
+    content()
   }
 }
 
@@ -541,8 +577,7 @@ private fun BottomActions(
       modifier =
           Modifier.fillMaxWidth()
               .background(MaterialTheme.colorScheme.background)
-              // The keyboard first, then the navigation bar out from under what is left of it.
-              .imePadding()
+              // Left under the keyboard, which would otherwise lift them over the form being typed.
               .navigationBarsPadding()
               .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),

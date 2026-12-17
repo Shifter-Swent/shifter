@@ -470,6 +470,43 @@ class TeamSetupScreenTest {
   }
 
   @Test
+  fun addAnotherTeamAndProceed_whileANewTeamIsTyped_areDisabledUntilCancel() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput("Bar")
+
+    // Proceeding would drop what is typed, and another form cannot open over this one.
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun addAnotherTeamAndProceed_onceTheNewTeamIsCreated_areEnabledAgain() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+
+    createTeam("Bar")
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun opening_withNoTeam_isNotDoneWhileTheFormIsOpen() {
+    open(FakeTeams())
+
+    // An event without teams opens on a form, which Done would drop although it needs no team.
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
   fun typingAndPickingAnIcon_writeNothingBeforeSave() {
     val teams = FakeTeams(listOf(team("team-1", "Logistics")))
     open(teams)
