@@ -1,17 +1,23 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.sharing
 
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.R
 import com.swent.shifter.ui.event.EventCreatedUiState
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.IOException
@@ -40,6 +46,9 @@ class ShareSheetStateTest {
   private var shares = 0
 
   private var exports = 0
+
+  private val exportFailed =
+      ApplicationProvider.getApplicationContext<Context>().getString(R.string.sharing_export_failed)
 
   private fun setContent(
       exportFailure: Exception? = null,
@@ -117,7 +126,7 @@ class ShareSheetStateTest {
   }
 
   @Test
-  fun export_whileTheImageIsWritten_disablesShare() {
+  fun export_whileTheImageIsWritten_disablesBothButtons() {
     val exportDone = CompletableDeferred<Unit>()
     setContent(exportDone = exportDone)
 
@@ -134,6 +143,18 @@ class ShareSheetStateTest {
     setContent()
 
     tap(SharingScreenTestTags.SHARE_BUTTON)
+    sheetShows()
+    assertButtonsEnabled(false)
+    sheetCloses()
+
+    assertButtonsEnabled(true)
+  }
+
+  @Test
+  fun export_whenTheSheetCloses_enablesTheButtonsAgain() {
+    setContent()
+
+    tap(SharingScreenTestTags.EXPORT_BUTTON)
     sheetShows()
     assertButtonsEnabled(false)
     sheetCloses()
@@ -168,11 +189,20 @@ class ShareSheetStateTest {
   }
 
   @Test
-  fun export_whenTheImageCannotBeWritten_enablesTheButtonsAtOnce() {
+  fun export_whenTheImageCannotBeWritten_enablesTheButtonsAndSaysSo() {
     setContent(exportFailure = IOException("No space left"))
 
     tap(SharingScreenTestTags.EXPORT_BUTTON)
 
     assertButtonsEnabled(true)
+    compose.onNodeWithText(exportFailed).assertIsDisplayed()
+    // The message times out, which ends the failure's handling.
+    compose.mainClock.advanceTimeBy(SNACKBAR_TIMEOUT_MILLIS)
+    compose.waitUntil { compose.onAllNodesWithText(exportFailed).fetchSemanticsNodes().isEmpty() }
+  }
+
+  private companion object {
+    /** Longer than a short snackbar shows. */
+    const val SNACKBAR_TIMEOUT_MILLIS = 10_000L
   }
 }
