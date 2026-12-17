@@ -155,6 +155,8 @@ class AutoScheduleViewModel(
         val shown =
             missions
                 .filterNot { isCompleted(it.completed, it.endAt, now) }
+                // BOTA demo only: a full mission has nothing to propose, so it is not shown.
+                .filter { it.assigneeIds.size < it.volunteersNeeded }
                 .sortedWith(compareBy({ it.startAt }, { it.id }))
         val names = readNames(shown.flatMap { it.assigneeIds + proposal.proposed[it.id].orEmpty() })
         val teamNames = teams.associate { it.id to it.name }

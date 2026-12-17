@@ -576,7 +576,9 @@ internal fun recenterZoom(camera: CameraPosition, isMoving: Boolean, target: Geo
 }
 
 /** Below the people, so a pin never hides one. */
-private const val MISSIONS_Z_INDEX = 1f
+// BOTA demo only: 11 rather than 1, so the pins (11 to 15) show over the people (10), and under
+// the person tapped (20).
+private const val MISSIONS_Z_INDEX = 11f
 
 /**
  * Above every pin, so a person at their mission stays visible: their dot, centred on the place,
@@ -592,7 +594,9 @@ private const val SELECTED_PERSON_Z_INDEX = 20f
 private const val LABEL_BELOW_DOT = 0.5f
 
 /** The least zoom every person's name shows at, not only the tapped one's: the street. */
-private const val NAMES_ZOOM = 17f
+// BOTA demo only: never, so the names of a crowded building do not pile up. A tap still shows the
+// person's card, with their name.
+private const val NAMES_ZOOM = Float.POSITIVE_INFINITY
 
 private fun personZIndex(selected: Boolean): Float =
     if (selected) SELECTED_PERSON_Z_INDEX else PEOPLE_Z_INDEX
