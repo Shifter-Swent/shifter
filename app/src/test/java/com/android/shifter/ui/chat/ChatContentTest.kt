@@ -41,7 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class TeamChatContentTest {
+class ChatContentTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
@@ -58,14 +58,14 @@ class TeamChatContentTest {
   private val noticesShown = mutableListOf<ChatNotice>()
   private val bottomChanges = mutableListOf<Boolean>()
 
-  private val state = mutableStateOf(TeamChatUiState())
+  private val state = mutableStateOf(ChatUiState())
 
   /** Shows [initial], which the test can then change through [state]. */
-  private fun setContent(initial: TeamChatUiState) {
+  private fun setContent(initial: ChatUiState) {
     state.value = initial
     composeTestRule.setContent {
       ShifterTheme {
-        TeamChatContent(
+        ChatContent(
             state = state.value,
             onDraftChange = { drafts += it },
             onSend = { sends++ },
@@ -95,52 +95,50 @@ class TeamChatContentTest {
 
   /** Shows Alice's message, with [action] open on it or [notice] to show. */
   private fun showWith(action: MessageAction? = null, notice: ChatNotice? = null) =
-      setContent(
-          TeamChatUiState(messages = SHOWN, isLoading = false, action = action, notice = notice)
-      )
+      setContent(ChatUiState(messages = SHOWN, isLoading = false, action = action, notice = notice))
 
   @Test
   fun loading_showsTheSpinner() {
-    setContent(TeamChatUiState(isLoading = true))
+    setContent(ChatUiState(isLoading = true))
 
-    tag(TeamChatTestTags.LOADING).assertIsDisplayed()
+    tag(ChatTestTags.LOADING).assertIsDisplayed()
   }
 
   @Test
   fun emptyChannel_showsNoMessagesYet() {
-    setContent(TeamChatUiState(isLoading = false))
+    setContent(ChatUiState(isLoading = false))
 
-    tag(TeamChatTestTags.EMPTY).assertIsDisplayed()
+    tag(ChatTestTags.EMPTY).assertIsDisplayed()
   }
 
   @Test
   fun error_retry_callsOnRetry() {
-    setContent(TeamChatUiState(isLoading = false, error = ChatError.OFFLINE))
+    setContent(ChatUiState(isLoading = false, error = ChatError.OFFLINE))
 
-    tag(TeamChatTestTags.ERROR).assertIsDisplayed()
-    tag(TeamChatTestTags.RETRY_BUTTON).performClick()
+    tag(ChatTestTags.ERROR).assertIsDisplayed()
+    tag(ChatTestTags.RETRY_BUTTON).performClick()
 
     assertEquals(1, retries)
   }
 
   @Test
   fun notAllowed_showsTheErrorWithoutRetry() {
-    setContent(TeamChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED))
+    setContent(ChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED))
 
-    tag(TeamChatTestTags.ERROR).assert(hasText("no longer have access", substring = true))
-    tag(TeamChatTestTags.RETRY_BUTTON).assertDoesNotExist()
+    tag(ChatTestTags.ERROR).assert(hasText("no longer have access", substring = true))
+    tag(ChatTestTags.RETRY_BUTTON).assertDoesNotExist()
   }
 
   @Test
   fun messages_showTheSenderTheTextAndTheTime() {
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE, UNNAMED, MINE)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(FROM_ALICE, UNNAMED, MINE)))
 
-    tag(TeamChatTestTags.message("1")).assert(hasText("Alice", substring = true))
-    tag(TeamChatTestTags.message("1")).assert(hasText("Hello", substring = true))
-    tag(TeamChatTestTags.message("1")).assert(hasText("09:30", substring = true))
-    tag(TeamChatTestTags.message("2")).assert(hasText("Unnamed member", substring = true))
-    tag(TeamChatTestTags.message("3")).assert(hasText("Hi", substring = true))
-    tag(TeamChatTestTags.message("3")).assert(hasText("Liam", substring = true).not())
+    tag(ChatTestTags.message("1")).assert(hasText("Alice", substring = true))
+    tag(ChatTestTags.message("1")).assert(hasText("Hello", substring = true))
+    tag(ChatTestTags.message("1")).assert(hasText("09:30", substring = true))
+    tag(ChatTestTags.message("2")).assert(hasText("Unnamed member", substring = true))
+    tag(ChatTestTags.message("3")).assert(hasText("Hi", substring = true))
+    tag(ChatTestTags.message("3")).assert(hasText("Liam", substring = true).not())
   }
 
   @Test
@@ -149,7 +147,7 @@ class TeamChatContentTest {
     val yesterday = FROM_ALICE.copy(id = "5", sentAt = AT.minusSeconds(86_400))
     val lastYear = FROM_ALICE.copy(id = "6", sentAt = AT.minusSeconds(400 * 86_400))
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = listOf(lastYear, older, yesterday, FROM_ALICE),
         )
@@ -157,8 +155,8 @@ class TeamChatContentTest {
 
     // Scrolled to first, since the list composes only the rows on screen.
     fun chip(day: LocalDate): SemanticsNodeInteraction {
-      tag(TeamChatTestTags.MESSAGES).performScrollToNode(hasTestTag(TeamChatTestTags.day(day)))
-      return tag(TeamChatTestTags.day(day))
+      tag(ChatTestTags.MESSAGES).performScrollToNode(hasTestTag(ChatTestTags.day(day)))
+      return tag(ChatTestTags.day(day))
     }
 
     chip(TODAY).assert(hasText("Today"))
@@ -170,65 +168,65 @@ class TeamChatContentTest {
   @Test
   fun longRunOfAnEarlierDay_keepsItsChipOnScreenAtTheBottom() {
     val earlier = numbered(0..39).map { it.copy(sentAt = AT.minusSeconds(3 * 86_400)) }
-    setContent(TeamChatUiState(isLoading = false, messages = earlier))
+    setContent(ChatUiState(isLoading = false, messages = earlier))
 
     // The list opens on the last message, far below the first one of that day.
-    tag(TeamChatTestTags.message("39")).assertIsDisplayed()
-    tag(TeamChatTestTags.message("0")).assertDoesNotExist()
-    tag(TeamChatTestTags.day(TODAY.minusDays(3))).assertIsDisplayed()
+    tag(ChatTestTags.message("39")).assertIsDisplayed()
+    tag(ChatTestTags.message("0")).assertDoesNotExist()
+    tag(ChatTestTags.day(TODAY.minusDays(3))).assertIsDisplayed()
   }
 
   @Test
   fun messageOfAnotherDay_showsOnlyItsTime() {
     val yesterday = FROM_ALICE.copy(sentAt = AT.minusSeconds(86_400))
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(yesterday)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(yesterday)))
 
-    tag(TeamChatTestTags.message("1")).assert(hasText("09:30"))
-    tag(TeamChatTestTags.message("1")).assert(hasText("Jun", substring = true).not())
+    tag(ChatTestTags.message("1")).assert(hasText("09:30"))
+    tag(ChatTestTags.message("1")).assert(hasText("Jun", substring = true).not())
   }
 
   @Test
   fun group_showsTheNameOnlyOnItsFirstBubble() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(0..2)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(0..2)))
 
-    tag(TeamChatTestTags.message("0")).assert(hasText("Alice", substring = true))
-    tag(TeamChatTestTags.message("1")).assert(hasText("Alice", substring = true).not())
-    tag(TeamChatTestTags.message("2")).assert(hasText("Alice", substring = true).not())
+    tag(ChatTestTags.message("0")).assert(hasText("Alice", substring = true))
+    tag(ChatTestTags.message("1")).assert(hasText("Alice", substring = true).not())
+    tag(ChatTestTags.message("2")).assert(hasText("Alice", substring = true).not())
   }
 
   @Test
   fun group_namesTheSenderToTalkBackOnEachBubble() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(0..2)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(0..2)))
 
     // The first bubble reads its visible name, so it is not described a second time.
-    tag(TeamChatTestTags.message("0")).assert(hasContentDescription("Alice").not())
-    tag(TeamChatTestTags.message("1")).assert(hasContentDescription("Alice"))
-    tag(TeamChatTestTags.message("2")).assert(hasContentDescription("Alice"))
+    tag(ChatTestTags.message("0")).assert(hasContentDescription("Alice").not())
+    tag(ChatTestTags.message("1")).assert(hasContentDescription("Alice"))
+    tag(ChatTestTags.message("2")).assert(hasContentDescription("Alice"))
   }
 
   @Test
   fun ownMessage_isDescribedAsYoursToTalkBack() {
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(MINE)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(MINE)))
 
-    tag(TeamChatTestTags.message("3")).assert(hasContentDescription("You"))
+    tag(ChatTestTags.message("3")).assert(hasContentDescription("You"))
   }
 
   @Test
   fun group_showsTheTimeOnlyOnItsLastBubble() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(0..2)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(0..2)))
 
-    tag(TeamChatTestTags.message("0")).assert(hasText("09:30", substring = true).not())
-    tag(TeamChatTestTags.message("1")).assert(hasText("09:30", substring = true).not())
-    tag(TeamChatTestTags.message("2")).assert(hasText("09:30", substring = true))
+    tag(ChatTestTags.message("0")).assert(hasText("09:30", substring = true).not())
+    tag(ChatTestTags.message("1")).assert(hasText("09:30", substring = true).not())
+    tag(ChatTestTags.message("2")).assert(hasText("09:30", substring = true))
   }
 
   @Test
   fun nextMinute_startsAGroupWithItsOwnTime() {
     val later = FROM_ALICE.copy(id = "5", sentAt = AT.plusSeconds(60))
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE, later)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(FROM_ALICE, later)))
 
-    tag(TeamChatTestTags.message(FROM_ALICE.id)).assert(hasText("09:30", substring = true))
-    tag(TeamChatTestTags.message(later.id))
+    tag(ChatTestTags.message(FROM_ALICE.id)).assert(hasText("09:30", substring = true))
+    tag(ChatTestTags.message(later.id))
         .assert(hasText("Alice", substring = true))
         .assert(hasText("09:31", substring = true))
   }
@@ -236,15 +234,15 @@ class TeamChatContentTest {
   @Test
   fun sameName_fromAnotherMember_startsAGroup() {
     val other = FROM_ALICE.copy(id = "5", senderId = "alice2")
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE, other)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(FROM_ALICE, other)))
 
-    tag(TeamChatTestTags.message("5")).assert(hasText("Alice", substring = true))
+    tag(ChatTestTags.message("5")).assert(hasText("Alice", substring = true))
   }
 
   @Test
   fun pendingMessage_showsSending() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = listOf(MINE.copy(id = "4", sentAt = null, isPending = true)),
         )
@@ -252,115 +250,113 @@ class TeamChatContentTest {
 
     // Inside the message, which is read as one node.
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.pending("4"), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.pending("4"), useUnmergedTree = true)
         .assertIsDisplayed()
   }
 
   @Test
   fun send_withBlankDraft_isDisabled() {
-    setContent(TeamChatUiState(isLoading = false, draft = "  "))
+    setContent(ChatUiState(isLoading = false, draft = "  "))
 
-    tag(TeamChatTestTags.SEND_BUTTON).assertIsNotEnabled()
+    tag(ChatTestTags.SEND_BUTTON).assertIsNotEnabled()
   }
 
   @Test
   fun send_whenAccessIsLost_isDisabled() {
-    setContent(
-        TeamChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED, draft = "On my way")
-    )
+    setContent(ChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED, draft = "On my way"))
 
-    tag(TeamChatTestTags.SEND_BUTTON).assertIsNotEnabled()
+    tag(ChatTestTags.SEND_BUTTON).assertIsNotEnabled()
   }
 
   @Test
   fun send_withADraft_callsOnSend() {
-    setContent(TeamChatUiState(isLoading = false, draft = "On my way"))
+    setContent(ChatUiState(isLoading = false, draft = "On my way"))
 
-    tag(TeamChatTestTags.SEND_BUTTON).assertIsEnabled().performClick()
+    tag(ChatTestTags.SEND_BUTTON).assertIsEnabled().performClick()
 
     assertEquals(1, sends)
   }
 
   @Test
   fun typing_callsOnDraftChange() {
-    setContent(TeamChatUiState(isLoading = false))
+    setContent(ChatUiState(isLoading = false))
 
-    tag(TeamChatTestTags.INPUT).performTextInput("Hi")
+    tag(ChatTestTags.INPUT).performTextInput("Hi")
 
     assertEquals(listOf("Hi"), drafts)
   }
 
   @Test
   fun sendFailed_showsTheErrorAndKeepsTheDraft() {
-    setContent(TeamChatUiState(isLoading = false, draft = "Hi", sendFailed = true))
+    setContent(ChatUiState(isLoading = false, draft = "Hi", sendFailed = true))
 
-    tag(TeamChatTestTags.SEND_FAILED).assertIsDisplayed()
-    tag(TeamChatTestTags.ANNOUNCEMENT_REFUSED).assertDoesNotExist()
-    tag(TeamChatTestTags.INPUT).assert(hasText("Hi"))
+    tag(ChatTestTags.SEND_FAILED).assertIsDisplayed()
+    tag(ChatTestTags.ANNOUNCEMENT_REFUSED).assertDoesNotExist()
+    tag(ChatTestTags.INPUT).assert(hasText("Hi"))
   }
 
   @Test
   fun error_withMessagesShown_keepsThemAndOffersRetry() {
-    setContent(TeamChatUiState(isLoading = false, error = ChatError.OFFLINE, messages = SHOWN))
+    setContent(ChatUiState(isLoading = false, error = ChatError.OFFLINE, messages = SHOWN))
 
-    tag(TeamChatTestTags.message("1")).assertIsDisplayed()
-    tag(TeamChatTestTags.ERROR).assertIsDisplayed()
-    tag(TeamChatTestTags.RETRY_BUTTON).performClick()
+    tag(ChatTestTags.message("1")).assertIsDisplayed()
+    tag(ChatTestTags.ERROR).assertIsDisplayed()
+    tag(ChatTestTags.RETRY_BUTTON).performClick()
 
     assertEquals(1, retries)
   }
 
   @Test
   fun reload_withMessagesShown_keepsThemInsteadOfTheSpinner() {
-    setContent(TeamChatUiState(isLoading = true, messages = SHOWN))
+    setContent(ChatUiState(isLoading = true, messages = SHOWN))
 
-    tag(TeamChatTestTags.message("1")).assertIsDisplayed()
-    tag(TeamChatTestTags.LOADING).assertDoesNotExist()
+    tag(ChatTestTags.message("1")).assertIsDisplayed()
+    tag(ChatTestTags.LOADING).assertDoesNotExist()
   }
 
   @Test
   fun notAllowed_withMessages_hidesThem() {
-    setContent(TeamChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED, messages = SHOWN))
+    setContent(ChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED, messages = SHOWN))
 
-    tag(TeamChatTestTags.ERROR).assertIsDisplayed()
-    tag(TeamChatTestTags.message("1")).assertDoesNotExist()
+    tag(ChatTestTags.ERROR).assertIsDisplayed()
+    tag(ChatTestTags.message("1")).assertDoesNotExist()
   }
 
   @Test
   fun newMessage_inAFullChannel_isFollowed() {
     val full = numbered(0 until 100)
-    setContent(TeamChatUiState(isLoading = false, messages = full))
+    setContent(ChatUiState(isLoading = false, messages = full))
 
     // The oldest leaves as the newest arrives: the count stays the same.
     state.value = state.value.copy(messages = full.drop(1) + numbered(100..100))
 
-    tag(TeamChatTestTags.message("100")).assertIsDisplayed()
+    tag(ChatTestTags.message("100")).assertIsDisplayed()
   }
 
   @Test
   fun newMessage_whileReadingOlderOnes_doesNotScroll() {
     val messages = numbered(0 until 50)
-    setContent(TeamChatUiState(isLoading = false, messages = messages))
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    setContent(ChatUiState(isLoading = false, messages = messages))
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
 
     state.value = state.value.copy(messages = messages + numbered(50..50))
 
-    tag(TeamChatTestTags.message("0")).assertIsDisplayed()
-    tag(TeamChatTestTags.message("50")).assertIsNotDisplayed()
+    tag(ChatTestTags.message("0")).assertIsDisplayed()
+    tag(ChatTestTags.message("50")).assertIsNotDisplayed()
   }
 
   @Test
   fun ownMessage_whileReadingOlderOnes_isFollowed() {
     val messages = numbered(0 until 50)
-    setContent(TeamChatUiState(isLoading = false, messages = messages))
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    setContent(ChatUiState(isLoading = false, messages = messages))
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
 
     state.value =
         state.value.copy(
             messages = messages + MINE.copy(id = "mine", sentAt = null, isPending = true)
         )
 
-    tag(TeamChatTestTags.message("mine")).assertIsDisplayed()
+    tag(ChatTestTags.message("mine")).assertIsDisplayed()
   }
 
   /** 50 messages from Alice, the first [read] of them sent before [READ_UP_TO]. */
@@ -371,7 +367,7 @@ class TeamChatContentTest {
   @Test
   fun unreadDivider_showsTheCountOfUnreadMessages() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = withUnread(47),
             readUpTo = READ_UP_TO,
@@ -379,13 +375,13 @@ class TeamChatContentTest {
         )
     )
 
-    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("3 unread messages"))
+    tag(ChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("3 unread messages"))
   }
 
   @Test
   fun open_onALongListWithUnreadMessages_showsTheDividerRatherThanTheBottom() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = withUnread(10),
             readUpTo = READ_UP_TO,
@@ -393,16 +389,16 @@ class TeamChatContentTest {
         )
     )
 
-    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
-    tag(TeamChatTestTags.message("10")).assertIsDisplayed()
-    tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+    tag(ChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
+    tag(ChatTestTags.message("10")).assertIsDisplayed()
+    tag(ChatTestTags.message("49")).assertIsNotDisplayed()
     assertEquals(false, bottomChanges.last())
   }
 
   @Test
   fun scrollToTheBottom_afterOpeningOnTheDivider_saysTheBottomIsVisible() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = withUnread(10),
             readUpTo = READ_UP_TO,
@@ -410,7 +406,7 @@ class TeamChatContentTest {
         )
     )
 
-    tag(TeamChatTestTags.MESSAGES).performScrollToNode(hasTestTag(TeamChatTestTags.message("49")))
+    tag(ChatTestTags.MESSAGES).performScrollToNode(hasTestTag(ChatTestTags.message("49")))
 
     composeTestRule.waitForIdle()
     assertEquals(true, bottomChanges.last())
@@ -418,15 +414,15 @@ class TeamChatContentTest {
 
   @Test
   fun open_withTheMarkerReadAfterTheMessages_movesUpToTheDivider() {
-    setContent(TeamChatUiState(isLoading = false, messages = withUnread(10)))
-    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+    setContent(ChatUiState(isLoading = false, messages = withUnread(10)))
+    tag(ChatTestTags.message("49")).assertIsDisplayed()
 
     assertEquals(true, bottomChanges.last())
 
     state.value = state.value.copy(readUpTo = READ_UP_TO, unreadOnOpen = 40)
 
-    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed()
-    tag(TeamChatTestTags.message("49")).assertIsNotDisplayed()
+    tag(ChatTestTags.UNREAD_DIVIDER).assertIsDisplayed()
+    tag(ChatTestTags.message("49")).assertIsNotDisplayed()
     assertEquals(false, bottomChanges.last())
   }
 
@@ -434,7 +430,7 @@ class TeamChatContentTest {
   fun newMessage_belowTheDivider_leavesItInPlace() {
     val messages = withUnread(10)
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = messages,
             readUpTo = READ_UP_TO,
@@ -444,14 +440,14 @@ class TeamChatContentTest {
 
     state.value = state.value.copy(messages = messages + numbered(50..50))
 
-    tag(TeamChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
-    tag(TeamChatTestTags.message("50")).assertIsNotDisplayed()
+    tag(ChatTestTags.UNREAD_DIVIDER).assertIsDisplayed().assert(hasText("40 unread messages"))
+    tag(ChatTestTags.message("50")).assertIsNotDisplayed()
   }
 
   @Test
   fun open_withNothingUnread_showsNoDividerAndTheBottom() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = withUnread(50),
             readUpTo = READ_UP_TO,
@@ -459,38 +455,38 @@ class TeamChatContentTest {
         )
     )
 
-    tag(TeamChatTestTags.UNREAD_DIVIDER).assertDoesNotExist()
-    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
+    tag(ChatTestTags.UNREAD_DIVIDER).assertDoesNotExist()
+    tag(ChatTestTags.message("49")).assertIsDisplayed()
     assertEquals(true, bottomChanges.last())
   }
 
   @Test
   fun scrollToBottom_atTheBottom_isHidden() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(0 until 50)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(0 until 50)))
 
-    tag(TeamChatTestTags.message("49")).assertIsDisplayed()
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    tag(ChatTestTags.message("49")).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
     assertEquals(true, bottomChanges.last())
   }
 
   @Test
   fun scrollToBottom_whenScrolledUp_showsWithoutACount() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(0 until 50)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(0 until 50)))
 
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
 
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM)
+    tag(ChatTestTags.SCROLL_TO_BOTTOM)
         .assertIsDisplayed()
         .assert(hasContentDescription("Scroll to the latest messages"))
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
     assertEquals(false, bottomChanges.last())
   }
 
   @Test
   fun scrollToBottom_countsOnlyTheNewMessagesFromOthers() {
     val messages = numbered(0 until 50)
-    setContent(TeamChatUiState(isLoading = false, messages = messages))
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    setContent(ChatUiState(isLoading = false, messages = messages))
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
 
     // The user's own message, sent from another phone, is listed before the others' new ones, so
     // it is not the latest and the list does not follow it.
@@ -498,26 +494,26 @@ class TeamChatContentTest {
     val removed = numbered(52..52).single().copy(isRemoved = true)
     state.value = state.value.copy(messages = messages + mine + numbered(50..51) + removed)
 
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT, useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.SCROLL_TO_BOTTOM_COUNT, useUnmergedTree = true)
         .onChild()
         .assertTextEquals("2")
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM)
+    tag(ChatTestTags.SCROLL_TO_BOTTOM)
         .assert(hasContentDescription("2 new messages. Scroll to the latest messages"))
   }
 
   @Test
   fun scrollToBottom_tap_scrollsToTheLatestMessageAndHides() {
     val messages = numbered(0 until 50)
-    setContent(TeamChatUiState(isLoading = false, messages = messages))
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    setContent(ChatUiState(isLoading = false, messages = messages))
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
     state.value = state.value.copy(messages = messages + numbered(50..50))
 
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).performClick()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).performClick()
 
-    tag(TeamChatTestTags.message("50")).assertIsDisplayed()
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    tag(ChatTestTags.message("50")).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
     assertTrue(false in bottomChanges)
     assertEquals(true, bottomChanges.last())
   }
@@ -525,17 +521,17 @@ class TeamChatContentTest {
   @Test
   fun scrollToBottom_whenScrolledBackDown_hidesAndForgetsTheCount() {
     val messages = numbered(0 until 50)
-    setContent(TeamChatUiState(isLoading = false, messages = messages))
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    setContent(ChatUiState(isLoading = false, messages = messages))
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
     state.value = state.value.copy(messages = messages + numbered(50..50))
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertIsDisplayed()
 
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(51)
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
-    tag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(51)
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    tag(ChatTestTags.MESSAGES).performScrollToIndex(0)
 
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertIsDisplayed()
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM_COUNT).assertDoesNotExist()
   }
 
   // Guards a transient: the pending id leaves the list before the confirmed one is followed.
@@ -543,26 +539,26 @@ class TeamChatContentTest {
   fun scrollToBottom_whenTheUsersMessageIsConfirmedUnderItsId_staysHidden() {
     val messages = numbered(0 until 50)
     val pending = MINE.copy(id = "sending_1", sentAt = null, isPending = true)
-    setContent(TeamChatUiState(isLoading = false, messages = messages + pending))
+    setContent(ChatUiState(isLoading = false, messages = messages + pending))
     composeTestRule.waitForIdle()
     bottomChanges.clear()
 
     state.value = state.value.copy(messages = messages + MINE.copy(id = "mine"))
 
-    tag(TeamChatTestTags.message("mine")).assertIsDisplayed()
-    tag(TeamChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
+    tag(ChatTestTags.message("mine")).assertIsDisplayed()
+    tag(ChatTestTags.SCROLL_TO_BOTTOM).assertDoesNotExist()
     assertTrue(false !in bottomChanges)
   }
 
   @Test
   fun announcement_showsTheCardWithItsAuthor() {
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, FROM_ALICE)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, FROM_ALICE)))
 
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.announcementTag(ANNOUNCEMENT.id), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.announcementTag(ANNOUNCEMENT.id), useUnmergedTree = true)
         .assertIsDisplayed()
         .assert(hasAnyChild(hasText("Alice")))
-    tag(TeamChatTestTags.message(ANNOUNCEMENT.id))
+    tag(ChatTestTags.message(ANNOUNCEMENT.id))
         .assert(hasContentDescription("Announcement"))
         .assert(hasText("Gates open at 9:00"))
         .assert(hasText("09:30"))
@@ -572,20 +568,20 @@ class TeamChatContentTest {
   fun announcement_isWiderThanABubble() {
     // A text long enough for the bubble to reach its widest.
     val long = MINE.copy(id = "long", text = "Gates open at 9:00. ".repeat(10))
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, long)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, long)))
 
-    val card = tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).getBoundsInRoot()
-    val bubble = tag(TeamChatTestTags.message(long.id)).getBoundsInRoot()
+    val card = tag(ChatTestTags.message(ANNOUNCEMENT.id)).getBoundsInRoot()
+    val bubble = tag(ChatTestTags.message(long.id)).getBoundsInRoot()
     assertTrue(card.width > bubble.width)
   }
 
   @Test
   fun ownAnnouncement_sitsOnTheRight() {
     val mine = ANNOUNCEMENT.copy(id = "5", isMine = true)
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, mine)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, mine)))
 
-    val theirs = tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).getBoundsInRoot()
-    val own = tag(TeamChatTestTags.message(mine.id)).getBoundsInRoot()
+    val theirs = tag(ChatTestTags.message(ANNOUNCEMENT.id)).getBoundsInRoot()
+    val own = tag(ChatTestTags.message(mine.id)).getBoundsInRoot()
     // Both end at the same edge; the user's own leaves room free at the start.
     assertEquals(theirs.right, own.right)
     assertTrue(own.left > theirs.left)
@@ -594,23 +590,23 @@ class TeamChatContentTest {
   @Test
   fun ownAnnouncement_showsYouOnTheCard() {
     val mine = ANNOUNCEMENT.copy(isMine = true, sentAt = null, isPending = true)
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(mine)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(mine)))
 
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.announcementTag(mine.id), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.announcementTag(mine.id), useUnmergedTree = true)
         .assert(hasAnyChild(hasText("You")))
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.pending(mine.id), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.pending(mine.id), useUnmergedTree = true)
         .assertIsDisplayed()
   }
 
   @Test
   fun stickyAnnouncement_onceScrolledOutOfView_showsItOnOneLine() {
     setContent(
-        TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
+        ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
     )
 
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT)
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT)
         .assertIsDisplayed()
         .assert(hasText("Alice · 09:30"))
         .assert(hasText("Gates open at 9:00"))
@@ -624,70 +620,66 @@ class TeamChatContentTest {
   @Test
   fun stickyAnnouncement_fromAnEarlierDay_showsItsDay() {
     val yesterday = ANNOUNCEMENT.copy(sentAt = AT.minusSeconds(86_400))
-    setContent(
-        TeamChatUiState(isLoading = false, messages = listOf(yesterday) + numbered(10 until 50))
-    )
+    setContent(ChatUiState(isLoading = false, messages = listOf(yesterday) + numbered(10 until 50)))
 
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Alice · Yesterday, 09:30"))
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Alice · Yesterday, 09:30"))
   }
 
   @Test
   fun stickyAnnouncement_whilePending_showsSending() {
     val pending = ANNOUNCEMENT.copy(isMine = true, sentAt = null, isPending = true)
-    setContent(
-        TeamChatUiState(isLoading = false, messages = listOf(pending) + numbered(10 until 50))
-    )
+    setContent(ChatUiState(isLoading = false, messages = listOf(pending) + numbered(10 until 50)))
 
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("You · Sending…"))
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("You · Sending…"))
   }
 
   @Test
   fun stickyAnnouncement_tap_scrollsBackToItAndHides() {
     setContent(
-        TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
+        ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT) + numbered(10 until 50))
     )
 
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).performClick()
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).performClick()
 
-    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
+    tag(ChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
   }
 
   @Test
   fun stickyAnnouncement_pinsTheLatestOne() {
     val older = ANNOUNCEMENT.copy(id = "older", text = "Bring a hat")
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             messages = listOf(older) + numbered(10 until 30) + ANNOUNCEMENT + numbered(30 until 80),
         )
     )
 
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Gates open at 9:00"))
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assert(hasText("Gates open at 9:00"))
   }
 
   @Test
   fun stickyAnnouncement_whenTheAnnouncementIsInView_isHidden() {
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, FROM_ALICE)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(ANNOUNCEMENT, FROM_ALICE)))
 
-    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
+    tag(ChatTestTags.message(ANNOUNCEMENT.id)).assertIsDisplayed()
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
   }
 
   @Test
   fun stickyAnnouncement_withoutAnnouncement_isNotShown() {
-    setContent(TeamChatUiState(isLoading = false, messages = numbered(10 until 50)))
+    setContent(ChatUiState(isLoading = false, messages = numbered(10 until 50)))
 
-    tag(TeamChatTestTags.MESSAGES).assertIsDisplayed()
-    tag(TeamChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
+    tag(ChatTestTags.MESSAGES).assertIsDisplayed()
+    tag(ChatTestTags.STICKY_ANNOUNCEMENT).assertDoesNotExist()
   }
 
   @Test
   fun normalMessage_hasNoAnnouncementTag() {
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(FROM_ALICE)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(FROM_ALICE)))
 
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.announcementTag(FROM_ALICE.id), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.announcementTag(FROM_ALICE.id), useUnmergedTree = true)
         .assertDoesNotExist()
   }
 
@@ -695,77 +687,77 @@ class TeamChatContentTest {
   fun removedMessages_showMessageDeletedWithTheirTime() {
     val theirs = FROM_ALICE.copy(text = "", isRemoved = true)
     val mine = MINE.copy(text = "", isRemoved = true)
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(theirs, mine)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(theirs, mine)))
 
     for (removed in listOf(theirs, mine)) {
       composeTestRule
-          .onNodeWithTag(TeamChatTestTags.removedMessage(removed.id), useUnmergedTree = true)
+          .onNodeWithTag(ChatTestTags.removedMessage(removed.id), useUnmergedTree = true)
           .assertIsDisplayed()
-      tag(TeamChatTestTags.message(removed.id))
+      tag(ChatTestTags.message(removed.id))
           .assert(hasText("Message deleted", substring = true))
           .assert(hasText("09:30", substring = true))
     }
-    tag(TeamChatTestTags.message(theirs.id)).assert(hasText("Alice", substring = true))
+    tag(ChatTestTags.message(theirs.id)).assert(hasText("Alice", substring = true))
   }
 
   @Test
   fun removedMessage_withinARun_leavesTheTimeToItsLastMessage() {
     val removed = FROM_ALICE.copy(text = "", isRemoved = true)
     val next = FROM_ALICE.copy(id = "5", text = "Still there?")
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(removed, next)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(removed, next)))
 
-    tag(TeamChatTestTags.message(removed.id))
+    tag(ChatTestTags.message(removed.id))
         .assert(hasText("Message deleted", substring = true))
         .assert(hasText("09:30", substring = true).not())
-    tag(TeamChatTestTags.message(next.id)).assert(hasText("09:30", substring = true))
+    tag(ChatTestTags.message(next.id)).assert(hasText("09:30", substring = true))
   }
 
   @Test
   fun removedAnnouncement_showsAsADeletedMessage() {
     val removed = ANNOUNCEMENT.copy(text = "", isAnnouncement = false, isRemoved = true)
-    setContent(TeamChatUiState(isLoading = false, messages = listOf(removed)))
+    setContent(ChatUiState(isLoading = false, messages = listOf(removed)))
 
-    tag(TeamChatTestTags.message(removed.id)).assert(hasText("Message deleted", substring = true))
+    tag(ChatTestTags.message(removed.id)).assert(hasText("Message deleted", substring = true))
     composeTestRule
-        .onNodeWithTag(TeamChatTestTags.announcementTag(removed.id), useUnmergedTree = true)
+        .onNodeWithTag(ChatTestTags.announcementTag(removed.id), useUnmergedTree = true)
         .assertDoesNotExist()
   }
 
   @Test
   fun announcementOption_whenNotAllowed_isHidden() {
-    setContent(TeamChatUiState(isLoading = false))
+    setContent(ChatUiState(isLoading = false))
 
-    tag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
+    tag(ChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
   }
 
   @Test
   fun announcementOption_whenNotAllowed_keepsTheMessagePlaceholder() {
-    setContent(TeamChatUiState(isLoading = false, asAnnouncement = true))
+    setContent(ChatUiState(isLoading = false, asAnnouncement = true))
 
-    tag(TeamChatTestTags.INPUT).assert(hasText("Write a message"))
+    tag(ChatTestTags.INPUT).assert(hasText("Write a message"))
   }
 
   @Test
   fun announcementOption_click_callsOnAnnouncementChange() {
-    setContent(TeamChatUiState(isLoading = false, canAnnounce = true))
+    setContent(ChatUiState(isLoading = false, canAnnounce = true))
 
-    tag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertIsOff().performClick()
+    tag(ChatTestTags.ANNOUNCEMENT_TOGGLE).assertIsOff().performClick()
 
     assertEquals(listOf(true), announcementChanges)
   }
 
   @Test
   fun announcementOption_whenOn_isCheckedAndChangesThePlaceholder() {
-    setContent(TeamChatUiState(isLoading = false, canAnnounce = true, asAnnouncement = true))
+    setContent(ChatUiState(isLoading = false, canAnnounce = true, asAnnouncement = true))
 
-    tag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertIsOn()
-    tag(TeamChatTestTags.INPUT).assert(hasText("Write an announcement"))
+    tag(ChatTestTags.ANNOUNCEMENT_TOGGLE).assertIsOn()
+    tag(ChatTestTags.INPUT).assert(hasText("Write an announcement"))
   }
 
   @Test
   fun announcementRefused_showsTheErrorAndKeepsTheDraft() {
     setContent(
-        TeamChatUiState(
+        ChatUiState(
             isLoading = false,
             draft = "Gates open at 9:00",
             canAnnounce = true,
@@ -774,25 +766,25 @@ class TeamChatContentTest {
         )
     )
 
-    tag(TeamChatTestTags.ANNOUNCEMENT_REFUSED).assertIsDisplayed()
-    tag(TeamChatTestTags.SEND_FAILED).assertDoesNotExist()
-    tag(TeamChatTestTags.INPUT).assert(hasText("Gates open at 9:00"))
+    tag(ChatTestTags.ANNOUNCEMENT_REFUSED).assertIsDisplayed()
+    tag(ChatTestTags.SEND_FAILED).assertDoesNotExist()
+    tag(ChatTestTags.INPUT).assert(hasText("Gates open at 9:00"))
   }
 
   @Test
   fun longPress_onSomeoneElsesMessage_opensItsActions() {
-    setContent(TeamChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
+    setContent(ChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
 
-    tag(TeamChatTestTags.message(FROM_ALICE.id)).performTouchInput { longClick() }
+    tag(ChatTestTags.message(FROM_ALICE.id)).performTouchInput { longClick() }
 
     assertEquals(listOf(FROM_ALICE.id), opened)
   }
 
   @Test
   fun longPress_onSomeoneElsesAnnouncement_opensItsActions() {
-    setContent(TeamChatUiState(messages = listOf(ANNOUNCEMENT), isLoading = false))
+    setContent(ChatUiState(messages = listOf(ANNOUNCEMENT), isLoading = false))
 
-    tag(TeamChatTestTags.message(ANNOUNCEMENT.id)).performTouchInput { longClick() }
+    tag(ChatTestTags.message(ANNOUNCEMENT.id)).performTouchInput { longClick() }
 
     assertEquals(listOf(ANNOUNCEMENT.id), opened)
   }
@@ -800,18 +792,18 @@ class TeamChatContentTest {
   @Test
   fun longPress_onARemovedMessage_opensNothing() {
     val removed = FROM_ALICE.copy(text = "", isRemoved = true)
-    setContent(TeamChatUiState(messages = listOf(removed), isLoading = false))
+    setContent(ChatUiState(messages = listOf(removed), isLoading = false))
 
-    tag(TeamChatTestTags.message(removed.id)).performTouchInput { longClick() }
+    tag(ChatTestTags.message(removed.id)).performTouchInput { longClick() }
 
     assertTrue(opened.isEmpty())
   }
 
   @Test
   fun longPress_onTheUsersOwnMessage_opensNothing() {
-    setContent(TeamChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
+    setContent(ChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
 
-    tag(TeamChatTestTags.message(MINE.id)).performTouchInput { longClick() }
+    tag(ChatTestTags.message(MINE.id)).performTouchInput { longClick() }
 
     assertTrue(opened.isEmpty())
   }

@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 /**
  * The report dialog of the chat, on a device: under Robolectric, a text field in an AlertDialog
  * never lets Compose become idle, so these tests cannot be unit tests like the rest of
- * TeamChatContentTest.
+ * ChatContentTest.
  */
 @RunWith(AndroidJUnit4::class)
 class ReportDialogTest {
@@ -41,9 +41,8 @@ class ReportDialogTest {
   private fun show(report: MessageAction.Report) {
     composeTestRule.setContent {
       ShifterTheme {
-        TeamChatContent(
-            state =
-                TeamChatUiState(messages = listOf(FROM_ALICE), isLoading = false, action = report),
+        ChatContent(
+            state = ChatUiState(messages = listOf(FROM_ALICE), isLoading = false, action = report),
             onDraftChange = {},
             onSend = {},
             onRetry = {},

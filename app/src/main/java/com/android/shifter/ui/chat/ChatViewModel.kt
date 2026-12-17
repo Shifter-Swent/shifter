@@ -41,7 +41,10 @@ import kotlinx.coroutines.launch
 enum class ChatError {
   OFFLINE,
 
-  /** The user may not read the channel, for instance after being removed from the team. */
+  /**
+   * The user may not read the channel, for instance after being removed from its team or the event,
+   * or no longer managing a team in the admin channel.
+   */
   NOT_ALLOWED,
   UNEXPECTED,
 }
@@ -137,7 +140,7 @@ sealed interface ChatNotice {
 }
 
 /**
- * What the team channel shows.
+ * What a channel shows: a team's, or one of the event's.
  *
  * @property draft the text being typed, not yet sent.
  * @property sendFailed whether a message could not be sent since the draft last changed; its text
@@ -162,7 +165,7 @@ sealed interface ChatNotice {
  *   message sent before the channel opened still counts when it is listed late, after a list from
  *   the phone's cache.
  */
-data class TeamChatUiState(
+data class ChatUiState(
     val messages: List<ChatMessageItem> = emptyList(),
     val isLoading: Boolean = true,
     val error: ChatError? = null,
@@ -216,15 +219,15 @@ data class TeamChatUiState(
  * message that arrives while the app is in the background, while another screen covers the chat or
  * while the user has scrolled up is not seen yet, and is marked as read once they see it. A pending
  * message only has an estimated `sentAt`, so it never moves the marker. Before marking anything,
- * the marker is read once into [TeamChatUiState.readUpTo], which says where the user had stopped,
- * and the messages unread then are counted into [TeamChatUiState.unreadOnOpen].
+ * the marker is read once into [ChatUiState.readUpTo], which says where the user had stopped, and
+ * the messages unread then are counted into [ChatUiState.unreadOnOpen].
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
  * @param clock gives the time the channel is opened at, which ends the messages counted as unread.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  */
-class TeamChatViewModel(
+class ChatViewModel(
     private val channel: ChatChannelId,
     private val asOrganizer: Boolean,
     private val chatRepository: ChatRepository,
@@ -248,8 +251,8 @@ class TeamChatViewModel(
       val knownIds: Set<String>,
   )
 
-  private val _uiState = MutableStateFlow(TeamChatUiState())
-  val uiState: StateFlow<TeamChatUiState> = _uiState.asStateFlow()
+  private val _uiState = MutableStateFlow(ChatUiState())
+  val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
   private var received: List<ChatMessage> = emptyList()
   private var sending: List<Sending> = emptyList()
@@ -285,7 +288,7 @@ class TeamChatViewModel(
    */
   private val openedAt: Instant = clock()
 
-  /** Whether the marker was read into [TeamChatUiState.readUpTo], or found unreadable. */
+  /** Whether the marker was read into [ChatUiState.readUpTo], or found unreadable. */
   private var readUpToKnown = false
 
   /**
@@ -295,7 +298,10 @@ class TeamChatViewModel(
   private val markerRead: Job = viewModelScope.launch {
     val upTo =
         currentUserId()?.let { me ->
-          readMarkerRepository.lastRead(me, channel).catch { emit(null) }.first()
+          readMarkerRepository
+              .lastRead(me, channel)
+              .catch { emit(null) } // NOSONAR: only SharedFlow.catch is deprecated (S1874)
+              .first()
         }
     _uiState.update { it.copy(readUpTo = upTo) }
     readUpToKnown = true
@@ -525,7 +531,7 @@ class TeamChatViewModel(
    * with [onFailure].
    */
   private fun launchAsMe(
-      onFailure: (TeamChatUiState) -> TeamChatUiState,
+      onFailure: (ChatUiState) -> ChatUiState,
       action: suspend (me: String) -> Unit,
   ) {
     viewModelScope.launch {
@@ -554,7 +560,7 @@ class TeamChatViewModel(
     _uiState.update { it.copy(asAnnouncement = asAnnouncement, announcementRefused = false) }
   }
 
-  /** Sends the draft, if it [can be sent][TeamChatUiState.canSend]. */
+  /** Sends the draft, if it [can be sent][ChatUiState.canSend]. */
   fun send() {
     val state = _uiState.value
     if (!state.canSend) return
@@ -744,7 +750,7 @@ class TeamChatViewModel(
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
-        TeamChatViewModel(
+        ChatViewModel(
             channel,
             asOrganizer,
             repositories.chatRepository,

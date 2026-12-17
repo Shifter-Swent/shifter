@@ -70,8 +70,8 @@ import com.swent.shifter.ui.authentication.StartViewModel
 import com.swent.shifter.ui.authentication.deletionStarted
 import com.swent.shifter.ui.chat.ChatChannelsScreen
 import com.swent.shifter.ui.chat.ChatChannelsViewModel
-import com.swent.shifter.ui.chat.TeamChatScreen
-import com.swent.shifter.ui.chat.TeamChatViewModel
+import com.swent.shifter.ui.chat.ChatScreen
+import com.swent.shifter.ui.chat.ChatViewModel
 import com.swent.shifter.ui.checkin.AutoCheckInViewModel
 import com.swent.shifter.ui.components.BackStackSnackbar
 import com.swent.shifter.ui.components.PhotoPickerFactory
@@ -1366,10 +1366,10 @@ private inline fun <reified C : ChannelScreen, reified E : EventMode> NavGraphBu
     composable<C> { entry ->
       val event = eventRoute<E>(navController, entry)
       val route = remember(entry) { entry.toRoute<C>() }
-      val chat: TeamChatViewModel =
+      val chat: ChatViewModel =
           viewModel(
               factory =
-                  TeamChatViewModel.factory(
+                  ChatViewModel.factory(
                       route.channelId(event.eventId),
                       asOrganizer,
                       repositories,
@@ -1380,7 +1380,7 @@ private inline fun <reified C : ChannelScreen, reified E : EventMode> NavGraphBu
       val chatState by chat.uiState.collectAsState()
       val title = route.name ?: chatState.teamName ?: stringResource(R.string.chat_channel_team)
       Scaffold(topBar = { ShifterTopBar(title, onBack = nav::goBack) }) { padding ->
-        TeamChatScreen(
+        ChatScreen(
             viewModel = chat,
             channelName = title,
             eventName = event.eventTitle,

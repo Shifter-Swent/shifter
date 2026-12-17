@@ -44,7 +44,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class TeamChatViewModelTest {
+class ChatViewModelTest {
 
   @get:Rule val mainDispatcherRule = MainDispatcherRule()
 
@@ -65,7 +65,7 @@ class TeamChatViewModelTest {
   private val readMarkers = FailingReadMarkerRepository(storedMarkers)
 
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
-      TeamChatViewModel(
+      ChatViewModel(
           channel,
           asOrganizer,
           chat,
@@ -83,7 +83,7 @@ class TeamChatViewModelTest {
   private suspend fun storedMarker(): Instant? = storedMarkers.lastRead(ME, CHANNEL).first()
 
   /** Opens the actions on [messageId], then its report, with [reason] chosen and [details]. */
-  private fun TeamChatViewModel.writeReport(
+  private fun ChatViewModel.writeReport(
       messageId: String,
       reason: ReportReason?,
       details: String = "",
@@ -95,30 +95,30 @@ class TeamChatViewModelTest {
   }
 
   /** The report being written, which the test expects open. */
-  private val TeamChatViewModel.report: MessageAction.Report
+  private val ChatViewModel.report: MessageAction.Report
     get() = uiState.value.action as MessageAction.Report
 
   /** Opens the actions on [messageId], then confirms blocking its sender. */
-  private fun TeamChatViewModel.blockSenderOf(messageId: String) {
+  private fun ChatViewModel.blockSenderOf(messageId: String) {
     openActions(messageId)
     askToBlock()
     block()
   }
 
   /** A view model of the event's [channel], opened by its organizer, who may announce there. */
-  private fun organizerViewModel(channel: ChatChannelId): TeamChatViewModel {
+  private fun organizerViewModel(channel: ChatChannelId): ChatViewModel {
     chat.announcingChannels = setOf(channel)
     return viewModel(channel, asOrganizer = true)
   }
 
   /** A view model of the team that [ME] manages, and may announce in. */
-  private fun managerViewModel(): TeamChatViewModel {
+  private fun managerViewModel(): ChatViewModel {
     teams.teams[0] = team(managerId = ME)
     chat.announcingChannels = setOf(CHANNEL)
     return viewModel()
   }
 
-  private fun TeamChatViewModel.announce(text: String) {
+  private fun ChatViewModel.announce(text: String) {
     onAnnouncementChange(true)
     onDraftChange(text)
     send()
@@ -378,7 +378,7 @@ class TeamChatViewModelTest {
 
   @Test
   fun canSend_withBlankOrTooLongText_isFalse() {
-    val listed = TeamChatUiState(isLoading = false)
+    val listed = ChatUiState(isLoading = false)
     assertFalse(listed.copy(draft = "   ").canSend)
     assertFalse(listed.copy(draft = "a".repeat(ChatRules.MAX_TEXT_LENGTH + 1)).canSend)
     assertTrue(listed.copy(draft = " ${"a".repeat(ChatRules.MAX_TEXT_LENGTH)} ").canSend)
@@ -386,11 +386,9 @@ class TeamChatViewModelTest {
 
   @Test
   fun canSend_whileLoadingOrNotAllowed_isFalse() {
-    assertFalse(TeamChatUiState(draft = "Hi", isLoading = true).canSend)
-    assertFalse(
-        TeamChatUiState(draft = "Hi", isLoading = false, error = ChatError.NOT_ALLOWED).canSend
-    )
-    assertTrue(TeamChatUiState(draft = "Hi", isLoading = false, error = ChatError.OFFLINE).canSend)
+    assertFalse(ChatUiState(draft = "Hi", isLoading = true).canSend)
+    assertFalse(ChatUiState(draft = "Hi", isLoading = false, error = ChatError.NOT_ALLOWED).canSend)
+    assertTrue(ChatUiState(draft = "Hi", isLoading = false, error = ChatError.OFFLINE).canSend)
   }
 
   @Test
@@ -1397,7 +1395,7 @@ class TeamChatViewModelTest {
     receive("1", OTHER, "Hello")
     val store = ViewModelStore()
     ViewModelProvider(store, viewModelFactory { initializer { viewModel() } })[
-        TeamChatViewModel::class.java]
+        ChatViewModel::class.java]
 
     store.clear()
     readMarkers.markGate?.complete(Unit)

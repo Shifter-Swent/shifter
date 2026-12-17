@@ -308,7 +308,7 @@ class ChatChannelsViewModel(
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments. It takes the [RepositoryProvider] rather than each repository, like
-     * `TeamChatViewModel.factory`.
+     * `ChatViewModel.factory`.
      */
     fun factory(
         eventId: String,

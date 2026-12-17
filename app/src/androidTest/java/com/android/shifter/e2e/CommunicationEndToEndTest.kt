@@ -19,9 +19,9 @@ import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.chat.BlockDialogTestTags
 import com.swent.shifter.ui.chat.ChatChannelsTestTags
+import com.swent.shifter.ui.chat.ChatTestTags
 import com.swent.shifter.ui.chat.MessageActionsTestTags
 import com.swent.shifter.ui.chat.ReportDialogTestTags
-import com.swent.shifter.ui.chat.TeamChatTestTags
 import com.swent.shifter.ui.event.EventCreatedScreenTestTags
 import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
@@ -133,7 +133,7 @@ class CommunicationEndToEndTest {
     // once the server has the message: the screen reads the team as it opens, so by then it knows
     // who manages it, and a toggle it would show for a manager is there. The title is no sign of
     // it, as the channel's row already gives the team's name.
-    composeTestRule.onNodeWithTag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.ANNOUNCEMENT_TOGGLE).assertDoesNotExist()
     assertEquals(authorId, message.senderId)
     assertFalse(message.announcement)
     app.backTo(MyEventsTestTags.STAFF_SCREEN)
@@ -160,9 +160,9 @@ class CommunicationEndToEndTest {
     app.waitForNode(ChatChannelsTestTags.unread(teamRow), useUnmergedTree = true)
 
     app.click(ChatChannelsTestTags.GENERAL)
-    app.waitForNode(TeamChatTestTags.message(announcement.id))
+    app.waitForNode(ChatTestTags.message(announcement.id))
     // The card merges its "Announcement" label into itself.
-    app.waitForNode(TeamChatTestTags.announcementTag(announcement.id), useUnmergedTree = true)
+    app.waitForNode(ChatTestTags.announcementTag(announcement.id), useUnmergedTree = true)
     app.backTo(ChatChannelsTestTags.LIST)
 
     // ── 5. They report the message, then block its author, whose messages leave the channel ──
@@ -183,11 +183,11 @@ class CommunicationEndToEndTest {
     app.createdPaths.add(0, "users/$reporterId/blockedUsers/$authorId")
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule
-          .onAllNodesWithTag(TeamChatTestTags.message(message.id))
+          .onAllNodesWithTag(ChatTestTags.message(message.id))
           .fetchSemanticsNodes()
           .isEmpty()
     }
-    app.waitForNode(TeamChatTestTags.EMPTY)
+    app.waitForNode(ChatTestTags.EMPTY)
     val blocked = runBlocking {
       withTimeout(TIMEOUT_MILLIS) { repositories.blockRepository.blocked(reporterId).first() }
     }
@@ -265,7 +265,7 @@ class CommunicationEndToEndTest {
   private fun openChannel(row: String) {
     app.click(NavigationTestTags.CHAT_TAB)
     app.click(row)
-    app.waitForNode(TeamChatTestTags.INPUT)
+    app.waitForNode(ChatTestTags.INPUT)
   }
 
   /**

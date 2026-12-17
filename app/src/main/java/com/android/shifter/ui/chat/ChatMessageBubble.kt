@@ -81,7 +81,7 @@ internal fun MessageRow(
   // Read as one message by TalkBack: the sender, text and time together.
   val merged =
       Modifier.semantics(mergeDescendants = true) { author?.let { contentDescription = it } }
-          .testTag(TeamChatTestTags.message(message.id))
+          .testTag(ChatTestTags.message(message.id))
   val top = if (row.startsGroup) 10.dp else 3.dp
   when {
     message.isAnnouncement ->
@@ -201,8 +201,7 @@ private fun RemovedBubble(
         color = color,
         style = MaterialTheme.typography.bodyMedium,
         fontStyle = FontStyle.Italic,
-        modifier =
-            Modifier.align(Alignment.Start).testTag(TeamChatTestTags.removedMessage(message.id)),
+        modifier = Modifier.align(Alignment.Start).testTag(ChatTestTags.removedMessage(message.id)),
     )
     if (showsTime) MessageStatus(message, zone, color)
   }
@@ -286,7 +285,7 @@ internal fun MessageStatus(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = modifier.padding(top = 2.dp).testTag(TeamChatTestTags.pending(message.id)),
+            modifier = modifier.padding(top = 2.dp).testTag(ChatTestTags.pending(message.id)),
         ) {
           Icon(
               Icons.Outlined.Schedule,

@@ -32,7 +32,7 @@ import org.junit.runner.RunWith
  * background, another screen covers it or the user has scrolled up, but once it is back.
  */
 @RunWith(AndroidJUnit4::class)
-class TeamChatScreenLifecycleTest {
+class ChatScreenLifecycleTest {
   @get:Rule val compose = createComposeRule()
 
   private val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
@@ -55,12 +55,12 @@ class TeamChatScreenLifecycleTest {
     val lastRead = SENT_AT.plusSeconds(39)
     assertEquals(lastRead, storedMarker())
 
-    compose.onNodeWithTag(TeamChatTestTags.MESSAGES).performScrollToIndex(0)
+    compose.onNodeWithTag(ChatTestTags.MESSAGES).performScrollToIndex(0)
     receive("40", LATER)
     compose.waitForIdle()
     assertEquals(lastRead, storedMarker())
 
-    compose.onNodeWithTag(TeamChatTestTags.SCROLL_TO_BOTTOM).performClick()
+    compose.onNodeWithTag(ChatTestTags.SCROLL_TO_BOTTOM).performClick()
     compose.waitForIdle()
     assertEquals(LATER, storedMarker())
   }
@@ -84,7 +84,7 @@ class TeamChatScreenLifecycleTest {
   }
 
   private fun viewModel() =
-      TeamChatViewModel(
+      ChatViewModel(
           CHANNEL,
           false,
           chat,
@@ -97,9 +97,9 @@ class TeamChatScreenLifecycleTest {
         ME
       }
 
-  private fun show(viewModel: TeamChatViewModel) = compose.setContent {
+  private fun show(viewModel: ChatViewModel) = compose.setContent {
     CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-      ShifterTheme { TeamChatScreen(viewModel, channelName = "Gate B", eventName = "Festival") }
+      ShifterTheme { ChatScreen(viewModel, channelName = "Gate B", eventName = "Festival") }
     }
   }
 

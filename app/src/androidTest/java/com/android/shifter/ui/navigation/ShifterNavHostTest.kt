@@ -86,7 +86,7 @@ import com.swent.shifter.ui.attendance.ManagerOverviewTestTags
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
 import com.swent.shifter.ui.chat.ChatChannelsTestTags
-import com.swent.shifter.ui.chat.TeamChatTestTags
+import com.swent.shifter.ui.chat.ChatTestTags
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
 import com.swent.shifter.ui.components.days.DayHeaderTestTags
@@ -909,7 +909,7 @@ class ShifterNavHostTest {
 
     // The chat may show for a moment, until the Overview says the deletion is unfinished.
     assertOnlyTheFinishPageIsShown()
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).assertDoesNotExist()
   }
 
   @Test
@@ -1283,7 +1283,7 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
     waitForNode(ChatChannelsTestTags.GENERAL)
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     // A channel has no tab bar: the Overview is opened by the navigation, which closes the
     // channel.
     composeTestRule.runOnUiThread { nav.switchTab(VolunteerTabs.Overview) }
@@ -1298,15 +1298,15 @@ class ShifterNavHostTest {
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Running late")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("Running late")
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND_BUTTON).performClick()
     val teamChannel = ChatChannelId.Team(event.id, teamIds.getValue(event.id))
     composeTestRule.waitUntil(TIMEOUT_MILLIS) { texts(teamChannel) == listOf("Running late") }
     assertEquals(emptyList<String>(), texts(ChatChannelId.General(event.id)))
     // Back leads to the channels, not to the general channel left open.
     pressBack()
     waitForNode(ChatChannelsTestTags.GENERAL)
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).assertDoesNotExist()
   }
 
   @Test
@@ -2214,7 +2214,7 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.ADMIN).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.channel(bar.id)).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("Bar")
   }
 
@@ -2229,7 +2229,7 @@ class ShifterNavHostTest {
 
     // The team is created while a channel is open on top of the list.
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     val kitchen = createTeam(event, "Kitchen")
     pressBack()
 
@@ -2251,30 +2251,30 @@ class ShifterNavHostTest {
     waitForNode(team)
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.ADMIN).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).assertDoesNotExist()
     val teamChannel = ChatChannelId.Team(event.id, teamIds.getValue(event.id))
 
     composeTestRule.onNodeWithTag(team).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     composeTestRule
         .onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE)
         .assertTextEquals("Litter pickers")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Hello team")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("Hello team")
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND_BUTTON).performClick()
 
     // The title comes from the route, so only the message tells the team's channel was opened.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) { texts(teamChannel) == listOf("Hello team") }
     pressBack()
     waitForNode(ChatChannelsTestTags.GENERAL)
 
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).assertDoesNotExist()
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals(event.title)
 
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("General")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Hello everyone")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("Hello everyone")
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND_BUTTON).performClick()
 
     // The message reaches the event's general channel, not the team's.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
@@ -2298,12 +2298,12 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
     composeTestRule.onNodeWithTag(team).performClick()
     composeTestRule.mainClock.autoAdvance = true
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
 
     // Before the fix, the bar named the team while the message still went to General.
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("General")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Hello everyone")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("Hello everyone")
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND_BUTTON).performClick()
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       texts(ChatChannelId.General(event.id)) == listOf("Hello everyone")
     }
@@ -2320,10 +2320,10 @@ class ShifterNavHostTest {
 
     waitForNode(ChatChannelsTestTags.ADMIN)
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.ADMIN).performClick()
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("Admin")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput("Two more at the bar")
-    composeTestRule.onNodeWithTag(TeamChatTestTags.SEND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput("Two more at the bar")
+    composeTestRule.onNodeWithTag(ChatTestTags.SEND_BUTTON).performClick()
 
     // The message reaches the event's admin channel, which the rules open to the manager.
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
@@ -2383,7 +2383,7 @@ class ShifterNavHostTest {
           )
     }
 
-    waitForNode(TeamChatTestTags.INPUT)
+    waitForNode(ChatTestTags.INPUT)
     composeTestRule.onNodeWithTag(NavigationTestTags.TOP_BAR_TITLE).assertTextEquals("General")
     assertEquals(1, targetsOpened)
     assertNull(tapped.value)

@@ -66,14 +66,14 @@ internal fun AnnouncementCard(
               .fillMaxWidth()
               // Read as one message by TalkBack: the megaphone, author, text and time together.
               .semantics(mergeDescendants = true) {}
-              .testTag(TeamChatTestTags.message(message.id))
+              .testTag(ChatTestTags.message(message.id))
               .background(MaterialTheme.shifterColors.announcementContainer, shape)
               .border(Dp.Hairline, MaterialTheme.shifterColors.announcementBorder, shape)
               .padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 8.dp),
   ) {
     AnnouncementAuthor(
         message,
-        modifier = Modifier.testTag(TeamChatTestTags.announcementTag(message.id)),
+        modifier = Modifier.testTag(ChatTestTags.announcementTag(message.id)),
     )
     Text(
         message.text,
@@ -157,7 +157,7 @@ internal fun StickyAnnouncement(
                   onClick = onClick,
               )
               .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
-              .testTag(TeamChatTestTags.STICKY_ANNOUNCEMENT),
+              .testTag(ChatTestTags.STICKY_ANNOUNCEMENT),
   ) {
     Icon(
         Icons.Filled.Campaign,
