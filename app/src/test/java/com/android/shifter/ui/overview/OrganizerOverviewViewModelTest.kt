@@ -2273,6 +2273,48 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
+  fun finishDeletion_untilTheListsComeFromTheBackend_doesNotStart() = runTest {
+    eventReads.markDeleting(eventId)
+    addMission("Set up", "logistics", hour = 1)
+    missions.eventMissionsFromCache = true
+    create()
+    advanceTimeBy(OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS - 500)
+    // The cache answered, but the grace of the offline notice has not run out: the connection is
+    // not known to work, so there would be a try in vain.
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+    assertFalse(viewModel.uiState.value.connected)
+    assertFalse(viewModel.uiState.value.offline)
+
+    viewModel.finishDeletion()
+    runCurrent()
+    assertEquals(EventDeletion.UNFINISHED, deletion)
+    assertEquals(0, eventReads.deletions)
+
+    // The backend answers: the connection is known to work.
+    missions.eventMissionsFromCache = false
+    runCurrent()
+    assertTrue(viewModel.uiState.value.connected)
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
+  @Test
+  fun finishDeletion_whenTheListsCannotBeRead_isNotRefused() = runTest {
+    eventReads.markDeleting(eventId)
+    teams.failure = IllegalStateException("access lost")
+    open()
+    advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.loadFailed)
+    assertFalse(viewModel.uiState.value.connected)
+
+    viewModel.finishDeletion()
+    advanceUntilIdle()
+
+    assertEquals(EventDeletion.DELETED, deletion)
+  }
+
+  @Test
   fun finishDeletion_onceTheConnectionIsBack_canBeFinished() = runTest {
     eventReads.markDeleting(eventId)
     open()

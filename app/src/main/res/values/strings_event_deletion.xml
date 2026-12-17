@@ -24,5 +24,6 @@
     <string name="event_deletion_finish">Finish deleting</string>
     <string name="event_deletion_finishing">Finishing the deletion…</string>
     <string name="event_deletion_finish_needs_connection">Finishing a deletion needs a connection. Connect to the internet to finish it.</string>
+    <string name="event_deletion_finish_checking">Checking the connection…</string>
     <string name="event_deletion_still_unfinished">It still didn\'t finish. Check your connection and try again.</string>
 </resources>

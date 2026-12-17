@@ -36,7 +36,8 @@ class EventDeletionScreenTest {
   @get:Rule val compose = createComposeRule()
 
   private val now = Instant.parse("2027-06-20T12:00:00Z")
-  private val loaded = OrganizerOverviewUiState(isLoading = false)
+  // Connected: the connection is known to work, so that finishing a deletion may be tried.
+  private val loaded = OrganizerOverviewUiState(isLoading = false, connected = true)
 
   private fun show(
       deletion: EventDeletion,
@@ -333,7 +334,7 @@ class EventDeletionScreenTest {
     var finished = 0
     var left = 0
     show(
-        { loaded.copy(deletion = EventDeletion.UNFINISHED, offline = true) },
+        { loaded.copy(deletion = EventDeletion.UNFINISHED, connected = false, offline = true) },
         OrganizerOverviewActions(onFinishDeletion = { finished++ }, onLeave = { left++ }),
     )
 
@@ -353,11 +354,53 @@ class EventDeletionScreenTest {
   }
 
   @Test
-  fun unfinished_online_hasNoOfflineMessageNorWayBack() {
+  fun unfinished_untilTheConnectionIsKnown_saysItIsChecked_andCannotBeFinished() {
+    var finished = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.UNFINISHED, connected = false) },
+        OrganizerOverviewActions(onFinishDeletion = { finished++ }),
+    )
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_CHECKING)
+        .assertIsDisplayed()
+    compose.onNodeWithText("Checking the connection…").assertIsDisplayed()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON)
+        .assertIsNotEnabled()
+    // Nothing to leave yet: the check is short, and the way back only shows once offline.
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+        .assertDoesNotExist()
+    assertEquals(0, finished)
+  }
+
+  @Test
+  fun unfinished_whenTheListsCannotBeRead_canStillBeFinished() {
+    // Nothing is known of the connection then: a button that never works would be worse.
+    var finished = 0
+    show(
+        { loaded.copy(deletion = EventDeletion.UNFINISHED, connected = false, loadFailed = true) },
+        OrganizerOverviewActions(onFinishDeletion = { finished++ }),
+    )
+
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON).performClick()
+
+    assertEquals(1, finished)
+  }
+
+  @Test
+  fun unfinished_online_hasNoStatusLineNorWayBack() {
     show(EventDeletion.UNFINISHED)
 
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)
+        .assertDoesNotExist()
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_CHECKING)
         .assertDoesNotExist()
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
@@ -367,7 +410,7 @@ class EventDeletionScreenTest {
   @Test
   fun finishing_whenTheConnectionIsLost_keepsTheSpinner_andNoOfflineMessage() {
     // The deletion already runs: the slow message, not the offline one, tells what to do.
-    show({ loaded.copy(deletion = EventDeletion.FINISHING, offline = true) })
+    show({ loaded.copy(deletion = EventDeletion.FINISHING, connected = false, offline = true) })
 
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE)

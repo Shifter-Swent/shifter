@@ -117,6 +117,9 @@ data class OverviewMission(
  * @property offline whether the teams and missions shown may be out of date or incomplete: they
  *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
  *   they stopped being followed after the connection was lost, until they are followed again.
+ * @property connected whether the teams and missions last read came from the backend, so that the
+ *   connection is known to work. False until then, and as soon as they come from the cache again or
+ *   the connection is lost, unlike [offline], which only says so after a grace.
  * @property deletion where the deletion of the event stands, [EventDeletion.NONE] until it is asked
  *   for or the event is read as being deleted.
  * @property lastSyncedAt when the event's data was last known to be up to date on this phone, for
@@ -140,7 +143,16 @@ data class OrganizerOverviewUiState(
     val deletion: EventDeletion = EventDeletion.NONE,
     val lastSyncedAt: Instant? = null,
     val deletionSlow: Boolean = false,
+    val connected: Boolean = false,
 ) {
+  /**
+   * Whether finishing an interrupted deletion may be tried: the lists came from the backend, which
+   * proves the connection, or could not be read at all, which says nothing about it and must not
+   * leave the organizer with a button that never works.
+   */
+  val canFinishDeletion: Boolean
+    get() = connected || loadFailed
+
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
     get() =
@@ -299,7 +311,10 @@ class OrganizerOverviewViewModel(
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(teams.value, missions, named) },
         sayOffline = ::sayOffline,
-        onRead = { fromCache -> syncTracker?.onRead(fromCache) },
+        onRead = { fromCache ->
+          _uiState.update { it.copy(connected = !fromCache) }
+          syncTracker?.onRead(fromCache)
+        },
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
@@ -706,11 +721,14 @@ class OrganizerOverviewViewModel(
   }
 
   /**
-   * Finishes a deletion that did not finish. When it fails again, the screen says so. Offline it is
-   * refused, as it would wait for the network: the page says so and disables its button.
+   * Finishes a deletion that did not finish. When it fails again, the screen says so. Refused until
+   * the connection is known to work ([OrganizerOverviewUiState.canFinishDeletion]), as it would
+   * wait for the network: the page says so and disables its button, so there is never a try in
+   * vain.
    */
   fun finishDeletion() {
-    if (_uiState.value.offline && _uiState.value.deletion.isUnfinished) return
+    val state = _uiState.value
+    if (!state.canFinishDeletion && state.deletion.isUnfinished) return
     val started =
         moveDeletion(
             EventDeletion.UNFINISHED,

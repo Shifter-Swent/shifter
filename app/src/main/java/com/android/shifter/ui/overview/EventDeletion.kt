@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,9 @@ import com.swent.shifter.R
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.theme.shifterColors
+
+/** The opacity Material gives to the content of a disabled control. */
+private const val DISABLED_ALPHA = 0.38f
 
 /** The test tags of the dialogs of an event's deletion. */
 object DeleteEventDialogTestTags {
@@ -346,20 +350,23 @@ private fun KeepButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
  * only action left is to finish deleting it. While [EventDeletion.FINISHING] the button is disabled
  * with a spinner, and once [slow] a line says it takes longer than expected, with [onLeave] to go
  * back to the events and leave it running; after [EventDeletion.STILL_UNFINISHED] a line says it
- * failed again. While [offline] a line says that finishing needs a connection, the button is
- * disabled, and [onLeave] stays available, as there is nothing to wait for.
+ * failed again. Until the connection is known to work ([canFinish]) the button is disabled, so
+ * there is never a try in vain: a line says that the connection is being checked, or, once
+ * [offline], that finishing needs one, with [onLeave] as there is nothing to wait for. The lines
+ * below the button keep their room whatever they say, so that nothing on the page jumps.
  */
 @Composable
 fun DeletionUnfinishedPage(
     deletion: EventDeletion,
     slow: Boolean,
+    canFinish: Boolean,
     offline: Boolean,
     onFinish: () -> Unit,
     onLeave: () -> Unit,
 ) {
   val colors = MaterialTheme.colorScheme
   val finishing = deletion == EventDeletion.FINISHING
-  val blocked = offline && !finishing
+  val blocked = !canFinish && !finishing
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -405,45 +412,63 @@ fun DeletionUnfinishedPage(
                   .testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_ERROR),
       )
     }
-    if (blocked) FinishNeedsConnectionMessage()
     FinishDeletionButton(finishing, blocked, onFinish)
-    if (finishing && slow) {
-      SlowDeletionMessage(
-          Modifier.testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW),
-          color = MaterialTheme.shifterColors.mutedText,
-          textAlign = TextAlign.Center,
-      )
+    val leavable = (finishing && slow) || (blocked && offline)
+    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+      when {
+        finishing && slow ->
+            SlowDeletionMessage(
+                Modifier.testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_SLOW),
+                color = MaterialTheme.shifterColors.mutedText,
+                textAlign = TextAlign.Center,
+            )
+        blocked && offline -> FinishStatusMessage(R.string.event_deletion_finish_needs_connection)
+        blocked -> FinishStatusMessage(R.string.event_deletion_finish_checking)
+      }
     }
-    if (blocked || (finishing && slow)) {
-      LeaveButton(onLeave, OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+      if (leavable) {
+        LeaveButton(onLeave, OrganizerOverviewScreenTestTags.FINISH_DELETION_LEAVE_BUTTON)
+      }
     }
   }
 }
 
-/** Says that finishing a deletion needs a connection, while the phone is offline. */
+/**
+ * Says why the button is disabled: that the connection is being checked, or, in the error color,
+ * that finishing needs one.
+ */
 @Composable
-private fun FinishNeedsConnectionMessage() {
+private fun FinishStatusMessage(@StringRes text: Int) {
+  val needsConnection = text == R.string.event_deletion_finish_needs_connection
   Text(
-      text = stringResource(R.string.event_deletion_finish_needs_connection),
+      text = stringResource(text),
       style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.error,
+      color =
+          if (needsConnection) MaterialTheme.colorScheme.error
+          else MaterialTheme.shifterColors.mutedText,
       textAlign = TextAlign.Center,
       // Said by screen readers as it appears, as the button is where the organizer's focus is.
       modifier =
           Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-              .testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE),
+              .testTag(
+                  if (needsConnection) OrganizerOverviewScreenTestTags.FINISH_DELETION_OFFLINE
+                  else OrganizerOverviewScreenTestTags.FINISH_DELETION_CHECKING
+              ),
   )
 }
 
 @Composable
 private fun FinishDeletionButton(finishing: Boolean, blocked: Boolean, onClick: () -> Unit) {
   val error = MaterialTheme.colorScheme.error
+  // Finishing keeps the button's color, as the spinner says it works; blocked, it looks disabled.
+  val shown = if (blocked) error.copy(alpha = DISABLED_ALPHA) else error
   OutlinedButton(
       onClick = onClick,
       enabled = !finishing && !blocked,
       colors =
-          ButtonDefaults.outlinedButtonColors(contentColor = error, disabledContentColor = error),
-      border = BorderStroke(1.dp, error),
+          ButtonDefaults.outlinedButtonColors(contentColor = error, disabledContentColor = shown),
+      border = BorderStroke(1.dp, shown),
       modifier =
           Modifier.heightIn(min = 48.dp)
               .testTag(OrganizerOverviewScreenTestTags.FINISH_DELETION_BUTTON),

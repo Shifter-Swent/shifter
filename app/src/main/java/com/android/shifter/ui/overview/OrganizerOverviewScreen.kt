@@ -136,6 +136,9 @@ object OrganizerOverviewScreenTestTags {
   /** "Finishing a deletion needs a connection", while the phone is offline. */
   const val FINISH_DELETION_OFFLINE = "OrganizerOverviewFinishDeletionOffline"
 
+  /** "Checking the connection…", until the connection is known to work or to be lost. */
+  const val FINISH_DELETION_CHECKING = "OrganizerOverviewFinishDeletionChecking"
+
   /** "Taking longer than expected", while a deletion is being finished. */
   const val FINISH_DELETION_SLOW = "OrganizerOverviewFinishDeletionSlow"
 
@@ -324,6 +327,7 @@ fun OrganizerOverviewContent(
       DeletionUnfinishedPage(
           state.deletion,
           state.deletionSlow,
+          state.canFinishDeletion,
           state.offline,
           actions.onFinishDeletion,
           actions.onLeave,
