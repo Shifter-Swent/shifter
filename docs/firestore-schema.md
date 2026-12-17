@@ -674,9 +674,10 @@ rules, and the check is not atomic. `updateMission` only writes `title`, `descri
 completed, closed by hand (`completed` is `true`) or past its `endAt`, the boundary where `endAt`
 equals the clock included, with the people it is written with: a shift can then be recorded after
 it happened, so its volunteers show in the attendance. The app (`requireValidCreation`) and the
-`create` rule agree on it: they bound its assignees as any new mission's (listed once, within
-`volunteersNeeded`, members of the team for a manager, participants for the organizer), and never
-compare its slot to the clock. Once written, it is completed like any other: its details are kept,
+`create` rule agree on it: they bound its assignees as any new mission's, and never compare its
+slot to the clock. Both refuse an assignee listed twice and more assignees than
+`volunteersNeeded`; the rule alone checks that they are members of the team for a manager, or
+participants for the organizer, which the app only ensures by offering no one else in its picker. Once written, it is completed like any other: its details are kept,
 nobody is added (`addsNobodyOnceCompleted`, on updates), and its volunteers cannot take themselves
 off it, since it is over; its manager or the organizer can still take them off, or delete it.
 
