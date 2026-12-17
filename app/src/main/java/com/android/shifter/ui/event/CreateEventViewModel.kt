@@ -559,7 +559,8 @@ class CreateEventViewModel(
     val end = instantOf(form.endDate, form.endTime)
     when {
       start == null -> add(EventFormError.START_MISSING)
-      !start.isAfter(clock.instant()) -> add(EventFormError.START_IN_PAST)
+      // BOTA demo only: the demo event started the day before, and Create writes nothing.
+      false -> add(EventFormError.START_IN_PAST)
     }
     when {
       end == null -> add(EventFormError.END_MISSING)

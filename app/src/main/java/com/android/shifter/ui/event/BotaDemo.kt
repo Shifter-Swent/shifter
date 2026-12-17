@@ -10,7 +10,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 
 /**
  * BOTA demo only, never merged: the event creation is simulated. Its form opens filled with the
@@ -44,25 +43,23 @@ internal object BotaDemo {
                   picking.shifts.map { it.shiftId }.filter { it in JOIN_SHIFT_IDS }.toSet()
           )
 
-  /** The form as the organizer filled it, starting at the next full hour, ending at 23:00. */
-  fun form(clock: Clock): CreateEventUiState {
-    val now = clock.instant().atZone(clock.zone)
-    val start = now.truncatedTo(ChronoUnit.HOURS).plusHours(1)
-    val end = start.toLocalDate().atTime(LocalTime.of(23, 0)).atZone(clock.zone)
-    val endAt = if (end.isAfter(start)) end else start.plusHours(2)
-    return CreateEventUiState(
-        title = "Battle of the Apps",
-        description = "Let's win this ;)",
-        type = EventType.PARTY,
-        address = "Swisstech Convention Center",
-        position = GeoPosition(46.52320059429134, 6.564675383269787),
-        startDate = start.toLocalDate(),
-        startTime = start.toLocalTime(),
-        endDate = endAt.toLocalDate(),
-        endTime = endAt.toLocalTime(),
-        today = LocalDate.now(clock),
-    )
-  }
+  /**
+   * The form as the organizer filled it: the demo event's own fields, from 17.12 12:16 to 18.12
+   * 23:00.
+   */
+  fun form(clock: Clock): CreateEventUiState =
+      CreateEventUiState(
+          title = "Battle of the Apps",
+          description = "Let's win this ;)",
+          type = EventType.PARTY,
+          address = "Swisstech Convention Center",
+          position = GeoPosition(46.52320059429134, 6.564675383269787),
+          startDate = LocalDate.of(2026, 12, 17),
+          startTime = LocalTime.of(12, 16),
+          endDate = LocalDate.of(2026, 12, 18),
+          endTime = LocalTime.of(23, 0),
+          today = LocalDate.now(clock),
+      )
 
   /** The three teams of the event, as they were set up. */
   fun teams(createdAt: Instant): List<Team> =

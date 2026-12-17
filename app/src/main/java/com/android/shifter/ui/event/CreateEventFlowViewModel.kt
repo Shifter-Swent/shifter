@@ -187,11 +187,13 @@ class CreateEventFlowViewModel(
   private var openedFor: CreatedEventSummary? = null
 
   init {
+    // BOTA demo only: a new draft has every slot of the event open. Read before sync(), which keeps
+    // the slots placed, none yet.
+    val isNewDraft = savedState.get<LongArray>(SLOT_STARTS_KEY) == null
     // Placed at once, then on every change of the form, as it comes.
     sync()
-    // BOTA demo only: a new draft has every slot of the event open.
     val period = _shifts.value.period
-    if (period != null && savedState.get<LongArray>(SLOT_STARTS_KEY) == null) {
+    if (period != null && isNewDraft) {
       setSlots(BotaDemo.slots(_shifts.value.days, period, form.zone))
     }
     viewModelScope.launch { form.uiState.collect(::follow) }
