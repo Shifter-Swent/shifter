@@ -69,7 +69,11 @@ fun TeamFilterMenu(
   // Saved, so a rotation keeps the menu open on what was being picked.
   var expanded by rememberSaveable { mutableStateOf(false) }
   val all = stringResource(R.string.team_filter_all)
-  val selectedTeam = stringResource(R.string.team_filter_selected)
+  val label =
+      if (selectedTeamId == null) all
+      else
+          teams.firstOrNull { it.first == selectedTeamId }?.second
+              ?: stringResource(R.string.team_filter_selected)
   val colors = MaterialTheme.colorScheme
   Box(modifier = modifier) {
     Row(
@@ -91,9 +95,7 @@ fun TeamFilterMenu(
                 .testTag(TeamFilterMenuTestTags.MENU),
     ) {
       Text(
-          text =
-              if (selectedTeamId == null) all
-              else teams.firstOrNull { it.first == selectedTeamId }?.second ?: selectedTeam,
+          text = label,
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Medium,
           color = colors.onSurface,
