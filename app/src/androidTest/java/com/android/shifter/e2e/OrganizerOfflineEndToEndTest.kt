@@ -90,10 +90,14 @@ class OrganizerOfflineEndToEndTest {
     app.withoutConnection {
       app.addMissionForTeam(team.id, MISSION, EVENT_START_HOUR)
 
-      // The backend does not answer offline: past WRITE_CONFIRMATION_TIMEOUT, the form closes on
-      // the Overview with the mission kept on the phone, read here from the phone's cache.
-      app.waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
-      composeTestRule.waitUntil(TIMEOUT_MILLIS + WRITE_CONFIRMATION_TIMEOUT.inWholeMilliseconds) {
+      // The backend does not answer offline: past WRITE_CONFIRMATION_TIMEOUT at most, the form
+      // closes on the Overview, so this wait allows it on top. The mission is then kept on the
+      // phone, read here from the phone's cache.
+      app.waitForNode(
+          OrganizerOverviewScreenTestTags.SCREEN,
+          timeoutMillis = TIMEOUT_MILLIS + WRITE_CONFIRMATION_TIMEOUT.inWholeMilliseconds,
+      )
+      composeTestRule.waitUntil(TIMEOUT_MILLIS) {
         val kept = runBlocking {
           repositories.missionRepository.getMissionsByEvent(event.id)
         }
