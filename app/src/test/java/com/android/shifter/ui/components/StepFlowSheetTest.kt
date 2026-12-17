@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -136,6 +137,23 @@ class StepFlowSheetTest {
     tag(FIELD).assertTextContains(" Saturday", substring = true)
 
     pull(StepFlowSheetTestTags.HEADER, 210)
+    tag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    assertEquals(1, flow.closeCount)
+  }
+
+  @Test
+  fun confirmation_survivesAConfigurationChangeUntilAnswered() {
+    val restorer = StateRestorationTester(compose)
+    show(confirmClose = CONFIRMATION, setContent = restorer::setContent)
+    tag(StepFlowSheetTestTags.CLOSE).performClick()
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+
+    restorer.emulateSavedInstanceStateRestore()
+
+    // Rotating the phone keeps the question open instead of dropping it unanswered.
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(0, flow.closeCount)
     tag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
     tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
     assertEquals(1, flow.closeCount)
@@ -282,8 +300,9 @@ class StepFlowSheetTest {
       fieldNearBottom: Boolean = false,
       dismissible: Boolean = true,
       confirmClose: StepFlowCloseConfirmation? = null,
+      setContent: (@Composable () -> Unit) -> Unit = compose::setContent,
   ) {
-    compose.setContent {
+    setContent {
       view = LocalView.current
       sheetState = rememberStepFlowSheetState()
       ShifterTheme {

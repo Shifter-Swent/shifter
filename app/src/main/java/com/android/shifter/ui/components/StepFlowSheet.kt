@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,7 +155,8 @@ fun StepFlowSheet(
   val latestOnClose by rememberUpdatedState(onClose)
   val hasConfirmation = confirmClose != null
   val closeRequested = state.isCloseRequested
-  var showConfirmation by remember(state) { mutableStateOf(false) }
+  // Saved, so rotating the phone keeps the dialog open until the user answers it.
+  var showConfirmation by rememberSaveable(state) { mutableStateOf(false) }
   LaunchedEffect(state, closeRequested, dismissible, hasConfirmation) {
     if (closeRequested) {
       state.cancelCloseRequest()
