@@ -38,6 +38,12 @@ class TestAccountLocalData : AccountLocalData {
 
   @Synchronized override fun cachesToClear(): Set<String> = caches.toSet()
 
+  @Synchronized
+  override fun cacheCleared(uids: Set<String>): Boolean {
+    caches -= uids
+    return true
+  }
+
   @Synchronized override fun knownDeleted(): Set<String> = known.toSet()
 
   @Synchronized

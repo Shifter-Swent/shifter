@@ -3,17 +3,22 @@
 package com.swent.shifter.model.user
 
 /**
- * In-memory [AccountLocalData] for the ViewModel tests, owing [pending]: [cleared] records the
- * accounts whose data was removed, so a test can check one deletion left the others alone.
+ * In-memory [AccountLocalData] for the ViewModel tests, owing [pending] and the cleanups of
+ * [cachesOwed]: [cleared] records the accounts whose data was removed, so a test can check one
+ * deletion left the others alone.
  */
 class FakeAccountLocalData(
     pending: Set<String> = emptySet(),
     deleted: Set<String> = emptySet(),
+    cachesOwed: Set<String> = emptySet(),
 ) : AccountLocalData {
 
   private val owed = pending.toMutableSet()
-  private val caches = mutableSetOf<String>()
+  private val caches = cachesOwed.toMutableSet()
   private val known = deleted.toMutableSet()
+
+  /** When false, the phone forgets no cleanup owed, as a failed `commit` does. */
+  var forgetsCaches = true
 
   /** When false, the phone keeps no deleted account, as a failed `commit` does. */
   var remembersDeleted = true
@@ -66,6 +71,12 @@ class FakeAccountLocalData(
   }
 
   override fun cachesToClear(): Set<String> = caches.toSet()
+
+  override fun cacheCleared(uids: Set<String>): Boolean {
+    if (!forgetsCaches) return false
+    caches -= uids
+    return true
+  }
 
   override fun knownDeleted(): Set<String> = known.toSet()
 
