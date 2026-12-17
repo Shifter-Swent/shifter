@@ -4,6 +4,7 @@ package com.swent.shifter.ui.sharing
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -14,7 +15,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -183,8 +186,9 @@ class SharingContentTest {
     node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled()
   }
 
+  @OptIn(ExperimentalTestApi::class)
   @Test
-  fun export_whileRunning_disablesTheButtonUntilItEnds() {
+  fun export_disablesTheButtonUntilTheSheetHadTimeToShow() {
     val exportDone = CompletableDeferred<Unit>()
     setContent(loaded, exportDone = exportDone)
 
@@ -193,8 +197,11 @@ class SharingContentTest {
     // A second export would write the same file at once and could share a cut image.
     node(SharingScreenTestTags.EXPORT_BUTTON).assertIsNotEnabled()
     exportDone.complete(Unit)
-    composeTestRule.waitForIdle()
-    node(SharingScreenTestTags.EXPORT_BUTTON).assertIsEnabled()
+    // No sheet shows in this test, so the button is freed once the sheet had time to show (#1148).
+    composeTestRule.waitUntilExactlyOneExists(
+        hasTestTag(SharingScreenTestTags.EXPORT_BUTTON) and isEnabled(),
+        ShareSheetState.SHEET_OPEN_TIMEOUT_MILLIS * 3,
+    )
     assertEquals(listOf("City Marathon 2025" to "ABC234"), exported)
   }
 
