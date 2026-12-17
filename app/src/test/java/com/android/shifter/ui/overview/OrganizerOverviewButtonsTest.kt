@@ -79,7 +79,7 @@ class OrganizerOverviewButtonsTest {
   fun buttons_withLargerFonts_growTogetherRatherThanCuttingTheirLabels() {
     show(fontScale = 1.3f)
 
-    listOf("Manage teams", "Shifts", "Generate schedule").forEach { label ->
+    listOf("Teams", "Shifts", "Schedule").forEach { label ->
       val layouts = mutableListOf<TextLayoutResult>()
       compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
           SemanticsActions.GetTextLayoutResult

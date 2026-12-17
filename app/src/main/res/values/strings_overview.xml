@@ -4,9 +4,9 @@
 <resources>
     <!-- Organizer management of an event -->
     <string name="overview_add_mission">Add mission</string>
-    <string name="overview_manage_teams">Manage teams</string>
+    <string name="overview_manage_teams">Teams</string>
     <string name="overview_shifts">Shifts</string>
-    <string name="overview_generate_schedule">Generate schedule</string>
+    <string name="overview_generate_schedule">Schedule</string>
     <!-- Once the proposed schedule is accepted, back on the Overview. -->
     <plurals name="overview_schedule_saved">
         <item quantity="one">Schedule saved: %1$d new assignment</item>
@@ -32,7 +32,7 @@
     </plurals>
     <string name="overview_status_full">Full</string>
     <!-- Above the missions while none of them has anyone -->
-    <string name="overview_no_schedule">No schedule yet. Generate schedule proposes people for every day, from the shifts they chose.</string>
+    <string name="overview_no_schedule">No schedule yet. Open Schedule to see suggested assignments based on the shifts volunteers chose.</string>
     <string name="overview_no_missions">No missions yet. Add a mission to get started.</string>
     <string name="overview_no_team_missions">No missions in this team yet.</string>
     <string name="overview_load_failed">Could not load the missions.</string>

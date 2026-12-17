@@ -31,11 +31,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -345,25 +347,31 @@ private fun OverviewColumn(
               .padding(top = 12.dp, bottom = AddMissionClearance),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    // Match the tallest action so longer labels can wrap while all three stay in one row.
     Row(
-        modifier = Modifier.height(IntrinsicSize.Min).heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            Modifier.height(IntrinsicSize.Min)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       OverviewAction(
           R.string.overview_manage_teams,
+          Icons.Filled.Groups,
           OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON,
           actions.onManageTeams,
           Modifier.weight(1f).fillMaxHeight(),
       )
       OverviewAction(
           R.string.overview_shifts,
+          Icons.Outlined.Schedule,
           OrganizerOverviewScreenTestTags.SHIFTS_BUTTON,
           actions.onManageShifts,
           Modifier.weight(1f).fillMaxHeight(),
       )
       OverviewAction(
           R.string.overview_generate_schedule,
+          Icons.Filled.EventAvailable,
           OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON,
           actions.onGenerateSchedule,
           Modifier.weight(1f).fillMaxHeight(),
@@ -423,22 +431,35 @@ private fun AddMissionButton(onClick: () -> Unit, modifier: Modifier) {
 @Composable
 private fun OverviewAction(
     @StringRes label: Int,
+    icon: ImageVector,
     testTag: String,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-  OutlinedButton(
+  TextButton(
       onClick = onClick,
-      shape = RoundedCornerShape(14.dp),
+      shape = RoundedCornerShape(12.dp),
       modifier = modifier.testTag(testTag),
-      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+      contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
   ) {
-    Text(
-        text = stringResource(label),
-        modifier = Modifier.fillMaxWidth(),
-        fontWeight = FontWeight.SemiBold,
-        textAlign = TextAlign.Center,
-    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Icon(
+          icon,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+          tint = MaterialTheme.colorScheme.primary,
+      )
+      Text(
+          text = stringResource(label),
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.onSurface,
+          style = MaterialTheme.typography.labelMedium,
+          textAlign = TextAlign.Center,
+      )
+    }
   }
 }
 

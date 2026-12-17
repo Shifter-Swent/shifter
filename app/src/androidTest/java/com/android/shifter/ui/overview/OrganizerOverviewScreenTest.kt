@@ -451,8 +451,8 @@ class OrganizerOverviewScreenTest {
         .onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE)
         .assertIsDisplayed()
         .assertTextEquals(
-            "No schedule yet. Generate schedule proposes people for every day, from the shifts " +
-                "they chose."
+            "No schedule yet. Open Schedule to see suggested assignments based on the shifts " +
+                "volunteers chose."
         )
   }
 
@@ -563,7 +563,7 @@ class OrganizerOverviewScreenTest {
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
         .performScrollTo()
-        .assertTextEquals("Generate schedule")
+        .assertTextEquals("Schedule")
         .performClick()
 
     compose.runOnIdle { assertEquals(1, opened) }
