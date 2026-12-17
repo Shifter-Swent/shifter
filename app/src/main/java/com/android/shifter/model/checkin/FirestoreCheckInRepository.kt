@@ -95,20 +95,19 @@ class FirestoreCheckInRepository(
   /**
    * Reads [document] from the server to tell why the backend refused its check-in with [denied]:
    * the cache may still hold the refused write, so only the server knows what is stored. A caller
-   * cancelled during this read still has [refusal] told, if any, the way [reportLateRefusal] does
-   * (#391).
+   * cancelled during this read still has [refusal] told, the way [reportLateRefusal] does (#391).
    */
   private suspend fun whyRefused(
       document: DocumentReference,
       denied: FirebaseFirestoreException,
-      refusal: RefusedWrite?,
+      refusal: RefusedWrite,
   ): CheckInRepositoryException {
     val read = document.get(Source.SERVER)
     val existing =
         try {
           translatingErrors { read.await() }
         } catch (e: CancellationException) {
-          refusal?.let { read.reportUnlessCheckedIn(it) }
+          read.reportUnlessCheckedIn(refusal)
           throw e
         }
     return if (existing.exists()) CheckInRepositoryException.AlreadyCheckedIn(denied)
