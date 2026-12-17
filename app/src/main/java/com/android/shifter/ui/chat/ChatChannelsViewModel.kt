@@ -29,11 +29,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
@@ -139,11 +139,10 @@ class ChatChannelsViewModel(
   private val activityUserId = MutableStateFlow<String?>(null)
 
   /** The channel list and its latest activity, refreshed while the screen collects it. */
-  val uiState: StateFlow<ChatChannelsUiState> = flow {
-    coroutineScope {
-      launch { activityUserId.collectLatest { userId -> userId?.let { observeChannels(it) } } }
-      emitAll(_uiState)
-    }
+  val uiState: StateFlow<ChatChannelsUiState> = channelFlow {
+    launch { activityUserId.collectLatest { userId -> userId?.let { observeChannels(it) } } }
+    // Launched rather than collected here, so the block returns and the flow lives on its children.
+    _uiState.onEach { send(it) }.launchIn(this)
   }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), _uiState.value)
 
@@ -243,7 +242,7 @@ class ChatChannelsViewModel(
     _uiState
         .map { it.visibleChannels() }
         .distinctUntilChanged()
-        .collect { visible ->
+        .onEach { visible ->
           (observed.keys - visible).forEach { observed.remove(it)?.cancel() }
           (visible - observed.keys).forEach { channel ->
             observed[channel] = launch {
@@ -253,6 +252,8 @@ class ChatChannelsViewModel(
             }
           }
         }
+        // Launched so the block returns: coroutineScope then waits for the listeners.
+        .launchIn(this)
   }
 
   private fun ChatChannelsUiState.visibleChannels(): Set<ChatChannelId> = buildSet {
