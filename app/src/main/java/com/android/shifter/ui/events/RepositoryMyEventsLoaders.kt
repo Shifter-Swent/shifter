@@ -13,7 +13,11 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.team.TeamRepository
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Loads the events the signed-in user organizes, for the organizer view.
@@ -75,6 +80,8 @@ class OrganizerEventsLoader(
  *
  * The events their organizer deleted show as cards of their own, from the notices left for the user
  * (#802). The notices are read with each build, not followed: one left meanwhile shows at the next.
+ * The ones whose event is over are removed in [cleanupScope], which outlives the build, so that
+ * waiting for the server never holds the cards back.
  *
  * [cards] follows the requests, so a decision taken while My Events is open shows at once (#739):
  * each change builds the cards again. Changes that come during a build wait for it, and only the
@@ -87,7 +94,11 @@ class StaffEventsLoader(
     private val currentUserId: () -> String?,
     private val now: () -> Instant = Instant::now,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val cleanupScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : MyEventsLoader {
+
+  /** The notices whose removal is running, so that a new build does not start it again. */
+  private val removing: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
   override suspend fun load(): List<EventCardUi> = cards().first().value
 
@@ -160,13 +171,24 @@ class StaffEventsLoader(
     return current
   }
 
-  private suspend fun removeExpired(userId: String, eventId: String) {
-    try {
-      eventRepository.removeDeletedEvent(userId, eventId)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Log.e(TAG, "Could not remove the expired notice of $eventId", e)
+  /**
+   * Removes the expired notice of [eventId] without making the build wait for it: offline, the
+   * delete only returns once the server confirmed it, and the cards would wait just as long. The
+   * removal goes on in [cleanupScope] and is safe to replay, since the notice is keyed by the
+   * event's id. A removal still running is not started a second time by the next build.
+   */
+  private fun removeExpired(userId: String, eventId: String) {
+    if (!removing.add(eventId)) return
+    cleanupScope.launch {
+      try {
+        eventRepository.removeDeletedEvent(userId, eventId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not remove the expired notice of $eventId", e)
+      } finally {
+        removing.remove(eventId)
+      }
     }
   }
 

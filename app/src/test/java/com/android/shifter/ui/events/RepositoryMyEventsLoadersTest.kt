@@ -18,10 +18,13 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,8 +46,11 @@ class RepositoryMyEventsLoadersTest {
   private fun organizerLoader(userId: String? = "organizer") =
       OrganizerEventsLoader(events, { userId }, { now }, { zone })
 
-  private fun staffLoader(userId: String? = "volunteer") =
-      StaffEventsLoader(events, requests, teams, { userId }, { now }, { zone })
+  /** The expired notices are removed in the test's background scope, run with [runCurrent]. */
+  private fun TestScope.staffLoader(
+      userId: String? = "volunteer",
+      repository: EventRepository = events,
+  ) = StaffEventsLoader(repository, requests, teams, { userId }, { now }, { zone }, backgroundScope)
 
   private fun request(status: MembershipRequestStatus) =
       MembershipRequest(
@@ -357,9 +363,36 @@ class RepositoryMyEventsLoadersTest {
     leaveNotices(notice("expired", endAt = "2025-06-01T10:00:00Z"), notice("current"))
 
     val cards = staffLoader().load()
+    runCurrent()
 
     assertEquals(listOf("current"), cards.map { it.id })
     assertEquals(listOf("current"), events.deletedEvents["volunteer"]?.map { it.eventId })
+  }
+
+  @Test
+  fun staff_whenTheRemovalOfAnExpiredNoticeNeverReturns_stillShowsTheOtherCards() = runTest {
+    // Offline, a delete only returns once the server confirmed it.
+    events.events += upcoming
+    requests.add("upcoming", request(MembershipRequestStatus.ACCEPTED))
+    leaveNotices(notice("expired", endAt = "2025-06-01T10:00:00Z"), notice("current"))
+    val removals = mutableListOf<String>()
+    val hanging =
+        object : EventRepository by events {
+          override suspend fun removeDeletedEvent(userId: String, eventId: String) {
+            removals += eventId
+            awaitCancellation()
+          }
+        }
+
+    val loader = staffLoader(repository = hanging)
+    val cards = loader.load()
+    runCurrent()
+    loader.load()
+    runCurrent()
+
+    assertEquals(listOf("upcoming", "current"), cards.map { it.id })
+    // A second build does not start the removal again while the first one is running.
+    assertEquals(listOf("expired"), removals)
   }
 
   @Test
@@ -373,8 +406,8 @@ class RepositoryMyEventsLoadersTest {
               throw EventRepositoryException.Unavailable(Exception("offline"))
         }
 
-    val cards =
-        StaffEventsLoader(failing, requests, teams, { "volunteer" }, { now }, { zone }).load()
+    val cards = staffLoader(repository = failing).load()
+    runCurrent()
 
     assertEquals(listOf("upcoming", "current"), cards.map { it.id })
   }
@@ -389,8 +422,7 @@ class RepositoryMyEventsLoadersTest {
               throw EventRepositoryException.Unavailable(Exception("offline"))
         }
 
-    val cards =
-        StaffEventsLoader(failing, requests, teams, { "volunteer" }, { now }, { zone }).load()
+    val cards = staffLoader(repository = failing).load()
 
     assertEquals(listOf("upcoming"), cards.map { it.id })
   }
@@ -403,10 +435,7 @@ class RepositoryMyEventsLoadersTest {
               throw CancellationException("cancelled")
         }
 
-    val failure = runCatching {
-      StaffEventsLoader(cancelling, requests, teams, { "volunteer" }, { now }, { zone }).load()
-    }
-        .exceptionOrNull()
+    val failure = runCatching { staffLoader(repository = cancelling).load() }.exceptionOrNull()
 
     assertTrue("got $failure", failure is CancellationException)
   }
