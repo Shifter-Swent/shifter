@@ -341,7 +341,8 @@ class StaffEventsViewModel(
       } catch (e: Exception) {
         Log.e(TAG, "Could not withdraw from $eventId", e)
         val failed = ActionFailure(eventId, retryable = e.mayClear())
-        mutableUiState.update { it.copy(failedWithdrawal = failed) }
+        // One failure at a time in the Snackbar: the newer one replaces the other.
+        mutableUiState.update { it.copy(failedWithdrawal = failed, failedRemoval = null) }
       } finally {
         mutableUiState.update { it.copy(withdrawingIds = it.withdrawingIds - eventId) }
       }
@@ -365,7 +366,7 @@ class StaffEventsViewModel(
       } catch (e: Exception) {
         Log.e(TAG, "Could not remove the deleted event $eventId", e)
         val failed = ActionFailure(eventId, retryable = e.mayClear())
-        mutableUiState.update { it.copy(failedRemoval = failed) }
+        mutableUiState.update { it.copy(failedRemoval = failed, failedWithdrawal = null) }
       } finally {
         pendingRemovals.remove(eventId)
       }

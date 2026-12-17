@@ -496,6 +496,38 @@ class StaffEventsViewModelTest {
   private fun viewModelWithADeletedCard() = viewModel({ SampleMyEvents.staff + deletedCard })
 
   @Test
+  fun removalFailure_afterAWithdrawFailure_replacesIt() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+
+    assertEquals("gone", viewModel.uiState.value.failedRemoval?.target)
+    assertNull(viewModel.uiState.value.failedWithdrawal)
+  }
+
+  @Test
+  fun withdrawFailure_afterARemovalFailure_replacesIt() = runTest {
+    val viewModel = viewModelWithADeletedCard()
+    advanceUntilIdle()
+    removalFailure = EventRepositoryException.Unavailable(Exception("offline"))
+    viewModel.removeDeletedEvent("gone")
+    advanceUntilIdle()
+    failure = MembershipRequestRepositoryException.Unavailable()
+
+    viewModel.withdraw("city-marathon")
+    advanceUntilIdle()
+
+    assertEquals("city-marathon", viewModel.uiState.value.failedWithdrawal?.target)
+    assertNull(viewModel.uiState.value.failedRemoval)
+  }
+
+  @Test
   fun removeDeletedEvent_removesTheCardOnceTheBackendConfirmed() = runTest {
     val viewModel = viewModelWithADeletedCard()
     advanceUntilIdle()
