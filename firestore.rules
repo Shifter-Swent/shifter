@@ -275,6 +275,15 @@ service cloud.firestore {
            == request.auth.uid;
     }
 
+    // The same, read as the commit leaves the event: the event and its teams are created in one
+    // commit (#415), when the event does not exist yet before it. The organizer of an event never
+    // changes, so for one that exists it answers like isOrganizer.
+    function isOrganizerAfter(eventId) {
+      return signedIn()
+        && getAfter(/databases/$(database)/documents/events/$(eventId)).data.organizerId
+           == request.auth.uid;
+    }
+
     // Set by the organizer before they delete the event and everything under it (#170), so no
     // document arrives after the deletion read its collection and outlives the event. An event
     // that does not exist is not being deleted: the rules under it stay as they were.
@@ -666,7 +675,8 @@ service cloud.firestore {
         }
 
         allow read: if signedIn();
-        allow create, update: if isOrganizer(eventId) && isEventOpen(eventId)
+        // Read after the commit, as the card may be written with its team and their event.
+        allow create, update: if isOrganizerAfter(eventId) && isEventOpen(eventId)
           && existsAfter(team())
           && isPublicCardOf(request.resource.data, getAfter(team()).data);
         allow delete: if isOrganizer(eventId) && !existsAfter(team());
@@ -794,7 +804,8 @@ service cloud.firestore {
           || resource.data.get('managerId', null) == request.auth.uid
           || request.auth.uid in resource.data.get('memberIds', []);
         // Never under the id of the staff channel (#889), whose positions below are not a team's.
-        allow create: if isOrganizer(eventId) && isEventOpen(eventId) && managerIsNotAMember()
+        // The organizer is read after the commit, which may create the event too (#415).
+        allow create: if isOrganizerAfter(eventId) && isEventOpen(eventId) && managerIsNotAMember()
           && isValidTeam() && hasPublicCard() && teamId != 'staff';
         allow update: if isOrganizer(eventId)
           && ((isEventOpen(eventId) && managerIsNotAMember() && isValidTeam() && keepsPublicCard())

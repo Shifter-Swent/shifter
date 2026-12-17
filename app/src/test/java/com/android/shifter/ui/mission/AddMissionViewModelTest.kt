@@ -1966,7 +1966,8 @@ private class StubEventRepository(private val event: Event) : EventRepository {
 
   var failure: Exception? = null
 
-  override suspend fun createEvent(event: Event): Event = throw UnsupportedOperationException()
+  override suspend fun createEvent(event: Event, teams: List<Team>): Event =
+      throw UnsupportedOperationException()
 
   override suspend fun getEvent(eventId: String): Event? {
     failure?.let { throw it }

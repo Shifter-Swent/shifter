@@ -1,3 +1,4 @@
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
@@ -48,7 +49,8 @@ object OfflineNoticeTestTags {
  * Says that what a screen shows was saved on the phone and may be out of date or incomplete, while
  * the backend cannot be reached. An amber banner, in the warning colors of the app, shown above
  * what it qualifies, which stays usable; it stays as long as the screen is offline, unlike a
- * snackbar that would leave while the data is still stale.
+ * snackbar that would leave while the data is still stale. A screen may also use it to explain that
+ * an upcoming action needs a connection while the user can still fill in a draft.
  *
  * @param text what it says, by default that the data shown was saved and may be incomplete; a
  *   screen that may show nothing at all, such as the map's people, says what cannot be read.

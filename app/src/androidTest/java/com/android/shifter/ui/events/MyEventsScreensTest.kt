@@ -24,6 +24,7 @@ import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.sync.TestSyncTimes
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsTestTags
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
@@ -238,7 +239,7 @@ class MyEventsScreensTest : TestCase() {
   private fun changeShiftsViewModel(requests: MembershipRequestRepository) =
       ChangeShiftsViewModel(
           object : EventRepository {
-            override suspend fun createEvent(event: Event) = event
+            override suspend fun createEvent(event: Event, teams: List<Team>) = event
 
             override suspend fun getEvent(eventId: String) = EVENT.takeIf { it.id == eventId }
 

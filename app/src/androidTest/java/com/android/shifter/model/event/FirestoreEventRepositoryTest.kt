@@ -15,6 +15,9 @@ import com.swent.shifter.firebase.signInForFirestore
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.team.FirestoreTeamRepository
+import com.swent.shifter.model.team.PublicTeamSchema
+import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamSchema
 import java.time.Instant
 import java.util.UUID
 import kotlin.random.Random
@@ -49,6 +52,9 @@ class FirestoreEventRepositoryTest {
   /** Ids of the documents this test created, deleted in [tearDown]. */
   private val createdEventIds = mutableListOf<String>()
   private val createdJoinCodes = mutableListOf<String>()
+
+  /** The teams and their cards written with an event, which deleting the event leaves behind. */
+  private val createdPaths = mutableListOf<String>()
   private val organizers = mutableMapOf<String, Account>()
 
   /** `firestore.rules` only lets signed-in users touch events. */
@@ -66,9 +72,11 @@ class FirestoreEventRepositoryTest {
       createdJoinCodes.forEach { code ->
         FirestoreEmulatorAdmin.deleteDocument("${JoinCodeSchema.COLLECTION}/$code")
       }
+      createdPaths.forEach { FirestoreEmulatorAdmin.deleteDocument(it) }
     }
     createdEventIds.clear()
     createdJoinCodes.clear()
+    createdPaths.clear()
     auth.signOut()
   }
 
@@ -213,6 +221,78 @@ class FirestoreEventRepositoryTest {
     assertEquals(event.id, repository.getEventByJoinCode(created.joinCode)?.id)
     assertEquals("Retried title", repository.getEvent(event.id)?.title)
     assertEquals(listOf(event.id), repository.getEventsByOrganizer(organizerId).map { it.id })
+  }
+
+  @Test
+  fun createEvent_withTeams_writesThemAndTheirCardsUnderTheEvent() = emulatorTest {
+    val event = richEvent(uniqueOrganizerId()).copy(id = repository.newEventId())
+    val drafted = listOf(draftTeam("Bar"), draftTeam("Logistics"))
+
+    val created = create(event, drafted)
+
+    assertEquals(
+        drafted.map { it.copy(eventId = created.id) }.toSet(),
+        teams.getTeamsByEvent(created.id).toSet(),
+    )
+    assertEquals(
+        setOf("Bar", "Logistics"),
+        teams.getTeamChoices(created.id).map { it.name }.toSet(),
+    )
+  }
+
+  @Test
+  fun createEvent_retriedWithTeams_writesThemAgainInTheSamePlace() = emulatorTest {
+    val event = richEvent(uniqueOrganizerId()).copy(id = repository.newEventId())
+    val bar = draftTeam("Bar")
+    val created = create(event, listOf(bar))
+
+    // A retry after a save the server never confirmed, the team renamed meanwhile.
+    val retried = create(event, listOf(bar.copy(name = "Pub")))
+
+    assertEquals(created.joinCode, retried.joinCode)
+    assertEquals(listOf(bar.id to "Pub"), teams.getTeamsByEvent(event.id).map { it.id to it.name })
+    assertEquals(listOf("Pub"), teams.getTeamChoices(event.id).map { it.name })
+  }
+
+  @Test
+  fun createEvent_withATeamRefused_writesNeitherTheEventNorItsTeams() = emulatorTest {
+    val organizerId = uniqueOrganizerId()
+    val event = richEvent(organizerId).copy(id = repository.newEventId())
+    // The rules never let a team take the id of the staff channel (#889): the whole commit fails.
+    val refused = draftTeam("Staff").copy(id = "staff")
+    signIn(organizers.getValue(organizerId))
+    createdPaths += teamPaths(event.id, listOf(refused))
+    createdEventIds += event.id
+
+    val failure = runCatching {
+      repository.createEvent(event, listOf(draftTeam("Bar"), refused))
+    }
+        .exceptionOrNull()
+
+    assertTrue(
+        "expected a refusal, but was: $failure",
+        failure is EventRepositoryException.PermissionDenied,
+    )
+    assertNull(repository.getEvent(event.id))
+    assertTrue(repository.getEventsByOrganizer(organizerId).isEmpty())
+  }
+
+  @Test
+  fun createEvent_withTooManyTeams_writesNothing() = emulatorTest {
+    val organizerId = uniqueOrganizerId()
+    val event = richEvent(organizerId).copy(id = repository.newEventId())
+    signIn(organizers.getValue(organizerId))
+
+    val failure = runCatching {
+      repository.createEvent(
+          event,
+          List(EventRepository.MAX_NEW_TEAMS + 1) { draftTeam("Team $it") },
+      )
+    }
+        .exceptionOrNull()
+
+    assertTrue("expected a refusal, but was: $failure", failure is IllegalArgumentException)
+    assertNull(repository.getEvent(event.id))
   }
 
   @Test
@@ -432,10 +512,29 @@ class FirestoreEventRepositoryTest {
   }
 
   /** Creates [event] through the repository and remembers it for cleanup. */
-  private suspend fun create(event: Event): Event {
+  private suspend fun create(event: Event, teams: List<Team> = emptyList()): Event {
     signIn(organizers.getValue(event.organizerId))
-    return step("create") { track(repository.createEvent(event)) }
+    return step("create") { track(repository.createEvent(event, teams)) }
+        .also { createdPaths += teamPaths(it.id, teams) }
   }
+
+  /** The documents of [teams] under the event [eventId], and of their public cards. */
+  private fun teamPaths(eventId: String, teams: List<Team>): List<String> = teams.flatMap { team ->
+    listOf(TeamSchema.COLLECTION, PublicTeamSchema.COLLECTION).map {
+      "${EventSchema.COLLECTION}/$eventId/$it/${team.id}"
+    }
+  }
+
+  /** A team set up while creating an event: no event yet, nor manager, nor members. */
+  private fun draftTeam(name: String) =
+      Team(
+          id = UUID.randomUUID().toString(),
+          eventId = "",
+          name = name,
+          description = "What $name does",
+          icon = "star",
+          createdAt = Instant.parse("2026-06-01T08:00:00Z"),
+      )
 
   private fun track(event: Event): Event = event.also {
     createdEventIds += it.id

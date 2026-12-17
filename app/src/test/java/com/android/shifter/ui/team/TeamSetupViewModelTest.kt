@@ -118,7 +118,6 @@ class TeamSetupViewModelTest {
 
     assertTrue(state.isLoading)
     assertFalse(state.isEmpty)
-    assertFalse(state.canProceed)
   }
 
   @Test
@@ -132,7 +131,6 @@ class TeamSetupViewModelTest {
     assertFalse(state.isLoading)
     assertFalse(state.loadFailed)
     assertEquals(listOf("Logistics", "Bar"), state.teams.map { it.name })
-    assertTrue(state.canProceed)
     assertFalse(state.isEmpty)
   }
 
@@ -268,11 +266,10 @@ class TeamSetupViewModelTest {
   }
 
   @Test
-  fun eventWithoutTeams_isEmptyAndCannotProceed() = runTest {
+  fun eventWithoutTeams_isEmpty() = runTest {
     open()
 
     assertTrue(state.isEmpty)
-    assertFalse(state.canProceed)
     assertTrue(state.teams.isEmpty())
   }
 
@@ -301,7 +298,6 @@ class TeamSetupViewModelTest {
 
     assertTrue(state.loadFailed)
     assertFalse(state.isEmpty)
-    assertFalse(state.canProceed)
   }
 
   @Test
@@ -315,7 +311,6 @@ class TeamSetupViewModelTest {
 
     assertTrue(state.loadFailed)
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
-    assertTrue(state.canProceed)
   }
 
   @Test
@@ -339,7 +334,6 @@ class TeamSetupViewModelTest {
 
     // No advanceUntilIdle: the reload is deliberately still in flight.
     assertTrue(state.isLoading)
-    assertTrue(state.canProceed)
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
   }
 
@@ -363,7 +357,6 @@ class TeamSetupViewModelTest {
 
     assertTrue(state.loadFailed)
     assertEquals(listOf("Logistics"), state.teams.map { it.name })
-    assertTrue(state.canProceed)
   }
 
   @Test
@@ -386,7 +379,6 @@ class TeamSetupViewModelTest {
     advanceUntilIdle()
 
     assertTrue(state.teams.isEmpty())
-    assertFalse(state.canProceed)
   }
 
   @Test
@@ -426,19 +418,18 @@ class TeamSetupViewModelTest {
   }
 
   @Test
-  fun deleteTeam_ofTheLastTeam_cannotProceedAnymore() = runTest {
+  fun deleteTeam_ofTheLastTeam_leavesTheEventEmpty() = runTest {
     teams.teams += team("logistics", "Logistics")
     open()
 
     viewModel.deleteTeam(state.teams.single())
     advanceUntilIdle()
 
-    assertFalse(state.canProceed)
     assertTrue(state.isEmpty)
   }
 
   @Test
-  fun deleteTeam_ofTheOnlyTeam_cannotProceedWhileItRuns() = runTest {
+  fun deleteTeam_ofTheOnlyTeam_marksItDeletingWhileItRuns() = runTest {
     teams.teams += team("logistics", "Logistics")
     val pending = PendingDeletions(teams)
     open(pending)
@@ -446,14 +437,15 @@ class TeamSetupViewModelTest {
     viewModel.deleteTeam(state.teams.single())
     runCurrent()
 
-    assertFalse(state.canProceed)
+    assertEquals(setOf("logistics"), state.deletingTeamIds)
 
     // A deletion that fails gives the team back.
     teams.failure = IllegalStateException("denied")
     pending.answer.complete(Unit)
     advanceUntilIdle()
 
-    assertTrue(state.canProceed)
+    assertTrue(state.deletingTeamIds.isEmpty())
+    assertEquals(listOf("logistics"), state.teams.map { it.id })
   }
 
   @Test

@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
+import com.swent.shifter.model.team.Team
 import kotlinx.coroutines.awaitCancellation
 
 /**
@@ -19,7 +20,19 @@ class FakeEventRepository(
   /** Every event persisted so far, in creation order. */
   val events = mutableListOf<Event>()
 
-  override suspend fun createEvent(event: Event): Event {
+  /**
+   * The teams written with each event, by its id, as the last [createEvent] of that event wrote
+   * them: a failed one writes neither the event nor its teams.
+   */
+  val teams = mutableMapOf<String, List<Team>>()
+
+  /** How many times [createEvent] was called, failed ones included. */
+  var createCalls = 0
+    private set
+
+  override suspend fun createEvent(event: Event, teams: List<Team>): Event {
+    createCalls++
+    EventRepository.requireNewTeams(teams)
     failure?.let { throw it }
     val persisted =
         event.copy(
@@ -28,6 +41,7 @@ class FakeEventRepository(
         )
     events.removeAll { it.id == persisted.id }
     events += persisted
+    this.teams[persisted.id] = teams.map { it.copy(eventId = persisted.id) }
     if (unconfirmedWrites) awaitCancellation()
     return persisted
   }

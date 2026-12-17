@@ -4,7 +4,6 @@
     <!-- The back button of an event's tabs, which leads to the list of events -->
     <string name="content_description_back_to_events">Back to events</string>
     <!-- Event creation -->
-    <string name="create_event_title">Create an event</string>
     <string name="create_event_intro">Fill in your event. Fields are required unless marked optional.</string>
     <string name="create_event_cover_label">Cover</string>
     <string name="create_event_cover_optional">Optional</string>
@@ -31,7 +30,6 @@
     <string name="create_event_field_end_day">End day</string>
     <string name="create_event_field_end_time">End time</string>
     <string name="create_event_submit">Create my event</string>
-    <string name="create_event_add_teams">Add the teams</string>
     <string name="create_event_step_details">Event details</string>
     <string name="create_event_leave_title">Leave the event creation?</string>
     <string name="create_event_leave_message">Nothing has been saved yet. What you filled in will be lost.</string>
@@ -46,8 +44,13 @@
     <string name="create_event_teams_add">Add a team</string>
     <string name="create_event_teams_save">Save the team</string>
     <string name="create_event_teams_cancel">Cancel</string>
-    <string name="create_event_teams_incomplete">Your event is created without all of its teams. Add the teams adds them; Close shows its code, and you can add them from Manage teams.</string>
-    <string name="create_event_error_teams_failed">Your event is created, but not all of its teams. Try again to add them.</string>
+    <!-- The most teams written with the event in one commit (#415); the others come from Manage teams. -->
+    <plurals name="create_event_teams_full">
+        <item quantity="one">You can add up to %1$d team here. Add more from Manage teams once your event is created.</item>
+        <item quantity="other">You can add up to %1$d teams here. Add more from Manage teams once your event is created.</item>
+    </plurals>
+    <!-- On the first step when the phone is offline: an event is only created online, as its join code is (#415). -->
+    <string name="create_event_needs_connection">You are offline. Creating an event needs a connection: you can fill it in now and create it once you are back online.</string>
     <string name="create_event_step_shifts">Shift selection</string>
     <string name="create_event_shifts_intro">Tap the slots volunteers can choose when they apply. You can change them later from the Shifts tab.</string>
     <string name="create_event_error_no_slot">Open at least one slot, so volunteers can choose when they help.</string>

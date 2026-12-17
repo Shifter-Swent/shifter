@@ -339,6 +339,51 @@ class EventSubcollectionRulesTest {
   }
 
   @Test
+  fun theOrganizerCreatesTeamsWithTheirEventInOneCommit() = emulatorTest {
+    // The event creation writes its teams with it (#415): the rules read the organizer as the
+    // commit leaves the event, which does not exist before it.
+    signIn(organizer)
+    val event = db.collection(EventSchema.COLLECTION).document()
+    val team = event.collection("teams").document()
+    paths += listOf(event.path, team.path, team.publicCard().path)
+    val fields =
+        mapOf(TeamSchema.NAME to "Bar", TeamSchema.DESCRIPTION to "", TeamSchema.ICON to "star")
+
+    db.batch()
+        .set(event, mapOf(EventSchema.ORGANIZER_ID to organizer.uid))
+        .set(team, fields)
+        .set(team.publicCard(), fields)
+        .commit()
+        .await()
+
+    assertTrue(team.get(Source.SERVER).await().exists())
+    assertTrue(team.publicCard().get(Source.SERVER).await().exists())
+  }
+
+  @Test
+  fun aTeamWithItsCardUnderAMissingEvent_isRefused() = emulatorTest {
+    // Read after the commit, the event is still missing: nobody organizes it.
+    signIn(organizer)
+    val team = collection("teams", "missing-" + UUID.randomUUID()).document()
+    paths += listOf(team.path, team.publicCard().path)
+    val fields =
+        mapOf(TeamSchema.NAME to "Bar", TeamSchema.DESCRIPTION to "", TeamSchema.ICON to "star")
+
+    assertDenied { db.batch().set(team, fields).set(team.publicCard(), fields).commit().await() }
+  }
+
+  @Test
+  fun anOutsiderCreatesNoTeamUnderTheEventOfAnother() = emulatorTest {
+    signIn(outsider)
+    val team = newDocument("teams")
+    paths += team.publicCard().path
+    val fields =
+        mapOf(TeamSchema.NAME to "Bar", TeamSchema.DESCRIPTION to "", TeamSchema.ICON to "star")
+
+    assertDenied { db.batch().set(team, fields).set(team.publicCard(), fields).commit().await() }
+  }
+
+  @Test
   fun nobodyWritesOrReadsUnderAMissingEvent() = emulatorTest {
     // Without an event there is no organizer, so not even the user writing first may claim it.
     val missingEventId = "missing-" + UUID.randomUUID()

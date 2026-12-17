@@ -19,6 +19,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.ActionFailure
 import java.time.Clock
 import java.time.Instant
@@ -90,6 +91,9 @@ class ChosenCover(val jpeg: ByteArray)
  * @property saveUnconfirmed the last save timed out on a slow connection: the backend has not
  *   confirmed it, but it may still have created the event. Trying again is safe: it writes the same
  *   event, which keeps its join code.
+ * @property mayBeWritten a save went unconfirmed once, so the event may exist with the teams it was
+ *   sent with, whatever the attempts since: unlike [saveUnconfirmed], it is never cleared, and it
+ *   is kept while Android stops the app. The flow then keeps those teams (#415).
  * @property createdEvent the confirmation details of the persisted event, null before success.
  * @property position the optional point of the event, picked on the map, never typed as numbers
  *   (#747). The address stays mandatory on its own.
@@ -118,6 +122,7 @@ data class CreateEventUiState(
     val notSignedIn: Boolean = false,
     val offline: Boolean = false,
     val saveUnconfirmed: Boolean = false,
+    val mayBeWritten: Boolean = false,
     val createdEvent: CreatedEventSummary? = null,
     val cover: ChosenCover? = null,
     val isPreparingCover: Boolean = false,
@@ -190,10 +195,11 @@ class CreateEventViewModel(
   private var preparingCover: Job? = null
 
   /**
-   * Whether a submit came while a photo was being prepared, e.g. the Retry of a failed save: it is
-   * held until the photo is ready or removed, rather than dropped without a word.
+   * Where the teams of a submit that came while a photo was being prepared are read, e.g. the Retry
+   * of a failed save: it is held until the photo is ready or removed, rather than dropped without a
+   * word, and then reads the teams as they are. Null while no submit is held.
    */
-  private var submitOnceCoverReady = false
+  private var heldSubmit: (() -> List<Team>)? = null
 
   /**
    * The cover already uploaded, so a retry after a failed or unconfirmed save does not upload it
@@ -298,9 +304,9 @@ class CreateEventViewModel(
 
   /** Runs the submit held while the photo was prepared, if any, on the form as it now is. */
   private fun submitIfHeld() {
-    if (!submitOnceCoverReady) return
-    submitOnceCoverReady = false
-    createEvent()
+    val teams = heldSubmit ?: return
+    heldSubmit = null
+    createEvent(teams)
   }
 
   /**
@@ -336,7 +342,7 @@ class CreateEventViewModel(
     if (showsNoPhoto && savedState.get<String>(COVER_PHOTO_KEY) == photoUri) forgetPhoto()
     // A held submit is dropped: the event would go without the photo, and the error next to the
     // cover says why nothing was saved.
-    submitOnceCoverReady = false
+    heldSubmit = null
     _uiState.update { it.copy(isPreparingCover = false, coverUnreadable = reported) }
   }
 
@@ -361,20 +367,26 @@ class CreateEventViewModel(
   }
 
   /**
-   * Validates the form and, when it is valid, creates the event, after uploading its cover photo if
-   * it has one. Ignored while saving and once the event has been created, so a second tap cannot
-   * create it twice. While a photo is being prepared, it waits for it, so the event does not go
-   * without it: its submit button is disabled meanwhile, but the Retry of a failed save is not.
+   * Validates the form and, when it is valid, creates the event with its [teams], in one commit
+   * (#415), after uploading its cover photo if it has one. Ignored while saving and once the event
+   * has been created, so a second tap cannot create it twice. While a photo is being prepared, it
+   * waits for it, so the event does not go without it: its submit button is disabled meanwhile, but
+   * the Retry of a failed save is not.
    *
    * The creation of the event is bounded by [SAVE_TIMEOUT_MILLIS], the upload of its cover by the
    * repository: it gives up after about half a minute without the server's confirmation, even while
    * a slow connection is still sending it, and the form then says the organizer is offline.
+   *
+   * @param teams reads the teams set up in the creation as they are when the event is written,
+   *   which a submit held for the photo does later: they are written under the event whatever their
+   *   [Team.eventId], a failed save writes none of them, and its retry writes them in the same
+   *   place.
    */
-  fun createEvent() {
+  fun createEvent(teams: () -> List<Team> = { emptyList() }) {
     val form = _uiState.value
     if (form.isSaving || form.createdEvent != null) return
     if (form.isPreparingCover) {
-      submitOnceCoverReady = true
+      heldSubmit = teams
       return
     }
     checkedFields = EventFormField.entries.toSet()
@@ -392,6 +404,7 @@ class CreateEventViewModel(
       }
       return
     }
+    val teamsToWrite = teams()
     // Validation guarantees the type and both dates are present and parseable.
     val event =
         Event(
@@ -432,20 +445,9 @@ class CreateEventViewModel(
         // refused, only unconfirmed: it may still have gone through.
         val created =
             withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
-              repository.createEvent(event.copy(hasCover = cover != null))
+              repository.createEvent(event.copy(hasCover = cover != null), teamsToWrite)
             }
-        // Stored with the event: reading the photo it was made from is no longer needed. An
-        // unconfirmed save keeps it, since submitting again may have to upload it once more.
-        val summary = created?.let {
-          CreatedEventSummary(it.id, it.title, it.type, it.joinCode, it.hasCover)
-        }
-        if (summary != null) {
-          savedState[CREATED_EVENT_KEY] = summary
-          forgetPhoto()
-        }
-        _uiState.update {
-          it.copy(isSaving = false, saveUnconfirmed = summary == null, createdEvent = summary)
-        }
+        onSaveAnswered(created)
       } catch (e: CancellationException) {
         throw e
       } catch (_: EventRepositoryException.Unavailable) {
@@ -456,6 +458,32 @@ class CreateEventViewModel(
             ActionFailure(Unit, retryable = e !is EventRepositoryException.PermissionDenied)
         _uiState.update { it.copy(isSaving = false, saveFailure = failure) }
       }
+    }
+  }
+
+  /**
+   * Ends a save with the [created] event, or with null when the server did not confirm it in time.
+   * The created event is kept with the form, and the photo it was made from is no longer read. An
+   * unconfirmed save keeps the photo, since submitting again may have to upload it once more, and
+   * marks the event as [CreateEventUiState.mayBeWritten] for good.
+   */
+  private fun onSaveAnswered(created: Event?) {
+    val summary = created?.let {
+      CreatedEventSummary(it.id, it.title, it.type, it.joinCode, it.hasCover)
+    }
+    if (summary != null) {
+      savedState[CREATED_EVENT_KEY] = summary
+      forgetPhoto()
+    } else {
+      savedState[MAY_BE_WRITTEN_KEY] = true
+    }
+    _uiState.update {
+      it.copy(
+          isSaving = false,
+          saveUnconfirmed = summary == null,
+          mayBeWritten = it.mayBeWritten || summary == null,
+          createdEvent = summary,
+      )
     }
   }
 
@@ -612,6 +640,7 @@ class CreateEventViewModel(
 // with the keys the navigation puts there, so each one says which form it belongs to.
 private const val CREATED_EVENT_KEY = "createEvent.createdEvent"
 private const val EVENT_ID_KEY = "createEvent.eventId"
+private const val MAY_BE_WRITTEN_KEY = "createEvent.mayBeWritten"
 private const val TITLE_KEY = "createEvent.title"
 private const val DESCRIPTION_KEY = "createEvent.description"
 private const val TYPE_KEY = "createEvent.type"
@@ -673,6 +702,7 @@ private fun SavedStateHandle.savedForm() =
         startTime = savedTime(START_TIME_KEY),
         endDate = savedDate(END_DATE_KEY),
         endTime = savedTime(END_TIME_KEY),
+        mayBeWritten = get<Boolean>(MAY_BE_WRITTEN_KEY) ?: false,
         createdEvent = get<CreatedEventSummary>(CREATED_EVENT_KEY),
     )
 

@@ -68,11 +68,11 @@ import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
-import com.swent.shifter.ui.team.FakeTeams
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.io.ByteArrayOutputStream
@@ -114,7 +114,7 @@ class CreateEventScreenTest {
     var gate: CompletableDeferred<Unit>? = null
     var failure: Exception? = null
 
-    override suspend fun createEvent(event: Event): Event {
+    override suspend fun createEvent(event: Event, teams: List<Team>): Event {
       gate?.await()
       failure?.let { throw it }
       return event.copy(id = "event-1", joinCode = "ABC234").also { created += it }
@@ -204,7 +204,7 @@ class CreateEventScreenTest {
     val savedState = SavedStateHandle()
     form =
         CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock, savedState)
-    flow = CreateEventFlowViewModel(form, FakeTeams(), RecordingShifts(), savedState, clock)
+    flow = CreateEventFlowViewModel(form, RecordingShifts(), savedState, clock = clock)
   }
 
   /** The screen over [form] and [flow], with a fake photo picker. */

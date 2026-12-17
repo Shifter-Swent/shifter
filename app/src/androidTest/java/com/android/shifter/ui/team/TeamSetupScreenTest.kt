@@ -101,12 +101,11 @@ class TeamSetupScreenTest {
   }
 
   /** Renders [state] as it is, for a state no interaction can reach reliably. */
-  private fun show(state: TeamSetupUiState, mode: TeamSetupMode = TeamSetupMode.CREATION) {
+  private fun show(state: TeamSetupUiState) {
     composeTestRule.setContent {
       ShifterTheme {
         TeamSetupContent(
             state = state,
-            mode = mode,
             onBack = {},
             onProceed = {},
             onRetry = {},
@@ -177,7 +176,6 @@ class TeamSetupScreenTest {
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.LOADING_INDICATOR).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.LOAD_ERROR).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
   }
 
   @Test
@@ -828,7 +826,6 @@ class TeamSetupScreenTest {
 
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.LOAD_ERROR).assertIsDisplayed()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
 
     teams.failure = null
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.RETRY_BUTTON).performClick()
@@ -905,13 +902,10 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun proceeding_waitsForATeamToExist() {
+  fun proceeding_withoutATeam_isPossible() {
+    // The event exists already: leaving its teams is never blocked.
     val events = open(FakeTeams())
 
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
-    createTeam("Logistics")
-
-    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
 
     assertEquals(listOf("proceed"), events)
@@ -936,19 +930,8 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun creationMode_asksToCreateTheEventAndWaitsForATeam() {
+  fun opening_isDoneAndNeedsNoTeamToLeave() {
     show(TeamSetupUiState(isLoading = false))
-
-    composeTestRule
-        .onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON)
-        .assertTextEquals(context.getString(R.string.team_setup_proceed))
-        .assertIsNotEnabled()
-    composeTestRule.onNodeWithText(context.getString(R.string.create_event_title)).assertExists()
-  }
-
-  @Test
-  fun managementMode_isDoneAndNeedsNoTeamToLeave() {
-    show(TeamSetupUiState(isLoading = false), TeamSetupMode.MANAGEMENT)
 
     // The event exists already, so leaving its teams is never blocked.
     composeTestRule
@@ -958,16 +941,13 @@ class TeamSetupScreenTest {
     composeTestRule
         .onNodeWithText(context.getString(R.string.team_setup_manage_title))
         .assertExists()
-    composeTestRule
-        .onNodeWithText(context.getString(R.string.create_event_title))
-        .assertDoesNotExist()
   }
 
   @Test
-  fun opening_saysWhatTheStepIsAbout() {
+  fun opening_saysWhatTheScreenIsAbout() {
     open(FakeTeams())
 
-    assertHeading(context.getString(R.string.team_setup_section_title))
+    assertHeading(context.getString(R.string.team_setup_manage_no_team))
     composeTestRule
         .onNodeWithTag(TeamSetupScreenTestTags.SUBTITLE)
         .assertTextEquals(context.getString(R.string.team_setup_subtitle))
@@ -983,14 +963,12 @@ class TeamSetupScreenTest {
       composeTestRule
           .onAllNodesWithTag(TeamSetupScreenTestTags.SECTION_TITLE)
           .fetchSemanticsNodes()
-          .any {
-            it.config.getOrNull(SemanticsProperties.Text)?.joinToString() == creationHeading(1)
-          }
+          .any { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() == teamCount(1) }
     }
   }
 
   @Test
-  fun creation_withSeveralTeams_countsThemInTheHeading() {
+  fun severalTeams_areCountedInTheHeading() {
     show(
         TeamSetupUiState(
             isLoading = false,
@@ -998,35 +976,11 @@ class TeamSetupScreenTest {
         )
     )
 
-    assertHeading(creationHeading(3))
-  }
-
-  @Test
-  fun management_withNoTeam_saysThereIsNone() {
-    show(TeamSetupUiState(isLoading = false), TeamSetupMode.MANAGEMENT)
-
-    assertHeading(context.getString(R.string.team_setup_manage_no_team))
-  }
-
-  @Test
-  fun management_headsTheTeamsWithTheirCountAlone() {
-    show(
-        TeamSetupUiState(isLoading = false, teams = listOf(team("t1", "Logistics"))),
-        TeamSetupMode.MANAGEMENT,
-    )
-
-    assertHeading(teamCount(1))
-    // The top bar says "Manage teams": the heading no longer reads "Team creation".
-    composeTestRule
-        .onNodeWithText(context.getString(R.string.team_setup_section_title), substring = true)
-        .assertDoesNotExist()
+    assertHeading(teamCount(3))
   }
 
   private fun teamCount(count: Int) =
       context.resources.getQuantityString(R.plurals.team_setup_team_count, count, count)
-
-  private fun creationHeading(count: Int) =
-      context.getString(R.string.team_setup_section_title_count, teamCount(count))
 
   private fun assertHeading(text: String) {
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertTextEquals(text)

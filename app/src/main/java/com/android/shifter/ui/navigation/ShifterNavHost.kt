@@ -150,7 +150,6 @@ import com.swent.shifter.ui.shifts.ShiftsViewModel
 import com.swent.shifter.ui.sync.LocalPendingWrites
 import com.swent.shifter.ui.sync.PendingWritesStatus
 import com.swent.shifter.ui.sync.PendingWritesViewModel
-import com.swent.shifter.ui.team.TeamSetupMode
 import com.swent.shifter.ui.team.TeamSetupScreen
 import com.swent.shifter.ui.team.TeamSetupViewModel
 import com.swent.shifter.ui.tutorial.TutorialScreen
@@ -849,14 +848,14 @@ private fun ShifterNavGraph(
                     factory =
                         CreateEventFlowViewModel.factory(
                             form,
-                            repositories.teamRepository,
                             repositories.shiftRepository,
                             entry.savedStateHandle,
+                            repositories.connectivity,
                         )
                 ),
             form = form,
             onClose = {
-              // Before the event exists, or once it and its teams are written and its join code
+              // Before the event exists, or once it is written with its teams and its join code
               // closed: the form is dropped, so Back does not create the event again.
               nav.backTo(Organizer.Events)
             },
@@ -999,7 +998,6 @@ private fun ShifterNavGraph(
                 // Both ways out return to the Overview, which reloads and lists the new teams.
                 onBack = nav::goBack,
                 onProceed = { nav.goBack() },
-                mode = TeamSetupMode.MANAGEMENT,
             )
           }
           composable<OrganizerEventScreen.AutoSchedule> { entry ->

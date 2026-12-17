@@ -80,7 +80,7 @@ class JoinEventFlowTest {
           joinCode == EVENT.joinCode
         }
 
-        override suspend fun createEvent(event: Event) = error("unused")
+        override suspend fun createEvent(event: Event, teams: List<Team>) = error("unused")
 
         override suspend fun getEvent(eventId: String) = error("unused")
 

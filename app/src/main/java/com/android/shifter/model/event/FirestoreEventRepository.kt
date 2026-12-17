@@ -23,9 +23,12 @@ import com.swent.shifter.model.shift.PublicShiftSchema
 import com.swent.shifter.model.shift.ShiftSchema
 import com.swent.shifter.model.team.ManagerIndexSchema
 import com.swent.shifter.model.team.PublicTeamSchema
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
+import com.swent.shifter.model.team.publicCardOf
+import com.swent.shifter.model.team.toFirestoreMap as toTeamFields
 import com.swent.shifter.model.user.USERS_COLLECTION
 import java.time.Instant
 import kotlin.random.Random
@@ -70,24 +73,31 @@ class FirestoreEventRepository(
 
   /**
    * Writes [event] under a freshly generated join code, and under [Event.id] when it is set or a
-   * freshly generated document id otherwise.
+   * freshly generated document id otherwise, with its [teams] and their public cards.
    *
-   * The code is reserved in `/joinCodes/{code}` in the same transaction as the event, so two events
-   * never share a code: a code already taken is detected inside the transaction and another one is
-   * drawn. With a 31-character alphabet and 6 characters, a few attempts are enough. An event
-   * already stored under [Event.id], as when a create is retried, keeps its code.
+   * The code is reserved in `/joinCodes/{code}` in the same transaction as the event and its teams,
+   * so two events never share a code: a code already taken is detected inside the transaction and
+   * another one is drawn. With a 31-character alphabet and 6 characters, a few attempts are enough.
+   * An event already stored under [Event.id], as when a create is retried, keeps its code.
    *
    * A transaction needs the server: offline, this fails with [EventRepositoryException.Unavailable]
-   * instead of being queued until the connection is back.
+   * instead of being queued until the connection is back. That is why an event is never created
+   * offline: only the server can tell that its join code is free (#415).
    *
    * [Event.createdAt] is persisted as the caller supplied it: the repository does not invent time,
    * which keeps writes deterministic and testable.
    */
-  override suspend fun createEvent(event: Event): Event = translatingErrors {
+  override suspend fun createEvent(event: Event, teams: List<Team>): Event {
+    EventRepository.requireNewTeams(teams)
+    return translatingErrors { createWithCode(event, teams) }
+  }
+
+  /** The body of [createEvent], drawing join codes until one is free. */
+  private suspend fun createWithCode(event: Event, teams: List<Team>): Event {
     val document = if (event.id.isEmpty()) events.document() else events.document(event.id)
     repeat(JOIN_CODE_ATTEMPTS) {
-      val persisted = reserve(event.copy(id = document.id, joinCode = randomJoinCode()))
-      if (persisted != null) return@translatingErrors persisted
+      val persisted = reserve(event.copy(id = document.id, joinCode = randomJoinCode()), teams)
+      if (persisted != null) return persisted
     }
     throw IllegalStateException(
         "Could not find an unused join code after $JOIN_CODE_ATTEMPTS attempts"
@@ -320,32 +330,40 @@ class FirestoreEventRepository(
   }
 
   /**
-   * Writes [event] and reserves its join code in one transaction, unless the code is already taken.
+   * Writes [event] with its [teams] and reserves its join code in one transaction, unless the code
+   * is already taken.
    *
    * An event already stored under [Event.id], such as a create retried after a timeout that went
    * through, keeps the code it has: that code is reserved for it already, and the rules never let
-   * an event's code change.
+   * an event's code change. Its teams are written again over those of the first attempt: a team
+   * left out of [teams] would stay, which is why the creation keeps its teams from being deleted
+   * once a save went unconfirmed.
    *
    * @return the event as written, or null when another event already uses its join code.
    */
-  private suspend fun reserve(event: Event): Event? {
+  private suspend fun reserve(event: Event, teams: List<Team>): Event? {
     val document = events.document(event.id)
     val code = joinCodes.document(event.joinCode)
     return firestore
         .runTransaction { transaction ->
           val stored = transaction.get(document).getString(EventSchema.JOIN_CODE)
-          when {
-            stored != null ->
-                event.copy(joinCode = stored).also {
-                  transaction.set(document, it.toFirestoreMap())
-                }
-            transaction.get(code).exists() -> null
-            else -> {
-              transaction.set(document, event.toFirestoreMap())
-              transaction.set(code, mapOf(JoinCodeSchema.EVENT_ID to event.id))
-              event
-            }
+          val written =
+              when {
+                stored != null -> event.copy(joinCode = stored)
+                transaction.get(code).exists() -> return@runTransaction null
+                else ->
+                    event.also { transaction.set(code, mapOf(JoinCodeSchema.EVENT_ID to it.id)) }
+              }
+          transaction.set(document, written.toFirestoreMap())
+          teams.forEach { team ->
+            val teamDocument = document.collection(TeamSchema.COLLECTION).document(team.id)
+            transaction.set(teamDocument, team.toTeamFields())
+            transaction.set(
+                document.collection(PublicTeamSchema.COLLECTION).document(team.id),
+                publicCardOf(team.name, team.description, team.icon),
+            )
           }
+          written
         }
         .await()
   }
