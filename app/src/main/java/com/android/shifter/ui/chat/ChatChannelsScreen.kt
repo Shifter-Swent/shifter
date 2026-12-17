@@ -14,7 +14,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.ui.components.ErrorMessage
@@ -67,14 +67,18 @@ object ChatChannelsTestTags {
  */
 typealias OpenChannel = (kind: ChannelKind, teamId: String?, name: String) -> Unit
 
-/** The channels of an event listed by [viewModel], which [onOpenChannel] opens. */
+/**
+ * The channels of an event listed by [viewModel], which [onOpenChannel] opens. Its state is
+ * collected only while the screen is started, so the messages of the channels are not listened to
+ * under an open chat, in another tab or in the background.
+ */
 @Composable
 fun ChatChannelsScreen(
     viewModel: ChatChannelsViewModel,
     onOpenChannel: OpenChannel,
     modifier: Modifier = Modifier,
 ) {
-  val uiState by viewModel.uiState.collectAsState()
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   ChatChannelsContent(uiState, onOpenChannel, viewModel::load, modifier)
 }
 

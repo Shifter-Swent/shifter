@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <codex@openai.com>
 package com.swent.shifter.ui.chat
 
 import androidx.lifecycle.ViewModel
@@ -25,13 +26,18 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -101,10 +107,12 @@ data class ChatChannelsUiState(
  * replaced while the list is open finds the channel closed when they open it, until [load] runs
  * again.
  *
- * Each channel shown also gets its [ChannelActivity], kept up to date for as long as this ViewModel
- * lives, so also under an open chat, in the other tabs and in the background: the latest message of
- * the channel, and how many messages the user has not read, from the marker of
- * [readMarkerRepository]. The messages of the people the user blocked are left out of both, as the
+ * Each channel shown gets its [ChannelActivity], with its latest message and unread count from
+ * [readMarkerRepository]. Its listener runs while [uiState] is collected and for
+ * [STOP_TIMEOUT_MILLIS] after the last collector leaves. The list and its latest previews stay in
+ * memory so they can be shown while the listeners start again.
+ *
+ * The messages of the people the user blocked are left out of the preview and the count, as the
  * chat hides them; when the blocks cannot be read, the last ones known stay. The sender's public
  * name is read apart and added once read, so a slow profile does not hold the row back.
  *
@@ -112,7 +120,7 @@ data class ChatChannelsUiState(
  * [RETRY_DELAY_MILLIS] later: a count already loaded is dropped with it, since the row hides the
  * count without a preview. The other channels are not affected, nor is the list.
  *
- * Nothing is loaded when nobody is signed in, since the marker is the user's own.
+ * Activity is followed for the signed-in user, whose read marker supplies the unread count.
  *
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  */
@@ -128,15 +136,20 @@ class ChatChannelsViewModel(
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ChatChannelsUiState(asOrganizer))
-  val uiState: StateFlow<ChatChannelsUiState> = _uiState.asStateFlow()
+  private val activityUserId = MutableStateFlow<String?>(null)
+
+  /** The channel list and its latest activity, refreshed while the screen collects it. */
+  val uiState: StateFlow<ChatChannelsUiState> = channelFlow {
+    launch { activityUserId.collectLatest { userId -> userId?.let { observeChannels(it) } } }
+    // Launched rather than collected here, so the block returns and the flow lives on its children.
+    _uiState.onEach { send(it) }.launchIn(this)
+  }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), _uiState.value)
 
   private var loading: Job? = null
 
   /** Whether the team channels were listed once, which a failed load then keeps. */
   private var listed = false
-
-  /** What observes the activity of each channel shown. */
-  private val observed = mutableMapOf<ChatChannelId, Job>()
 
   /**
    * The public names read so far, by user id; null for a profile that has no name. An id missing
@@ -169,10 +182,9 @@ class ChatChannelsViewModel(
       try {
         val userId = currentUserId()
         // The general channel is the event's: its messages do not wait for the teams.
-        if (userId != null) observe(userId, ChatChannelId.General(eventId))
+        activityUserId.value = userId
         val (teams, showsAdmin) = teamsAndAdmin(userId)
         show(teams, showsAdmin)
-        if (userId != null) observeOnly(userId, teams, showsAdmin)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -222,28 +234,32 @@ class ChatChannelsViewModel(
   }
 
   /**
-   * Observes the activity of the general channel, the admin one when [showsAdmin], and those of
-   * [teams], and no longer that of a channel that left the list. The ones already observed go on,
-   * so their previews stay while the list is loaded again.
+   * Keeps one listener per visible channel. The listeners are children of the shared collection, so
+   * they stop together when it ends. Reloads only add or remove listeners as the list changes.
    */
-  private fun observeOnly(userId: String, teams: List<Team>, showsAdmin: Boolean) {
-    val shown = buildSet {
-      add(ChatChannelId.General(eventId))
-      if (showsAdmin) add(ChatChannelId.Admin(eventId))
-      teams.forEach { add(ChatChannelId.Team(eventId, it.id)) }
-    }
-    (observed.keys - shown).forEach { observed.remove(it)?.cancel() }
-    shown.forEach { observe(userId, it) }
+  private suspend fun observeChannels(userId: String): Unit = coroutineScope {
+    val observed = mutableMapOf<ChatChannelId, Job>()
+    _uiState
+        .map { it.visibleChannels() }
+        .distinctUntilChanged()
+        .onEach { visible ->
+          (observed.keys - visible).forEach { observed.remove(it)?.cancel() }
+          (visible - observed.keys).forEach { channel ->
+            observed[channel] = launch {
+              activity(userId, channel).collect { activity ->
+                _uiState.update { it.withActivity(channel, activity) }
+              }
+            }
+          }
+        }
+        // Launched so the block returns: coroutineScope then waits for the listeners.
+        .launchIn(this)
   }
 
-  /** Observes the activity of [channel], unless it already is. */
-  private fun observe(userId: String, channel: ChatChannelId) {
-    if (channel in observed) return
-    observed[channel] = viewModelScope.launch {
-      activity(userId, channel).collect { activity ->
-        _uiState.update { it.withActivity(channel, activity) }
-      }
-    }
+  private fun ChatChannelsUiState.visibleChannels(): Set<ChatChannelId> = buildSet {
+    add(ChatChannelId.General(eventId))
+    if (showsAdmin) add(ChatChannelId.Admin(eventId))
+    channels.mapTo(this) { ChatChannelId.Team(eventId, it.teamId) }
   }
 
   /**
@@ -302,6 +318,9 @@ class ChatChannelsViewModel(
   }
 
   companion object {
+    /** How long a rotation or a brief trip off the list can reuse the current listeners. */
+    private const val STOP_TIMEOUT_MILLIS = 5_000L
+
     /** How long a channel whose messages could not be read waits before it is listened to again. */
     private const val RETRY_DELAY_MILLIS = 5_000L
 
@@ -339,7 +358,7 @@ private fun ChatChannelsUiState.withActivity(
 ): ChatChannelsUiState =
     when (channel) {
       is ChatChannelId.General -> copy(general = activity)
-      is ChatChannelId.Admin -> copy(admin = activity)
+      is ChatChannelId.Admin -> if (showsAdmin) copy(admin = activity) else this
       is ChatChannelId.Team ->
           copy(
               channels =
