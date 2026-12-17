@@ -519,7 +519,7 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun joinEvent_scanningItsCodeShowsTheEventWithTheCodeFilledIn() {
+  fun joinEvent_scanningItsCode_showsTheEventThenLeavingOpensTheEventsList() {
     val event = createEvent(signIn())
     signIn()
     openScanScreen()
@@ -530,11 +530,23 @@ class ShifterNavHostTest {
 
     waitForNode(JoinEventScreenTestTags.EVENT_TITLE)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertTextEquals(event.title)
-    // Closing the sheet returns to the code, filled in with the one read.
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    // Leaving the application opens the events list rather than the code read (#1223).
+    leaveTheApplication()
+  }
+
+  @Test
+  fun joinEvent_leavingTheApplicationOfATypedCode_opensTheEventsList() {
+    val event = createEvent(signIn())
+    signIn()
+    showSignedInApp()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.SCAN_QR_BUTTON).performClick()
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
-        .assertTextContains(event.joinCode)
+        .performTextInput(event.joinCode)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
+    waitForNode(JoinEventScreenTestTags.EVENT_TITLE)
+
+    leaveTheApplication()
   }
 
   @Test
@@ -578,11 +590,10 @@ class ShifterNavHostTest {
     }
     assertEquals(MembershipRequestStatus.PENDING, request?.status)
 
-    // Closing the sheet returns to the code, then the device Back leaves to the events list.
+    // With the request sent, closing the sheet loses nothing: it leaves for the events list.
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).assertIsDisplayed()
-    pressBack()
-    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    waitForNode(MyEventsTestTags.STAFF_SCREEN)
     // The event applied to shows up in the list.
     waitForNode(MyEventsTestTags.eventCard(event.id))
   }
@@ -665,6 +676,15 @@ class ShifterNavHostTest {
     }
 
     assertReturnedToEvents(event)
+  }
+
+  /** Closes the join sheet, which asks first, then leaves: the events list opens, not the code. */
+  private fun leaveTheApplication() {
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+    waitForNode(MyEventsTestTags.STAFF_SCREEN)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).assertDoesNotExist()
   }
 
   @Test

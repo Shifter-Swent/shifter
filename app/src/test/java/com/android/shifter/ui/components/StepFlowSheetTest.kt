@@ -255,6 +255,19 @@ class StepFlowSheetTest {
   }
 
   @Test
+  fun close_whenExitAnimationIsDisabled_callsCloseWithoutSliding() {
+    show(animateClose = false)
+    val closeButton = tag(StepFlowSheetTestTags.CLOSE).assertIsEnabled()
+    val startedAt = compose.mainClock.currentTime
+
+    closeButton.performClick()
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+
+    assertEquals(1, flow.closeCount)
+    assertTrue(compose.mainClock.currentTime - startedAt < 260)
+  }
+
+  @Test
   fun stateClose_slidesTheSheetDownBeforeCallingClose() {
     compose.mainClock.autoAdvance = false
     show()
@@ -317,6 +330,7 @@ class StepFlowSheetTest {
   private fun show(
       fieldNearBottom: Boolean = false,
       confirmClose: StepFlowCloseConfirmation? = null,
+      animateClose: Boolean = true,
       setContent: (@Composable () -> Unit) -> Unit = compose::setContent,
   ) {
     setContent {
@@ -333,6 +347,7 @@ class StepFlowSheetTest {
                 state = sheetState,
                 dismissible = flow.dismissible,
                 confirmClose = confirmClose,
+                animateClose = animateClose,
                 bottomBar = {
                   Column(Modifier.padding(24.dp)) {
                     FormPrimaryButton(

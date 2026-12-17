@@ -9,7 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,10 +53,10 @@ import org.junit.runner.RunWith
 
 /**
  * The whole join flow on the real screen and view model, with in-memory repositories: a wrong code
- * shows an error, the right one opens the step sheet on the event, the volunteer can close it back
- * to the code, picks a team on the next step, Apply sends the request for it, and finding the event
- * again shows that request. Once sent, the request leads back to My Events with a confirmation; a
- * failed one stays on the event. The back button of the code step leaves for My Events.
+ * shows an error, the right one opens the step sheet on the event, the volunteer picks a team on
+ * the next step and Apply sends the request for it. Once sent, the request leads back to My Events
+ * with a confirmation; a failed one stays on the event. Closing the sheet asks before leaving the
+ * application, then leaves for My Events (#1223), as the back button of the code step does.
  */
 @RunWith(AndroidJUnit4::class)
 class JoinEventFlowTest {
@@ -191,14 +191,11 @@ class JoinEventFlowTest {
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE).assertDoesNotExist()
     composeTestRule.onNodeWithTag(EventDetailsTestTags.VENUE).assertTextEquals("Lausanne")
 
-    // Closing the sheet returns to the code step with the code kept, and the event can be found
-    // again.
+    // Closing the sheet asks first: keeping on applying stays on the event.
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
-    composeTestRule
-        .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
-        .assertTextContains(EVENT.joinCode)
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.KEEP_EDITING).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
 
     // Apply, on Team selection after the details, waits for a team to be picked.
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
@@ -210,14 +207,6 @@ class JoinEventFlowTest {
     assertEquals(listOf(EVENT.id), sentRequests.map { it.first })
     assertEquals("volunteer-1", sentRequests.single().second.userId)
     assertEquals(TEAM.id, sentRequests.single().second.teamId)
-
-    // Finding the event again shows the request already sent instead of offering to apply.
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.FIND_BUTTON).performClick()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLIED_MESSAGE).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
-    assertEquals(1, sentRequests.size)
   }
 
   @Test
@@ -279,6 +268,9 @@ class JoinEventFlowTest {
         .assertTextEquals("You are offline, try again later")
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
     composeTestRule.onNodeWithText("Request sent to Lakeside").assertDoesNotExist()
+    // Once the request has failed, the sheet can be closed again (#1206), asking first.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsEnabled().performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
   }
 
   @Test
@@ -298,11 +290,10 @@ class JoinEventFlowTest {
         .assertTextEquals("You are offline, try again later")
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsEnabled().performClick()
 
-    // Closed once the request failed, the sheet returns to the code with the code kept.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
-    composeTestRule
-        .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
-        .assertTextContains(EVENT.joinCode)
   }
 
   @Test
@@ -320,29 +311,60 @@ class JoinEventFlowTest {
   }
 
   @Test
-  fun deviceBack_onTeamSelection_returnsToTheEventDetails() {
+  fun deviceBack_onTeamSelection_returnsToTheEventDetailsWithoutAsking() {
     showMyEventsThenJoin()
     typeCodeAndFind(EVENT.joinCode)
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
 
     pressBack()
 
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).assertDoesNotExist()
   }
 
   @Test
-  fun deviceBack_onEventDetails_returnsToTheCodeWithTheCodeKept() {
+  fun deviceBack_onEventDetails_asksThenLeaveReturnsToMyEvents() {
     showMyEventsThenJoin()
     typeCodeAndFind(EVENT.joinCode)
 
     pressBack()
-
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
-    composeTestRule
-        .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
-        .assertTextContains(EVENT.joinCode)
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).assertDoesNotExist()
+    assertEquals(0, sentRequests.size)
+  }
+
+  @Test
+  fun keepApplying_onTeamSelection_keepsTheStepAndTheTeamPicked() {
+    showMyEventsThenJoin()
+    typeCodeAndFind(EVENT.joinCode)
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.NEXT_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).performClick()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.KEEP_EDITING).performClick()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.teamOption(TEAM.id)).assertIsSelected()
+    composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+    assertEquals(TEAM.id, sentRequests.single().second.teamId)
+  }
+
+  @Test
+  fun leave_afterTheCloseButton_returnsToMyEvents() {
+    showMyEventsThenJoin()
+    typeCodeAndFind(EVENT.joinCode)
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
   }
 
   /** Presses the device's Back, which the join screen's `BackHandler` takes before the NavHost. */
@@ -386,7 +408,10 @@ class JoinEventFlowTest {
           )
         }
         composable(JOIN) {
-          JoinEventScreen(viewModel, onLeave = { navController.popBackStack() }) { eventTitle ->
+          JoinEventScreen(
+              viewModel,
+              onLeave = { navController.popBackStack(MY_EVENTS, inclusive = false) },
+          ) { eventTitle ->
             navController
                 .getBackStackEntry(MY_EVENTS)
                 .savedStateHandle

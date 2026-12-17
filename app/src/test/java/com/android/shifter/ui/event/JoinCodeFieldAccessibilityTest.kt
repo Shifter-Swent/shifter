@@ -28,7 +28,6 @@ class JoinCodeFieldAccessibilityTest {
           uiState = JoinEventUiState(joinCode = joinCode),
           onJoinCodeChange = {},
           onFindEvent = {},
-          onBack = {},
           onLeave = {},
           onTeamSelected = {},
           onApply = {},

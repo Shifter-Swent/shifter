@@ -18,7 +18,7 @@ import java.time.Instant
 @Preview(name = "Step 1: join code")
 @Composable
 private fun JoinEventCodePreview() {
-  ShifterTheme { JoinEventContent(JoinEventUiState(joinCode = "ABC234"), {}, {}, {}, {}, {}, {}) }
+  ShifterTheme { JoinEventContent(JoinEventUiState(joinCode = "ABC234"), {}, {}, {}, {}, {}) }
 }
 
 // The step sheet slides up from an effect, which a static preview does not run: its steps are

@@ -20,7 +20,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.ui.components.PrimaryButton
+import com.swent.shifter.ui.components.StepFlowCloseConfirmation
 import com.swent.shifter.ui.components.StepFlowSheet
 import com.swent.shifter.ui.components.rememberStepFlowSheetState
 
@@ -63,12 +63,11 @@ private fun applyStepsOf(state: JoinEventUiState): List<ApplyStep> {
  * the event has none (#1083), and the last step holds Apply. When teams were added to it meanwhile,
  * the sheet goes back to Team selection to pick one. Back, on screen or on the device, returns to
  * the previous step; on the first step the device's Back closes the sheet, as its close button and
- * a pull down do, and [onClose] then returns to the code.
+ * a pull down do, and [onClose] then leaves for the events list.
  *
- * While a request is being sent, the sheet cannot be closed (#1206): its close button is disabled,
- * and a pull or the device's Back on the first step leaves it open, so the result of the request
- * always lands on the event. Once the request fails, the sheet can be closed again; a request that
- * succeeds needs no such case, since the screen then leaves for My Events.
+ * While a request can still be sent, closing first asks whether to leave the application (#1223):
+ * Keep applying keeps the step and the picks. While a request is being sent, the sheet refuses to
+ * close (#1206), so nothing is asked.
  */
 @Composable
 internal fun JoinEventSteps(
@@ -91,48 +90,63 @@ internal fun JoinEventSteps(
     if (teamsAdded && !sentBack) index = steps.indexOf(ApplyStep.TEAM)
     sentBack = teamsAdded
   }
-  var closings by rememberSaveable(event.id) { mutableIntStateOf(0) }
-  key(closings) {
-    val sheetState = rememberStepFlowSheetState()
-    val lastIndex = steps.lastIndex
-    BackHandler {
-      // Reads the step when Back comes rather than when the handler was composed.
-      val at = index.coerceAtMost(lastIndex)
-      // As the Back button, the device's Back keeps the step while a request is being sent.
-      if (at == 0) sheetState.requestClose() else if (!uiState.isLoading) index = at - 1
-    }
-    StepFlowSheet(
-        stepCount = steps.size,
-        currentStep = current,
-        title = stringResource(steps[current].title),
-        onClose = {
-          closings++
-          onClose()
-        },
-        state = sheetState,
-        dismissible = !uiState.isLoading,
-        bottomBar = {
-          StepActions(
-              uiState = uiState,
-              step = steps[current],
-              isFirst = current == 0,
-              isLast = current == steps.lastIndex,
-              onBack = { index = current - 1 },
-              onNext = { index = current + 1 },
-              onApply = onApply,
-          )
-        },
-    ) { shown ->
-      StepContent(
-          steps[shown.coerceAtMost(steps.lastIndex)],
-          uiState,
-          event,
-          onTeamSelected,
-          onShiftPicked,
-      )
-    }
+  val sheetState = rememberStepFlowSheetState()
+  val lastIndex = steps.lastIndex
+  BackHandler {
+    // Reads the step when Back comes rather than when the handler was composed.
+    val at = index.coerceAtMost(lastIndex)
+    // As the Back button, the device's Back keeps the step while a request is being sent.
+    if (at == 0) sheetState.requestClose()
+    else if (!uiState.isLoading && !sheetState.isClosing) index = at - 1
+  }
+  StepFlowSheet(
+      stepCount = steps.size,
+      currentStep = current,
+      title = stringResource(steps[current].title),
+      onClose = onClose,
+      state = sheetState,
+      dismissible = !uiState.isLoading,
+      confirmClose = leaveConfirmation().takeIf { uiState.canStillApply },
+      animateClose = false,
+      bottomBar = {
+        StepActions(
+            uiState = uiState,
+            step = steps[current],
+            isFirst = current == 0,
+            isLast = current == steps.lastIndex,
+            isClosing = sheetState.isClosing,
+            onBack = { index = current - 1 },
+            onNext = { index = current + 1 },
+            onApply = { if (!sheetState.isClosing) onApply() },
+        )
+      },
+  ) { shown ->
+    StepContent(
+        steps[shown.coerceAtMost(steps.lastIndex)],
+        uiState,
+        event,
+        onTeamSelected,
+        onShiftPicked,
+    )
   }
 }
+
+/**
+ * Whether the volunteer can still send a request: leaving then loses the picks. Once it is sent, or
+ * once the event has ended without one, leaving loses nothing.
+ */
+private val JoinEventUiState.canStillApply: Boolean
+  get() = requestStatus == null && !hasEnded
+
+/** What the sheet asks before leaving an application that has not been sent. */
+@Composable
+private fun leaveConfirmation() =
+    StepFlowCloseConfirmation(
+        title = stringResource(R.string.join_event_leave_title),
+        message = stringResource(R.string.join_event_leave_message),
+        confirmLabel = stringResource(R.string.join_event_leave_confirm),
+        dismissLabel = stringResource(R.string.join_event_leave_dismiss),
+    )
 
 /** What [step] shows: the parts of the event's former single page, one per step. */
 @Composable
@@ -177,6 +191,7 @@ private fun StepActions(
     step: ApplyStep,
     isFirst: Boolean,
     isLast: Boolean,
+    isClosing: Boolean,
     onBack: () -> Unit,
     onNext: () -> Unit,
     onApply: () -> Unit,
@@ -187,7 +202,7 @@ private fun StepActions(
         isLoading = uiState.isLoading,
         requestStatus = uiState.requestStatus,
         error = uiState.error,
-        canApply = uiState.canApply,
+        canApply = uiState.canApply && !isClosing,
         // With no shift left, the step already says so.
         lacksAShift = picking.lacksAPick && !picking.noneLeft,
         onApply = onApply,

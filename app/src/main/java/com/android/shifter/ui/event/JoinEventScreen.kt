@@ -98,7 +98,8 @@ object JoinEventScreenTestTags {
 /**
  * The join screen wired to [viewModel].
  *
- * @param onLeave leaves the screen, from the back button of the code step.
+ * @param onLeave leaves the screen for the events list, from the back button of the code step or by
+ *   closing the step sheet.
  * @param onScanQrCode opens the scan of the event's QR code, instead of typing its code.
  * @param onRequestSent called with the event's title once a request is sent, to leave the screen.
  */
@@ -122,7 +123,6 @@ fun JoinEventScreen(
       uiState = uiState,
       onJoinCodeChange = viewModel::onJoinCodeChange,
       onFindEvent = viewModel::findEvent,
-      onBack = viewModel::changeCode,
       onLeave = onLeave,
       onTeamSelected = viewModel::onTeamSelected,
       onApply = viewModel::applyToEvent,
@@ -134,18 +134,16 @@ fun JoinEventScreen(
 /**
  * Joining: the volunteer types the event's join code, then applies to the event it found in the
  * step sheet of [JoinEventSteps], over the code: its details, the team to pick, if it has any, and,
- * when it has shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or
- * Back on its first step, calls it, which returns to the code with the code kept, except while a
- * request is being sent, when the sheet cannot be closed (#1206). On the code, the back button
- * calls [onLeave], and the device's Back is left to the navigation, which leaves the screen the
- * same way.
+ * when it has shifts, the ones they can work. Closing the sheet, or Back on its first step, leaves
+ * the screen with [onLeave] after any required confirmation (#1223). While a request is being sent,
+ * the sheet stays open (#1206). On the code step, the back button calls [onLeave] and the device's
+ * Back is handled by navigation.
  */
 @Composable
 fun JoinEventContent(
     uiState: JoinEventUiState,
     onJoinCodeChange: (String) -> Unit,
     onFindEvent: () -> Unit,
-    onBack: () -> Unit,
     onLeave: () -> Unit,
     onTeamSelected: (String) -> Unit,
     onApply: () -> Unit,
@@ -167,15 +165,14 @@ fun JoinEventContent(
                   )
               )
   ) {
-    // The code stays under the sheet, which slides down onto it when closed, out of reach of
-    // touch, TalkBack and a hardware keyboard or D-pad meanwhile.
+    // While the sheet is open, the code is out of reach of touch, TalkBack and keyboard focus.
     Box(Modifier.statusBarsPadding().then(if (event != null) Modifier.inert() else Modifier)) {
       JoinCodeStep(uiState, onJoinCodeChange, onFindEvent, onScanQrCode)
       // The back bubble alone, where the shared top bar puts it: the step keeps its own title.
       BackBubble(onBack = onLeave, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
     }
     if (event != null) {
-      JoinEventSteps(uiState, event, onBack, onTeamSelected, onShiftPicked, onApply)
+      JoinEventSteps(uiState, event, onLeave, onTeamSelected, onShiftPicked, onApply)
     }
   }
 }
