@@ -147,6 +147,9 @@ interface TeamRepository {
    * still decides them, and an accepted volunteer has no team until moved to one. Deleting a team
    * that no longer exists has no effect.
    *
+   * Returns how many pending applications were kept without a team, so that the organizer can be
+   * told (#581): 0 when the team no longer existed.
+   *
    * The deletion takes several writes, the team going last, so one interrupted halfway (connection
    * lost, app killed) is completed by calling it again. Until then, the team's chat accepts no
    * message.
@@ -162,7 +165,7 @@ interface TeamRepository {
    * completes the deletion, as that application is no longer pending. An application withdrawn
    * while the deletion runs makes it fail too, and trying again completes it as well.
    */
-  suspend fun deleteTeam(eventId: String, teamId: String)
+  suspend fun deleteTeam(eventId: String, teamId: String): Int
 
   /**
    * Gives every team of the event [eventId] its public card, what any signed-in user may see of it

@@ -167,13 +167,14 @@ class FakeTeamRepository(initialTeams: List<Team> = emptyList()) : TeamRepositor
   }
 
   /**
-   * Only the team goes: the fake holds no missions, messages, positions or applications. Deleting a
-   * missing team has no effect, like on the backend.
+   * Only the team goes: the fake holds no missions, messages, positions or applications, so it
+   * keeps none. Deleting a missing team has no effect, like on the backend.
    */
-  override suspend fun deleteTeam(eventId: String, teamId: String) {
+  override suspend fun deleteTeam(eventId: String, teamId: String): Int {
     failure?.let { throw it }
     teams.removeAll { it.eventId == eventId && it.id == teamId }
     teamsChanged()
+    return 0
   }
 
   /** The events whose public cards were asked for, in order. */

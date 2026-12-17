@@ -114,7 +114,7 @@ class CreateTeamFormTest {
 
     override suspend fun removeMember(eventId: String, teamId: String, userId: String) = Unit
 
-    override suspend fun deleteTeam(eventId: String, teamId: String) = Unit
+    override suspend fun deleteTeam(eventId: String, teamId: String) = 0
 
     override suspend fun ensurePublicCards(eventId: String) = Unit
   }

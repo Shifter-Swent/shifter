@@ -105,10 +105,10 @@ class TeamSetupViewModelTest {
     val answer = CompletableDeferred<Unit>()
     var deletions = 0
 
-    override suspend fun deleteTeam(eventId: String, teamId: String) {
+    override suspend fun deleteTeam(eventId: String, teamId: String): Int {
       deletions++
       answer.await()
-      teams.deleteTeam(eventId, teamId)
+      return teams.deleteTeam(eventId, teamId)
     }
   }
 
