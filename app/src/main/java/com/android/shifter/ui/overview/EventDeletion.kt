@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -422,8 +421,7 @@ fun DeletionUnfinishedPage(
                 color = MaterialTheme.shifterColors.mutedText,
                 textAlign = TextAlign.Center,
             )
-        blocked && offline -> FinishStatusMessage(R.string.event_deletion_finish_needs_connection)
-        blocked -> FinishStatusMessage(R.string.event_deletion_finish_checking)
+        blocked -> FinishStatusMessage(needsConnection = offline)
       }
     }
     Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
@@ -439,10 +437,13 @@ fun DeletionUnfinishedPage(
  * that finishing needs one.
  */
 @Composable
-private fun FinishStatusMessage(@StringRes text: Int) {
-  val needsConnection = text == R.string.event_deletion_finish_needs_connection
+private fun FinishStatusMessage(needsConnection: Boolean) {
   Text(
-      text = stringResource(text),
+      text =
+          stringResource(
+              if (needsConnection) R.string.event_deletion_finish_needs_connection
+              else R.string.event_deletion_finish_checking
+          ),
       style = MaterialTheme.typography.bodySmall,
       color =
           if (needsConnection) MaterialTheme.colorScheme.error
