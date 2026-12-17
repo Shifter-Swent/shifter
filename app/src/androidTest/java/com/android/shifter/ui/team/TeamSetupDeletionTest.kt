@@ -61,15 +61,14 @@ class TeamSetupDeletionTest {
 
   private val teams = FakeTeams(listOf(team("team-1", "Logistics"), team("team-2", "Bar")))
 
-  /** Opens the step over [teams], in Manage teams unless told otherwise, and waits for its load. */
-  private fun open(mode: TeamSetupMode = TeamSetupMode.MANAGEMENT) {
+  /** Opens Manage teams over [teams], and waits for its load. */
+  private fun open() {
     composeTestRule.setContent {
       ShifterTheme {
         TeamSetupScreen(
             viewModel = remember { TeamSetupViewModel(eventId, teams) },
             onBack = {},
             onProceed = {},
-            mode = mode,
         )
       }
     }
@@ -212,19 +211,6 @@ class TeamSetupDeletionTest {
   }
 
   @Test
-  fun creation_whileItsOnlyTeamIsDeleted_cannotCreateTheEvent() {
-    teams.teams.removeAll { it.id == "team-2" }
-    teams.deletionAnswer = CompletableDeferred()
-    open(TeamSetupMode.CREATION)
-    node(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
-
-    deleteAndConfirm("team-1")
-
-    node(TeamCardTestTags.deletingIndicator("team-1")).assertIsDisplayed()
-    node(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
-  }
-
-  @Test
   fun failedDeletion_keepsTheTeamAndRetryDeletesIt() {
     teams.deletionFailure = IllegalStateException("denied")
     open()
@@ -269,7 +255,6 @@ class TeamSetupDeletionTest {
             viewModel = viewModel,
             onBack = {},
             onProceed = {},
-            mode = TeamSetupMode.MANAGEMENT,
         )
       }
     }

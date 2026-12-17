@@ -150,7 +150,6 @@ import com.swent.shifter.ui.shifts.ShiftsViewModel
 import com.swent.shifter.ui.sync.LocalPendingWrites
 import com.swent.shifter.ui.sync.PendingWritesStatus
 import com.swent.shifter.ui.sync.PendingWritesViewModel
-import com.swent.shifter.ui.team.TeamSetupMode
 import com.swent.shifter.ui.team.TeamSetupScreen
 import com.swent.shifter.ui.team.TeamSetupViewModel
 import com.swent.shifter.ui.tutorial.TutorialScreen
@@ -999,7 +998,6 @@ private fun ShifterNavGraph(
                 // Both ways out return to the Overview, which reloads and lists the new teams.
                 onBack = nav::goBack,
                 onProceed = { nav.goBack() },
-                mode = TeamSetupMode.MANAGEMENT,
             )
           }
           composable<OrganizerEventScreen.AutoSchedule> { entry ->

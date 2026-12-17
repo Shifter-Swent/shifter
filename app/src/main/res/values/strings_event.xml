@@ -4,7 +4,6 @@
     <!-- The back button of an event's tabs, which leads to the list of events -->
     <string name="content_description_back_to_events">Back to events</string>
     <!-- Event creation -->
-    <string name="create_event_title">Create an event</string>
     <string name="create_event_intro">Fill in your event. Fields are required unless marked optional.</string>
     <string name="create_event_cover_label">Cover</string>
     <string name="create_event_cover_optional">Optional</string>

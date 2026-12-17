@@ -5,7 +5,6 @@
 package com.swent.shifter.ui.team
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -82,47 +81,19 @@ object TeamSetupScreenTestTags {
 }
 
 /**
- * What the step is used for, which changes its labels and what moving on waits for.
+ * Lets an organizer manage the teams of a saved event, opened from its Overview (#1083): the teams
+ * set up while creating the event are written with it (#415), and this adds, edits and deletes them
+ * later. Each new team is persisted as it is created.
  *
- * @property requiresTeam whether moving on waits for a team: creating the event does, since its
- *   volunteers pick one when they apply; leaving management again does not.
- */
-enum class TeamSetupMode(
-    @get:StringRes val title: Int,
-    @get:StringRes val proceedLabel: Int,
-    val requiresTeam: Boolean,
-) {
-  /**
-   * Opened once the event was created and its join code closed, before volunteers can apply: it
-   * waits for a team. #1158 replaces it with a step of the creation sheet.
-   */
-  CREATION(
-      R.string.create_event_title,
-      R.string.team_setup_proceed,
-      requiresTeam = true,
-  ),
-  /** Reopened later from the event's Overview, the event long since created. */
-  MANAGEMENT(
-      R.string.team_setup_manage_title,
-      R.string.team_setup_done,
-      requiresTeam = false,
-  ),
-}
-
-/**
- * Lets an organizer set up the teams of a saved event, right after creating it or later from its
- * Overview. Each new team is persisted as it is created.
- *
- * @param onBack called from the header, to leave the flow.
- * @param onProceed called once the organizer is done adding teams, which in
- *   [TeamSetupMode.CREATION] needs at least one.
+ * @param onBack called from the header, to leave the screen.
+ * @param onProceed called once the organizer is done with the teams, which needs none: the event
+ *   exists already.
  */
 @Composable
 fun TeamSetupScreen(
     viewModel: TeamSetupViewModel,
     onBack: () -> Unit,
     onProceed: () -> Unit,
-    mode: TeamSetupMode = TeamSetupMode.CREATION,
 ) {
   val state by viewModel.uiState.collectAsState()
   val newTeamFactory = remember(viewModel) { viewModel.newTeamFactory() }
@@ -173,7 +144,6 @@ fun TeamSetupScreen(
   ) {
     TeamSetupContent(
         state = state,
-        mode = mode,
         snackbarHostState = snackbarHostState,
         editingTeamId = editingTeamId,
         onEditTeam = { team -> editingTeamId = team.id },
@@ -255,7 +225,6 @@ fun TeamSetupScreen(
 @Composable
 fun TeamSetupContent(
     state: TeamSetupUiState,
-    mode: TeamSetupMode = TeamSetupMode.CREATION,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     editingTeamId: String?,
     onEditTeam: (Team) -> Unit,
@@ -280,15 +249,15 @@ fun TeamSetupContent(
       snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
         ShifterTopBar(
-            title = stringResource(mode.title),
+            title = stringResource(R.string.team_setup_manage_title),
             onBack = onBack,
         )
       },
       bottomBar = {
         BottomActions(
-            mode = mode,
-            // Not while a team is being edited, whose draft would be dropped.
-            canProceed = (state.canProceed || !mode.requiresTeam) && editingTeamId == null,
+            // Not while a team is being edited, whose draft would be dropped. No team is needed:
+            // the event exists already.
+            canProceed = editingTeamId == null,
             // A first load that failed leaves the teams unknown, and a team added over them could
             // repeat one the event already has.
             canAddTeam = !teamsUnknown && editingTeamId == null,
@@ -316,7 +285,7 @@ fun TeamSetupContent(
             }
         teamsUnknown -> LoadError(onRetry)
         else -> {
-          SectionHeading(mode, teamCount = state.teams.size)
+          SectionHeading(teamCount = state.teams.size)
           state.teams.forEach { team ->
             key(team.id) {
               val deleting = team.id in state.deletingTeamIds
@@ -356,10 +325,10 @@ fun TeamSetupContent(
 
 /** The heading of the step, which says how many teams the event has, over what it is for. */
 @Composable
-private fun SectionHeading(mode: TeamSetupMode, teamCount: Int) {
+private fun SectionHeading(teamCount: Int) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(
-        text = sectionTitle(mode, teamCount),
+        text = sectionTitle(teamCount),
         // The 18sp semibold of the designs, between the theme's 16sp and 22sp titles.
         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
         fontWeight = FontWeight.SemiBold,
@@ -376,20 +345,12 @@ private fun SectionHeading(mode: TeamSetupMode, teamCount: Int) {
 }
 
 /**
- * "Team creation", then the number of teams once there is one, while the event is created. Managing
- * them later, the top bar already says so: the heading is the number of teams alone.
+ * The number of teams, or that there is none: the top bar already says the teams are managed here.
  */
 @Composable
-private fun sectionTitle(mode: TeamSetupMode, teamCount: Int): String {
-  val count = pluralStringResource(R.plurals.team_setup_team_count, teamCount, teamCount)
-  return when (mode) {
-    TeamSetupMode.CREATION ->
-        if (teamCount == 0) stringResource(R.string.team_setup_section_title)
-        else stringResource(R.string.team_setup_section_title_count, count)
-    TeamSetupMode.MANAGEMENT ->
-        if (teamCount == 0) stringResource(R.string.team_setup_manage_no_team) else count
-  }
-}
+private fun sectionTitle(teamCount: Int): String =
+    if (teamCount == 0) stringResource(R.string.team_setup_manage_no_team)
+    else pluralStringResource(R.plurals.team_setup_team_count, teamCount, teamCount)
 
 /**
  * What Back does while a team is being edited, set by the card of that team for as long as it is
@@ -555,13 +516,11 @@ private fun LoadError(onRetry: () -> Unit) =
     )
 
 /**
- * The two actions of the step, which stay put while the teams above them scroll. Proceeding waits
- * for a team to exist, which [TeamSetupUiState.canProceed] answers; [canProceed] says whether it
- * may be tapped, which the caller works out from that and from the mode.
+ * The two actions of the screen, which stay put while the teams above them scroll. [canProceed]
+ * says whether Done may be tapped, which the caller works out.
  */
 @Composable
 private fun BottomActions(
-    mode: TeamSetupMode,
     canProceed: Boolean,
     canAddTeam: Boolean,
     onAddAnotherTeam: () -> Unit,
@@ -593,7 +552,7 @@ private fun BottomActions(
       )
     }
     FormPrimaryButton(
-        text = stringResource(mode.proceedLabel),
+        text = stringResource(R.string.team_setup_done),
         onClick = onProceed,
         testTag = TeamSetupScreenTestTags.PROCEED_BUTTON,
         enabled = canProceed,

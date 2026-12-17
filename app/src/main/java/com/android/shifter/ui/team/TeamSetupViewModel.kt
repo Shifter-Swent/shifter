@@ -63,13 +63,6 @@ data class TeamSetupUiState(
    */
   val knowsIfEventHasTeams: Boolean
     get() = !isLoading && !loadFailed && (!fromCache || !mayHaveNoTeam)
-
-  /**
-   * Whether the organizer can move on to the join code: the event has a team, new or older, that is
-   * not being deleted.
-   */
-  val canProceed: Boolean
-    get() = teams.any { it.id !in deletingTeamIds }
 }
 
 /**
