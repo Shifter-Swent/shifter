@@ -38,6 +38,7 @@ import com.swent.shifter.ui.components.time.rememberNow
 import com.swent.shifter.ui.membership.JustRejected
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
+import com.swent.shifter.ui.membership.RequestTeamFilter
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import kotlinx.coroutines.flow.flowOf
@@ -89,7 +90,7 @@ data class ReportsCallbacks(
  * @param onManagerChangeFailureShown called once the Snackbar said that a change of manager failed
  *   or needs a connection.
  * @param reports the messages reported in the event; their count shows on the Reports tab.
- * @param onSelectTeam called with the team whose requests to show, or null for all of them.
+ * @param onSelectTeam called with which requests to show: of every team, of one, or of no team.
  * @param clock moves on the time the requests are dated from, so "applied just now" ages with the
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
@@ -114,7 +115,7 @@ fun PeopleScreen(
     onMoveToTeam: (userId: String, teamId: String) -> Unit,
     eventTitle: String,
     onManagerChangeFailureShown: () -> Unit,
-    onSelectTeam: (String?) -> Unit,
+    onSelectTeam: (RequestTeamFilter) -> Unit,
     clock: MinuteClock,
     modifier: Modifier = Modifier,
     reports: ReportsUiState = ReportsUiState(isLoading = false),

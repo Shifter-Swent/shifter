@@ -105,6 +105,9 @@ object MembershipRequestsTestTags {
   /** The "All teams" entry of the team filter. */
   const val TEAM_FILTER_ALL = "MembershipRequestsTeamFilterAll"
 
+  /** The "No team" entry of the team filter, offered while a request names no team. */
+  const val TEAM_FILTER_NO_TEAM = "MembershipRequestsTeamFilterNoTeam"
+
   /** The entry of the team [teamId] in the team filter. */
   fun teamFilter(teamId: String) = "MembershipRequestsTeamFilter_$teamId"
 
@@ -136,7 +139,7 @@ object MembershipRequestsTestTags {
  * both filtered by the team picked next to the first section. Pulling the list down reloads it with
  * [onRetry].
  *
- * @param onSelectTeam called with the team picked in the filter, or null for all of them.
+ * @param onSelectTeam called with what the filter picked: every team, one, or no team.
  * @param now the time the requests are dated from: "applied 2 h ago". The caller moves it on, e.g.
  *   with `rememberNow`, so the dates age with the screen open.
  * @param zone the time zone of the days of the shifts and of when the volunteers applied.
@@ -147,7 +150,7 @@ fun MembershipRequestsScreen(
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
     onRetry: () -> Unit,
-    onSelectTeam: (String?) -> Unit,
+    onSelectTeam: (RequestTeamFilter) -> Unit,
     now: Instant,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
@@ -193,7 +196,7 @@ private val ITEM_GAP = 12.dp
 private class RequestActions(
     val onAccept: (String) -> Unit,
     val onReject: (String) -> Unit,
-    val onSelectTeam: (String?) -> Unit,
+    val onSelectTeam: (RequestTeamFilter) -> Unit,
 )
 
 /**
@@ -208,8 +211,9 @@ private fun LazyListScope.requestSections(
 ) {
   val toReview = uiState.toReview
   val decided = uiState.decided
+  // Kept while a filter is on, even once the event has no team, so it can still be cleared.
   val filter: (@Composable () -> Unit)? =
-      if (uiState.teams.isEmpty()) null
+      if (uiState.teams.isEmpty() && uiState.teamFilter == RequestTeamFilter.All) null
       else {
         { RequestsTeamFilter(uiState, actions.onSelectTeam) }
       }
@@ -323,16 +327,46 @@ private fun SectionHeader(
   }
 }
 
+/**
+ * The team filter: "All teams", each team, then "No team" while a request names none. The shared
+ * menu only knows teams, so "No team" goes in as one more, under [NO_TEAM_KEY].
+ */
 @Composable
-private fun RequestsTeamFilter(uiState: MembershipRequestUIState, onSelectTeam: (String?) -> Unit) {
+private fun RequestsTeamFilter(
+    uiState: MembershipRequestUIState,
+    onSelectTeam: (RequestTeamFilter) -> Unit,
+) {
+  val noTeam =
+      if (uiState.hasRequestsOfNoTeam) {
+        listOf(NO_TEAM_KEY to stringResource(R.string.no_team))
+      } else emptyList()
   TeamFilterMenu(
-      teams = uiState.teams.map { it.id to it.name },
-      selectedTeamId = uiState.selectedTeamId,
-      onSelectTeam = onSelectTeam,
+      teams = uiState.teams.map { it.id to it.name } + noTeam,
+      selectedTeamId =
+          when (val filter = uiState.teamFilter) {
+            RequestTeamFilter.All -> null
+            is RequestTeamFilter.Team -> filter.id
+            RequestTeamFilter.NoTeam -> NO_TEAM_KEY
+          },
+      onSelectTeam = { key ->
+        onSelectTeam(
+            when (key) {
+              null -> RequestTeamFilter.All
+              NO_TEAM_KEY -> RequestTeamFilter.NoTeam
+              else -> RequestTeamFilter.Team(key)
+            }
+        )
+      },
       allTestTag = MembershipRequestsTestTags.TEAM_FILTER_ALL,
-      teamTestTag = MembershipRequestsTestTags::teamFilter,
+      teamTestTag = { key ->
+        if (key == NO_TEAM_KEY) MembershipRequestsTestTags.TEAM_FILTER_NO_TEAM
+        else MembershipRequestsTestTags.teamFilter(key)
+      },
   )
 }
+
+/** The key of "No team" in the filter: a Firestore document id, as a team's, never has a slash. */
+private const val NO_TEAM_KEY = "/"
 
 /** A request to review: who applied, to which team and when, their shifts, and the decision. */
 @Composable

@@ -1160,15 +1160,103 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.selectTeam("desk")
+        vm.selectTeam(RequestTeamFilter.Team("desk"))
 
         val state = vm.uiState.value
-        assertEquals("desk", state.selectedTeamId)
+        assertEquals(RequestTeamFilter.Team("desk"), state.teamFilter)
         assertEquals(listOf("bob"), state.toReview.map { it.request.userId })
         assertEquals(listOf("dan"), state.decided.map { it.request.userId })
-        vm.selectTeam(null)
+        vm.selectTeam(RequestTeamFilter.All)
         assertEquals(listOf("alice", "bob"), vm.uiState.value.toReview.map { it.request.userId })
         assertEquals(listOf("carol", "dan"), vm.uiState.value.decided.map { it.request.userId })
+      }
+
+  @Test
+  fun selectTeam_noTeam_showsOnlyTheRequestsOfNoTeamInBothSections() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value =
+            Result.success(
+                listOf(
+                    request("alice"),
+                    request("bob", teamId = null),
+                    request("carol", status = MembershipRequestStatus.ACCEPTED),
+                    request("dan", teamId = null, status = MembershipRequestStatus.REJECTED),
+                )
+            )
+        val vm = vm()
+        advanceUntilIdle()
+
+        vm.selectTeam(RequestTeamFilter.NoTeam)
+
+        val state = vm.uiState.value
+        assertTrue(state.hasRequestsOfNoTeam)
+        assertEquals(listOf("bob"), state.toReview.map { it.request.userId })
+        assertEquals(listOf("dan"), state.decided.map { it.request.userId })
+      }
+
+  @Test
+  fun requests_whenNoneNamesNoTeamAnyMore_showEveryTeamAgain() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = null)))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam(RequestTeamFilter.NoTeam)
+
+        // Bob withdrew: no request names no team, so "No team" is no longer offered.
+        listener.value = Result.success(listOf(request("alice")))
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.hasRequestsOfNoTeam)
+        assertEquals(RequestTeamFilter.All, vm.uiState.value.teamFilter)
+        assertEquals(listOf("alice"), vm.uiState.value.toReview.map { it.request.userId })
+      }
+
+  @Test
+  fun requests_whileOneStillNamesNoTeam_keepTheNoTeamFilter() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("bob", teamId = null)))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam(RequestTeamFilter.NoTeam)
+
+        listener.value = Result.success(listOf(request("alice"), request("bob", teamId = null)))
+        advanceUntilIdle()
+
+        assertEquals(RequestTeamFilter.NoTeam, vm.uiState.value.teamFilter)
+        assertEquals(listOf("bob"), vm.uiState.value.toReview.map { it.request.userId })
+      }
+
+  @Test
+  fun selectTeam_noTeam_withoutARequestOfNoTeam_isIgnored() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("alice")))
+        val vm = vm()
+        advanceUntilIdle()
+
+        // As when the last request of no team went away while the menu was open.
+        vm.selectTeam(RequestTeamFilter.NoTeam)
+
+        assertEquals(RequestTeamFilter.All, vm.uiState.value.teamFilter)
+        assertEquals(listOf("alice"), vm.uiState.value.toReview.map { it.request.userId })
+      }
+
+  @Test
+  fun teams_whileTheFilterIsNoTeam_keepIt() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        listener.value = Result.success(listOf(request("bob", teamId = null)))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectTeam(RequestTeamFilter.NoTeam)
+
+        teamsListener.value = Result.success(listOf(BAR, DESK))
+        advanceUntilIdle()
+
+        assertEquals(RequestTeamFilter.NoTeam, vm.uiState.value.teamFilter)
       }
 
   @Test
@@ -1186,7 +1274,7 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.selectTeam("bar")
+        vm.selectTeam(RequestTeamFilter.Team("bar"))
 
         assertEquals(2, vm.uiState.value.reviewCount)
       }
@@ -1197,12 +1285,12 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam("desk")
+        vm.selectTeam(RequestTeamFilter.Team("desk"))
 
         teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
 
-        assertNull(vm.uiState.value.selectedTeamId)
+        assertEquals(RequestTeamFilter.All, vm.uiState.value.teamFilter)
       }
 
   @Test
@@ -1212,18 +1300,18 @@ class MembershipRequestVMTest {
         listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam("desk")
+        vm.selectTeam(RequestTeamFilter.Team("desk"))
 
         // As after the app was in the background: the cache does not list the team yet.
         teamsFromCache = true
         teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
-        assertEquals("desk", vm.uiState.value.selectedTeamId)
+        assertEquals(RequestTeamFilter.Team("desk"), vm.uiState.value.teamFilter)
 
         teamsFromCache = false
         teamsListener.value = Result.success(listOf(BAR, DESK))
         advanceUntilIdle()
-        assertEquals("desk", vm.uiState.value.selectedTeamId)
+        assertEquals(RequestTeamFilter.Team("desk"), vm.uiState.value.teamFilter)
         assertEquals(listOf("bob"), vm.uiState.value.toReview.map { it.request.userId })
       }
 
@@ -1233,7 +1321,7 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam("desk")
+        vm.selectTeam(RequestTeamFilter.Team("desk"))
         teamsFromCache = true
         teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
@@ -1244,7 +1332,7 @@ class MembershipRequestVMTest {
             Result.success(listOf(BAR, BAR.copy(id = "kitchen", name = "Kitchen")))
         advanceUntilIdle()
 
-        assertNull(vm.uiState.value.selectedTeamId)
+        assertEquals(RequestTeamFilter.All, vm.uiState.value.teamFilter)
       }
 
   @Test
@@ -1253,12 +1341,12 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam("desk")
+        vm.selectTeam(RequestTeamFilter.Team("desk"))
 
         vm.loadRequests()
         advanceUntilIdle()
 
-        assertEquals("desk", vm.uiState.value.selectedTeamId)
+        assertEquals(RequestTeamFilter.Team("desk"), vm.uiState.value.teamFilter)
       }
 
   private fun slot(startAt: String, hours: Long): AvailabilitySlot {
@@ -1309,7 +1397,7 @@ class MembershipRequestVMTest {
 
   private fun request(
       uid: String,
-      teamId: String = "bar",
+      teamId: String? = "bar",
       status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
   ) =
       MembershipRequest(

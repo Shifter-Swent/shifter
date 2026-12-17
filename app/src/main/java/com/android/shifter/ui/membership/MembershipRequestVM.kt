@@ -69,6 +69,24 @@ data class JustRejected(val userId: String, val displayName: String?)
 /** A team the requests can be filtered by: its id and its name. */
 data class RequestTeam(val id: String, val name: String)
 
+/** Which requests the list shows: those of every team, of one team, or of no team (#1083). */
+sealed interface RequestTeamFilter {
+  /** Whether [request] is shown. */
+  fun shows(request: MembershipRequest): Boolean
+
+  data object All : RequestTeamFilter {
+    override fun shows(request: MembershipRequest) = true
+  }
+
+  data class Team(val id: String) : RequestTeamFilter {
+    override fun shows(request: MembershipRequest) = request.teamId == id
+  }
+
+  data object NoTeam : RequestTeamFilter {
+    override fun shows(request: MembershipRequest) = request.teamId == null
+  }
+}
+
 /**
  * State of the organizer's requests list.
  *
@@ -79,7 +97,7 @@ data class RequestTeam(val id: String, val name: String)
  * @property hasEnded whether the event has ended: a request can then only be rejected (#409).
  * @property teams the teams of the event, followed with the requests, to filter them by; empty
  *   until they are read.
- * @property selectedTeamId the team whose requests are shown, or null for all of them.
+ * @property teamFilter which requests are shown: of every team, of one, or of no team.
  * @property errorMsg why the list could not be read or followed, shown above it as a string
  *   resource, or null for none.
  * @property decisionFailure the last decision that failed or needed a connection, until the screen
@@ -96,12 +114,16 @@ data class MembershipRequestUIState(
     @StringRes val errorMsg: Int? = null,
     val hasEnded: Boolean = false,
     val teams: List<RequestTeam> = emptyList(),
-    val selectedTeamId: String? = null,
+    val teamFilter: RequestTeamFilter = RequestTeamFilter.All,
     val decisionFailure: ActionFailure<FailedDecision>? = null,
     val justRejected: JustRejected? = null,
 ) {
   private val shown: List<MembershipRequestItemUIState>
-    get() = requests.filter { selectedTeamId == null || it.request.teamId == selectedTeamId }
+    get() = requests.filter { teamFilter.shows(it.request) }
+
+  /** Whether a request names no team, so the filter offers "No team". */
+  val hasRequestsOfNoTeam: Boolean
+    get() = requests.anyOfNoTeam()
 
   /** The pending requests of the team picked, to review. */
   val toReview: List<MembershipRequestItemUIState>
@@ -121,6 +143,11 @@ data class MembershipRequestUIState(
   /** How many requests are left to review, of every team: the badge of the Requests tab. */
   val reviewCount: Int
     get() = requests.count { it.request.status == MembershipRequestStatus.PENDING }
+}
+
+/** Whether one of these requests names no team: the one rule for offering and keeping "No team". */
+private fun List<MembershipRequestItemUIState>.anyOfNoTeam(): Boolean = any {
+  RequestTeamFilter.NoTeam.shows(it.request)
 }
 
 /**
@@ -237,6 +264,11 @@ class MembershipRequestVM(
     _uiState.update {
       it.copy(
           requests = items,
+          // "No team" is no longer offered once no request names no team.
+          teamFilter =
+              it.teamFilter.takeUnless { filter ->
+                filter == RequestTeamFilter.NoTeam && !items.anyOfNoTeam()
+              } ?: RequestTeamFilter.All,
           isLoading = false,
           hasLoaded = true,
           // A new list answers the notices about the last one.
@@ -294,8 +326,10 @@ class MembershipRequestVM(
     _uiState.update { state ->
       state.copy(
           teams = teams,
-          selectedTeamId =
-              state.selectedTeamId?.takeIf { id -> fromCache || teams.any { it.id == id } },
+          teamFilter =
+              state.teamFilter.takeUnless { filter ->
+                filter is RequestTeamFilter.Team && !fromCache && teams.none { it.id == filter.id }
+              } ?: RequestTeamFilter.All,
           requests =
               state.requests.map { item ->
                 item.copy(teamName = teams.firstOrNull { it.id == item.request.teamId }?.name)
@@ -304,9 +338,15 @@ class MembershipRequestVM(
     }
   }
 
-  /** Shows only the requests of the team [teamId], or of every team when it is null. */
-  fun selectTeam(teamId: String?) {
-    _uiState.update { it.copy(selectedTeamId = teamId) }
+  /**
+   * Shows only the requests [filter] picks. "No team" is ignored once no request names no team, as
+   * when the last one went away while the menu was open.
+   */
+  fun selectTeam(filter: RequestTeamFilter) {
+    _uiState.update {
+      if (filter == RequestTeamFilter.NoTeam && !it.hasRequestsOfNoTeam) it
+      else it.copy(teamFilter = filter)
+    }
   }
 
   /** Accepts the request of [userId]. Ignored once the event has ended, which only rejects. */
