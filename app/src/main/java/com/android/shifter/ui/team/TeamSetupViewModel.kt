@@ -223,6 +223,9 @@ class TeamSetupViewModel(
             try {
               Result.success(teamRepository.deleteTeam(eventId, team.id))
             } catch (e: Exception) {
+              // A CancellationException included: under NonCancellable it can only come from the
+              // deletion itself (a cancelled task, a timeout), which stopped with the team still
+              // there, so it is a failure to report with its Retry, not a cancellation to rethrow.
               Result.failure(e)
             }
           }
