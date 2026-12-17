@@ -240,9 +240,9 @@ class MyEventsComponentsTest {
   }
 
   @Test
-  fun dimsCover_onlyForARejectedApplicationOrAnEventThatIsOver() {
+  fun dimsCover_onlyForARejectedApplicationADeletedEventOrAnEventThatIsOver() {
     assertEquals(
-        setOf(EventBadge.REJECTED, EventBadge.ENDED),
+        setOf(EventBadge.REJECTED, EventBadge.DELETED, EventBadge.ENDED),
         EventBadge.entries.filter { it.dimsCover }.toSet(),
     )
   }
@@ -477,6 +477,7 @@ class MyEventsComponentsTest {
             EventBadge.IN_PREPARATION to "In preparation",
             EventBadge.ONGOING to "Ongoing",
             EventBadge.ENDED to "Ended",
+            EventBadge.DELETED to "Deleted by the organizer",
         )
   }
 }
