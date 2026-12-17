@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
@@ -107,6 +108,7 @@ data class PickerTestTags(val confirm: String, val picker: String? = null)
  * so it never writes one; cancelling leaves [day] as it was. The picker only opens while the field
  * is [enabled], so not before the range it needs is known.
  *
+ * @param fieldModifier applied to the clickable input, e.g. to focus it on rejected submission.
  * @param showLabel false when the form shows a label for several fields above them: [label] then
  *   only names the field for TalkBack.
  * @param error the error of the field, for TalkBack and its border; the form writes it under it.
@@ -125,6 +127,7 @@ fun DateField(
     firstDay: LocalDate? = null,
     lastDay: LocalDate? = null,
     today: LocalDate = LocalDate.now(),
+    fieldModifier: Modifier = Modifier,
     showLabel: Boolean = true,
     error: String? = null,
     formatDay: (LocalDate) -> String = { it.formatWeekday(withYear = true) },
@@ -138,6 +141,7 @@ fun DateField(
         enabled = enabled,
         onClick = { open = true },
         testTag = testTag,
+        modifier = fieldModifier,
         error = error,
     )
   }
@@ -229,6 +233,7 @@ private fun DayPickerDialog(
  * and of the event forms (#1080). The dial starts from [time], or else from [initial], or else
  * noon; cancelling leaves [time] as it was. It only opens while the field is [enabled].
  *
+ * @param fieldModifier applied to the clickable input, e.g. to focus it on rejected submission.
  * @param showLabel false when the form shows a label for several fields above them: [label] then
  *   only names the field for TalkBack.
  * @param error the error of the field, for TalkBack and its border; the form writes it under it.
@@ -244,6 +249,7 @@ fun TimeField(
     testTag: String,
     pickerTags: PickerTestTags,
     modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
     showLabel: Boolean = true,
     error: String? = null,
 ) {
@@ -256,6 +262,7 @@ fun TimeField(
         enabled = enabled,
         onClick = { open = true },
         testTag = testTag,
+        modifier = fieldModifier,
         error = error,
     )
   }

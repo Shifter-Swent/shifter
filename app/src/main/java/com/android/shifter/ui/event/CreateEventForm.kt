@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
@@ -41,13 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,10 +59,13 @@ import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.DateField
 import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FieldLabel
+import com.swent.shifter.ui.components.FormError
+import com.swent.shifter.ui.components.FormFieldFocus
 import com.swent.shifter.ui.components.FormTextField
 import com.swent.shifter.ui.components.PickerTestTags
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.TimeField
+import com.swent.shifter.ui.components.focusOnError
 import com.swent.shifter.ui.components.icon
 import com.swent.shifter.ui.components.label
 import com.swent.shifter.ui.map.CenterPinPicker
@@ -377,10 +381,7 @@ private const val DISABLED_ACTION_ALPHA = 0.38f
 /** The proportion of the cover in the Figma, 358 × 201. */
 internal const val COVER_RATIO = 16f / 9f
 
-/**
- * A [FormTextField] showing the error of [field], disabled while the event is saved. [imeAction],
- * [onImeAction] and [focusRequester] are passed on to it, to say where the keyboard's action leads.
- */
+/** An event text field with its localized error and keyboard navigation. */
 @Composable
 internal fun EventTextField(
     value: String,
@@ -392,30 +393,23 @@ internal fun EventTextField(
     singleLine: Boolean = true,
     imeAction: ImeAction? = null,
     onImeAction: (() -> Unit)? = null,
-    focusRequester: FocusRequester? = null,
+    focus: FormFieldFocus,
 ) {
   val error = state.errorFor(field)
   FormTextField(
       value = value,
       onValueChange = onValueChange,
       label = stringResource(label),
-      isError = error != null,
+      error = error?.let { stringResource(it.message) },
+      errorTestTag = CreateEventScreenTestTags.error(field),
       enabled = !state.isSaving,
       testTag = testTag,
       singleLine = singleLine,
       minLines = 2,
       imeAction = imeAction,
       onImeAction = onImeAction,
-      focusRequester = focusRequester,
-      supportingText =
-          error?.let {
-            {
-              Text(
-                  text = stringResource(it.message),
-                  modifier = Modifier.testTag(CreateEventScreenTestTags.error(field)),
-              )
-            }
-          },
+      focusRequester = focus.focusRequester,
+      modifier = focus.container,
   )
 }
 
@@ -425,7 +419,11 @@ internal fun EventTextField(
  * can last several days but a day before it starts cannot be picked for its end.
  */
 @Composable
-internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActions) {
+internal fun ActivityPeriod(
+    state: CreateEventUiState,
+    actions: CreateEventActions,
+    focus: Map<EventFormField, FormFieldFocus>,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     val summary =
         listOfNotNull(
@@ -454,6 +452,7 @@ internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActio
     PeriodEnd(
         state = state,
         field = EventFormField.START,
+        focus = focus.getValue(EventFormField.START),
         date = state.startDate,
         time = state.startTime,
         firstDay = today,
@@ -464,6 +463,7 @@ internal fun ActivityPeriod(state: CreateEventUiState, actions: CreateEventActio
     PeriodEnd(
         state = state,
         field = EventFormField.END,
+        focus = focus.getValue(EventFormField.END),
         date = state.endDate,
         time = state.endTime,
         firstDay = state.startDate?.let { maxOf(it, today) } ?: today,
@@ -489,11 +489,14 @@ private fun PeriodEnd(
     initialTime: LocalTime?,
     onDateChange: (LocalDate) -> Unit,
     onTimeChange: (LocalTime) -> Unit,
+    focus: FormFieldFocus,
 ) {
   val isStart = field == EventFormField.START
   val error = state.errorFor(field)
   val errorText = error?.let { stringResource(it.message) }
-  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  val focusTime = date != null && date >= firstDay
+  val input = focus.input.focusOnError(errorText != null && !state.isSaving)
+  Column(modifier = focus.container, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     FieldLabel(
         stringResource(
             if (isStart) R.string.create_event_period_start else R.string.create_event_period_end
@@ -513,6 +516,7 @@ private fun PeriodEnd(
               if (isStart) CreateEventScreenTestTags.START_DATE_FIELD
               else CreateEventScreenTestTags.END_DATE_FIELD,
           pickerTags = DATE_PICKER_TAGS,
+          fieldModifier = if (focusTime) Modifier else input,
           firstDay = firstDay,
           today = state.today,
           showLabel = false,
@@ -533,12 +537,13 @@ private fun PeriodEnd(
               if (isStart) CreateEventScreenTestTags.START_TIME_FIELD
               else CreateEventScreenTestTags.END_TIME_FIELD,
           pickerTags = TIME_PICKER_TAGS,
+          fieldModifier = if (focusTime) input else Modifier,
           showLabel = false,
           error = errorText,
           modifier = Modifier.weight(TIME_WEIGHT),
       )
     }
-    error?.let { ErrorText(it.message, CreateEventScreenTestTags.error(field)) }
+    if (errorText != null) FormError(errorText, CreateEventScreenTestTags.error(field))
   }
 }
 
@@ -564,8 +569,14 @@ internal fun TypeSelector(
     selected: EventType?,
     error: EventFormError?,
     onTypeChange: (EventType) -> Unit,
+    focus: FormFieldFocus,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val errorText = error?.let { stringResource(it.message) }
+  val firstOption =
+      focus.input.focusOnError(errorText != null).semantics {
+        if (errorText != null) error(errorText)
+      }
+  Column(modifier = focus.container, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FieldLabel(
         if (selected == null) stringResource(R.string.create_event_field_type)
         else
@@ -584,19 +595,16 @@ internal fun TypeSelector(
               type = type,
               selected = type == selected,
               onClick = { onTypeChange(type) },
-              modifier = Modifier.weight(1f),
+              modifier =
+                  Modifier.weight(1f)
+                      .then(if (type == EventType.entries.first()) firstOption else Modifier),
           )
         }
         if (rowTypes.size == 1) Spacer(Modifier.weight(1f))
       }
     }
-    if (error != null) {
-      Text(
-          text = stringResource(error.message),
-          color = MaterialTheme.colorScheme.error,
-          style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.testTag(CreateEventScreenTestTags.error(EventFormField.TYPE)),
-      )
+    if (errorText != null) {
+      FormError(errorText, CreateEventScreenTestTags.error(EventFormField.TYPE))
     }
   }
 }

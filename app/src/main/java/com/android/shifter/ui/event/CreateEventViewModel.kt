@@ -1,4 +1,4 @@
-// Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -37,11 +37,11 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** A form field of the event creation screen. */
+/** A field of the event creation form, in screen order. */
 enum class EventFormField {
   TITLE,
-  DESCRIPTION,
   TYPE,
+  DESCRIPTION,
   ADDRESS,
   START,
   END,
@@ -76,6 +76,8 @@ class ChosenCover(val jpeg: ByteArray)
  * Each end of the event is kept as its day and its time, picked apart like a mission's (#1080), so
  * one chosen without the other is kept until the organizer picks the other.
  *
+ * @property rejectedSubmissions increments when Next or Create finds validation errors.
+ * @property firstRejectedField the first invalid field of the last rejected action.
  * @property today the first day the event can start, by the ViewModel's clock, so the pickers and
  *   the validation agree on it.
  * @property errors the current validation errors, of the fields already checked: by a step's Next
@@ -117,6 +119,8 @@ data class CreateEventUiState(
     val endTime: LocalTime? = null,
     val today: LocalDate = LocalDate.now(),
     val errors: Set<EventFormError> = emptySet(),
+    val rejectedSubmissions: Int = 0,
+    val firstRejectedField: EventFormField? = null,
     val isSaving: Boolean = false,
     val saveFailure: ActionFailure<Unit>? = null,
     val notSignedIn: Boolean = false,
@@ -393,7 +397,14 @@ class CreateEventViewModel(
     val errors = validate(form)
     if (errors.isNotEmpty()) {
       _uiState.update {
-        it.copy(errors = errors, saveFailure = null, notSignedIn = false, offline = false)
+        it.copy(
+            errors = errors,
+            rejectedSubmissions = it.rejectedSubmissions + 1,
+            firstRejectedField = errors.minBy { error -> error.field.ordinal }.field,
+            saveFailure = null,
+            notSignedIn = false,
+            offline = false,
+        )
       }
       return
     }
@@ -528,8 +539,17 @@ class CreateEventViewModel(
   fun checkFields(fields: Set<EventFormField>): Boolean {
     checkedFields = checkedFields + fields
     val errors = shownErrors(_uiState.value)
-    _uiState.update { it.copy(errors = errors) }
-    return errors.none { it.field in fields }
+    val firstInvalid = errors.filter { it.field in fields }.minByOrNull { it.field.ordinal }
+    _uiState.update {
+      if (firstInvalid == null) it.copy(errors = errors)
+      else
+          it.copy(
+              errors = errors,
+              rejectedSubmissions = it.rejectedSubmissions + 1,
+              firstRejectedField = firstInvalid.field,
+          )
+    }
+    return firstInvalid == null
   }
 
   private fun edit(change: (CreateEventUiState) -> CreateEventUiState) {

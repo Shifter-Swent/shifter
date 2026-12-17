@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
@@ -43,6 +44,8 @@ object AssigneePickerTestTags {
  *
  * Stateless: it shows [selection] and reports each tap on a candidate through [onToggle], with the
  * candidate's id.
+ *
+ * @param headingModifier applies to the label so the count keeps its own semantics.
  */
 @Composable
 fun AssigneePicker(
@@ -52,10 +55,11 @@ fun AssigneePicker(
     onToggle: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    headingModifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).then(headingModifier)) {
         FieldLabel(stringResource(R.string.assignee_picker_label))
       }
       Text(

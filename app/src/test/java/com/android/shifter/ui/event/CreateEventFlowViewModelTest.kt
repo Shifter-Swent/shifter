@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
@@ -291,6 +292,7 @@ class CreateEventFlowViewModelTest {
         setOf(TeamFormError.ICON_MISSING, TeamFormError.DESCRIPTION_EMPTY),
         teams.form?.errors,
     )
+    assertEquals(1, teams.form?.rejectedSubmissions)
   }
 
   @Test

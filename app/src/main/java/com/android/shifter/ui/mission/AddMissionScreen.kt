@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -6,6 +7,7 @@ package com.swent.shifter.ui.mission
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -66,13 +69,17 @@ import com.swent.shifter.ui.components.DateField
 import com.swent.shifter.ui.components.ErrorMessage
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FieldLabel
+import com.swent.shifter.ui.components.FormError
+import com.swent.shifter.ui.components.FormFieldFocus
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.FormTextField
 import com.swent.shifter.ui.components.PickerTestTags
+import com.swent.shifter.ui.components.RevealFormError
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.ShifterTopBar
 import com.swent.shifter.ui.components.TimeField
+import com.swent.shifter.ui.components.focusOnError
 import com.swent.shifter.ui.map.PlaceOnMap
 import com.swent.shifter.ui.map.PlaceOnMapTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -226,8 +233,16 @@ fun AddMissionContent(
   // A mission that cannot be saved, completed or with a slot the form cannot show, has its fields
   // disabled too, so nothing invites changes that would be lost.
   val editable = !state.isSaving && !state.missionCompleted && !state.slotNotEditable
-  // The keyboard's Next goes from the title to the description.
-  val descriptionFocus = remember { FocusRequester() }
+  val focus = remember { MissionFormField.entries.associateWith { FormFieldFocus() } }
+  val endFocus = remember { FormFieldFocus() }
+  val firstError = MissionFormField.entries.firstNotNullOfOrNull(state::errorFor)
+  val errorTarget =
+      when (firstError) {
+        MissionFormError.END_MISSING,
+        MissionFormError.END_NOT_AFTER_START -> endFocus
+        else -> firstError?.field?.let(focus::getValue)
+      }
+  RevealFormError(state.rejectedSubmissions, errorTarget)
   Scaffold(
       snackbarHost = { SnackbarHost(snackbarHostState) },
       topBar = {
@@ -286,21 +301,26 @@ fun AddMissionContent(
           value = state.title,
           onValueChange = actions.onTitleChange,
           label = R.string.add_mission_field_title,
-          error = state.errorFor(MissionFormField.TITLE),
+          state = state,
+          field = MissionFormField.TITLE,
           enabled = editable,
           testTag = AddMissionScreenTestTags.TITLE_FIELD,
-          onImeAction = { descriptionFocus.requestFocus() },
+          onImeAction = {
+            focus.getValue(MissionFormField.DESCRIPTION).focusRequester.requestFocus()
+          },
+          focus = focus.getValue(MissionFormField.TITLE),
       )
       MissionTextField(
           value = state.description,
           onValueChange = actions.onDescriptionChange,
           label = R.string.add_mission_field_description,
-          error = state.errorFor(MissionFormField.DESCRIPTION),
+          state = state,
+          field = MissionFormField.DESCRIPTION,
           enabled = editable,
           testTag = AddMissionScreenTestTags.DESCRIPTION_FIELD,
           singleLine = false,
           // A new line rather than Next: the briefing holds lists, such as what to bring.
-          focusRequester = descriptionFocus,
+          focus = focus.getValue(MissionFormField.DESCRIPTION),
       )
       // The teams load with the event: until then, a manager would see "General" selected.
       if (state.event != null) {
@@ -343,19 +363,17 @@ fun AddMissionContent(
         )
       } else if (state.event != null) {
         // Who may be assigned depends on the team, known once the event has loaded.
-        AssigneePicker(
-            selection = state.assignees,
-            limit = state.volunteersNeeded,
-            enabled = editable,
-            onToggle = actions.onToggleAssignee,
-            onRetry = actions.onRetryAssignees,
-        )
+        MissionAssignees(state, editable, actions, focus.getValue(MissionFormField.ASSIGNEES))
       }
-      Schedule(state, editable, actions)
-      Location(state, editable, actions, onMapTouchChange = { mapTouched = it })
+      Schedule(state, editable, actions, focus, endFocus)
+      Location(
+          state,
+          editable,
+          actions,
+          focus.getValue(MissionFormField.ADDRESS),
+          onMapTouchChange = { mapTouched = it },
+      )
 
-      // By the save, like the conflict: it comes from the picker and the schedule together.
-      FieldError(state.errorFor(MissionFormField.ASSIGNEES))
       state.conflict?.let { conflict ->
         Text(
             text = formatConflict(conflict, state.isEditing),
@@ -440,48 +458,69 @@ private fun Hint(@StringRes text: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FieldError(error: MissionFormError?) {
+private fun MissionFieldError(error: MissionFormError?) {
   if (error != null) {
-    Text(
-        text = stringResource(error.message),
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag(AddMissionScreenTestTags.error(error.field)),
-    )
+    FormError(stringResource(error.message), AddMissionScreenTestTags.error(error.field))
   }
 }
 
-/**
- * A [FormTextField] with the [error] of its field shown under it. [imeAction], [onImeAction] and
- * [focusRequester] are passed on to it, to say where the keyboard's action leads.
- */
+/** A mission text field with its localized error and keyboard navigation. */
 @Composable
 private fun MissionTextField(
     value: String,
     onValueChange: (String) -> Unit,
     @StringRes label: Int,
-    error: MissionFormError?,
+    state: AddMissionUiState,
+    field: MissionFormField,
     enabled: Boolean,
     testTag: String,
     singleLine: Boolean = true,
     imeAction: ImeAction? = null,
     onImeAction: (() -> Unit)? = null,
-    focusRequester: FocusRequester? = null,
+    focus: FormFieldFocus,
 ) {
+  FormTextField(
+      value = value,
+      onValueChange = onValueChange,
+      label = stringResource(label),
+      error = state.errorFor(field)?.let { stringResource(it.message) },
+      errorTestTag = AddMissionScreenTestTags.error(field),
+      enabled = enabled,
+      testTag = testTag,
+      singleLine = singleLine,
+      imeAction = imeAction,
+      onImeAction = onImeAction,
+      focusRequester = focus.focusRequester,
+      modifier = focus.container,
+  )
+}
+
+/** The assignee group and its error share an accessible focus target at the group heading. */
+@Composable
+private fun MissionAssignees(
+    state: AddMissionUiState,
+    enabled: Boolean,
+    actions: AddMissionActions,
+    focus: FormFieldFocus,
+) {
+  val error = state.errorFor(MissionFormField.ASSIGNEES)
+  val errorText = error?.let { stringResource(it.message) }
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    FormTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = stringResource(label),
-        isError = error != null,
+    AssigneePicker(
+        selection = state.assignees,
+        limit = state.volunteersNeeded,
         enabled = enabled,
-        testTag = testTag,
-        singleLine = singleLine,
-        imeAction = imeAction,
-        onImeAction = onImeAction,
-        focusRequester = focusRequester,
+        onToggle = actions.onToggleAssignee,
+        onRetry = actions.onRetryAssignees,
+        headingModifier =
+            if (errorText == null) Modifier
+            else
+                focus.container
+                    .then(focus.input)
+                    .semantics(mergeDescendants = true) { error(errorText) }
+                    .focusable(),
     )
-    FieldError(error)
+    MissionFieldError(error)
   }
 }
 
@@ -640,10 +679,23 @@ private fun StepperButton(
 
 /** The day of the mission, then its start and end times side by side. */
 @Composable
-private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMissionActions) {
+private fun Schedule(
+    state: AddMissionUiState,
+    enabled: Boolean,
+    actions: AddMissionActions,
+    focus: Map<MissionFormField, FormFieldFocus>,
+    endFocus: FormFieldFocus,
+) {
   val event = state.event
   val canPick = enabled && event != null
-  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  val dayError = state.errorFor(MissionFormField.DAY)
+  val scheduleError = state.errorFor(MissionFormField.SCHEDULE)
+  val endError =
+      scheduleError == MissionFormError.END_MISSING ||
+          scheduleError == MissionFormError.END_NOT_AFTER_START
+  val dayFocus = focus.getValue(MissionFormField.DAY)
+  val startFocus = focus.getValue(MissionFormField.SCHEDULE)
+  Column(modifier = dayFocus.container, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     DateField(
         label = stringResource(R.string.add_mission_field_day),
         day = state.day,
@@ -654,10 +706,15 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
         firstDay = event?.start?.toLocalDate(),
         lastDay = event?.end?.toLocalDate(),
         formatDay = { it.missionDay() },
+        fieldModifier = dayFocus.input.focusOnError(dayError != null && canPick),
+        error = dayError?.let { stringResource(it.message) },
     )
-    FieldError(state.errorFor(MissionFormField.DAY))
+    MissionFieldError(dayError)
   }
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Column(
+      modifier = if (endError) endFocus.container else startFocus.container,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       TimeField(
           label = stringResource(R.string.add_mission_field_start),
@@ -667,6 +724,9 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
           onTimeChange = actions.onStartTimeChange,
           testTag = AddMissionScreenTestTags.START_FIELD,
           pickerTags = PICKER_TAGS,
+          fieldModifier =
+              startFocus.input.focusOnError(scheduleError != null && !endError && canPick),
+          error = scheduleError?.takeUnless { endError }?.let { stringResource(it.message) },
           modifier = Modifier.weight(1f),
       )
       TimeField(
@@ -677,12 +737,13 @@ private fun Schedule(state: AddMissionUiState, enabled: Boolean, actions: AddMis
           onTimeChange = actions.onEndTimeChange,
           testTag = AddMissionScreenTestTags.END_FIELD,
           pickerTags = PICKER_TAGS,
+          fieldModifier = endFocus.input.focusOnError(endError && canPick),
+          error = scheduleError?.takeIf { endError }?.let { stringResource(it.message) },
           modifier = Modifier.weight(1f),
       )
     }
-    val error = state.errorFor(MissionFormField.SCHEDULE)
     when {
-      error != null -> FieldError(error)
+      scheduleError != null -> MissionFieldError(scheduleError)
       state.endsNextDay -> Hint(R.string.add_mission_schedule_ends_next_day)
       else -> Hint(R.string.add_mission_schedule_hint)
     }
@@ -701,6 +762,7 @@ private fun Location(
     state: AddMissionUiState,
     enabled: Boolean,
     actions: AddMissionActions,
+    focus: FormFieldFocus,
     onMapTouchChange: (Boolean) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -708,9 +770,11 @@ private fun Location(
         value = state.address,
         onValueChange = actions.onAddressChange,
         label = R.string.add_mission_field_address,
-        error = state.errorFor(MissionFormField.ADDRESS),
+        state = state,
+        field = MissionFormField.ADDRESS,
         enabled = enabled,
         testTag = AddMissionScreenTestTags.ADDRESS_FIELD,
+        focus = focus,
         // The last text field: Done closes the keyboard.
         imeAction = ImeAction.Done,
     )

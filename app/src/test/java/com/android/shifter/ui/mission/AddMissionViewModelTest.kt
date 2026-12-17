@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
@@ -391,6 +392,23 @@ class AddMissionViewModelTest {
         state.errors,
     )
     assertTrue(missions.created.isEmpty())
+  }
+
+  @Test
+  fun submit_withPersistentErrors_requestsFocusAgain() = runTest {
+    openForm()
+    assertEquals(0, state.rejectedSubmissions)
+    viewModel.save()
+    assertEquals(1, state.rejectedSubmissions)
+
+    viewModel.onTitleChange("Logistics")
+    assertEquals(1, state.rejectedSubmissions)
+    assertTrue(state.errors.isNotEmpty())
+
+    viewModel.save()
+    assertEquals(2, state.rejectedSubmissions)
+    viewModel.save()
+    assertEquals(3, state.rejectedSubmissions)
   }
 
   @Test

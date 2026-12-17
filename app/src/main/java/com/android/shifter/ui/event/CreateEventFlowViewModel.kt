@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
@@ -411,7 +412,15 @@ class CreateEventFlowViewModel(
     teamFormChecked = true
     val errors = teamForm.validationErrors()
     if (errors.isNotEmpty()) {
-      _teams.update { it.copy(form = teamForm.copy(errors = errors)) }
+      _teams.update {
+        it.copy(
+            form =
+                teamForm.copy(
+                    errors = errors,
+                    rejectedSubmissions = teamForm.rejectedSubmissions + 1,
+                )
+        )
+      }
       return false
     }
     val name = teamForm.name.trim()

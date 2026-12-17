@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -46,6 +47,7 @@ enum class TeamFormError(val field: TeamFormField) {
  *   until the organizer picks one. Which identifiers exist, and what each one looks like, is the
  *   screen's business: the form only carries the chosen one through to the backend.
  * @property description what the team does, as the organizer wrote it.
+ * @property rejectedSubmissions increments when submitting finds validation errors.
  * @property errors the current validation errors. Empty until the organizer first tries to submit,
  *   so an untouched form is not shown in red; from then on it is kept up to date on every edit.
  * @property saveFailure the last creation failed, for a network or server reason or a refusal of
@@ -69,6 +71,7 @@ data class CreateTeamUiState(
     val icon: String? = null,
     val description: String = "",
     val errors: Set<TeamFormError> = emptySet(),
+    val rejectedSubmissions: Int = 0,
     val isSaving: Boolean = false,
     val saveFailure: ActionFailure<Unit>? = null,
     val createdTeam: Saved<Team>? = null,
@@ -162,7 +165,13 @@ class CreateTeamViewModel(
     submitAttempted = true
     val errors = form.validationErrors()
     if (errors.isNotEmpty()) {
-      _uiState.update { it.copy(errors = errors, saveFailure = null) }
+      _uiState.update {
+        it.copy(
+            errors = errors,
+            rejectedSubmissions = it.rejectedSubmissions + 1,
+            saveFailure = null,
+        )
+      }
       return
     }
     // Validation guarantees a non-blank icon has been chosen.

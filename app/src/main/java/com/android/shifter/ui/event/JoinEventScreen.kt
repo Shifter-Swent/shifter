@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,6 +68,8 @@ import com.swent.shifter.model.event.JoinCode
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.ui.components.BackBubble
 import com.swent.shifter.ui.components.ErrorMessage
+import com.swent.shifter.ui.components.FormError
+import com.swent.shifter.ui.components.FormErrorIcon
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PrimaryButton
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
@@ -229,16 +233,10 @@ private fun JoinCodeStep(
       JoinCodeField(
           uiState.joinCode,
           onJoinCodeChange,
+          unknownCode = uiState.error == JoinEventError.UNKNOWN_CODE,
+          hasUnusedCharacter = uiState.hasUnusedCharacter,
           onDone = { if (uiState.canFind) onFindEvent() },
       )
-      if (uiState.hasUnusedCharacter) {
-        Text(
-            text = stringResource(R.string.join_event_code_unused_characters),
-            color = colors.error,
-            fontSize = 14.sp,
-            modifier = Modifier.testTag(JoinEventScreenTestTags.CODE_HINT),
-        )
-      }
       if (uiState.isLoading) {
         ShifterLoadingIndicator()
       } else {
@@ -249,7 +247,7 @@ private fun JoinCodeStep(
             uiState.canFind,
         )
       }
-      uiState.error?.let { ErrorText(it) }
+      uiState.error?.takeUnless { it == JoinEventError.UNKNOWN_CODE }?.let { ErrorText(it) }
       PrimaryButton(
           text = stringResource(R.string.join_event_scan_qr_code),
           onClick = onScanQrCode,
@@ -280,6 +278,8 @@ private fun JoinCodeStep(
 private fun JoinCodeField(
     joinCode: String,
     onJoinCodeChange: (String) -> Unit,
+    unknownCode: Boolean,
+    hasUnusedCharacter: Boolean,
     onDone: () -> Unit,
 ) {
   val label = stringResource(R.string.join_event_code_label)
@@ -290,46 +290,69 @@ private fun JoinCodeField(
           joinCode.length,
           JoinCode.LENGTH,
       )
-  BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-    val gaps = CODE_BOX_SPACING * (JoinCode.LENGTH - 1)
-    val boxWidth = ((maxWidth - gaps) / JoinCode.LENGTH).coerceAtMost(CODE_BOX_MAX_WIDTH)
-    BasicTextField(
-        value = joinCode,
-        onValueChange = onJoinCodeChange,
-        singleLine = true,
-        keyboardOptions =
-            KeyboardOptions(
-                capitalization = KeyboardCapitalization.Characters,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Ascii,
-                imeAction = ImeAction.Done,
-            ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier =
-            Modifier.testTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).semantics {
-              contentDescription = label
-              stateDescription = progress
-            },
-        decorationBox = {
-          Row(
-              horizontalArrangement = Arrangement.spacedBy(CODE_BOX_SPACING),
-              modifier = Modifier.semantics { hideFromAccessibility() },
-          ) {
-            repeat(JoinCode.LENGTH) { index -> CodeBox(joinCode, index, boxWidth) }
-          }
-        },
-    )
+  val errorText =
+      when {
+        unknownCode -> stringResource(R.string.join_event_error_unknown_code)
+        hasUnusedCharacter -> stringResource(R.string.join_event_code_unused_characters)
+        else -> null
+      }
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+      val gaps = CODE_BOX_SPACING * (JoinCode.LENGTH - 1)
+      val boxWidth = ((maxWidth - gaps) / JoinCode.LENGTH).coerceAtMost(CODE_BOX_MAX_WIDTH)
+      BasicTextField(
+          value = joinCode,
+          onValueChange = onJoinCodeChange,
+          singleLine = true,
+          keyboardOptions =
+              KeyboardOptions(
+                  capitalization = KeyboardCapitalization.Characters,
+                  autoCorrectEnabled = false,
+                  keyboardType = KeyboardType.Ascii,
+                  imeAction = ImeAction.Done,
+              ),
+          keyboardActions = KeyboardActions(onDone = { onDone() }),
+          modifier =
+              Modifier.testTag(JoinEventScreenTestTags.JOIN_CODE_FIELD).semantics {
+                contentDescription = label
+                stateDescription = progress
+                if (errorText != null) error(errorText)
+              },
+          decorationBox = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(CODE_BOX_SPACING),
+                modifier = Modifier.semantics { hideFromAccessibility() },
+            ) {
+              repeat(JoinCode.LENGTH) { index -> CodeBox(joinCode, index, boxWidth, unknownCode) }
+            }
+          },
+      )
+    }
+    if (errorText != null) {
+      Row(
+          modifier = Modifier.padding(top = 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        FormErrorIcon(JoinEventScreenTestTags.JOIN_CODE_FIELD)
+        FormError(
+            errorText,
+            if (unknownCode) JoinEventScreenTestTags.ERROR_MESSAGE
+            else JoinEventScreenTestTags.CODE_HINT,
+        )
+      }
+    }
   }
 }
 
 /** The box of the [index]th character of [joinCode], [width] wide. */
 @Composable
-private fun CodeBox(joinCode: String, index: Int, width: Dp) {
+private fun CodeBox(joinCode: String, index: Int, width: Dp, codeInError: Boolean) {
   val colors = MaterialTheme.colorScheme
   val char = joinCode.getOrNull(index)
   val border =
       when {
-        char != null && !JoinCode.isUsed(char) -> colors.error
+        codeInError || (char != null && !JoinCode.isUsed(char)) -> colors.error
         index == joinCode.length -> colors.primary
         else -> null
       }

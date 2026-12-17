@@ -1,4 +1,4 @@
-// Co-authored-by: Codex <codex@openai.com>
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
@@ -69,6 +69,7 @@ import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.FormErrorTestTags
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
@@ -345,11 +346,67 @@ class CreateEventScreenTest {
 
     next()
 
+    val title = CreateEventScreenTestTags.TITLE_FIELD
+    node(title)
+        .assertIsDisplayed()
+        .assertIsFocused()
+        .assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.Error,
+                string(R.string.create_event_error_title_empty),
+            )
+        )
+    composeTestRule
+        .onNodeWithTag(FormErrorTestTags.icon(title), useUnmergedTree = true)
+        .assertIsDisplayed()
+
     listOf(EventFormField.TITLE, EventFormField.TYPE, EventFormField.DESCRIPTION).forEach {
       errorNode(it).performScrollTo().assertIsDisplayed()
     }
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertDoesNotExist()
     assertTrue(repository.created.isEmpty())
+  }
+
+  @Test
+  fun next_withoutStartDay_focusesTheDatePicker() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    next()
+    node(CreateEventScreenTestTags.START_DATE_FIELD).assertIsDisplayed().assertIsFocused()
+  }
+
+  @Test
+  fun next_withoutType_focusesTheFirstOptionBeforeDescription() {
+    setScreen(RecordingRepository())
+    composeTestRule.runOnIdle { form.onTitleChange("Paléo Festival") }
+    next()
+    node(CreateEventScreenTestTags.typeChip(EventType.entries.first()))
+        .assertIsDisplayed()
+        .assertIsFocused()
+  }
+
+  @Test
+  fun next_withMissingStartTime_focusesTheTimePicker() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    composeTestRule.runOnIdle { form.onStartDateChange(JULY_21) }
+
+    next()
+
+    node(CreateEventScreenTestTags.START_TIME_FIELD).assertIsDisplayed().assertIsFocused()
+    errorNode(EventFormField.START).assertIsDisplayed()
+  }
+
+  @Test
+  fun create_withInvalidDetails_returnsToTheStepAndFocusesTheTitle() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.REVIEW)
+    composeTestRule.runOnIdle { form.onTitleChange("") }
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+
+    node(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed().assertIsFocused()
+    errorNode(EventFormField.TITLE).assertIsDisplayed()
   }
 
   @Test
