@@ -209,6 +209,31 @@ class TeamDeletionTest {
         assertEquals(emptyList<String>(), managedTeams())
       }
 
+  /**
+   * An application withdrawn after the deletion read it makes the last batch fail, as it updates a
+   * request that is gone; trying again reads the applications anew and completes the deletion.
+   */
+  @Test
+  fun deleteTeam_afterAnApplicationIsWithdrawnMidway_isCompletedByTryingAgain() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val team = fillTeam(TEAM_ID)
+        signIn(organizer)
+        teamRef(TEAM_ID).update(TeamSchema.DELETING, true).await()
+        signIn(applicant)
+        step("withdraw") { requests.withdraw(eventId, applicant.uid) }
+
+        signIn(organizer)
+        assertDenied {
+          deleteTeamWith { it.update(requestRef(applicant), TEAM, FieldValue.delete()) }
+        }
+        assertTrue(exists(teamRef(TEAM_ID)))
+        teams.deleteTeam(eventId, TEAM_ID)
+
+        team.forEach { assertGone(it) }
+        assertGone(requestRef(applicant))
+        assertEquals(emptyList<String>(), managedTeams())
+      }
+
   @Test
   fun deleteTeam_byAnyoneButTheOrganizer_deletesNothing() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
@@ -333,6 +358,34 @@ class TeamDeletionTest {
         assertDenied {
           deleteTeamWith { it.update(requestRef(volunteer), TEAM, FieldValue.delete()) }
         }
+      }
+
+  /** A rejected request keeps its team too: only a pending one is left to decide without it. */
+  @Test
+  fun rejectedRequest_cannotLoseItsTeamWithIt() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val rejected = account()
+        apply(rejected)
+        signIn(organizer)
+        step("reject") { requests.reject(eventId, rejected.uid) }
+
+        assertDenied {
+          deleteTeamWith { it.update(requestRef(rejected), TEAM, FieldValue.delete()) }
+        }
+      }
+
+  /**
+   * Only the organizer takes the team out of a pending application: its volunteer cannot, even once
+   * the team is gone.
+   */
+  @Test
+  fun pendingApplication_cannotLoseItsTeamByItsVolunteer() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+        deleteTeamWith {}
+
+        signIn(applicant)
+        assertDenied { requestRef(applicant).update(TEAM, FieldValue.delete()).await() }
       }
 
   /** Outside an event's deletion, the organizer decides a pending application, never deletes it. */
