@@ -21,6 +21,7 @@ import androidx.navigation.NavHostController
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.kind
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.user.UserMode
@@ -539,6 +540,36 @@ open class NavigationActions(private val navController: NavHostController) {
   }
 
   /**
+   * Opens the channel of [kind], the one of the team [teamId] for [ChannelKind.TEAM], on top of the
+   * Chat tab of the mode [event] is open in, as [openChannel] does. A team's channel is opened
+   * without a name, so its bar shows the team's once read; the event's own ones are named from
+   * [channelNames].
+   */
+  fun openChannelIn(
+      event: EventMode,
+      kind: ChannelKind,
+      teamId: String?,
+      channelNames: ChannelNames,
+  ) {
+    val name =
+        when (kind) {
+          ChannelKind.TEAM -> null
+          ChannelKind.GENERAL -> channelNames.general
+          ChannelKind.ADMIN -> channelNames.admin
+        }
+    when (event) {
+      is VolunteerEvent ->
+          openChannel(VolunteerTabs.Chat, VolunteerEventScreen.Channel(kind, teamId, name))
+      is OrganizerEvent ->
+          openChannel(OrganizerTabs.Chat, OrganizerEventScreen.Channel(kind, teamId, name))
+    }
+  }
+
+  /** Opens [channel] as [openChannelIn] does with its kind and its team. */
+  fun openChannelIn(event: EventMode, channel: ChatChannelId, channelNames: ChannelNames) =
+      openChannelIn(event, channel.kind, (channel as? ChatChannelId.Team)?.teamId, channelNames)
+
+  /**
    * Opens the screen of a notification tapped, [target], on top of the events list of its mode, so
    * Back leads there as if the user had opened it. A target of the other mode enters that mode for
    * this visit only: the mode saved on the profile does not change, so this works offline.
@@ -562,25 +593,7 @@ open class NavigationActions(private val navController: NavHostController) {
       }
       is NotificationTarget.Channel -> {
         val event = enterEventOf(target.mode, target.eventId, target.eventTitle)
-        // A team's channel is opened without a name, so its bar shows the team's once read.
-        val name =
-            when (target.kind) {
-              ChannelKind.TEAM -> null
-              ChannelKind.GENERAL -> channelNames.general
-              ChannelKind.ADMIN -> channelNames.admin
-            }
-        when (event) {
-          is VolunteerEvent ->
-              openChannel(
-                  VolunteerTabs.Chat,
-                  VolunteerEventScreen.Channel(target.kind, target.teamId, name),
-              )
-          is OrganizerEvent ->
-              openChannel(
-                  OrganizerTabs.Chat,
-                  OrganizerEventScreen.Channel(target.kind, target.teamId, name),
-              )
-        }
+        openChannelIn(event, target.kind, target.teamId, channelNames)
       }
       is NotificationTarget.Requests -> {
         val event = enterEventOf(UserMode.ORGANIZER, target.eventId, target.eventTitle)

@@ -13,6 +13,7 @@ import androidx.navigation.NavOptions
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.navOptions
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.user.UserMode
 import io.mockk.every
@@ -451,6 +452,25 @@ class NavigationActionsTest {
 
     val channel = OrganizerEventScreen.Channel(ChannelKind.ADMIN, null, "Admin")
     verify { navController.navigate(channel, any<NavOptionsBuilder.() -> Unit>()) }
+  }
+
+  @Test
+  fun openChannelIn_ofAChannelId_opensItsKindAndTeam() {
+    val event = VolunteerEvent("e1", "Fest")
+
+    nav.openChannelIn(event, ChatChannelId.Team("e1", "bar"), names)
+    nav.openChannelIn(event, ChatChannelId.Admin("e1"), names)
+
+    verifyOrder {
+      navController.navigate(
+          VolunteerEventScreen.Channel(ChannelKind.TEAM, "bar", name = null),
+          any<NavOptionsBuilder.() -> Unit>(),
+      )
+      navController.navigate(
+          VolunteerEventScreen.Channel(ChannelKind.ADMIN, null, "Admin"),
+          any<NavOptionsBuilder.() -> Unit>(),
+      )
+    }
   }
 
   @Test

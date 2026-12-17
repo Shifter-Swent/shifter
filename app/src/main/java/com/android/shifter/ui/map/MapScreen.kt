@@ -58,6 +58,7 @@ import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import com.swent.shifter.R
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.components.ErrorMessage
@@ -123,11 +124,12 @@ private const val SCRIM_ALPHA = 0.8f
 
 /**
  * The Map tab of an event: its missions on a map, driven by [viewModel]. See [MapContent] for
- * [contentPadding].
+ * [contentPadding] and [onContact].
  */
 @Composable
 fun MapScreen(
     viewModel: MapViewModel,
+    onContact: (ChatChannelId) -> Unit,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
   // With the lifecycle, so the phases of the missions stop following the clock in the background.
@@ -146,6 +148,7 @@ fun MapScreen(
       onMarkerClick = viewModel::selectMarker,
       onCloseCard = viewModel::clearSelection,
       onPersonClick = viewModel::selectPerson,
+      onContact = onContact,
       onRetry = viewModel::load,
       onFocusShown = viewModel::focusShown,
       myPosition = myPosition,
@@ -173,6 +176,8 @@ fun MapScreen(
  *   their initials above the missions' pins. A tap on one centres the map on them and opens their
  *   card, through [onPersonClick]; zoomed in to the street, every other name shows under its dot.
  * @param onPersonClick called with the id of the person whose dot was tapped.
+ * @param onContact opens the chat channel of the [selectedPerson], from the Contact button of their
+ *   card (#887).
  * @param selectedPerson the person whose card rises from the bottom, in place of a mission's or of
  *   the error and "no missions" cards, and closes through [onCloseCard] like it; their dot stays
  *   circled, without the label their card repeats.
@@ -205,6 +210,7 @@ fun MapContent(
     uiState: MapUiState,
     onMarkerClick: (MapMarker) -> Unit,
     onCloseCard: () -> Unit,
+    onContact: (ChatChannelId) -> Unit,
     onRetry: () -> Unit,
     onFocusShown: () -> Unit = {},
     myPosition: GeoPosition? = null,
@@ -448,7 +454,7 @@ fun MapContent(
         SnackbarHost(snackbarHostState, modifier = Modifier.fillMaxWidth())
       }
       SelectedMissionSheet(uiState, onCloseCard, onMarkerClick, onDirections)
-      SelectedPersonSheet(selectedPerson, onCloseCard)
+      SelectedPersonSheet(selectedPerson, onCloseCard, onContact)
     }
   }
 }
@@ -530,11 +536,16 @@ private fun SelectedMissionSheet(
 
 /**
  * The card of the [selected] person, rising from the bottom and sliding away when it is closed
- * through [onClose]. Their position does not depend on the event's load, so it shows even while the
- * map loads or fails to, in place of the error card until it is closed.
+ * through [onClose], whose Contact button opens their channel through [onContact]. Their position
+ * does not depend on the event's load, so it shows even while the map loads or fails to, in place
+ * of the error card until it is closed.
  */
 @Composable
-private fun SelectedPersonSheet(selected: SelectedPerson?, onClose: () -> Unit) {
+private fun SelectedPersonSheet(
+    selected: SelectedPerson?,
+    onClose: () -> Unit,
+    onContact: (ChatChannelId) -> Unit,
+) {
   // New each time the sheet opens, so it starts at its place, not pulled down by the last gesture.
   val opened = remember(selected != null) { Any() }
   AnimatedVisibility(
@@ -545,7 +556,7 @@ private fun SelectedPersonSheet(selected: SelectedPerson?, onClose: () -> Unit) 
     // Kept while the card slides away, so it leaves with the person it showed.
     val shown = remember { mutableStateOf(selected) }
     if (selected != null) shown.value = selected
-    shown.value?.let { key(opened) { PersonSheet(it, onDismiss = onClose) } }
+    shown.value?.let { key(opened) { PersonSheet(it, onDismiss = onClose, onContact = onContact) } }
   }
 }
 

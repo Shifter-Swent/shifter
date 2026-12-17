@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
+import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -110,7 +111,10 @@ import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.legal.TermsScreenTestTags
 import com.swent.shifter.ui.location.LocationSharingTestTags
 import com.swent.shifter.ui.map.MapScreenTestTags
+import com.swent.shifter.ui.map.MapViewModel
 import com.swent.shifter.ui.map.MissionSheetTestTags
+import com.swent.shifter.ui.map.PersonSheetTestTags
+import com.swent.shifter.ui.map.ShifterMapTestTags
 import com.swent.shifter.ui.membership.MembershipRequestsTestTags
 import com.swent.shifter.ui.mission.AddMissionScreenTestTags
 import com.swent.shifter.ui.overview.DeleteEventDialogTestTags
@@ -1232,6 +1236,67 @@ class ShifterNavHostTest {
             useUnmergedTree = true,
         )
         .assertIsDisplayed()
+  }
+
+  @Test
+  fun contactOnAPersonsCard_opensTheChannelOfTheirTeam() {
+    val organizerAccount = googleCredential("Olga")
+    val volunteerAccount = googleCredential("Vera")
+    val event = acceptedEvent(asManager = false, organizerAccount, volunteerAccount, running = true)
+    val volunteer = checkNotNull(repositories.authRepository.currentUser())
+    val teamId = teamIds.getValue(event.id)
+    runBlocking {
+      repositories.userRepository.getOrCreateUser(
+          volunteer.uid,
+          "Vera",
+          volunteer.email ?: "vera@example.com",
+          CURRENT_TERMS_VERSION,
+      )
+      // The rules take a position only from a volunteer who consents to share it.
+      repositories.userRepository.setLocationSharing(volunteer.uid, true, emptyList())
+      repositories.liveLocationRepository.shareLocation(
+          event.id,
+          teamId,
+          GeoPosition(46.51, 6.63),
+          Instant.now(),
+      )
+    }
+    // Children first, so tearDown deletes them before the event and the profile they belong to.
+    createdPaths.add(0, "events/${event.id}/teams/$teamId/liveLocations/${volunteer.uid}")
+    createdPaths.add(0, "users/${volunteer.uid}")
+    createdPaths.add(0, "publicProfiles/${volunteer.uid}")
+    signIn(organizerAccount)
+    val navController = showSignedInApp(UserMode.ORGANIZER)
+    composeTestRule.runOnUiThread {
+      NavigationActions(navController).enterEvent(OrganizerEvent(event.id, event.title))
+    }
+    waitForNode(OrganizerTabs.Map.testTag)
+    composeTestRule.onNodeWithTag(OrganizerTabs.Map.testTag).performClick()
+    waitForNode(ShifterMapTestTags.MAP)
+    // A dot is drawn by Google Maps, out of reach of the Compose tests: the tab's own ViewModel
+    // opens the card, as a tap on the dot does.
+    lateinit var map: MapViewModel
+    composeTestRule.runOnUiThread {
+      map =
+          ViewModelProvider(navController.getBackStackEntry<OrganizerEventScreen.Tabs>())[
+              MapViewModel::class.java]
+    }
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      map.people.value.any { it.userId == volunteer.uid }
+    }
+    composeTestRule.runOnUiThread { map.selectPerson(volunteer.uid) }
+    waitForNode(PersonSheetTestTags.CONTACT)
+
+    composeTestRule.onNodeWithTag(PersonSheetTestTags.CONTACT).performClick()
+
+    // The route has no name: the bar shows the team's once read.
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodes(hasTestTag(NavigationTestTags.TOP_BAR_TITLE) and hasText("Litter pickers"))
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).assertIsDisplayed()
   }
 
   @Test

@@ -355,8 +355,6 @@ private fun ShifterNavGraph(
   val currentUserId = { auth.currentUser()?.uid }
   val start = remember { startApp(isSignedIn) }
   val switching = remember(repositories, nav) { EventSwitching(repositories, currentUserId, nav) }
-  val tabsHost =
-      remember(nav, navController, switching) { EventTabsHost(nav, navController, switching) }
   // Returns to sign-in whenever the SDK reports no session: signed out, an account disabled or
   // deleted on the server (found at the next token refresh, see AuthRepository.authState), or a
   // session already gone at launch. exitToSignIn does nothing when already on sign-in.
@@ -369,6 +367,10 @@ private fun ShifterNavGraph(
           general = stringResource(R.string.chat_channel_general),
           admin = stringResource(R.string.chat_channel_admin),
       )
+  val tabsHost =
+      remember(nav, navController, switching, channelNames) {
+        EventTabsHost(nav, navController, switching, channelNames)
+      }
   val waitingTarget by rememberUpdatedState(notificationTarget)
   val onTargetOpened by rememberUpdatedState(onNotificationTargetOpened)
   // Enters the app of the user's mode, or the screen of the notification tapped, in its own mode,
@@ -1277,7 +1279,9 @@ private const val DELETED_EVENT_KEY = "deletedEvent"
 /**
  * Registers the Map [tab] of the event open in the graph [E], showing its missions on a map, the
  * user's position read from [locationProvider], and the people of the user's [audience] who share
- * their position. Without [audience], the map shows nobody.
+ * their position. Without [audience], the map shows nobody. The Contact button of a person's card
+ * opens their channel on top of the Chat tab of the mode, the event's own channels named from the
+ * [host]'s names.
  */
 private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
     tab: Tab,
@@ -1317,7 +1321,16 @@ private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
       }
     }
     // Drawn behind the bars, which it only keeps its controls clear of.
-    MapScreen(viewModel = viewModel, contentPadding = padding)
+    MapScreen(
+        viewModel = viewModel,
+        onContact = { channel ->
+          // As for the now card's Contact, a second tap before the channel opens is ignored.
+          if (entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+            host.nav.openChannelIn(event, channel, host.channelNames)
+          }
+        },
+        contentPadding = padding,
+    )
   }
 }
 
@@ -1608,13 +1621,15 @@ private fun PlaceholderPage(content: @Composable () -> Unit) {
 }
 
 /**
- * What every tab of an event is given: the [nav]igation, its [navController], and the [switching]
- * to the user's other events from the title of its bar.
+ * What every tab of an event is given: the [nav]igation, its [navController], the [switching] to
+ * the user's other events from the title of its bar, and the [channelNames] of the event's own
+ * channels, for one a tab opens.
  */
 private class EventTabsHost(
     val nav: NavigationActions,
     val navController: NavHostController,
     val switching: EventSwitching,
+    val channelNames: ChannelNames,
 )
 
 /**

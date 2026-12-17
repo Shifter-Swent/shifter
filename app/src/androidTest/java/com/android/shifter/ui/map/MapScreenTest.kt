@@ -47,6 +47,7 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.swent.shifter.R
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.location.LocationStatus
 import com.swent.shifter.ui.components.nowcard.NowCardTestTags
@@ -71,6 +72,7 @@ class MapScreenTest {
   private var closes = 0
   private var retries = 0
   private var refreshes = 0
+  private val contacted = mutableListOf<ChatChannelId>()
 
   /** The state [setContent] shows, which a test may change afterwards. */
   private var shownState by mutableStateOf(MapUiState())
@@ -98,6 +100,7 @@ class MapScreenTest {
               shownState = shownState.copy(selected = null, selectedPersonId = null)
               shownPerson = null
             },
+            onContact = { contacted += it },
             onRetry = { retries++ },
             myPosition = myPosition,
             people = people,
@@ -149,6 +152,7 @@ class MapScreenTest {
             uiState = LOADED,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             roleFilters = listOf(RoleFilter(PersonRole.VOLUNTEER, 3, shown = true)),
             onToggleRole = { toggled += it },
@@ -211,6 +215,7 @@ class MapScreenTest {
             uiState = LOADED,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             myPosition = position,
             locationStatus = status,
@@ -244,6 +249,7 @@ class MapScreenTest {
             uiState = LOADED,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             contentPadding = PaddingValues(bottom = barHeight),
         )
@@ -265,6 +271,7 @@ class MapScreenTest {
             uiState = LOADED,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             locationStatus = LocationStatus.DENIED,
             contentPadding = PaddingValues(top = barHeight),
@@ -286,7 +293,13 @@ class MapScreenTest {
     compose.setContent {
       view = LocalView.current
       ShifterTheme {
-        MapContent(uiState = LOADED, onMarkerClick = {}, onCloseCard = {}, onRetry = {})
+        MapContent(
+            uiState = LOADED,
+            onMarkerClick = {},
+            onCloseCard = {},
+            onContact = {},
+            onRetry = {},
+        )
       }
     }
     // A test window has no status bar of its own: one of 24 dp is given to the screen.
@@ -419,6 +432,7 @@ class MapScreenTest {
             uiState = LOADED,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             myPosition = myPosition,
             cameraPositionState = camera,
@@ -543,6 +557,7 @@ class MapScreenTest {
             uiState = uiState,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             myPosition = myPosition,
             cameraPositionState = camera,
@@ -564,6 +579,7 @@ class MapScreenTest {
             uiState = LOADED.copy(selected = WATER, focus = FOCUS),
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             onFocusShown = { shown++ },
             cameraPositionState = camera,
@@ -588,6 +604,7 @@ class MapScreenTest {
             uiState = uiState,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             onFocusShown = { uiState = uiState.copy(focus = null) },
             cameraPositionState = camera,
@@ -919,6 +936,7 @@ class MapScreenTest {
               closes++
               shownState = shownState.copy(selected = null)
             },
+            onContact = {},
             onRetry = {},
             cameraPositionState = camera,
         )
@@ -953,6 +971,7 @@ class MapScreenTest {
             uiState = shownState,
             onMarkerClick = {},
             onCloseCard = {},
+            onContact = {},
             onRetry = {},
             snackbarHostState = messages,
         )
@@ -1028,8 +1047,17 @@ class MapScreenTest {
                     WATER.position,
                     minutesAgo = 2,
                     isStale = false,
+                    channel = ADMIN,
                 ),
-                MapPerson("bob", PersonRole.MANAGER, null, HERE, minutesAgo = 12, isStale = true),
+                MapPerson(
+                    "bob",
+                    PersonRole.MANAGER,
+                    null,
+                    HERE,
+                    minutesAgo = 12,
+                    isStale = true,
+                    channel = ADMIN,
+                ),
             ),
     )
 
@@ -1053,6 +1081,7 @@ class MapScreenTest {
                     WATER.position,
                     minutesAgo = 2,
                     isStale = false,
+                    channel = ADMIN,
                 )
             ),
     )
@@ -1073,6 +1102,19 @@ class MapScreenTest {
     compose.onNodeWithTag(PersonSheetTestTags.NAME).assertTextEquals("Alice")
     compose.onNodeWithTag(PersonSheetTestTags.DISTANCE).assertTextEquals("120 m away")
     compose.onNodeWithTag(MissionSheetTestTags.SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun contactOnThePersonsCard_opensTheirChannel() {
+    setContent(
+        LOADED.copy(selectedPersonId = ALICE.userId),
+        people = listOf(ALICE),
+        selectedPerson = SelectedPerson(ALICE, distanceMeters = null),
+    )
+
+    compose.onNodeWithTag(PersonSheetTestTags.CONTACT).performClick()
+
+    compose.runOnIdle { assertEquals(listOf(ADMIN), contacted) }
   }
 
   @Test
@@ -1131,8 +1173,17 @@ class MapScreenTest {
 
   private companion object {
     val HERE = GeoPosition(46.52, 6.57)
+    val ADMIN = ChatChannelId.Admin("event-1")
     val ALICE =
-        MapPerson("alice", PersonRole.VOLUNTEER, "Alice", HERE, minutesAgo = 2, isStale = false)
+        MapPerson(
+            "alice",
+            PersonRole.VOLUNTEER,
+            "Alice",
+            HERE,
+            minutesAgo = 2,
+            isStale = false,
+            channel = ADMIN,
+        )
     /** The user, far enough from the event for the camera to tell them apart. */
     val ME = GeoPosition(46.53, 6.60)
     val WATER = MapMarker("mission-1", GeoPosition(46.519, 6.569), "Water", "10:00–11:00 · Stand")
