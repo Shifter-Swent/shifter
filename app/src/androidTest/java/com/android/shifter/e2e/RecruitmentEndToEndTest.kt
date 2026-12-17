@@ -34,7 +34,6 @@ import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.people.MoveDialogTestTags
 import com.swent.shifter.ui.people.ParticipantsListTestTags
 import com.swent.shifter.ui.people.PeopleScreenTestTags
-import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -95,8 +94,10 @@ class RecruitmentEndToEndTest {
         "Paléo Festival",
         start = LocalDateTime.of(2099, 7, 21, EVENT_START_HOUR, 0),
         end = LocalDateTime.of(2099, 7, 26, 23, 30),
+        team = "Logistics",
     )
 
+    // The event and its team are written once Create is tapped, then the join code shows.
     app.waitForNode(JoinCodeCardTestTags.CODE)
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
@@ -108,19 +109,13 @@ class RecruitmentEndToEndTest {
     assertTrue(event.hasCover)
     assertNotNull(runBlocking { repositories.eventCoverRepository.getCover(event.id) })
 
-    // The code the volunteer types is the one the screen shows, which is the event's.
-    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
-    assertEquals(event.joinCode, joinCode)
-    // Closing the code opens the teams of the event, which volunteers pick when they apply.
-    app.click(CreateEventFlowTestTags.DONE_BUTTON)
-    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
-
-    app.createTeam("Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
-    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
-    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
+    // The code the volunteer types is the one the screen shows, which is the event's.
+    val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    assertEquals(event.joinCode, joinCode)
+    app.click(CreateEventFlowTestTags.DONE_BUTTON)
     app.waitForNode(MyEventsTestTags.eventCard(event.id))
     // The card shows the organizer's photo rather than the default cover of its type.
     app.waitForNode(MyEventsTestTags.coverPhoto(event.id))

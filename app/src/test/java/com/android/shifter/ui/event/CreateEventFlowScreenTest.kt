@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
@@ -38,10 +39,15 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.team.FakeTeamRepository
+import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FailureSnackbarChecks
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
+import com.swent.shifter.ui.team.CreateTeamFormTestTags
+import com.swent.shifter.ui.team.TeamCardTestTags
+import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
 import java.time.Instant
@@ -84,7 +90,8 @@ class CreateEventFlowScreenTest {
           clock,
           savedState,
       )
-  private val flow = CreateEventFlowViewModel(form, savedState)
+  private val teamRepository = FakeTeamRepository()
+  private val flow = CreateEventFlowViewModel(form, teamRepository, savedState, clock)
   private val snackbar by lazy {
     FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
   }
@@ -135,8 +142,8 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.DESCRIPTION_FIELD).performScrollTo().performTextInput("Music")
   }
 
-  /** Fills every step, the dates through the form as the pickers would, and opens Review. */
-  private fun reachReview() {
+  /** Fills the steps up to the dates, through the form as the pickers would, and opens Teams. */
+  private fun reachTeams() {
     fillDetails()
     next()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
@@ -150,11 +157,29 @@ class CreateEventFlowScreenTest {
     next()
   }
 
+  /** Fills the team form open with a team called [name]. */
+  private fun fillTeam(name: String) {
+    node(CreateTeamFormTestTags.NAME_FIELD).performScrollTo().performTextInput(name)
+    node(CreateTeamFormTestTags.ICON_SELECTOR).performScrollTo().performClick()
+    node(CreateTeamFormTestTags.iconOption(TeamIcon.TRUCK)).performClick()
+    node(CreateTeamFormTestTags.DESCRIPTION_FIELD).performScrollTo().performTextInput("Set up")
+  }
+
+  /** The draft's only team. */
+  private fun team(): Team = flow.teams.value.teams.single()
+
+  /** Fills every step, with a team called Logistics, and opens Review. */
+  private fun reachReview() {
+    reachTeams()
+    fillTeam("Logistics")
+    next()
+  }
+
   @Test
   fun opening_showsTheDetailsWithoutBack() {
     show()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
     node(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.COVER).assertExists()
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
@@ -166,7 +191,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
     // The error is merged into its field, so it is only found in the unmerged tree.
     compose
         .onNodeWithTag(
@@ -184,7 +209,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 5").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 6").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.LOCATION_MAP).assertExists()
   }
@@ -208,7 +233,7 @@ class CreateEventFlowScreenTest {
     next()
 
     pressBack()
-    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
     node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     assertEquals(0, closes)
 
@@ -263,6 +288,8 @@ class CreateEventFlowScreenTest {
       form.onEndTimeChange(LocalTime.of(23, 30))
     }
     next()
+    fillTeam("Logistics")
+    next()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
         .assertTextContains("Placed on the map")
   }
@@ -273,15 +300,94 @@ class CreateEventFlowScreenTest {
 
     reachReview()
 
-    compose.onNodeWithContentDescription("Review, step 4 of 5").assertExists()
+    compose.onNodeWithContentDescription("Review, step 5 of 6").assertExists()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DETAILS))
         .assertTextContains("Paléo Festival", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
         .assertTextContains("Nyon", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DATES))
         .assertTextContains("Wed 21 Jul 2027 14:00 → Mon 26 Jul 2027 23:30", substring = true)
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.TEAMS))
+        .assertTextContains("Logistics", substring = true)
     node(CreateEventFlowTestTags.REVIEW_COVER).assertExists()
     assertTrue(repository.events.isEmpty())
+    assertTrue(teamRepository.teams.isEmpty())
+  }
+
+  @Test
+  fun teams_openOnTheFormAndNextWithoutATeamReviewsNone() {
+    show()
+    reachTeams()
+    compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
+    node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
+
+    next()
+
+    compose.onNodeWithContentDescription("Review, step 5 of 6").assertExists()
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.TEAMS))
+        .assertTextContains("No team yet", substring = true)
+  }
+
+  @Test
+  fun teamSaved_showsItsCardAndTheAddButton() {
+    show()
+    reachTeams()
+    fillTeam("Logistics")
+
+    node(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performScrollTo().performClick()
+
+    node(CreateEventFlowTestTags.team(team().id)).assertExists()
+    compose.onNodeWithText("Logistics").assertIsDisplayed()
+    node(CreateEventFlowTestTags.TEAM_FORM).assertDoesNotExist()
+    node(CreateEventFlowTestTags.ADD_TEAM_BUTTON).performScrollTo().performClick()
+    node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
+    assertTrue(teamRepository.teams.isEmpty())
+  }
+
+  @Test
+  fun teamMenu_editsTheTeamInItsPlace() {
+    show()
+    reachTeams()
+    fillTeam("Logistics")
+    node(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performScrollTo().performClick()
+    val id = team().id
+
+    node(TeamCardTestTags.menuButton(id)).performClick()
+    node(TeamCardTestTags.editButton(id)).performClick()
+    node(CreateTeamFormTestTags.NAME_FIELD).performTextReplacement("Bar")
+    node(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performScrollTo().performClick()
+
+    assertEquals("Bar", team().name)
+    node(CreateEventFlowTestTags.team(id)).assertExists()
+  }
+
+  @Test
+  fun teamMenu_deletesTheTeamAndCancelDropsTheForm() {
+    show()
+    reachTeams()
+    fillTeam("Logistics")
+    node(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performScrollTo().performClick()
+    val id = team().id
+    node(CreateEventFlowTestTags.ADD_TEAM_BUTTON).performScrollTo().performClick()
+    node(CreateEventFlowTestTags.CANCEL_TEAM_BUTTON).performScrollTo().performClick()
+    node(CreateEventFlowTestTags.TEAM_FORM).assertDoesNotExist()
+
+    node(TeamCardTestTags.menuButton(id)).performClick()
+    node(TeamCardTestTags.deleteButton(id)).performClick()
+
+    node(CreateEventFlowTestTags.team(id)).assertDoesNotExist()
+    assertTrue(flow.teams.value.teams.isEmpty())
+  }
+
+  @Test
+  fun reviewEdit_opensTheTeams() {
+    show()
+    reachReview()
+
+    node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.TEAMS)).performScrollTo().performClick()
+
+    compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
+    node(CreateEventFlowTestTags.team(team().id)).assertExists()
   }
 
   @Test
@@ -301,15 +407,16 @@ class CreateEventFlowScreenTest {
         .performScrollTo()
         .performClick()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 5").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 6").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertTextContains("Nyon")
   }
 
+  /** Fills every step and taps Create, then waits for the event and its team to be written. */
   private fun createSuccessfully() {
     show()
     reachReview()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    compose.waitUntil { form.uiState.value.createdEvent != null }
+    compose.waitUntil { flow.teams.value.createdEvent != null }
   }
 
   @Test
@@ -318,7 +425,7 @@ class CreateEventFlowScreenTest {
 
     val event = repository.events.single()
     assertEquals("Paléo Festival", event.title)
-    compose.onNodeWithContentDescription("Event created, step 5 of 5").assertExists()
+    compose.onNodeWithContentDescription("Event created, step 6 of 6").assertExists()
     node(CreateEventFlowTestTags.CREATED_COVER).assertTextContains(event.title)
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
     node(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
@@ -366,6 +473,69 @@ class CreateEventFlowScreenTest {
     assertEquals(1, closes)
   }
 
+  @Test
+  fun create_writesTheEventWithItsTeam() {
+    createSuccessfully()
+
+    val event = repository.events.single()
+    val written = teamRepository.teams.single()
+    assertEquals("Logistics" to event.id, written.name to written.eventId)
+  }
+
+  @Test
+  fun createWithTheTeamsFailing_saysItAndRetryWritesThem() {
+    teamRepository.failure = IllegalStateException("server down")
+    show()
+    reachReview()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { flow.teams.value.failure != null }
+    val teamsSnackbar = FailureSnackbarChecks(compose, TEAMS_FAILED) { flow.teams.value.failure }
+    teamsSnackbar.assertShown()
+    // The join code waits for the teams.
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertDoesNotExist()
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
+
+    teamRepository.failure = null
+    teamsSnackbar.retry()
+    compose.waitUntil { flow.teams.value.createdEvent != null }
+
+    assertEquals(listOf("Logistics"), teamRepository.teams.map { it.name })
+    assertEquals(1, repository.events.size)
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun createWithTheTeamsFailing_saysItOnTheReviewAndCloseLeavesTheEvent() {
+    teamRepository.failure = IllegalStateException("server down")
+    show()
+    reachReview()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { flow.teams.value.failure != null }
+    node(CreateEventFlowTestTags.TEAMS_INCOMPLETE).assertExists()
+    // It adds the teams left, rather than seeming to create a second event.
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertTextEquals("Add the teams")
+
+    node(StepFlowSheetTestTags.CLOSE).performClick()
+    // The sheet slides down first.
+    compose.waitForIdle()
+
+    assertEquals(1, repository.events.size)
+    assertEquals(1, closes)
+  }
+
+  @Test
+  fun teamMenu_withAFormOpen_isDisabled() {
+    show()
+    reachTeams()
+    fillTeam("Logistics")
+    node(CreateEventFlowTestTags.SAVE_TEAM_BUTTON).performScrollTo().performClick()
+    val id = team().id
+    node(CreateEventFlowTestTags.ADD_TEAM_BUTTON).performScrollTo().performClick()
+
+    node(TeamCardTestTags.menuButton(id)).assertIsNotEnabled()
+    node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
+  }
+
   /** Fills every step and taps Create, which fails while [repository] does. */
   private fun createFailing() {
     repository.failure = IllegalStateException("server down")
@@ -391,7 +561,7 @@ class CreateEventFlowScreenTest {
 
     repository.failure = null
     snackbar.retry()
-    compose.waitUntil { form.uiState.value.createdEvent != null }
+    compose.waitUntil { flow.teams.value.createdEvent != null }
 
     assertEquals("Paléo Festival", repository.events.single().title)
     node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
@@ -432,6 +602,25 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
     node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
     node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS)).assertIsNotEnabled()
+    node(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
+  }
+
+  @Test
+  fun review_whileTheTeamsAreWritten_disablesCreateAndClose() {
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.REVIEW,
+            CreateEventUiState(),
+            CreateEventActions(),
+            CreateEventFlowActions(),
+            teams = CreateEventTeamsUiState(isCreating = true),
+        )
+      }
+    }
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
     node(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
   }
 
@@ -484,12 +673,14 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.START_TIME_FIELD).assertTextEquals("14:00")
     node(CreateEventScreenTestTags.END_DATE_FIELD).assertTextEquals("Choose")
     node(CreateEventScreenTestTags.END_TIME_FIELD).assertTextEquals("Choose")
-    compose.onNodeWithContentDescription("Dates, step 3 of 5").assertExists()
+    compose.onNodeWithContentDescription("Dates, step 3 of 6").assertExists()
   }
 
   private companion object {
     const val MAP = "StandInMap"
     const val SAVE_FAILED = "Could not create the event"
+    const val TEAMS_FAILED =
+        "Your event is created, but not all of its teams. Try again to add them."
     val OUCHY = GeoPosition(46.5069, 6.6266)
   }
 }

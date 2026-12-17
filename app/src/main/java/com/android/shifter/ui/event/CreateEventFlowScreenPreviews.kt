@@ -4,7 +4,11 @@ package com.swent.shifter.ui.event
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.team.CreateTeamUiState
+import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.theme.ShifterTheme
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -38,6 +42,45 @@ private fun CreateEventDetailsPreview() {
   }
 }
 
+/** The teams of the draft, as Teams lists them. */
+private val TEAMS =
+    listOf(
+        Team(
+            id = "logistics",
+            eventId = "",
+            name = "Logistics",
+            description = "Set up the site and bring in the equipment.",
+            icon = TeamIcon.TRUCK.id,
+            createdAt = Instant.EPOCH,
+        ),
+        Team(
+            id = "bar",
+            eventId = "",
+            name = "Bar",
+            description = "Serve drinks at the main stage.",
+            icon = TeamIcon.WINE.id,
+            createdAt = Instant.EPOCH,
+        ),
+    )
+
+@Preview(showBackground = true)
+@Composable
+private fun CreateEventTeamsPreview() {
+  ShifterTheme {
+    CreateEventFlowContent(
+        step = CreateEventStep.TEAMS,
+        state = FILLED,
+        actions = CreateEventActions(),
+        flowActions = CreateEventFlowActions(),
+        teams =
+            CreateEventTeamsUiState(
+                teams = TEAMS,
+                form = CreateTeamUiState(name = "Kitchen", icon = TeamIcon.CHEF_HAT.id),
+            ),
+    )
+  }
+}
+
 @Preview(showBackground = true)
 @Composable
 private fun CreateEventReviewPreview() {
@@ -47,6 +90,7 @@ private fun CreateEventReviewPreview() {
         state = FILLED,
         actions = CreateEventActions(),
         flowActions = CreateEventFlowActions(),
+        teams = CreateEventTeamsUiState(teams = TEAMS, form = null),
     )
   }
 }

@@ -160,7 +160,7 @@ class CreateTeamViewModel(
     val form = _uiState.value
     if (!form.canSubmit) return
     submitAttempted = true
-    val errors = validate(form)
+    val errors = form.validationErrors()
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errors = errors, saveFailure = null) }
       return
@@ -206,7 +206,7 @@ class CreateTeamViewModel(
     val previous = confirmed ?: return
     val form = _uiState.value
     if (!form.canSubmit) return
-    val errors = validate(form)
+    val errors = form.validationErrors()
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errors = errors) }
       return
@@ -358,7 +358,8 @@ class CreateTeamViewModel(
   private fun edit(change: (CreateTeamUiState) -> CreateTeamUiState) {
     _uiState.update { state ->
       val edited = change(state)
-      val validated = if (submitAttempted) edited.copy(errors = validate(edited)) else edited
+      val validated =
+          if (submitAttempted) edited.copy(errors = edited.validationErrors()) else edited
       validated.copy(hasChanges = differsFromConfirmed(validated))
     }
   }
@@ -369,20 +370,6 @@ class CreateTeamViewModel(
     return form.name.trim() != team.name ||
         form.description.trim() != team.description ||
         form.icon?.trim() != team.icon
-  }
-
-  /** The limits apply to the trimmed texts, so padding cannot push a valid entry over them. */
-  private fun validate(form: CreateTeamUiState): Set<TeamFormError> = buildSet {
-    when {
-      form.name.isBlank() -> add(TeamFormError.NAME_EMPTY)
-      form.name.trim().length > NAME_MAX_LENGTH -> add(TeamFormError.NAME_TOO_LONG)
-    }
-    if (form.icon.isNullOrBlank()) add(TeamFormError.ICON_MISSING)
-    when {
-      form.description.isBlank() -> add(TeamFormError.DESCRIPTION_EMPTY)
-      form.description.trim().length > DESCRIPTION_MAX_LENGTH ->
-          add(TeamFormError.DESCRIPTION_TOO_LONG)
-    }
   }
 
   companion object {
@@ -412,3 +399,21 @@ class CreateTeamViewModel(
  */
 private fun Throwable.mayClear(): Boolean =
     this is TeamRepositoryException.Unavailable || this is TeamRepositoryException.Unknown
+
+/**
+ * What is wrong with this form, empty when it is valid: the rules of every team, whether this
+ * ViewModel creates it at once or the event creation keeps it until the event is created (#1158).
+ * The limits apply to the trimmed texts, so padding cannot push a valid entry over them.
+ */
+fun CreateTeamUiState.validationErrors(): Set<TeamFormError> = buildSet {
+  when {
+    name.isBlank() -> add(TeamFormError.NAME_EMPTY)
+    name.trim().length > CreateTeamViewModel.NAME_MAX_LENGTH -> add(TeamFormError.NAME_TOO_LONG)
+  }
+  if (icon.isNullOrBlank()) add(TeamFormError.ICON_MISSING)
+  when {
+    description.isBlank() -> add(TeamFormError.DESCRIPTION_EMPTY)
+    description.trim().length > CreateTeamViewModel.DESCRIPTION_MAX_LENGTH ->
+        add(TeamFormError.DESCRIPTION_TOO_LONG)
+  }
+}

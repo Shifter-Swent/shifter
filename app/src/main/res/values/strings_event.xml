@@ -31,6 +31,7 @@
     <string name="create_event_field_end_day">End day</string>
     <string name="create_event_field_end_time">End time</string>
     <string name="create_event_submit">Create my event</string>
+    <string name="create_event_add_teams">Add the teams</string>
     <string name="create_event_step_details">Event details</string>
     <string name="create_event_leave_title">Leave the event creation?</string>
     <string name="create_event_leave_message">Nothing has been saved yet. What you filled in will be lost.</string>
@@ -38,7 +39,15 @@
     <string name="create_event_leave_dismiss">Keep editing</string>
     <string name="create_event_step_location">Location selection</string>
     <string name="create_event_step_dates">Dates</string>
+    <string name="create_event_step_teams">Team creation</string>
     <string name="create_event_step_review">Review</string>
+    <string name="create_event_teams_intro">Volunteers pick a team when they apply. Teams are optional: you can also add them later from Manage teams.</string>
+    <string name="create_event_review_no_team">No team yet. You can add them later from Manage teams.</string>
+    <string name="create_event_teams_add">Add a team</string>
+    <string name="create_event_teams_save">Save the team</string>
+    <string name="create_event_teams_cancel">Cancel</string>
+    <string name="create_event_teams_incomplete">Your event is created without all of its teams. Add the teams adds them; Close shows its code, and you can add them from Manage teams.</string>
+    <string name="create_event_error_teams_failed">Your event is created, but not all of its teams. Try again to add them.</string>
     <string name="create_event_review_intro">Check your event before creating it. Edit opens the step to change.</string>
     <string name="create_event_review_edit">Edit</string>
     <string name="create_event_review_edit_part">Edit %1$s</string>
