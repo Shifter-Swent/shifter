@@ -27,7 +27,7 @@ enum class EventCreatedError {
 }
 
 /**
- * State of the screen shown after an event was created.
+ * State of the join code shown on the Sharing tab of an event.
  *
  * @property joinCode the code volunteers enter to join, as stored by the backend.
  * @property error why the code cannot be shown, or null when it can.
@@ -39,27 +39,17 @@ data class EventCreatedUiState(
     val error: EventCreatedError? = null,
 )
 
-/**
- * Shows the join code of the event identified by [eventId].
- *
- * @param createdEvent the event as returned when it was created. When it matches [eventId] and has
- *   a join code, it is shown right away; otherwise, e.g. after process death, the event is loaded
- *   from [repository].
- */
+/** Shows the join code of the event identified by [eventId], loaded from [repository]. */
 class EventCreatedViewModel(
     private val repository: EventRepository,
     private val eventId: String,
-    createdEvent: Event? = null,
 ) : ViewModel() {
 
-  private val _uiState =
-      MutableStateFlow(
-          createdEvent?.takeIf { it.id == eventId }?.toUiState() ?: EventCreatedUiState()
-      )
+  private val _uiState = MutableStateFlow(EventCreatedUiState())
   val uiState: StateFlow<EventCreatedUiState> = _uiState.asStateFlow()
 
   init {
-    if (_uiState.value.isLoading) load()
+    load()
   }
 
   /** Loads the event again, e.g. after a failure. Ignored while loading. */
@@ -98,12 +88,9 @@ class EventCreatedViewModel(
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.
      */
-    fun factory(
-        repository: EventRepository,
-        eventId: String,
-        createdEvent: Event? = null,
-    ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { EventCreatedViewModel(repository, eventId, createdEvent) }
-    }
+    fun factory(repository: EventRepository, eventId: String): ViewModelProvider.Factory =
+        viewModelFactory {
+          initializer { EventCreatedViewModel(repository, eventId) }
+        }
   }
 }
