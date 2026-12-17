@@ -4,7 +4,6 @@
 package com.swent.shifter.ui.team
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -434,13 +433,6 @@ private fun EditableTeamCard(
   val currentEnabled by rememberUpdatedState(enabled)
   val saveIfEnabled = { if (currentEnabled) form.save() }
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
-  // A card that leaves without Cancel or Save, e.g. its team was deleted from another phone, takes
-  // its draft with it: the team would otherwise come back on it if the deletion is rolled back. A
-  // rotation keeps it.
-  val activity = LocalActivity.current
-  DisposableEffect(form) {
-    onDispose { if (activity?.isChangingConfigurations != true) form.discard() }
-  }
   LaunchedEffect(state.saved) {
     state.saved?.let {
       form.onSavedHandled()
