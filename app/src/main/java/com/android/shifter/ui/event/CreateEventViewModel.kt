@@ -447,25 +447,7 @@ class CreateEventViewModel(
             withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
               repository.createEvent(event.copy(hasCover = cover != null), teamsToWrite)
             }
-        // Stored with the event: reading the photo it was made from is no longer needed. An
-        // unconfirmed save keeps it, since submitting again may have to upload it once more.
-        val summary = created?.let {
-          CreatedEventSummary(it.id, it.title, it.type, it.joinCode, it.hasCover)
-        }
-        if (summary != null) {
-          savedState[CREATED_EVENT_KEY] = summary
-          forgetPhoto()
-        } else {
-          savedState[MAY_BE_WRITTEN_KEY] = true
-        }
-        _uiState.update {
-          it.copy(
-              isSaving = false,
-              saveUnconfirmed = summary == null,
-              mayBeWritten = it.mayBeWritten || summary == null,
-              createdEvent = summary,
-          )
-        }
+        onSaveAnswered(created)
       } catch (e: CancellationException) {
         throw e
       } catch (_: EventRepositoryException.Unavailable) {
@@ -476,6 +458,32 @@ class CreateEventViewModel(
             ActionFailure(Unit, retryable = e !is EventRepositoryException.PermissionDenied)
         _uiState.update { it.copy(isSaving = false, saveFailure = failure) }
       }
+    }
+  }
+
+  /**
+   * Ends a save with the [created] event, or with null when the server did not confirm it in time.
+   * The created event is kept with the form, and the photo it was made from is no longer read. An
+   * unconfirmed save keeps the photo, since submitting again may have to upload it once more, and
+   * marks the event as [CreateEventUiState.mayBeWritten] for good.
+   */
+  private fun onSaveAnswered(created: Event?) {
+    val summary = created?.let {
+      CreatedEventSummary(it.id, it.title, it.type, it.joinCode, it.hasCover)
+    }
+    if (summary != null) {
+      savedState[CREATED_EVENT_KEY] = summary
+      forgetPhoto()
+    } else {
+      savedState[MAY_BE_WRITTEN_KEY] = true
+    }
+    _uiState.update {
+      it.copy(
+          isSaving = false,
+          saveUnconfirmed = summary == null,
+          mayBeWritten = it.mayBeWritten || summary == null,
+          createdEvent = summary,
+      )
     }
   }
 
