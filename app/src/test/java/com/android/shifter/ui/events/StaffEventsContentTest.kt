@@ -11,6 +11,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -120,6 +122,23 @@ class StaffEventsContentTest {
         )
       }
     }
+  }
+
+  @Test
+  fun withdrawing_disablesWithdrawOnThatCardOnly() {
+    val (pending, other) = upcoming.filter { it.canWithdraw }.take(2)
+    setContent(
+        MyEventsUiState(upcoming = listOf(pending, other), withdrawingIds = setOf(pending.id))
+    )
+
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.eventAction(pending.id))
+        .assertIsNotEnabled()
+        .assertContentDescriptionEquals("Withdrawing…")
+    composeTestRule
+        .onNodeWithTag(MyEventsTestTags.eventAction(other.id))
+        .assertIsEnabled()
+        .assertTextEquals("Withdraw")
   }
 
   @Test

@@ -26,6 +26,8 @@
     <!-- The date, then the hours of the event, e.g. "Sat 14 Jun 2025, 08:00 – 14:00". -->
     <string name="my_events_date_and_time">%1$s, %2$s</string>
     <string name="my_events_action_withdraw">Withdraw</string>
+    <!-- Read by screen readers on Withdraw while the withdrawal waits for the backend (#271). -->
+    <string name="my_events_action_withdrawing">Withdrawing…</string>
     <string name="my_events_organizer_view">Organizer View</string>
     <string name="my_events_scan_invitation">Scan an event invitation</string>
     <string name="my_events_create_event">Create my event</string>

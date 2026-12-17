@@ -122,6 +122,9 @@ enum class WithdrawConsequence {
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
+ * @property withdrawingIds the events whose withdrawal waits for the backend (staff view only),
+ *   from the tap until it answers, success or failure: their Withdraw is disabled and shows a
+ *   progress (#271).
  * @property fromCache the cards come from the phone's cache, e.g. offline, and may miss events
  *   never read on this phone. Only reliable while there are no cards: the organizer's cards read
  *   offline are not marked.
@@ -141,6 +144,7 @@ data class MyEventsUiState(
     val isLoading: Boolean = false,
     val loadFailed: Boolean = false,
     val failedWithdrawal: ActionFailure<String>? = null,
+    val withdrawingIds: Set<String> = emptySet(),
     val covers: Map<String, ImageBitmap> = emptyMap(),
     val fromCache: Boolean = false,
     val offline: Boolean = false,
