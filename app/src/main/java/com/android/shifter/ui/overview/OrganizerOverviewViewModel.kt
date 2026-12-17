@@ -396,9 +396,9 @@ class OrganizerOverviewViewModel(
   /**
    * Lists the missions of the team [teamId], as a notification about that team asks. While the
    * teams are read, or when they could not be, the choice waits for them, and the next load drops
-   * it if the team is not one of them, so Retry still opens on the team; so it does when the teams
-   * shown came from the cache, which may miss one. Once the backend has listed them, an unknown
-   * team is ignored, as [selectTeam] does.
+   * it if the team is not one of them, so Retry still opens on the team. The same holds when the
+   * teams shown came from the cache, which may miss one. Once the backend has listed them, an
+   * unknown team is ignored, as [selectTeam] does.
    */
   fun openTeam(teamId: String) {
     _uiState.update { state ->
