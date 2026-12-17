@@ -3,6 +3,7 @@
 package com.swent.shifter.ui.events
 
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +28,7 @@ import com.swent.shifter.model.sync.TestSyncTimes
 import com.swent.shifter.ui.events.organizer.OrgaEventsScreen
 import com.swent.shifter.ui.events.staff.ChangeShiftsTestTags
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
+import com.swent.shifter.ui.events.staff.DeletedEventDialogTestTags
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -70,6 +72,51 @@ class MyEventsScreen(semanticsProvider: SemanticsNodeInteractionsProvider) :
 class MyEventsScreensTest : TestCase() {
 
   @get:Rule val composeTestRule = createComposeRule()
+
+  @Test
+  fun staffScreen_deletedEvent_explainsItAndRemovesItsCard() = run {
+    val removed = mutableListOf<String>()
+    val opened = mutableListOf<String>()
+    val deleted =
+        EventCardUi(
+            id = "gone",
+            title = "Closing party",
+            dateLabel = "Sat 14 Jun 2025",
+            timeLabel = "08:00 – 14:00",
+            badge = EventBadge.DELETED,
+            footer = EventCardFooter.DELETED,
+        )
+    val viewModel =
+        StaffEventsViewModel(
+            { listOf(deleted) },
+            EventWithdrawer {},
+            { removed += it },
+            { null },
+            { null },
+            TestSyncTimes.freshRepository(),
+        )
+    composeTestRule.setContent {
+      ShifterTheme {
+        StaffEventsScreen(
+            viewModel = viewModel,
+            changeShiftsViewModel = changeShiftsViewModel(InMemoryRequests(request = null)),
+            avatarInitial = "J",
+            onOpenEvent = { opened += it.id },
+            onScanQrClick = {},
+            onAvatarClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("gone")).performClick()
+    composeTestRule.onNodeWithTag(DeletedEventDialogTestTags.DIALOG).assertIsDisplayed()
+    assertEquals(emptyList<String>(), opened)
+    composeTestRule.onNodeWithTag(DeletedEventDialogTestTags.REMOVE_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("gone"), removed)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("gone")).assertDoesNotExist()
+  }
 
   @Test
   fun staffScreen_showsItsEventsSwitchesTabsAndReportsActions() = run {
