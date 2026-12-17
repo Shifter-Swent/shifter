@@ -92,7 +92,10 @@ enum class TeamSetupMode(
     @get:StringRes val proceedLabel: Int,
     val requiresTeam: Boolean,
 ) {
-  /** The team setup variant that requires a team before proceeding. */
+  /**
+   * Opened once the event was created and its join code closed, before volunteers can apply: it
+   * waits for a team. #1158 replaces it with a step of the creation sheet.
+   */
   CREATION(
       R.string.create_event_title,
       R.string.team_setup_proceed,
@@ -107,7 +110,8 @@ enum class TeamSetupMode(
 }
 
 /**
- * Lets an organizer manage an existing event’s teams. Each new team is persisted as it is created.
+ * Lets an organizer set up the teams of a saved event, right after creating it or later from its
+ * Overview. Each new team is persisted as it is created.
  *
  * @param onBack called from the header, to leave the flow.
  * @param onProceed called once the organizer is done adding teams, which in

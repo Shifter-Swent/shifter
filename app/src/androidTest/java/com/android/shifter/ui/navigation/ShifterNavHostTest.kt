@@ -617,7 +617,7 @@ class ShifterNavHostTest {
   }
 
   @Test
-  fun createEvent_showsTheCodeOfTheSavedEventAndDoneReturnsToTheEvents() {
+  fun createEvent_showsTheCodeOfTheSavedEventThenDoneOpensItsTeams() {
     val event = submitValidEventForm(openCreateEventForm())
 
     composeTestRule
@@ -626,28 +626,75 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
     composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
 
-    assertReturnedToEvents(event)
+    assertOpenedTheTeams()
   }
 
   @Test
-  fun eventCreated_deviceBackReturnsToTheEvents() {
-    val event = submitValidEventForm(openCreateEventForm())
+  fun eventCreated_deviceBackOpensTheTeams() {
+    submitValidEventForm(openCreateEventForm())
 
     pressBack()
 
-    assertReturnedToEvents(event)
+    assertOpenedTheTeams()
   }
 
   @Test
-  fun eventCreated_pullDownReturnsToTheEvents() {
-    val event = submitValidEventForm(openCreateEventForm())
+  fun eventCreated_pullDownOpensTheTeams() {
+    submitValidEventForm(openCreateEventForm())
 
     val distance = with(composeTestRule.density) { 210.dp.toPx() }
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
       swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
     }
 
+    assertOpenedTheTeams()
+  }
+
+  @Test
+  fun teamSetup_savesTheTeamUnderTheEventAndReturnsToTheEvents() {
+    val event = submitValidEventForm(openCreateEventForm())
+    closeTheJoinCode()
+
+    createTeamInSetup(event, "Logistics")
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
+
+    // The team belongs to the event the step was opened for.
+    val teams = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id) }
+    assertEquals(listOf("Logistics"), teams.map { it.name })
+    assertEquals(event.id, teams.single().eventId)
     assertReturnedToEvents(event)
+  }
+
+  @Test
+  fun teamSetup_deviceBackReturnsToTheEventsAndLeavesTheEventSaved() {
+    val organizer = openCreateEventForm()
+    val event = submitValidEventForm(organizer)
+    closeTheJoinCode()
+
+    pressBack()
+
+    assertReturnedToEvents(event)
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.SECTION_TITLE).assertDoesNotExist()
+    // The event stays: leaving the teams behind does not undo it, nor create it twice.
+    assertEquals(
+        listOf(event.id),
+        runBlocking { repositories.eventRepository.getEventsByOrganizer(organizer.uid) }
+            .map { it.id },
+    )
+  }
+
+  /** Leaves the join code of the saved event with Done, onto its teams. */
+  private fun closeTheJoinCode() {
+    composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
+    waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+  }
+
+  /**
+   * The teams step replaced the creation sheet, which cannot come back to create a second event.
+   */
+  private fun assertOpenedTheTeams() {
+    waitForNode(TeamSetupScreenTestTags.SECTION_TITLE)
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
   }
 
   private fun assertReturnedToEvents(event: Event) {
@@ -1038,14 +1085,7 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.CREATE_EVENT_BUTTON).performClick()
     val event = submitValidEventForm(organizer)
     composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
-    composeTestRule.onNodeWithTag(CreateEventFlowTestTags.DONE_BUTTON).performClick()
-    waitForNode(MyEventsTestTags.eventCard(event.id))
-    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).performClick()
-    waitForNode(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON)
-    composeTestRule
-        .onNodeWithTag(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON)
-        .performClick()
-    waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
+    closeTheJoinCode()
 
     val logistics = createTeamInSetup(event, "Logistics")
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
@@ -1054,7 +1094,7 @@ class ShifterNavHostTest {
     assertEquals(setOf("Logistics", "Bar"), teams.map { it.name }.toSet())
     assertEquals(listOf(event.id, event.id), teams.map { it.eventId })
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
-    waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
+    waitForNode(MyEventsTestTags.eventCard(event.id))
 
     // ── A volunteer takes over the session and applies with that code ──
     val volunteer = signIn()

@@ -1,4 +1,3 @@
-// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.e2e
 
@@ -293,17 +292,6 @@ class EndToEndDriver(
     composeTestRule.pickEventEnd(end)
     click(CreateEventFlowTestTags.NEXT_BUTTON)
     click(CreateEventScreenTestTags.SUBMIT_BUTTON)
-  }
-
-  /** Adds a team through the saved event's Overview and returns to the events. */
-  fun createTeamFromEvents(eventId: String, name: String) {
-    click(MyEventsTestTags.eventCard(eventId))
-    click(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON)
-    waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
-    createTeam(name)
-    click(TeamSetupScreenTestTags.PROCEED_BUTTON)
-    waitForNode(OrganizerOverviewScreenTestTags.SCREEN)
-    backTo(MyEventsTestTags.ORGANIZER_SCREEN)
   }
 
   /** Fills the open team form with a team called [name] and creates it. */

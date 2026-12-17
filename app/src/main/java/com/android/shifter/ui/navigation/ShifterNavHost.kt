@@ -815,8 +815,27 @@ private fun ShifterNavGraph(
             flow =
                 viewModel(factory = CreateEventFlowViewModel.factory(form, entry.savedStateHandle)),
             form = form,
-            onClose = { nav.backTo(Organizer.Events) },
+            onClose = {
+              // Once the event is saved, closing its code opens its teams, which volunteers need
+              // to apply; the form is dropped first, so Back from there does not create it again.
+              val createdId = form.uiState.value.createdEvent?.id
+              nav.backTo(Organizer.Events)
+              createdId?.let { nav.navigateTo(Organizer.TeamSetup(it)) }
+            },
             photoPicker = photoPicker,
+        )
+      }
+      composable<Organizer.TeamSetup> { entry ->
+        val eventId = entry.toRoute<Organizer.TeamSetup>().eventId
+        TeamSetupScreen(
+            viewModel =
+                viewModel(
+                    factory = TeamSetupViewModel.factory(eventId, repositories.teamRepository)
+                ),
+            // The event is saved either way: both ways out lead to the events, never back to the
+            // form, and neither deletes it.
+            onBack = { nav.backTo(Organizer.Events) },
+            onProceed = { nav.backTo(Organizer.Events) },
         )
       }
       navigation<OrganizerEvent>(startDestination = OrganizerTabs.host) {

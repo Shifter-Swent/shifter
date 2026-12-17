@@ -23,6 +23,7 @@ import com.swent.shifter.ui.events.MyEventsTestTags
 import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
+import com.swent.shifter.ui.team.TeamSetupScreenTestTags
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -79,12 +80,16 @@ class SchedulingEndToEndTest {
     app.createdPaths += "events/${event.id}"
 
     val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
+    // Closing the code opens the teams of the event, which volunteers pick when they apply.
     app.click(CreateEventFlowTestTags.DONE_BUTTON)
+    app.waitForNode(TeamSetupScreenTestTags.ACTIVE_FORM)
 
-    app.createTeamFromEvents(event.id, "Logistics")
+    app.createTeam("Logistics")
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
     app.createdPaths.add(0, "events/${event.id}/teams/${team.id}")
+    app.waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
+    app.click(TeamSetupScreenTestTags.PROCEED_BUTTON)
 
     // ── 2. The organizer opens two shifts of the event ──
     app.click(MyEventsTestTags.eventCard(event.id))

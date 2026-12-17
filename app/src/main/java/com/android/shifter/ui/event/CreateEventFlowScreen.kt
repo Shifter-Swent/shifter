@@ -108,7 +108,8 @@ data class CreateEventFlowActions(
  *
  * @param flow holds the step.
  * @param form holds the event's fields, checks them and saves the event; the [flow]'s own.
- * @param onClose returns to the events after the sheet slides down.
+ * @param onClose called once the sheet slid down: before the event exists, to leave the creation;
+ *   after, to leave its join code for its teams.
  * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
  *   Picker, or a fake in tests.
  */
