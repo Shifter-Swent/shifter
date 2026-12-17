@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.event
 
 import androidx.activity.ComponentActivity
@@ -201,19 +202,47 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun systemBack_onALaterStep_goesBackAndOnTheFirstClosesTheSheet() {
+  fun systemBack_goesToPreviousStepThenAsksBeforeLeaving() {
     show()
     fillDetails()
     next()
 
-    compose.activity.onBackPressedDispatcher.onBackPressed()
-    compose.waitForIdle()
+    pressBack()
     compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
+    node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     assertEquals(0, closes)
 
-    compose.activity.onBackPressedDispatcher.onBackPressed()
+    pressBack()
+    node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(0, closes)
+    node(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
     compose.waitForIdle()
     assertEquals(1, closes)
+    assertTrue(repository.events.isEmpty())
+  }
+
+  @Test
+  fun closeButton_onALaterStep_asksAndKeepEditingPreservesBothSteps() {
+    show()
+    fillDetails()
+    next()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).performTextInput("Nyon")
+
+    node(StepFlowSheetTestTags.CLOSE).performClick()
+    node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    compose.onNodeWithText("Leave the event creation?").assertIsDisplayed()
+    node(StepFlowSheetTestTags.KEEP_EDITING).performClick()
+
+    node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    node(CreateEventScreenTestTags.ADDRESS_FIELD).assertTextContains("Nyon")
+    pressBack()
+    node(CreateEventScreenTestTags.TITLE_FIELD).assertTextContains("Paléo Festival")
+    assertEquals(0, closes)
+  }
+
+  private fun pressBack() {
+    compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.waitForIdle()
   }
 
   @Test

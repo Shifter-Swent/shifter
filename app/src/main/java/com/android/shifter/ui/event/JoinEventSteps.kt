@@ -97,7 +97,7 @@ internal fun JoinEventSteps(
       // Reads the step when Back comes rather than when the handler was composed.
       val at = index.coerceAtMost(lastIndex)
       // As the Back button, the device's Back keeps the step while a request is being sent.
-      if (at == 0) sheetState.close() else if (!uiState.isLoading) index = at - 1
+      if (at == 0) sheetState.requestClose() else if (!uiState.isLoading) index = at - 1
     }
     StepFlowSheet(
         stepCount = steps.size,

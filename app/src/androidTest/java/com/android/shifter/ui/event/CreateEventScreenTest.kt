@@ -949,11 +949,14 @@ class CreateEventScreenTest {
   }
 
   @Test
-  fun closeButton_callsOnCloseOnceTheSheetSlidDown() {
+  fun closeButton_callsOnCloseAfterConfirmingAndSlidingDown() {
     var closes = 0
     setScreen(RecordingRepository(), onClose = { closes++ })
 
     node(StepFlowSheetTestTags.CLOSE).performClick()
+    node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(0, closes)
+    node(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(1, closes)

@@ -1,4 +1,4 @@
-// Co-authored-by: Codex (GPT-6.2 Sol) <noreply@openai.com>
+// Co-authored-by: Codex <noreply@openai.com>
 package com.swent.shifter.ui.components
 
 import androidx.compose.animation.AnimatedContent
@@ -30,11 +30,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +77,9 @@ object StepFlowSheetTestTags {
   const val SHEET = "StepFlowSheet"
   const val HEADER = "StepFlowSheetHeader"
   const val CLOSE = "StepFlowSheetClose"
+  const val CLOSE_CONFIRMATION = "StepFlowSheetCloseConfirmation"
+  const val CONFIRM_CLOSE = "StepFlowSheetConfirmClose"
+  const val KEEP_EDITING = "StepFlowSheetKeepEditing"
 }
 
 private val DismissDistance = 140.dp
@@ -81,18 +87,36 @@ private val DismissSpeed = 900.dp
 private const val SHEET_ANIMATION_MS = 260
 private const val STEP_ANIMATION_MS = 280
 
-/**
- * Lets the caller close a [StepFlowSheet] with its slide down, for example from system Back on the
- * first step or after a confirmation. Remember one per sheet with [rememberStepFlowSheetState].
- */
+/** The copy a [StepFlowSheet] shows before leaving a flow that would lose the user's work. */
+data class StepFlowCloseConfirmation(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val dismissLabel: String,
+)
+
+/** Lets callers request dismissal, for example from system Back on the first step. */
 @Stable
 class StepFlowSheetState {
   /** Whether the sheet is sliding down, after which it calls its `onClose`. */
   var isClosing by mutableStateOf(false)
     private set
 
+  internal var isCloseRequested by mutableStateOf(false)
+    private set
+
+  /** Uses the same dismissal rules as the sheet's close button. */
+  fun requestClose() {
+    if (!isClosing) isCloseRequested = true
+  }
+
+  internal fun cancelCloseRequest() {
+    isCloseRequested = false
+  }
+
   /** Slides the sheet down, then calls its `onClose`; does nothing once it is closing. */
   fun close() {
+    cancelCloseRequest()
     isClosing = true
   }
 }
@@ -105,14 +129,15 @@ class StepFlowSheetState {
  * the actions in [bottomBar], and removal of the sheet in [onClose] after the exit animation.
  *
  * Host it in a full-height destination. The caller handles system Back: on a later step it returns
- * to the previous one, and on the first step it calls [StepFlowSheetState.close] on its [state], so
- * the sheet slides down as it does from the close button or a pull. When hosting it over another
- * screen, the caller blocks touch and accessibility on that screen. Use vertically scrollable
- * [content] (such as a Column with verticalScroll or a LazyColumn) to hand off a pull at its top.
- * Compose can then keep focused fields visible when the keyboard reduces the viewport. The sheet
- * applies the keyboard inset for both the body and the actions. While [dismissible] is false, for
- * example while the flow saves, the close button is disabled and a pull returns the sheet to the
- * top instead of closing it.
+ * to the previous one, and on the first step it calls [StepFlowSheetState.requestClose] on its
+ * [state]. The first-step Back, close button and pull all show [confirmClose] when provided. A pull
+ * returns the sheet to the top while the dialog is visible. When hosting it over another screen,
+ * the caller blocks touch and accessibility on that screen. Use vertically scrollable [content]
+ * (such as a Column with verticalScroll or a LazyColumn) to hand off a pull at its top. Compose can
+ * then keep focused fields visible when the keyboard reduces the viewport. The sheet applies the
+ * keyboard inset for both the body and the actions. While [dismissible] is false, for example while
+ * the flow saves, the close button is disabled and a pull returns the sheet to the top instead of
+ * closing it.
  */
 @Composable
 fun StepFlowSheet(
@@ -123,10 +148,24 @@ fun StepFlowSheet(
     modifier: Modifier = Modifier,
     state: StepFlowSheetState = rememberStepFlowSheetState(),
     dismissible: Boolean = true,
+    confirmClose: StepFlowCloseConfirmation? = null,
     bottomBar: @Composable ColumnScope.() -> Unit = {},
     content: @Composable (step: Int) -> Unit,
 ) {
   val latestOnClose by rememberUpdatedState(onClose)
+  val hasConfirmation = confirmClose != null
+  val closeRequested = state.isCloseRequested
+  // Saved, so rotating the phone keeps the dialog open until the user answers it.
+  var showConfirmation by rememberSaveable(state) { mutableStateOf(false) }
+  LaunchedEffect(state, closeRequested, dismissible, hasConfirmation) {
+    if (closeRequested) {
+      state.cancelCloseRequest()
+      if (dismissible && !showConfirmation) {
+        if (hasConfirmation) showConfirmation = true else state.close()
+      }
+    }
+    if (!dismissible || !hasConfirmation) showConfirmation = false
+  }
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
   BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
@@ -137,12 +176,12 @@ fun StepFlowSheet(
               scope,
               dismissDistance = with(density) { DismissDistance.toPx() },
               dismissSpeed = with(density) { DismissSpeed.toPx() },
-              onDismiss = state::close,
+              onDismissRequest = state::requestClose,
           ) {
             latestOnClose()
           }
         }
-    SideEffect { drag.dismissible = dismissible }
+    SideEffect { drag.dismissible = dismissible && !showConfirmation }
     LaunchedEffect(drag) { drag.open() }
     LaunchedEffect(drag, state.isClosing) { if (state.isClosing) drag.close() }
 
@@ -164,7 +203,7 @@ fun StepFlowSheet(
             stepCount,
             currentStep,
             title,
-            state::close,
+            state::requestClose,
             dismissible,
             Modifier.draggable(
                 state = rememberDraggableState { delta -> drag.move(delta, height) },
@@ -183,6 +222,39 @@ fun StepFlowSheet(
       }
     }
   }
+  if (showConfirmation && dismissible && confirmClose != null && !state.isClosing) {
+    StepFlowCloseDialog(confirmClose, onConfirm = state::close) { showConfirmation = false }
+  }
+}
+
+@Composable
+private fun StepFlowCloseDialog(
+    confirmation: StepFlowCloseConfirmation,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text(confirmation.title) },
+      text = { Text(confirmation.message) },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.testTag(StepFlowSheetTestTags.CONFIRM_CLOSE),
+        ) {
+          Text(confirmation.confirmLabel, color = MaterialTheme.colorScheme.error)
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(StepFlowSheetTestTags.KEEP_EDITING),
+        ) {
+          Text(confirmation.dismissLabel)
+        }
+      },
+      modifier = Modifier.testTag(StepFlowSheetTestTags.CLOSE_CONFIRMATION),
+  )
 }
 
 @Composable
@@ -259,7 +331,7 @@ private class StepSheetDrag(
     private val scope: CoroutineScope,
     private val dismissDistance: Float,
     private val dismissSpeed: Float,
-    private val onDismiss: () -> Unit,
+    private val onDismissRequest: () -> Unit,
     private val onClose: () -> Unit,
 ) {
   var fraction by mutableFloatStateOf(1f)
@@ -300,12 +372,10 @@ private class StepSheetDrag(
   fun release(velocity: Float, height: Float): Boolean {
     if (!ready || closing || fraction == 0f) return false
     val pulledFar = fraction * height >= dismissDistance && velocity > -dismissSpeed
-    if (dismissible && (velocity >= dismissSpeed || pulledFar)) {
-      onDismiss()
-    } else {
-      animation?.cancel()
-      animation = scope.launch { animateTo(0f) }
-    }
+    if (dismissible && (velocity >= dismissSpeed || pulledFar)) onDismissRequest()
+    // If closing is approved, close() interrupts this return with the exit animation.
+    animation?.cancel()
+    animation = scope.launch { animateTo(0f) }
     return true
   }
 

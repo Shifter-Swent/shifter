@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -120,6 +121,55 @@ class StepFlowSheetTest {
   }
 
   @Test
+  fun headerPull_withConfirmation_returnsToTopAndKeepsInputUntilConfirmed() {
+    show(confirmClose = CONFIRMATION)
+    val header = tag(StepFlowSheetTestTags.HEADER)
+    val originalTop = header.getUnclippedBoundsInRoot().top
+    tag(FIELD).performTextInput(" Saturday")
+
+    pull(StepFlowSheetTestTags.HEADER, 210)
+
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
+    assertEquals(0, flow.closeCount)
+    tag(StepFlowSheetTestTags.KEEP_EDITING).performClick()
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
+    tag(FIELD).assertTextContains(" Saturday", substring = true)
+
+    pull(StepFlowSheetTestTags.HEADER, 210)
+    tag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    assertEquals(1, flow.closeCount)
+  }
+
+  @Test
+  fun confirmation_survivesAConfigurationChangeUntilAnswered() {
+    val restorer = StateRestorationTester(compose)
+    show(confirmClose = CONFIRMATION, setContent = restorer::setContent)
+    tag(StepFlowSheetTestTags.CLOSE).performClick()
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+
+    restorer.emulateSavedInstanceStateRestore()
+
+    // Rotating the phone keeps the question open instead of dropping it unanswered.
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(0, flow.closeCount)
+    tag(StepFlowSheetTestTags.CONFIRM_CLOSE).performClick()
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    assertEquals(1, flow.closeCount)
+  }
+
+  @Test
+  fun bodyPull_withConfirmation_asksWhenPulledFromTheTop() {
+    show(confirmClose = CONFIRMATION)
+
+    pull(FORM, 250)
+
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertIsDisplayed()
+    assertEquals(0, flow.closeCount)
+  }
+
+  @Test
   fun headerFlick_belowThresholdClosesTheSheet() {
     show()
     flick(StepFlowSheetTestTags.HEADER, 60)
@@ -146,14 +196,16 @@ class StepFlowSheetTest {
 
   @Test
   fun notDismissible_disablesCloseAndAPullReturnsTheSheet() {
-    show(dismissible = false)
+    show(dismissible = false, confirmClose = CONFIRMATION)
     val header = tag(StepFlowSheetTestTags.HEADER)
     val originalTop = header.getUnclippedBoundsInRoot().top
     tag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
 
     pull(StepFlowSheetTestTags.HEADER, 210)
     flick(StepFlowSheetTestTags.HEADER, 100)
+    compose.runOnIdle { sheetState.requestClose() }
 
+    tag(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     tag(StepFlowSheetTestTags.SHEET).assertExists()
     assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
     assertEquals(0, flow.closeCount)
@@ -244,8 +296,13 @@ class StepFlowSheetTest {
     assertEquals(0, flow.closeCount)
   }
 
-  private fun show(fieldNearBottom: Boolean = false, dismissible: Boolean = true) {
-    compose.setContent {
+  private fun show(
+      fieldNearBottom: Boolean = false,
+      dismissible: Boolean = true,
+      confirmClose: StepFlowCloseConfirmation? = null,
+      setContent: (@Composable () -> Unit) -> Unit = compose::setContent,
+  ) {
+    setContent {
       view = LocalView.current
       sheetState = rememberStepFlowSheetState()
       ShifterTheme {
@@ -258,6 +315,7 @@ class StepFlowSheetTest {
                 onClose = { flow.closeCount++ },
                 state = sheetState,
                 dismissible = dismissible,
+                confirmClose = confirmClose,
                 bottomBar = {
                   Column(Modifier.padding(24.dp)) {
                     FormPrimaryButton(
@@ -303,6 +361,8 @@ private const val FORM_START = "FakeStepFormStart"
 private const val FIELD = "FakeStepField"
 private const val NEXT = "FakeStepNext"
 private const val REVIEW = "FakeStepReview"
+private val CONFIRMATION =
+    StepFlowCloseConfirmation("Leave?", "Changes will be lost.", "Leave", "Keep editing")
 
 private class FakeFlow {
   var step by mutableIntStateOf(0)

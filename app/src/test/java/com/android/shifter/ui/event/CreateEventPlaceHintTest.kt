@@ -1,5 +1,6 @@
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.event
 
 import androidx.compose.foundation.layout.Box
@@ -14,10 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * The hint under "Choose on the map" of the location step of [CreateEventFlowContent] (#1079): in
- * plain words, and short, rather than refer to coordinates the user never sees.
- */
+/** The location step describes how to place the event on the map (#1079). */
 @RunWith(AndroidJUnit4::class)
 class CreateEventPlaceHintTest {
 
