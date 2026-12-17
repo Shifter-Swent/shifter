@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.overview
 
 import androidx.compose.runtime.getValue
@@ -230,7 +231,7 @@ class OrganizerOverviewScreenTest {
     compose.onNodeWithTag(OrganizerOverviewScreenTestTags.PROGRESS_PERCENT).assertTextEquals("0%")
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS)
-        .assertTextEquals("No missions yet. Add the first one above.")
+        .assertTextEquals("No missions yet. Add a mission to get started.")
   }
 
   @Test
@@ -450,8 +451,8 @@ class OrganizerOverviewScreenTest {
         .onNodeWithTag(OrganizerOverviewScreenTestTags.NO_SCHEDULE)
         .assertIsDisplayed()
         .assertTextEquals(
-            "No schedule yet. Generate schedule proposes people for every day, from the shifts " +
-                "they chose."
+            "No schedule yet. Open Schedule to see suggested assignments based on the shifts " +
+                "volunteers chose."
         )
   }
 
@@ -479,12 +480,11 @@ class OrganizerOverviewScreenTest {
   @Test
   fun tappingAssign_reportsTheMission() {
     val opened = mutableListOf<String>()
-    show(loaded, OrganizerOverviewActions(onAssign = { opened += it }))
+    // Brought into view by the screen itself, which keeps it clear of the floating Add mission,
+    // rather than by a test scroll, which knows nothing of the button.
+    show(loaded.copy(revealMissionId = "m2"), OrganizerOverviewActions(onAssign = { opened += it }))
 
-    compose
-        .onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton("m2"))
-        .performScrollTo()
-        .performClick()
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton("m2")).performClick()
 
     compose.runOnIdle { assertEquals(listOf("m2"), opened) }
   }
@@ -562,7 +562,7 @@ class OrganizerOverviewScreenTest {
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON)
         .performScrollTo()
-        .assertTextEquals("Generate schedule")
+        .assertTextEquals("Schedule")
         .performClick()
 
     compose.runOnIdle { assertEquals(1, opened) }
