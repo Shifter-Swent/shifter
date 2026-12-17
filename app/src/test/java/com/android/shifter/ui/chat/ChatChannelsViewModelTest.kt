@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <codex@openai.com>
 package com.swent.shifter.ui.chat
 
 import com.swent.shifter.model.block.BlockRepositoryException
@@ -22,11 +23,17 @@ import com.swent.shifter.model.user.UserRepositoryException
 import com.swent.shifter.utils.MainDispatcherRule
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -63,20 +70,29 @@ class ChatChannelsViewModelTest {
 
   /** Makes the messages of the Bar channel fail once [brokenBar] is set and one is emitted. */
   private val brokenBar = MutableStateFlow(false)
+  private val heldBar = MutableStateFlow(false)
+
   private val chatWithBrokenBar =
       object : ChatRepository by chat {
         override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
             chat
                 .messages(channel)
+                .onStart { if (channel == BAR) heldBar.first { !it } }
                 .onEach {
                   if (channel == BAR && brokenBar.value) throw ChatRepositoryException.NotAllowed()
                 }
-                .onStart { listeners.merge(channel, 1, Int::plus) }
+                .onStart {
+                  listeners.merge(channel, 1, Int::plus)
+                  subscriptions.merge(channel, 1, Int::plus)
+                }
                 .onCompletion { listeners.merge(channel, -1, Int::plus) }
       }
 
   /** How many times the messages of each channel are listened to now. */
   private val listeners = mutableMapOf<ChatChannelId, Int>()
+
+  /** How many times each channel has started listening, including completed subscriptions. */
+  private val subscriptions = mutableMapOf<ChatChannelId, Int>()
 
   /** When set, [slowTeams] answers only once it completes. */
   private var teamsHeld: CompletableDeferred<Unit>? = null
@@ -88,7 +104,13 @@ class ChatChannelsViewModelTest {
         }
       }
 
-  private fun viewModel(
+  private fun TestScope.viewModel(
+      asOrganizer: Boolean = false,
+      userId: String? = ME,
+      teamsRead: TeamRepository = teams,
+  ) = shown(unshownViewModel(asOrganizer, userId, teamsRead))
+
+  private fun unshownViewModel(
       asOrganizer: Boolean = false,
       userId: String? = ME,
       teamsRead: TeamRepository = teams,
@@ -103,6 +125,15 @@ class ChatChannelsViewModelTest {
           blocks,
       ) {
         userId
+      }
+
+  private fun TestScope.shown(viewModel: ChatChannelsViewModel) = viewModel.also {
+    startCollecting(it)
+  }
+
+  private fun TestScope.startCollecting(viewModel: ChatChannelsViewModel): Job =
+      backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+        viewModel.uiState.collect {}
       }
 
   private fun barActivity(viewModel: ChatChannelsViewModel) =
@@ -190,17 +221,19 @@ class ChatChannelsViewModelTest {
   @Test
   fun load_asOrganizerOfAnEventWithoutTeam_showsTheAdminChannel() = runTest {
     val viewModel =
-        ChatChannelsViewModel(
-            EVENT,
-            true,
-            FakeTeamRepository(emptyList()),
-            chat,
-            users,
-            readMarkers,
-            blocks,
-        ) {
-          ME
-        }
+        shown(
+            ChatChannelsViewModel(
+                EVENT,
+                true,
+                FakeTeamRepository(emptyList()),
+                chat,
+                users,
+                readMarkers,
+                blocks,
+            ) {
+              ME
+            }
+        )
 
     assertTrue(viewModel.uiState.value.channels.isEmpty())
     assertTrue(viewModel.uiState.value.showsAdmin)
@@ -301,6 +334,7 @@ class ChatChannelsViewModelTest {
   @Test
   fun load_again_listensToEachChannelShownOnce() = runTest {
     val viewModel = viewModel()
+    val initialSubscriptions = subscriptions.toMap()
     teams.teams.removeAll { it.id == "bar" }
 
     viewModel.load()
@@ -309,20 +343,23 @@ class ChatChannelsViewModelTest {
         mapOf(GENERAL to 1, ADMIN to 1, KITCHEN to 1),
         listeners.filterValues { it > 0 },
     )
+    assertEquals(initialSubscriptions, subscriptions)
   }
 
-  private fun viewModelOf(team: Team) =
-      ChatChannelsViewModel(
-          EVENT,
-          false,
-          FakeTeamRepository(listOf(team)),
-          chat,
-          users,
-          readMarkers,
-          blocks,
-      ) {
-        ME
-      }
+  private fun TestScope.viewModelOf(team: Team) =
+      shown(
+          ChatChannelsViewModel(
+              EVENT,
+              false,
+              FakeTeamRepository(listOf(team)),
+              chat,
+              users,
+              readMarkers,
+              blocks,
+          ) {
+            ME
+          }
+      )
 
   @Test
   fun activity_ofEachChannel_carriesItsLastMessageAndUnreadCount() = runTest {
@@ -540,7 +577,11 @@ class ChatChannelsViewModelTest {
     say(GENERAL, "Spam", from = TROLL, at = 3)
 
     val viewModel =
-        ChatChannelsViewModel(EVENT, false, teams, chat, countingUsers, readMarkers, blocks) { ME }
+        shown(
+            ChatChannelsViewModel(EVENT, false, teams, chat, countingUsers, readMarkers, blocks) {
+              ME
+            }
+        )
 
     assertEquals("Sam", viewModel.uiState.value.general.lastSender)
     assertEquals(listOf(OTHER), asked)
@@ -571,7 +612,9 @@ class ChatChannelsViewModelTest {
         }
     say(GENERAL, "Welcome", at = 1)
     val viewModel =
-        ChatChannelsViewModel(EVENT, false, teams, chat, slowUsers, readMarkers, blocks) { ME }
+        shown(
+            ChatChannelsViewModel(EVENT, false, teams, chat, slowUsers, readMarkers, blocks) { ME }
+        )
     assertEquals(
         ChannelActivity("Welcome", null, Instant.ofEpochSecond(1), 1),
         viewModel.uiState.value.general,
@@ -593,6 +636,63 @@ class ChatChannelsViewModelTest {
         "Hello",
         viewModel.uiState.value.channels.first { it.teamId == "bar" }.activity.lastMessage,
     )
+  }
+
+  @Test
+  fun uiState_withoutCollector_listensToNoChannel() = runTest {
+    val viewModel = unshownViewModel()
+    assertEquals(0, listeners.values.sum())
+
+    val collecting = startCollecting(viewModel)
+    // The general, admin, Bar and kitchen channels.
+    assertEquals(4, listeners.values.sum())
+
+    collecting.cancel()
+    advanceTimeBy(STOP_DELAY - 1)
+    // Still listened to, so a rotation does not listen to every channel again.
+    assertEquals(4, listeners.values.sum())
+    advanceTimeBy(2)
+    assertEquals(0, listeners.values.sum())
+  }
+
+  @Test
+  fun uiState_collectedAgain_showsAndUpdatesTheActivity() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
+    val viewModel = unshownViewModel()
+    startCollecting(viewModel).cancel()
+    advanceTimeBy(STOP_DELAY + 1)
+    say(BAR, "While away", at = 2)
+
+    startCollecting(viewModel)
+
+    assertEquals(4, listeners.values.sum())
+    assertEquals(
+        ChannelActivity("While away", "Sam", Instant.ofEpochSecond(2), 2),
+        barActivity(viewModel),
+    )
+    say(BAR, "Back", at = 3)
+    assertEquals(
+        ChannelActivity("Back", "Sam", Instant.ofEpochSecond(3), 3),
+        barActivity(viewModel),
+    )
+  }
+
+  @Test
+  fun uiState_collectedAgain_keepsTheLastActivityUntilTheMessagesAnswer() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
+    val viewModel = unshownViewModel()
+    startCollecting(viewModel).cancel()
+    advanceTimeBy(STOP_DELAY + 1)
+    heldBar.value = true
+
+    startCollecting(viewModel)
+
+    val shown = ChannelActivity("Bring the cooler", "Sam", Instant.ofEpochSecond(1), 1)
+    assertEquals(shown, barActivity(viewModel))
+    say(BAR, "Back", at = 2)
+    assertEquals(shown, barActivity(viewModel))
+    heldBar.value = false
+    assertEquals("Back", barActivity(viewModel).lastMessage)
   }
 
   private fun team(
@@ -622,5 +722,6 @@ class ChatChannelsViewModelTest {
     val ADMIN = ChatChannelId.Admin(EVENT)
     val BAR = ChatChannelId.Team(EVENT, "bar")
     val KITCHEN = ChatChannelId.Team(EVENT, "kitchen")
+    const val STOP_DELAY = 5_000L
   }
 }
