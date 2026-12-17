@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.theme.ShifterTheme
 import com.swent.shifter.ui.theme.shifterColors
@@ -276,5 +277,14 @@ class PersonDotTest {
       role: PersonRole,
       minutesAgo: Long = 1,
       isStale: Boolean = false,
-  ) = MapPerson(userId, role, name, GeoPosition(46.52, 6.57), minutesAgo, isStale)
+  ) =
+      MapPerson(
+          userId,
+          role,
+          name,
+          GeoPosition(46.52, 6.57),
+          minutesAgo,
+          isStale,
+          channel = ChatChannelId.Admin("festival"),
+      )
 }

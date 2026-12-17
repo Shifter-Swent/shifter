@@ -53,6 +53,8 @@ import com.swent.shifter.model.RepositoryProvider
 import com.swent.shifter.model.ShownRefusal
 import com.swent.shifter.model.authentication.AuthRepository
 import com.swent.shifter.model.chat.ChannelKind
+import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.kind
 import com.swent.shifter.model.event.AndroidCoverPhotoCompressor
 import com.swent.shifter.model.location.FusedLocationProvider
 import com.swent.shifter.model.location.LocationProvider
@@ -751,6 +753,7 @@ private fun ShifterNavGraph(
             repositories,
             currentUserId,
             locationProvider,
+            channelNames,
             // Each user sees the missions of their teams; a manager also follows the volunteers
             // of the teams they manage and the event's organizer, and a volunteer their
             // teammates and manager.
@@ -1131,6 +1134,7 @@ private fun ShifterNavGraph(
             currentUserId,
             // Shows the organizer where they are, to them alone: the map shares nothing.
             locationProvider,
+            channelNames,
             // The organizer sees every mission, and the volunteers and managers of every team.
             audience = MapAudiences.organizer(repositories.teamRepository),
         )
@@ -1290,7 +1294,9 @@ private const val DELETED_EVENT_KEY = "deletedEvent"
 /**
  * Registers the Map [tab] of the event open in the graph [E], showing its missions on a map, the
  * user's position read from [locationProvider], and the people of the user's [audience] who share
- * their position. Without [audience], the map shows nobody.
+ * their position. Without [audience], the map shows nobody. The Contact button of a person's card
+ * opens their channel on top of the Chat tab of the mode, the event's own channels named from
+ * [channelNames].
  */
 private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
     tab: Tab,
@@ -1299,6 +1305,7 @@ private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
     repositories: RepositoryProvider,
     noinline currentUserId: () -> String?,
     locationProvider: LocationProvider,
+    channelNames: ChannelNames,
     audience: MapAudienceSource? = null,
 ) {
   val navController = host.navController
@@ -1330,7 +1337,21 @@ private inline fun <reified E : EventMode> NavGraphBuilder.mapTab(
       }
     }
     // Drawn behind the bars, which it only keeps its controls clear of.
-    MapScreen(viewModel = viewModel, contentPadding = padding)
+    MapScreen(
+        viewModel = viewModel,
+        onContact = { channel ->
+          // As for the now card's Contact, a second tap before the channel opens is ignored.
+          if (entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+            host.nav.openChannelIn(
+                event,
+                channel.kind,
+                (channel as? ChatChannelId.Team)?.teamId,
+                channelNames,
+            )
+          }
+        },
+        contentPadding = padding,
+    )
   }
 }
 

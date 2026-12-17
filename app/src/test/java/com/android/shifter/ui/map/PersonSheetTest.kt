@@ -5,16 +5,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
@@ -28,11 +31,16 @@ class PersonSheetTest {
   @get:Rule val compose = createComposeRule()
 
   private var dismissals = 0
+  private val contacted = mutableListOf<ChatChannelId>()
 
   private fun show(person: MapPerson = MAYA, distanceMeters: Double? = 120.0) {
     compose.setContent {
       ShifterTheme {
-        PersonSheet(SelectedPerson(person, distanceMeters), onDismiss = { dismissals++ })
+        PersonSheet(
+            SelectedPerson(person, distanceMeters),
+            onDismiss = { dismissals++ },
+            onContact = { contacted += it },
+        )
       }
     }
   }
@@ -135,6 +143,25 @@ class PersonSheetTest {
   }
 
   @Test
+  fun contact_opensTheirChannelOnce() {
+    show(MAYA.copy(channel = ChatChannelId.Admin("festival")))
+
+    compose.onNodeWithTag(PersonSheetTestTags.CONTACT).assertTextEquals("Contact").performClick()
+
+    compose.runOnIdle { assertEquals(listOf(ChatChannelId.Admin("festival")), contacted) }
+    assertEquals(0, dismissals)
+  }
+
+  @Test
+  fun contact_namesThePersonForAScreenReader() {
+    show(MAYA.copy(name = null))
+
+    compose
+        .onNodeWithTag(PersonSheetTestTags.CONTACT)
+        .assertContentDescriptionEquals("Contact Volunteer")
+  }
+
+  @Test
   fun swipeDown_closesTheCard() {
     show()
 
@@ -158,7 +185,13 @@ class PersonSheetTest {
   fun distance_isGivenInMetersThenTensThenKilometers() {
     var meters by mutableStateOf(0.0)
     compose.setContent {
-      ShifterTheme { PersonSheet(SelectedPerson(MAYA, meters), onDismiss = { dismissals++ }) }
+      ShifterTheme {
+        PersonSheet(
+            SelectedPerson(MAYA, meters),
+            onDismiss = { dismissals++ },
+            onContact = { contacted += it },
+        )
+      }
     }
 
     listOf(
@@ -184,6 +217,7 @@ class PersonSheetTest {
             minutesAgo = 2,
             isStale = false,
             teams = listOf("Water team"),
+            channel = ChatChannelId.Team("festival", "water"),
         )
   }
 }

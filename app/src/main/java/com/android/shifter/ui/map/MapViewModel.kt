@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.location.GeoPosition
@@ -162,6 +163,9 @@ data class MapUiState(
  * @property teams the names of the teams their position is read in, given on their card: several
  *   for a person in several teams, such as a manager of two, and none when unknown. Sorted, so the
  *   card does not switch from one team to another as each team's position is updated.
+ * @property channel where the Contact button of their card reaches them (#887): the channel of a
+ *   team of theirs the user may open, the first by name as [teams] lists them, else the event's
+ *   admin channel, as [MapAudience.chatTeamIds] tells.
  */
 data class MapPerson(
     val userId: String,
@@ -171,6 +175,7 @@ data class MapPerson(
     val minutesAgo: Long,
     val isStale: Boolean,
     val teams: List<String> = emptyList(),
+    val channel: ChatChannelId,
 )
 
 /**
@@ -183,13 +188,26 @@ data class SelectedPerson(val person: MapPerson, val distanceMeters: Double?)
 
 /**
  * A position with the role of its person and the names of the [teams] it is read in: the team of
- * its channel, then every team where the person is read once their positions are merged.
+ * its channel, then every team where the person is read once their positions are merged; and the
+ * [channel] where the user reaches them, as [MapPerson.channel].
  */
 private data class Sighting(
     val location: LiveLocation,
     val role: PersonRole,
     val teams: List<String>,
+    val channel: ChatChannelId,
 )
+
+/**
+ * The order in which the channels of a person's sightings are chosen to reach them: a team's before
+ * the admin one, then by team name, as the card lists them, then by id.
+ */
+private val CONTACT_ORDER =
+    compareBy<Sighting>(
+        { it.channel is ChatChannelId.Admin },
+        { it.teams.firstOrNull() },
+        { (it.channel as? ChatChannelId.Team)?.teamId },
+    )
 
 /**
  * A chip over the map for the people of [role] it follows, which hides or shows them.
@@ -637,7 +655,8 @@ class MapViewModel(
               .distinctUntilChanged { old, new ->
                 old.people == new.people &&
                     old.channels == new.channels &&
-                    old.channelNames() == new.channelNames()
+                    old.channelNames() == new.channelNames() &&
+                    old.chatChannels() == new.chatChannels()
               }
               .flatMapLatest { followed ->
                 followsSomeone = followed.channels.isNotEmpty()
@@ -670,8 +689,8 @@ class MapViewModel(
                 }
                 val people =
                     shown
-                        .map { (location, role, teams) ->
-                          location.toPerson(role, names[location.userId], teams, now)
+                        .map { (location, role, teams, channel) ->
+                          location.toPerson(role, names[location.userId], teams, channel, now)
                         }
                         .sortedBy { it.userId }
                 PeopleRead(people, read.unreadable)
@@ -706,8 +725,8 @@ class MapViewModel(
   /**
    * The latest position of each person of [followed] who shares it, with their role, read in the
    * channels where the audience takes it: a person read in several of them is kept once, at their
-   * latest position, with every team it is read in. Unreadable while one of the channels comes from
-   * the cache.
+   * latest position, with every team it is read in and the channel of [CONTACT_ORDER] to reach
+   * them. Unreadable while one of the channels comes from the cache.
    */
   private fun latestLocations(
       repository: LiveLocationRepository,
@@ -727,7 +746,10 @@ class MapViewModel(
               .map { (_, seen) ->
                 seen
                     .maxBy { it.location.measuredAt }
-                    .copy(teams = seen.flatMap { it.teams }.distinct().sorted())
+                    .copy(
+                        teams = seen.flatMap { it.teams }.distinct().sorted(),
+                        channel = seen.minWith(CONTACT_ORDER).channel,
+                    )
               },
           unreadable = reads.any { it.unreadable },
       )
@@ -745,6 +767,7 @@ class MapViewModel(
       followed: MapAudience,
   ): Flow<LocationsRead> {
     val teams = followed.nameOf(teamId)
+    val channel = followed.chatOf(teamId)
     return repository
         .followTeamLocations(eventId, teamId)
         .map { read ->
@@ -752,7 +775,7 @@ class MapViewModel(
               read.value.mapNotNull { location ->
                 followed.people[location.userId]
                     ?.takeIf { location.userId in readHere }
-                    ?.let { role -> Sighting(location, role, teams) }
+                    ?.let { role -> Sighting(location, role, teams, channel) }
               },
               unreadable = read.fromCache,
           )
@@ -788,11 +811,14 @@ class MapViewModel(
       followed: MapAudience,
   ): Flow<LocationsRead> {
     val teams = followed.nameOf(teamId)
+    val channel = followed.chatOf(teamId)
     val reads = readHere.mapNotNull { personId ->
       val role = followed.people[personId] ?: return@mapNotNull null
       repository
           .observeLocation(eventId, teamId, personId)
-          .map { location -> location?.let { listOf(Sighting(it, role, teams)) }.orEmpty() }
+          .map { location ->
+            location?.let { listOf(Sighting(it, role, teams, channel)) }.orEmpty()
+          }
           .catch { cause ->
             if (cause !is LiveLocationRepositoryException.PermissionDenied) throw cause
             emit(emptyList())
@@ -809,6 +835,20 @@ class MapViewModel(
    */
   private fun MapAudience.channelNames() = teamNames.filterKeys { it in channels }
 
+  /**
+   * The teams of [MapAudience.channels] whose chat the user may open, which each [Sighting] carries
+   * in its channel: a change restarts the listeners, as a renamed team does.
+   */
+  private fun MapAudience.chatChannels() = chatTeamIds.intersect(channels.keys)
+
+  /**
+   * Where the user reaches a person read in the channel [teamId], for a [Sighting]: that team's
+   * chat when the user may open it, else the event's admin channel.
+   */
+  private fun MapAudience.chatOf(teamId: String): ChatChannelId =
+      if (teamId in chatTeamIds) ChatChannelId.Team(eventId, teamId)
+      else ChatChannelId.Admin(eventId)
+
   /** The name of the team [teamId], for a [Sighting]: none when unknown or blank. */
   private fun MapAudience.nameOf(teamId: String): List<String> =
       listOfNotNull(teamNames[teamId]?.takeIf { it.isNotBlank() })
@@ -822,6 +862,7 @@ class MapViewModel(
       role: PersonRole,
       name: String?,
       teams: List<String>,
+      channel: ChatChannelId,
       now: Instant,
   ): MapPerson {
     val age = ageAt(now)
@@ -833,6 +874,7 @@ class MapViewModel(
         age.toMinutes(),
         isStale = age > STALE_AFTER,
         teams = teams,
+        channel = channel,
     )
   }
 

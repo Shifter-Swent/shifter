@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.ui.components.Pill
 import com.swent.shifter.ui.components.PillColors
 import kotlin.math.roundToInt
@@ -44,6 +46,7 @@ object PersonSheetTestTags {
   const val ROLE = "MapPersonSheetRole"
   const val DISTANCE = "MapPersonSheetDistance"
   const val AGE = "MapPersonSheetAge"
+  const val CONTACT = "MapPersonSheetContact"
 }
 
 /** The size of the person's dot on their card, larger than on the map. */
@@ -58,13 +61,19 @@ private const val METERS_PER_KILOMETER = 1_000
  * The card of a person tapped on the map, rising over it in the [SwipeDownSheet] of the mission
  * cards: a neutral card under a band of their role's colour, with their dot, their name, their
  * teams and a badge of their role, then how far they are from the user and how old their position
- * is. A stale position is told as when they were last seen, their dot muted as on the map. Pulling
- * the sheet down closes it ([onDismiss]).
+ * is. A stale position is told as when they were last seen, their dot muted as on the map. Under
+ * them, a Contact button opens their [MapPerson.channel] through [onContact] (#887). Pulling the
+ * sheet down closes it ([onDismiss]).
  *
  * @param selected the person and their distance, as [MapViewModel.selectedPerson] gives them.
  */
 @Composable
-fun PersonSheet(selected: SelectedPerson, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun PersonSheet(
+    selected: SelectedPerson,
+    onDismiss: () -> Unit,
+    onContact: (ChatChannelId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
   val person = selected.person
   // The band and the badge keep the role's own colours, even for a stale position: only the dot
   // fades, as on the map.
@@ -86,8 +95,15 @@ fun PersonSheet(selected: SelectedPerson, onDismiss: () -> Unit, modifier: Modif
           verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Who(person, badge = PillColors(content = role.initials, container = role.fill))
-        // Room under this row for the Contact button of #887.
         WhereAndWhen(person, selected.distanceMeters)
+        CardButton(
+            text = stringResource(R.string.map_person_contact),
+            icon = Icons.AutoMirrored.Outlined.Chat,
+            description =
+                stringResource(R.string.map_person_contact_description, shownName(person)),
+            onClick = { onContact(person.channel) },
+            modifier = Modifier.testTag(PersonSheetTestTags.CONTACT),
+        )
       }
     }
   }

@@ -3,6 +3,7 @@ package com.swent.shifter.ui.map
 
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.swent.shifter.model.Synced
+import com.swent.shifter.model.chat.ChatChannelId
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
@@ -1187,6 +1188,7 @@ class MapViewModelTest {
                 minutesAgo = 0,
                 isStale = false,
                 teams = listOf("Bar team"),
+                channel = ChatChannelId.Team(EVENT.id, "bar"),
             ),
             MapPerson(
                 "carol",
@@ -1196,6 +1198,7 @@ class MapViewModelTest {
                 minutesAgo = 0,
                 isStale = false,
                 teams = listOf("Stage team"),
+                channel = ChatChannelId.Team(EVENT.id, "stage"),
             ),
         ),
         volunteers,
@@ -1315,6 +1318,7 @@ class MapViewModelTest {
                 minutesAgo = 60,
                 isStale = true,
                 teams = listOf("Bar team"),
+                channel = ChatChannelId.Team(EVENT.id, "bar"),
             )
         ),
         volunteers,
@@ -1353,6 +1357,7 @@ class MapViewModelTest {
                 minutesAgo = 0,
                 isStale = false,
                 teams = listOf("Bar team"),
+                channel = ChatChannelId.Team(EVENT.id, "bar"),
             )
         ),
         viewModel.people.value,
@@ -1558,13 +1563,16 @@ class MapViewModelTest {
 
   @Test
   fun people_whenTheUserJoinsATeamTheyDoNotManage_keepTheirListeners() = runTest {
+    // A team with no manager: no position of it is read, unlike the parking's manager's, who would
+    // then be reached in the parking's channel rather than the admin one.
+    val unmanaged = teams.createTeam(team("lost", manager = "nobody").copy(managerId = null)).value
     val counting = CountsObservations(liveLocations)
     open(volunteerMap(counting))
     // The bar, the stage and the staff channel, where the organizer shares.
     assertEquals(3, counting.observations)
 
     // Only the teams whose missions are shown change: the people and channels stay the same.
-    teams.addMember(EVENT.id, "parking", USER)
+    teams.addMember(EVENT.id, unmanaged.id, USER)
     clock.advance(Duration.ofMinutes(1))
     runCurrent()
 
@@ -1928,6 +1936,117 @@ class MapViewModelTest {
 
     // Named from the teams already read to find the other managers.
     assertEquals(listOf("Gate team"), chief.teams)
+  }
+
+  @Test
+  fun people_ofAVolunteer_areReachedInTheTeamTheyShare() = runTest {
+    share("alice", "kitchen", TENT.position)
+    share("chief", "gate", STAND.position)
+    val bothTeams =
+        FakeTeamRepository(
+            listOf(
+                team("kitchen", manager = "boss", "me", "alice"),
+                team("gate", manager = "chief", "me"),
+            )
+        )
+
+    val shown = open(teammateMap(teamRepository = bothTeams)).people.value
+
+    assertEquals(
+        listOf(
+            "alice" to ChatChannelId.Team(EVENT.id, "kitchen"),
+            "chief" to ChatChannelId.Team(EVENT.id, "gate"),
+        ),
+        shown.map { it.userId to it.channel },
+    )
+  }
+
+  @Test
+  fun people_ofAManager_reachTheirVolunteersInTheirTeamAndOtherManagersInTheAdminChannel() =
+      runTest {
+        share("alice", "kitchen", TENT.position)
+        share("chief", "gate", STAND.position)
+
+        val shown = open(managerMap()).people.value
+
+        // The gate's channel is refused to the kitchen's manager: the admin one is theirs.
+        assertEquals(
+            listOf(
+                "alice" to ChatChannelId.Team(EVENT.id, "kitchen"),
+                "chief" to ChatChannelId.Admin(EVENT.id),
+            ),
+            shown.map { it.userId to it.channel },
+        )
+      }
+
+  @Test
+  fun people_ofAManager_reachTheOrganizerInTheAdminChannel() = runTest {
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+
+    val organizer = open(managerMap()).people.value.single()
+
+    assertEquals(ChatChannelId.Admin(EVENT.id), organizer.channel)
+  }
+
+  @Test
+  fun people_ofAManager_reachTheOrganizerInTheirTeamWhenTheyAreInIt() = runTest {
+    val withOrganizer =
+        FakeTeamRepository(listOf(team("kitchen", manager = "boss", "alice", EVENT.organizerId)))
+    share(EVENT.organizerId, "kitchen", TENT.position, minutesAgo = 2)
+    // Newer in the staff channel: the team's channel is still the one to reach them in.
+    share(EVENT.organizerId, LiveLocationTarget.STAFF_CHANNEL, STAND.position)
+
+    val shown = open(teammateMap(asUser = "boss", teamRepository = withOrganizer)).people.value
+
+    assertEquals(ChatChannelId.Team(EVENT.id, "kitchen"), shown.single().channel)
+  }
+
+  @Test
+  fun people_ofAManager_whoJoinAnotherManagersTeam_reachThemInItsChannel() = runTest {
+    // The gate has no volunteer: joining it changes neither the people nor the channels read.
+    val withAnEmptyGate =
+        FakeTeamRepository(
+            listOf(team("kitchen", manager = "me", "alice"), team("gate", manager = "chief"))
+        )
+    share("chief", "gate", STAND.position)
+    val viewModel = open(teammateMap(teamRepository = withAnEmptyGate))
+    assertEquals(ChatChannelId.Admin(EVENT.id), viewModel.people.value.single().channel)
+
+    withAnEmptyGate.addMember(EVENT.id, "gate", "me")
+    clock.advance(Duration.ofMinutes(1))
+    runCurrent()
+
+    assertEquals(ChatChannelId.Team(EVENT.id, "gate"), viewModel.people.value.single().channel)
+  }
+
+  @Test
+  fun people_ofTheOrganizer_areReachedInTheirTeam() = runTest {
+    share("alice", "bar", TENT.position)
+    share("someone-else", "parking", STAND.position)
+
+    val shown = open(organizerMap()).people.value
+
+    assertEquals(
+        listOf(
+            "alice" to ChatChannelId.Team(EVENT.id, "bar"),
+            "someone-else" to ChatChannelId.Team(EVENT.id, "parking"),
+        ),
+        shown.map { it.userId to it.channel },
+    )
+  }
+
+  @Test
+  fun people_inTwoTeams_areReachedInTheFirstByNameWhicheverPositionIsNewer() = runTest {
+    teams.addMember(EVENT.id, "stage", "alice")
+    share("alice", "bar", STAND.position, minutesAgo = 2)
+    share("alice", "stage", STAND.position, minutesAgo = 1)
+    val viewModel = open(organizerMap())
+    assertEquals(ChatChannelId.Team(EVENT.id, "bar"), viewModel.people.value.single().channel)
+
+    share("alice", "bar", STAND.position)
+    runCurrent()
+
+    assertEquals(ChatChannelId.Team(EVENT.id, "bar"), viewModel.people.value.single().channel)
   }
 
   @Test

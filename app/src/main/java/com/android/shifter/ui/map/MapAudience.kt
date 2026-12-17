@@ -35,6 +35,12 @@ enum class PersonRole {
  *   teams their position is read in (#886). A team the user is not part of is not read, so the
  *   cards of its missions leave the team out. The [LiveLocationTarget.STAFF_CHANNEL] is no team, so
  *   it has no name and the organizer's card has no team.
+ * @property chatTeamIds the ids of the teams whose chat channel the user may open, as the rules
+ *   give it to a team's members, its manager and the event's organizer: the teams they are in or
+ *   manage, every team for the organizer. A person's card reaches them in the channel of a team of
+ *   theirs among these (#887). A person read in another channel, another team's manager or the
+ *   organizer in the [LiveLocationTarget.STAFF_CHANNEL], is followed by a manager alone, and is
+ *   reached in the event's admin channel, which the rules open to every team's manager.
  */
 data class MapAudience(
     val people: Map<String, PersonRole> = emptyMap(),
@@ -42,6 +48,7 @@ data class MapAudience(
     val missionTeamIds: Set<String>? = null,
     val readOneByOne: Set<String> = emptySet(),
     val teamNames: Map<String, String> = emptyMap(),
+    val chatTeamIds: Set<String> = emptySet(),
 )
 
 /**
@@ -129,8 +136,10 @@ object MapAudiences {
    */
   fun organizer(teamRepository: TeamRepository): MapAudienceSource =
       object : MapAudienceSource {
-        override suspend fun of(eventId: String, userId: String) =
-            staffOf(teamRepository.getTeamsByEvent(eventId), userId)
+        override suspend fun of(eventId: String, userId: String): MapAudience {
+          val teams = teamRepository.getTeamsByEvent(eventId)
+          return staffOf(teams, userId).copy(chatTeamIds = teams.map { it.id }.toSet())
+        }
 
         override suspend fun missionAudience(eventId: String, userId: String) = MapAudience()
       }
@@ -167,6 +176,7 @@ object MapAudiences {
           channels = managed.associate { it.id to it.memberIds.toSet() },
           missionTeamIds = (managed + joined).map { it.id }.toSet(),
           teamNames = (managed + joined).namesById(),
+          chatTeamIds = (managed + joined).map { it.id }.toSet(),
       )
 
   /**
@@ -203,6 +213,7 @@ object MapAudiences {
         missionTeamIds = teams.map { it.id }.toSet(),
         readOneByOne = staff.channels.keys.toSet(),
         teamNames = teams.namesById(),
+        chatTeamIds = teams.map { it.id }.toSet(),
     )
   }
 
@@ -242,5 +253,6 @@ object MapAudiences {
           missionTeamIds = missionTeamIds.orEmpty() + other.missionTeamIds.orEmpty(),
           readOneByOne = other.readOneByOne + readOneByOne,
           teamNames = teamNames + other.teamNames,
+          chatTeamIds = chatTeamIds + other.chatTeamIds,
       )
 }

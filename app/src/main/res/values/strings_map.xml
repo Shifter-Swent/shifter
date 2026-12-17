@@ -76,6 +76,9 @@
     <string name="map_person_ago">%1$s ago</string>
     <string name="map_person_just_now">Just now</string>
     <string name="map_person_last_seen">Last seen %1$s</string>
+    <!-- The button of a person's card that opens the chat channel where they are reached (#887). -->
+    <string name="map_person_contact">Contact</string>
+    <string name="map_person_contact_description">Contact %1$s</string>
     <plurals name="map_volunteer_minutes_ago">
         <item quantity="one">%d min</item>
         <item quantity="other">%d min</item>
