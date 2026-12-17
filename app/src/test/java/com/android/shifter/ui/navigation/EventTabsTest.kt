@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,8 +18,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -26,9 +29,13 @@ import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.ui.events.components.EventSwitcher
+import com.swent.shifter.ui.sync.LocalPendingWrites
+import com.swent.shifter.ui.sync.PendingWritesStatus
+import com.swent.shifter.ui.sync.PendingWritesTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,30 +50,34 @@ class EventTabsTest {
   private var only by mutableStateOf<Tab?>(null)
   private var leaves = 0
   private var switcher: (@Composable (Tab) -> EventSwitcher)? = null
+  private var pending by mutableStateOf(PendingWritesStatus.NONE)
 
   /** Shows the tabs of [set], each page its label, the Overview with an action in the top bar. */
   private fun show(set: TabSet = OrganizerTabs, requestedTab: Tab? = null) {
     requested = requestedTab
     compose.setContent {
-      ShifterTheme {
-        EventTabs(
-            set,
-            eventTitle = "City Marathon",
-            switcher = switcher,
-            requestedTab = requested,
-            onRequestShown = { requested = null },
-            onLeave = { leaves++ },
-            onlyTab = only,
-            actions = { tab ->
-              if (tab.label == R.string.navigation_tab_overview)
-                  ({ Text("Menu", Modifier.testTag(ACTION)) })
-              else null
-            },
-        ) { tab, padding ->
-          Box(Modifier.fillMaxSize().padding(padding).testTag(page(tab))) {
-            Text(stringResource(tab.label))
-          }
-        }
+      ShifterTheme { CompositionLocalProvider(LocalPendingWrites provides pending) { Tabs(set) } }
+    }
+  }
+
+  @Composable
+  private fun Tabs(set: TabSet) {
+    EventTabs(
+        set,
+        eventTitle = "City Marathon",
+        switcher = switcher,
+        requestedTab = requested,
+        onRequestShown = { requested = null },
+        onLeave = { leaves++ },
+        onlyTab = only,
+        actions = { tab ->
+          if (tab.label == R.string.navigation_tab_overview)
+              ({ Text("Menu", Modifier.testTag(ACTION)) })
+          else null
+        },
+    ) { tab, padding ->
+      Box(Modifier.fillMaxSize().padding(padding).testTag(page(tab))) {
+        Text(stringResource(tab.label))
       }
     }
   }
@@ -252,6 +263,64 @@ class EventTabsTest {
 
     assertEquals(1, leaves)
   }
+
+  @Test
+  fun pendingWrites_waiting_saysItAboveTheBar() {
+    pending = PendingWritesStatus.WAITING
+    show()
+
+    compose
+        .onNodeWithTag(PendingWritesTestTags.PILL)
+        .assertIsDisplayed()
+        .assertTextEquals(text(R.string.pending_writes))
+    val pill = compose.onNodeWithTag(PendingWritesTestTags.PILL).getBoundsInRoot()
+    val bar = compose.onNodeWithTag(NavigationTestTags.BOTTOM_NAVIGATION_MENU).getBoundsInRoot()
+    assertTrue("the pill sits above the bar", pill.bottom <= bar.top)
+  }
+
+  @Test
+  fun pendingWrites_comingAndGoing_leavesThePageInPlace() {
+    show()
+    val before = compose.onNodeWithTag(page(OrganizerTabs.Overview)).getBoundsInRoot()
+
+    pending = PendingWritesStatus.WAITING
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(PendingWritesTestTags.PILL).assertIsDisplayed()
+    assertEquals(before, compose.onNodeWithTag(page(OrganizerTabs.Overview)).getBoundsInRoot())
+  }
+
+  @Test
+  fun pendingWrites_none_showsNoPill() {
+    show()
+
+    compose.onNodeWithTag(PendingWritesTestTags.PILL).assertDoesNotExist()
+  }
+
+  @Test
+  fun pendingWrites_onceSent_saysSoThenLeaves() {
+    pending = PendingWritesStatus.WAITING
+    show()
+
+    pending = PendingWritesStatus.SENT
+    compose.waitForIdle()
+    compose.onNodeWithText(text(R.string.pending_writes_sent)).assertIsDisplayed()
+
+    pending = PendingWritesStatus.NONE
+    compose.waitForIdle()
+    compose.onNodeWithTag(PendingWritesTestTags.PILL).assertDoesNotExist()
+  }
+
+  @Test
+  fun pendingWrites_withOnlyATab_showsNoPill() {
+    pending = PendingWritesStatus.WAITING
+    only = OrganizerTabs.Overview
+    show()
+
+    compose.onNodeWithTag(PendingWritesTestTags.PILL).assertDoesNotExist()
+  }
+
+  private fun text(id: Int) = compose.activity.getString(id)
 
   private companion object {
     const val ACTION = "action"

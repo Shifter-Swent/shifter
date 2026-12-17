@@ -18,6 +18,7 @@ import com.swent.shifter.model.notification.NotificationInbox
 import com.swent.shifter.model.notification.NotificationPreferences
 import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.sync.PendingWrites
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.theme.ThemeRepository
@@ -41,8 +42,12 @@ import kotlinx.coroutines.SupervisorJob
  * repositories they need, never on this container: whoever builds a ViewModel takes those
  * repositories out and passes them to its constructor, so a ViewModel cannot reach the repositories
  * that are none of its business and a unit test builds it from fakes alone.
+ *
+ * A data class, so a test swaps one repository with [copy] and keeps every other, even one added
+ * later. [copy] keeps [notificationPreferences] as it was: one that swaps [userRepository] passes
+ * it again.
  */
-class RepositoryProvider(
+data class RepositoryProvider(
     val authRepository: AuthRepository,
     val eventRepository: EventRepository,
     val userRepository: UserRepository,
@@ -91,6 +96,12 @@ class RepositoryProvider(
      * action is tried as before.
      */
     val connectivity: Connectivity = Connectivity.UNKNOWN,
+    /**
+     * Whether the changes made on this phone still wait to be sent (#1109). Read from Firestore's
+     * own queue by [RepositoryProviderFactory]; by default nothing ever waits, so a test that does
+     * not look at it needs no fake.
+     */
+    val pendingWrites: PendingWrites = PendingWrites.NONE,
     /**
      * The one clock the screens follow, so they share a single minute timer (#518). It reads the
      * device and starts ticking only while collected, so it is held here with a default, like

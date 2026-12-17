@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The pill above the bar of an event's tabs while writes kept on the phone wait to be sent, as offline (#1109). Not "changes": the shared live location waits there too, without the user changing anything. -->
+    <string name="pending_writes">Waiting to sync</string>
+    <!-- The same pill for a moment once those writes are sent, in the words of "Last synced" (#1055). -->
+    <string name="pending_writes_sent">Synced</string>
+</resources>

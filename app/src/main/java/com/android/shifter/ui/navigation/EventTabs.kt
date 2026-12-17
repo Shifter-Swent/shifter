@@ -2,8 +2,11 @@
 package com.swent.shifter.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Scaffold
@@ -13,11 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.swent.shifter.ui.components.ShifterNavigationBar
+import com.swent.shifter.ui.components.ShifterNavigationBarHeight
 import com.swent.shifter.ui.events.components.EventSwitcher
 import com.swent.shifter.ui.events.components.EventTopBarLayout
+import com.swent.shifter.ui.sync.LocalPendingWrites
+import com.swent.shifter.ui.sync.PendingWritesPill
 import kotlinx.coroutines.launch
 
 /**
@@ -25,7 +33,9 @@ import kotlinx.coroutines.launch
  * in the floating bar, which shows the page on screen and scrolls to the one tapped. They sit under
  * a top bar with the event's [eventTitle], a way out of the event, and the [switcher] to the user's
  * other events. A page that takes horizontal drags itself, such as the map, keeps them: it is left
- * through the bar.
+ * through the bar. Above the bar, a pill says when the changes made on the phone wait to be sent,
+ * as [LocalPendingWrites] tells (#1109). It floats over the page, so its coming and going does not
+ * move the page's content.
  *
  * @param requestedTab a tab asked for elsewhere, such as the Map by "View on map", or null: the
  *   pager opens on it, or moves to it, then calls [onRequestShown] with it, even if a drag stopped
@@ -80,28 +90,42 @@ fun EventTabs(
       // Keyed, as each tab gives actions of its own, from a ViewModel of its own.
       actions = key(current) { actions(current) },
   ) { topBar ->
-    Scaffold(
-        topBar = topBar,
-        bottomBar = {
-          if (onlyTab == null)
-              ShifterNavigationBar(
-                  tabs,
-                  current,
-                  onSelect = { tab ->
-                    scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
-                  },
-              )
-        },
-    ) { padding ->
-      HorizontalPager(
-          state = pagerState,
-          modifier = Modifier.fillMaxSize().testTag(NavigationTestTags.EVENT_TABS),
-          key = { tabs[it].testTag },
-          // Read from the page settled on, so a swipe that ends on the map is not cut short.
-          userScrollEnabled = onlyTab == null && !tabs[pagerState.settledPage].takesHorizontalDrags,
-      ) { index ->
-        page(tabs[index], padding)
+    Box {
+      Scaffold(
+          topBar = topBar,
+          bottomBar = {
+            if (onlyTab == null)
+                ShifterNavigationBar(
+                    tabs,
+                    current,
+                    onSelect = { tab ->
+                      scope.launch { pagerState.animateScrollToPage(tabs.indexOf(tab)) }
+                    },
+                )
+          },
+      ) { padding ->
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().testTag(NavigationTestTags.EVENT_TABS),
+            key = { tabs[it].testTag },
+            // Read from the page settled on, so a swipe that ends on the map is not cut short.
+            userScrollEnabled =
+                onlyTab == null && !tabs[pagerState.settledPage].takesHorizontalDrags,
+        ) { index ->
+          page(tabs[index], padding)
+        }
       }
+      if (onlyTab == null)
+          // Rises out of the bar, where an offline save already says it is kept (#1109). Over the
+          // page rather than in the bottom bar, as the refusals of #1058 are, so the page's
+          // padding,
+          // and the Map's controls, do not jump when it comes and goes.
+          PendingWritesPill(
+              LocalPendingWrites.current,
+              Modifier.align(Alignment.BottomCenter)
+                  .navigationBarsPadding()
+                  .padding(start = 16.dp, end = 16.dp, bottom = ShifterNavigationBarHeight),
+          )
     }
   }
 }

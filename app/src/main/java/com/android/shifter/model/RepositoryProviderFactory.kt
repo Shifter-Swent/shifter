@@ -28,6 +28,7 @@ import com.swent.shifter.model.notification.FirestoreNotificationInbox
 import com.swent.shifter.model.report.FirestoreReportRepository
 import com.swent.shifter.model.shift.FirestoreShiftRepository
 import com.swent.shifter.model.sync.DataStoreSyncTimeRepository
+import com.swent.shifter.model.sync.FirestorePendingWrites
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.team.FirestoreTeamRepository
 import com.swent.shifter.model.theme.SharedPreferencesThemeRepository
@@ -156,6 +157,7 @@ object RepositoryProviderFactory {
         themeRepository = themeRepository,
         refusedWrites = refusedWrites,
         connectivity = connectivity,
+        pendingWrites = FirestorePendingWrites(firestore),
     )
   }
 }
