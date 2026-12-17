@@ -8,22 +8,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NearMe
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -548,36 +543,19 @@ private fun DirectionsButton(
 }
 
 /**
- * Figma "Directions" of the expanded card: a full-width primary button under the details, which
- * asks for the walking route to the mission titled [title], with the disc's tag and description.
- * Only the card shown, [isShown], tags it. Not the app's `PrimaryButton`, which is taller and
- * rounder for a screen's main action than this button inside a card.
+ * Figma "Directions" of the expanded card: a [CardButton] under the details, which asks for the
+ * walking route to the mission titled [title], with the disc's tag and description. Only the card
+ * shown, [isShown], tags it.
  */
 @Composable
 private fun WideDirectionsButton(title: String, isShown: Boolean, onClick: () -> Unit) {
-  val description = stringResource(R.string.map_card_directions_description, title)
-  Button(
+  CardButton(
+      text = stringResource(R.string.map_card_directions),
+      icon = Icons.Outlined.NearMe,
+      description = stringResource(R.string.map_card_directions_description, title),
       onClick = onClick,
-      shape = RoundedCornerShape(14.dp),
-      contentPadding = PaddingValues(horizontal = 16.dp),
-      modifier =
-          Modifier.fillMaxWidth()
-              .height(48.dp)
-              .semantics { contentDescription = description }
-              .tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
-  ) {
-    Icon(
-        imageVector = Icons.Outlined.NearMe,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-    )
-    Spacer(Modifier.width(8.dp))
-    Text(
-        text = stringResource(R.string.map_card_directions),
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-  }
+      modifier = Modifier.tagIfShown(isShown, MissionSheetTestTags.DIRECTIONS),
+  )
 }
 
 /**
