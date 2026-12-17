@@ -29,8 +29,11 @@ class DeleteEventDialogTest {
         DeleteEventDialog(
             eventTitle = "City Marathon",
             deletion = EventDeletion.CONFIRMING,
+            slow = false,
+            offline = false,
             onConfirm = {},
             onKeep = {},
+            onLeave = {},
             membersWillBeTold = membersWillBeTold,
         )
       }
