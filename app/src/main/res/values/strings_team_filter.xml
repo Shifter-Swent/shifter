@@ -3,6 +3,8 @@
 <resources>
     <!-- The menu that picks the team whose missions an Overview lists -->
     <string name="team_filter_all">All teams</string>
+    <!-- Shown by the button when the teams read do not list the team picked -->
+    <string name="team_filter_selected">Selected team</string>
     <!-- Read out when the menu's button is focused -->
     <string name="team_filter_choose">Choose a team</string>
 </resources>

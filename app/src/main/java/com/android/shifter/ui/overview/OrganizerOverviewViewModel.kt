@@ -240,6 +240,9 @@ class OrganizerOverviewViewModel(
   // Whether the missions shown came from the phone's cache, which may miss recent ones.
   private var missionsFromCache = true
 
+  // Whether the teams shown came from the phone's cache, which may miss some of them.
+  private var teamsFromCache = true
+
   // How many times the missions followed were shown, so a save can tell whether they were shown
   // since it began, and already hold its change or a newer state (#1077).
   private var missionsShown = 0L
@@ -309,7 +312,7 @@ class OrganizerOverviewViewModel(
         teams = { teamRepository.observeTeamsByEvent(eventId) },
         missions = { missionRepository.observeMissionsByEvent(eventId) },
         listsShown = { !_uiState.value.isLoading },
-        show = { teams, missions -> show(teams.value, missions, named) },
+        show = { teams, missions -> show(teams, missions, named) },
         sayOffline = ::sayOffline,
         onRead = { fromCache ->
           _uiState.update { it.copy(connected = !fromCache) }
@@ -326,11 +329,11 @@ class OrganizerOverviewViewModel(
    * are read before the missions are shown, so their people never appear without a name first.
    */
   private suspend fun show(
-      teams: List<Team>,
+      teams: Synced<List<Team>>,
       missions: Synced<List<Mission>>,
       named: MutableSet<String>,
   ) {
-    val overviewTeams = teams.map { OverviewTeam(it.id, it.name) }
+    val overviewTeams = teams.value.map { OverviewTeam(it.id, it.name) }
     val overviewMissions =
         missions.value
             .sortedBy { it.startAt }
@@ -356,6 +359,7 @@ class OrganizerOverviewViewModel(
     // not.
     if (reveal != null || !missions.fromCache) pendingReveal = null
     missionsFromCache = missions.fromCache
+    teamsFromCache = teams.fromCache
     missionsShown++
     _uiState.update { state ->
       state
@@ -368,9 +372,12 @@ class OrganizerOverviewViewModel(
               // A profile that cannot be read again keeps the name read before; a read that
               // succeeded wins, even without a name. People no longer assigned are dropped.
               assigneeNames = state.assigneeNames.filterKeys { it in assigned } + names,
-              // A team removed since it was selected leaves nothing to filter on.
+              // A team removed since it was selected leaves nothing to filter on. Teams from
+              // the cache may miss it: it waits for the backend's, which list it or not.
               selectedTeamId =
-                  state.selectedTeamId?.takeIf { id -> overviewTeams.any { it.id == id } },
+                  state.selectedTeamId?.takeIf { id ->
+                    teams.fromCache || overviewTeams.any { it.id == id }
+                  },
           )
           .revealing(reveal)
     }
@@ -410,12 +417,14 @@ class OrganizerOverviewViewModel(
   /**
    * Lists the missions of the team [teamId], as a notification about that team asks. While the
    * teams are read, or when they could not be, the choice waits for them, and the next load drops
-   * it if the team is not one of them, so Retry still opens on the team; once they are read, an
+   * it if the team is not one of them, so Retry still opens on the team. The same holds when the
+   * teams shown came from the cache, which may miss one. Once the backend has listed them, an
    * unknown team is ignored, as [selectTeam] does.
    */
   fun openTeam(teamId: String) {
     _uiState.update { state ->
-      if (state.isLoading || state.loadFailed || state.teams.any { it.id == teamId }) {
+      val mayBeListed = teamsFromCache || state.teams.any { it.id == teamId }
+      if (state.isLoading || state.loadFailed || mayBeListed) {
         state.copy(selectedTeamId = teamId)
       } else state
     }

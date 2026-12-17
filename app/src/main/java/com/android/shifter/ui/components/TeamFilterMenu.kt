@@ -45,7 +45,8 @@ object TeamFilterMenuTestTags {
 
 /**
  * Picks the team whose missions are listed: a button showing "All teams" or the team picked, which
- * opens the list of "All teams" then each team.
+ * opens the list of "All teams" then each team. A team picked that [teams] does not list shows as
+ * "Selected team", so the button never says "All teams" while the missions are filtered.
  *
  * The entries carry the tags the screen gives them, and say which one is picked, so a test or a
  * screen reader can tell.
@@ -68,6 +69,11 @@ fun TeamFilterMenu(
   // Saved, so a rotation keeps the menu open on what was being picked.
   var expanded by rememberSaveable { mutableStateOf(false) }
   val all = stringResource(R.string.team_filter_all)
+  val label =
+      if (selectedTeamId == null) all
+      else
+          teams.firstOrNull { it.first == selectedTeamId }?.second
+              ?: stringResource(R.string.team_filter_selected)
   val colors = MaterialTheme.colorScheme
   Box(modifier = modifier) {
     Row(
@@ -89,7 +95,7 @@ fun TeamFilterMenu(
                 .testTag(TeamFilterMenuTestTags.MENU),
     ) {
       Text(
-          text = teams.firstOrNull { it.first == selectedTeamId }?.second ?: all,
+          text = label,
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Medium,
           color = colors.onSurface,
