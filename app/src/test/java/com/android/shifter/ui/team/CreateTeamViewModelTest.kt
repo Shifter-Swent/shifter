@@ -990,6 +990,86 @@ class CreateTeamViewModelTest {
     assertNull(created.uiState.value.saveFailure)
   }
 
+  /**
+   * Edits [logistics] over a repository that, as Firestore does online, lists the local write to
+   * the form before the server refuses it, then lists the team as it was: the rollback.
+   */
+  private fun editLogisticsRefusedAfterListing() {
+    teams.teams += logistics
+    val refusing =
+        object : TeamRepository by teams {
+          override suspend fun updateTeam(
+              eventId: String,
+              teamId: String,
+              name: String?,
+              description: String?,
+              icon: String?,
+              updated: Team?,
+          ): Saved<Unit> {
+            viewModel.onTeamChanged(logistics.copy(name = name ?: logistics.name))
+            throw TeamRepositoryException.PermissionDenied()
+          }
+        }
+    viewModel = CreateTeamViewModel(eventId, refusing, clock, logistics)
+  }
+
+  @Test
+  fun save_refusedAfterTheLocalWriteWasListed_keepsTheDraftAndItsChanges() = runTest {
+    editLogisticsRefusedAfterListing()
+    viewModel.onNameChange("Logs")
+
+    save()
+    // The rollback: the backend lists the team as it was.
+    viewModel.onTeamChanged(logistics)
+
+    assertEquals("Logs", state.name)
+    assertTrue(state.hasChanges)
+    assertEquals(false, state.saveFailure?.retryable)
+  }
+
+  @Test
+  fun save_refusedAfterTheLocalWriteWasListed_stillWritesTheChangeOnTheNextSave() = runTest {
+    editLogisticsRefusedAfterListing()
+    viewModel.onNameChange("Logs")
+    save()
+    viewModel.onTeamChanged(logistics)
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Nothing is taken for saved: the write is tried again, and refused again.
+    assertNull(state.saved)
+    assertEquals(false, state.saveFailure?.retryable)
+  }
+
+  @Test
+  fun save_refusedThenAnotherOrganizerRenames_keepsTheDraft() = runTest {
+    editLogisticsRefusedAfterListing()
+    viewModel.onNameChange("Logs")
+    save()
+
+    viewModel.onTeamChanged(logistics.copy(name = "Supply"))
+
+    assertEquals("Logs", state.name)
+    assertTrue(state.hasChanges)
+  }
+
+  @Test
+  fun save_withNothingChangedBack_forgetsTheFailureHeld() = runTest {
+    editLogistics()
+    teams.failure = TeamRepositoryException.Unavailable()
+    viewModel.onNameChange("Supply")
+    save()
+    assertTrue(state.saveFailure != null)
+
+    // The Snackbar may not have said it yet when the organizer undoes the change and saves.
+    viewModel.onNameChange("Logistics")
+    save()
+
+    assertNull(state.saveFailure)
+    assertEquals("Logistics", state.saved?.value?.name)
+  }
+
   @Test
   fun editingAfterAFailedSave_keepsTheFailureUntilShown() = runTest {
     editLogistics()
