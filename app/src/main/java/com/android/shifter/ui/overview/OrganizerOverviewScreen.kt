@@ -3,17 +3,17 @@
 // Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.overview
 
-import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,13 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -39,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,13 +55,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
@@ -71,6 +77,7 @@ import com.swent.shifter.ui.components.PendingSyncLabel
 import com.swent.shifter.ui.components.PersonChip
 import com.swent.shifter.ui.components.PersonChipState
 import com.swent.shifter.ui.components.RoundedCard
+import com.swent.shifter.ui.components.RoundedCardShape
 import com.swent.shifter.ui.components.ShifterLoadingIndicator
 import com.swent.shifter.ui.components.ShifterLoadingIndicatorDefaults
 import com.swent.shifter.ui.components.TeamFilterMenu
@@ -347,36 +354,7 @@ private fun OverviewColumn(
               .padding(top = 12.dp, bottom = AddMissionClearance),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Row(
-        modifier =
-            Modifier.height(IntrinsicSize.Min)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      OverviewAction(
-          R.string.overview_manage_teams,
-          Icons.Filled.Groups,
-          OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON,
-          actions.onManageTeams,
-          Modifier.weight(1f).fillMaxHeight(),
-      )
-      OverviewAction(
-          R.string.overview_shifts,
-          Icons.Outlined.Schedule,
-          OrganizerOverviewScreenTestTags.SHIFTS_BUTTON,
-          actions.onManageShifts,
-          Modifier.weight(1f).fillMaxHeight(),
-      )
-      OverviewAction(
-          R.string.overview_generate_schedule,
-          Icons.Filled.EventAvailable,
-          OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON,
-          actions.onGenerateSchedule,
-          Modifier.weight(1f).fillMaxHeight(),
-      )
-    }
+    OverviewActions(actions)
     ProgressCard(state)
     if (state.loadFailed) {
       ErrorMessage(
@@ -420,45 +398,135 @@ private fun OverviewColumn(
 private fun AddMissionButton(onClick: () -> Unit, modifier: Modifier) {
   ExtendedFloatingActionButton(
       onClick = onClick,
-      icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-      text = { Text(stringResource(R.string.overview_add_mission)) },
+      icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(22.dp)) },
+      text = {
+        Text(
+            stringResource(R.string.overview_add_mission),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+      },
+      shape = CircleShape,
       containerColor = MaterialTheme.colorScheme.primary,
       contentColor = MaterialTheme.colorScheme.onPrimary,
       modifier = modifier.testTag(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON),
   )
 }
 
+/**
+ * Teams, Shifts and Schedule, as three tiles of the same family as the cards below, each the height
+ * of the tallest. Each icon sits beside its name while every name fits there, which keeps the row
+ * low; once one does not, on a narrow screen or at a large font scale, all three icons move above
+ * their names together, so the tiles keep one look and no name is cut.
+ */
+@Composable
+private fun OverviewActions(actions: OrganizerOverviewActions) {
+  val tiles =
+      listOf(
+          OverviewTile(
+              stringResource(R.string.overview_manage_teams),
+              Icons.Outlined.Groups,
+              OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON,
+              actions.onManageTeams,
+          ),
+          OverviewTile(
+              stringResource(R.string.overview_shifts),
+              Icons.Outlined.Schedule,
+              OrganizerOverviewScreenTestTags.SHIFTS_BUTTON,
+              actions.onManageShifts,
+          ),
+          OverviewTile(
+              stringResource(R.string.overview_generate_schedule),
+              Icons.Outlined.EventAvailable,
+              OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON,
+              actions.onGenerateSchedule,
+          ),
+      )
+  val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+  val measurer = rememberTextMeasurer()
+  BoxWithConstraints {
+    val tileWidth = (maxWidth - TileGap * (tiles.size - 1)) / tiles.size
+    val roomBesideIcon = tileWidth - TilePadding * 2 - TileIconSize - TileIconGap
+    val roomPx = with(LocalDensity.current) { roomBesideIcon.roundToPx() }
+    val stacked = tiles.any {
+      measurer.measure(it.label, labelStyle, maxLines = 1).size.width > roomPx
+    }
+    Row(
+        modifier = Modifier.height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(TileGap),
+    ) {
+      tiles.forEach { tile ->
+        OverviewAction(tile, labelStyle, stacked, Modifier.weight(1f).fillMaxHeight())
+      }
+    }
+  }
+}
+
+/** One tile of [OverviewActions]: what it says, shows and opens. */
+private class OverviewTile(
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
+private val TileGap = 10.dp
+private val TilePadding = 8.dp
+private val TileIconSize = 18.dp
+private val TileIconGap = 6.dp
+
+/** A tile of [OverviewActions], its icon above its name when [stacked], beside it otherwise. */
 @Composable
 private fun OverviewAction(
-    @StringRes label: Int,
-    icon: ImageVector,
-    testTag: String,
-    onClick: () -> Unit,
+    tile: OverviewTile,
+    labelStyle: TextStyle,
+    stacked: Boolean,
     modifier: Modifier,
 ) {
-  TextButton(
-      onClick = onClick,
-      shape = RoundedCornerShape(12.dp),
-      modifier = modifier.testTag(testTag),
-      contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+  Surface(
+      onClick = tile.onClick,
+      shape = RoundedCardShape,
+      color = MaterialTheme.colorScheme.surfaceVariant,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      modifier = modifier.heightIn(min = 48.dp).testTag(tile.testTag),
   ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    val icon: @Composable () -> Unit = {
       Icon(
-          icon,
+          tile.icon,
           contentDescription = null,
-          modifier = Modifier.size(20.dp),
+          modifier = Modifier.size(TileIconSize),
           tint = MaterialTheme.colorScheme.primary,
       )
+    }
+    val label: @Composable (Modifier, TextAlign?) -> Unit = { labelModifier, align ->
       Text(
-          text = stringResource(label),
-          modifier = Modifier.fillMaxWidth(),
+          text = tile.label,
+          modifier = labelModifier,
           color = MaterialTheme.colorScheme.onSurface,
-          style = MaterialTheme.typography.labelMedium,
-          textAlign = TextAlign.Center,
+          style = labelStyle,
+          textAlign = align,
       )
+    }
+    if (stacked) {
+      // Narrower side padding: a stacked name has the tile's whole width to itself.
+      Column(
+          modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+      ) {
+        icon()
+        // Centred on the whole width, so a name wrapping at a large font scale stays centred.
+        label(Modifier.fillMaxWidth(), TextAlign.Center)
+      }
+    } else {
+      Row(
+          modifier = Modifier.padding(horizontal = TilePadding, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(TileIconGap, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        icon()
+        label(Modifier, null)
+      }
     }
   }
 }
