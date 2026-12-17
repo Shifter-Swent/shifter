@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.UnderlinedTab
 import com.swent.shifter.ui.components.UnderlinedTabRow
 import com.swent.shifter.ui.components.time.rememberNow
+import com.swent.shifter.ui.membership.JustRejected
 import com.swent.shifter.ui.membership.MembershipRequestUIState
 import com.swent.shifter.ui.membership.MembershipRequestsScreen
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -94,6 +97,9 @@ data class ReportsCallbacks(
  * @param onMoveFailureShown called once the Snackbar said that a move failed or needs a connection.
  * @param onDecisionFailureShown called once the Snackbar said that accepting or rejecting a request
  *   failed or needs a connection.
+ * @param onUndoRejection called with the volunteer whose rejection is undone.
+ * @param onRejectionShown called with the rejection whose offer to undo has been shown, whether it
+ *   was taken, ignored or cut short, e.g. by a rotation, so it never comes back later.
  */
 @Composable
 fun PeopleScreen(
@@ -116,6 +122,8 @@ fun PeopleScreen(
     initialTab: PeopleTab = PeopleTab.PARTICIPANTS,
     onMoveFailureShown: () -> Unit = {},
     onDecisionFailureShown: () -> Unit = {},
+    onUndoRejection: (String) -> Unit = {},
+    onRejectionShown: (JustRejected) -> Unit = {},
 ) {
   val colors = MaterialTheme.colorScheme
   var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
@@ -151,12 +159,14 @@ fun PeopleScreen(
               onMoveToTeam = onMoveToTeam,
               onAccept = onAccept,
               onReject = onReject,
+              onUndoRejection = onUndoRejection,
               onManagerChangeFailureShown = onManagerChangeFailureShown,
               onMoveFailureShown = onMoveFailureShown,
               onDecisionFailureShown = onDecisionFailureShown,
               onRemovalNeedsConnectionShown = reportsCallbacks.onRemovalNeedsConnectionShown,
           ),
   )
+  RejectionSnackbar(uiState.justRejected, snackbarHostState, onUndoRejection, onRejectionShown)
   // Only for its Snackbar: the bars are the event's, around the page.
   Scaffold(
       modifier = modifier,
@@ -272,6 +282,7 @@ private data class FailureCallbacks(
     val onMoveToTeam: (userId: String, teamId: String) -> Unit,
     val onAccept: (String) -> Unit,
     val onReject: (String) -> Unit,
+    val onUndoRejection: (String) -> Unit,
     val onManagerChangeFailureShown: () -> Unit,
     val onMoveFailureShown: () -> Unit,
     val onDecisionFailureShown: () -> Unit,
@@ -333,8 +344,12 @@ private fun ActionFailures(
       hostState = hostState,
       onShown = callbacks.onDecisionFailureShown,
       onRetry = {
-        if (it.status == MembershipRequestStatus.ACCEPTED) callbacks.onAccept(it.userId)
-        else callbacks.onReject(it.userId)
+        when (it.status) {
+          MembershipRequestStatus.ACCEPTED -> callbacks.onAccept(it.userId)
+          MembershipRequestStatus.REJECTED -> callbacks.onReject(it.userId)
+          // An undo that failed is tried again as an undo, never as a rejection (#200).
+          MembershipRequestStatus.PENDING -> callbacks.onUndoRejection(it.userId)
+        }
       },
   )
   FailureSnackbar(
@@ -442,5 +457,38 @@ private fun PeopleScreenPreview() {
               override val ticks = flowOf(Instant.EPOCH)
             },
     )
+  }
+}
+
+/**
+ * Offers to undo [rejected] in a snackbar of [host] (#200), right after the tap, where a mistake is
+ * noticed: the card has already moved into the decided requests. It is the only way to undo a
+ * rejection, so the decided rows stay light.
+ */
+@Composable
+private fun RejectionSnackbar(
+    rejected: JustRejected?,
+    host: SnackbarHostState,
+    onUndo: (String) -> Unit,
+    onShown: (JustRejected) -> Unit,
+) {
+  val unnamed = stringResource(R.string.participants_unknown_volunteer)
+  val message = rejected?.let {
+    stringResource(R.string.membership_requests_rejected, it.displayName ?: unnamed)
+  }
+  val undo = stringResource(R.string.membership_requests_undo)
+  LaunchedEffect(rejected) {
+    if (rejected == null || message == null) return@LaunchedEffect
+    // With an action, the default duration is indefinite, and it would never go away.
+    // Said shown even when the effect is cancelled, by a rotation or by leaving People, so the
+    // offer never comes back long after the rejection. With the rejection it was about, so cutting
+    // it short for a newer one leaves that one alone.
+    val result =
+        try {
+          host.showSnackbar(message, actionLabel = undo, duration = SnackbarDuration.Long)
+        } finally {
+          onShown(rejected)
+        }
+    if (result == SnackbarResult.ActionPerformed) onUndo(rejected.userId)
   }
 }

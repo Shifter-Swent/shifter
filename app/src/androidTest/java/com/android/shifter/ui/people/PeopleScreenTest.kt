@@ -23,6 +23,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.membership.FailedDecision
+import com.swent.shifter.ui.membership.JustRejected
 import com.swent.shifter.ui.membership.MembershipRequestCard
 import com.swent.shifter.ui.membership.MembershipRequestItemUIState
 import com.swent.shifter.ui.membership.MembershipRequestUIState
@@ -448,6 +449,127 @@ class PeopleScreenTest {
     }
   }
 
+  /** The requests in [state], recording what the screen reports of its rejection snackbar. */
+  private fun setRequestsState(
+      state: () -> MembershipRequestUIState,
+      onUndoRejection: (String) -> Unit = {},
+      onRejectionShown: (JustRejected) -> Unit = {},
+  ) {
+    compose.setContent {
+      MaterialTheme {
+        PeopleScreen(
+            uiState = state(),
+            onAccept = {},
+            onReject = {},
+            onRetry = {},
+            participants = ParticipantsUiState(),
+            onReloadParticipants = {},
+            onAppointManager = { _, _ -> },
+            onRemoveManager = {},
+            onMoveToTeam = { _, _ -> },
+            eventTitle = "City Marathon",
+            onManagerChangeFailureShown = {},
+            onSelectTeam = {},
+            clock = clock,
+            onUndoRejection = onUndoRejection,
+            onRejectionShown = onRejectionShown,
+        )
+      }
+    }
+  }
+
+  @Test
+  fun rejection_showsTheSnackbar_andItsUndoUndoesIt() {
+    var state by
+        mutableStateOf(
+            MembershipRequestUIState(
+                isLoading = false,
+                justRejected = JustRejected("alice", "Alice Martin"),
+            )
+        )
+    val undone = mutableListOf<String>()
+    var shown = 0
+    setRequestsState(
+        state = { state },
+        onUndoRejection = { undone += it },
+        onRejectionShown = {
+          shown++
+          state = state.copy(justRejected = null)
+        },
+    )
+
+    compose.onNodeWithText("Alice Martin rejected").assertIsDisplayed()
+    compose.onNodeWithText("Undo").performClick()
+
+    compose.runOnIdle {
+      assertEquals(listOf("alice"), undone)
+      assertEquals(1, shown)
+    }
+    compose.onNodeWithText("Alice Martin rejected").assertDoesNotExist()
+  }
+
+  @Test
+  fun rejection_whenTheSnackbarGoesAway_undoesNothing() {
+    val undone = mutableListOf<String>()
+    var shown = 0
+    setRequestsState(
+        state = {
+          MembershipRequestUIState(
+              isLoading = false,
+              justRejected = JustRejected("alice", "Alice Martin"),
+          )
+        },
+        onUndoRejection = { undone += it },
+        onRejectionShown = { shown++ },
+    )
+    compose.onNodeWithText("Alice Martin rejected").assertIsDisplayed()
+
+    // The long duration of a Snackbar: with the default of an action, it would never end.
+    compose.mainClock.advanceTimeBy(11_000)
+
+    compose.runOnIdle {
+      assertEquals(1, shown)
+      assertEquals(emptyList<String>(), undone)
+    }
+  }
+
+  @Test
+  fun rejection_cutShortByANewerOne_saysTheOlderShown() {
+    // The effect of alice's offer is cancelled when bob's replaces it: alice's is still said shown,
+    // so it never comes back, and bob's is offered in its turn.
+    var state by
+        mutableStateOf(
+            MembershipRequestUIState(
+                isLoading = false,
+                justRejected = JustRejected("alice", "Alice Martin"),
+            )
+        )
+    val shown = mutableListOf<String>()
+    setRequestsState(state = { state }, onRejectionShown = { shown += it.userId })
+    compose.onNodeWithText("Alice Martin rejected").assertIsDisplayed()
+
+    state = state.copy(justRejected = JustRejected("bob", "Bob Durand"))
+
+    compose.onNodeWithText("Bob Durand rejected").assertIsDisplayed()
+    compose.runOnIdle { assertEquals(listOf("alice"), shown) }
+  }
+
+  @Test
+  fun requestsTab_offersNoUndoOnTheDecidedRows() {
+    val rejected =
+        item.copy(
+            request = item.request.copy(status = MembershipRequestStatus.REJECTED),
+            teamName = "Bar",
+        )
+    setRequestsState(
+        state = { MembershipRequestUIState(requests = listOf(rejected), isLoading = false) }
+    )
+    compose.onNodeWithTag(PeopleScreenTestTags.REQUESTS_TAB).performClick()
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.decided("alice")).assertExists()
+    compose.onNodeWithText("Undo").assertDoesNotExist()
+  }
+
   private fun failed(managerId: String?, canRetry: Boolean) =
       ParticipantsUiState(
           groups = listOf(ParticipantGroup(bar, listOf(ann, bob))),
@@ -703,6 +825,7 @@ class PeopleScreenTest {
       participants: ParticipantsUiState = ParticipantsUiState(),
       onAccept: (String) -> Unit = {},
       onReject: (String) -> Unit = {},
+      onUndoRejection: (String) -> Unit = {},
       onMoveToTeam: (String, String) -> Unit = { _, _ -> },
       onMoveFailureShown: () -> Unit = {},
       onDecisionFailureShown: () -> Unit = {},
@@ -725,8 +848,35 @@ class PeopleScreenTest {
             clock = clock,
             onMoveFailureShown = onMoveFailureShown,
             onDecisionFailureShown = onDecisionFailureShown,
+            onUndoRejection = onUndoRejection,
         )
       }
+    }
+  }
+
+  @Test
+  fun failedUndo_isRetriedAsAnUndoNeverAsARejection() {
+    val undone = mutableListOf<String>()
+    val rejected = mutableListOf<String>()
+    val failure =
+        ActionFailure(
+            FailedDecision(
+                "alice",
+                MembershipRequestStatus.PENDING,
+                R.string.membership_requests_error_unavailable,
+            )
+        )
+    setPeopleScreen(
+        requests = { MembershipRequestUIState(isLoading = false, decisionFailure = failure) },
+        onReject = { rejected += it },
+        onUndoRejection = { undone += it },
+    )
+
+    compose.onNodeWithText("Retry").performClick()
+
+    compose.runOnIdle {
+      assertEquals(listOf("alice"), undone)
+      assertEquals(emptyList<String>(), rejected)
     }
   }
 

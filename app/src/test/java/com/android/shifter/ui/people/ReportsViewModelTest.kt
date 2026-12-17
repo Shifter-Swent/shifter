@@ -421,8 +421,11 @@ class ReportsViewModelTest {
           override suspend fun getMembershipRequest(eventId: String, userId: String) =
               throw AssertionError("The request was read offline")
 
-          override suspend fun reject(eventId: String, userId: String) =
-              throw AssertionError("The sender was removed offline")
+          override suspend fun reject(
+              eventId: String,
+              userId: String,
+              seen: MembershipRequestStatus?,
+          ) = throw AssertionError("The sender was removed offline")
         }
     val viewModel =
         ReportsViewModel(
@@ -574,7 +577,11 @@ class ReportsViewModelTest {
     val gate = CompletableDeferred<Unit>()
     val slowRequests =
         object : MembershipRequestRepository by requests {
-          override suspend fun reject(eventId: String, userId: String) {
+          override suspend fun reject(
+              eventId: String,
+              userId: String,
+              seen: MembershipRequestStatus?,
+          ) {
             gate.await()
             requests.reject(eventId, userId)
           }

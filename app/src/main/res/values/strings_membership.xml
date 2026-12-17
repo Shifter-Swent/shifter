@@ -10,6 +10,9 @@
     <string name="membership_requests_error_unknown">Something went wrong. Please try again.</string>
     <!-- In the Snackbar, offline: a decision needs the backend (#1107). -->
     <string name="membership_requests_needs_connection">Accepting or rejecting a request needs a connection</string>
+    <string name="membership_requests_undo_needs_connection">Undoing a rejection needs a connection</string>
+    <string name="membership_requests_error_undo_denied">This rejection can no longer be undone.</string>
+    <string name="membership_requests_error_withdrawn">This request was withdrawn meanwhile.</string>
     <!-- Above the last list shown, once the requests can no longer be followed. -->
     <string name="membership_requests_outdated">The requests could not be updated. They may be out of date.</string>
     <string name="membership_requests_names_failed">Some applicant names could not be loaded. Please try again.</string>
@@ -20,6 +23,9 @@
     <!-- The Accept button, with the name of the team the volunteer is accepted into. -->
     <string name="membership_requests_accept_into">Accept into %1$s</string>
     <string name="membership_requests_reject">Reject</string>
+    <string name="membership_requests_undo">Undo</string>
+    <!-- The snackbar shown right after a rejection, with the volunteer's name, and Undo. -->
+    <string name="membership_requests_rejected">%1$s rejected</string>
     <string name="membership_requests_shifts_unfold">Show the shifts</string>
     <string name="membership_requests_shifts_fold">Hide the shifts</string>
     <string name="membership_requests_shifts_collapsed">Collapsed</string>

@@ -9,6 +9,7 @@ import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.membership.AvailabilitySlot
+import com.swent.shifter.model.membership.FakeMembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequest
 import com.swent.shifter.model.membership.MembershipRequestRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryException
@@ -81,8 +82,8 @@ class MembershipRequestVMTest {
     coEvery { eventRepository.getEvent("event") } returns null
     every { teamRepository.observeTeamsByEvent("event") } returns
         teamsListener.map { Synced(it.getOrThrow(), fromCache = teamsFromCache) }
-    coEvery { repository.accept("event", any()) } returns Unit
-    coEvery { repository.reject("event", any()) } returns Unit
+    coEvery { repository.accept("event", any(), any()) } returns Unit
+    coEvery { repository.reject("event", any(), any()) } returns Unit
   }
 
   @After
@@ -123,8 +124,8 @@ class MembershipRequestVMTest {
             vm.uiState.value.requests,
         )
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
-        coVerify(exactly = 1) { repository.accept("event", "alice") }
-        coVerify(exactly = 1) { repository.reject("event", "alice") }
+        coVerify(exactly = 1) { repository.accept("event", "alice", any()) }
+        coVerify(exactly = 1) { repository.reject("event", "alice", any()) }
       }
 
   @Test
@@ -132,8 +133,8 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val alice = CompletableDeferred<Unit>()
         val bob = CompletableDeferred<Unit>()
-        coEvery { repository.accept("event", "alice") } coAnswers { alice.await() }
-        coEvery { repository.reject("event", "bob") } coAnswers { bob.await() }
+        coEvery { repository.accept("event", "alice", any()) } coAnswers { alice.await() }
+        coEvery { repository.reject("event", "bob", any()) } coAnswers { bob.await() }
         val vm = vm()
         advanceUntilIdle()
         vm.accept("alice")
@@ -154,8 +155,8 @@ class MembershipRequestVMTest {
             )
         assertEquals(items(decided), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
-        coVerify(exactly = 1) { repository.accept("event", "alice") }
-        coVerify(exactly = 0) { repository.reject("event", "alice") }
+        coVerify(exactly = 1) { repository.accept("event", "alice", any()) }
+        coVerify(exactly = 0) { repository.reject("event", "alice", any()) }
       }
 
   @Test
@@ -165,7 +166,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
         vm.accept("unknown")
         advanceUntilIdle()
-        coVerify(exactly = 0) { repository.accept(any(), any()) }
+        coVerify(exactly = 0) { repository.accept(any(), any(), any()) }
       }
 
   @Test
@@ -323,7 +324,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.reject("event", "alice") } throws
+        coEvery { repository.reject("event", "alice", any()) } throws
             MembershipRequestRepositoryException.Unavailable()
         vm.reject("alice")
         advanceUntilIdle()
@@ -337,7 +338,7 @@ class MembershipRequestVMTest {
 
         // Its Retry would reject the volunteer just accepted.
         assertNull(vm.uiState.value.decisionFailure)
-        coVerify { repository.accept("event", "alice") }
+        coVerify { repository.accept("event", "alice", any()) }
       }
 
   @Test
@@ -345,7 +346,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.reject("event", "alice") } throws
+        coEvery { repository.reject("event", "alice", any()) } throws
             MembershipRequestRepositoryException.Unavailable()
         vm.reject("alice")
         advanceUntilIdle()
@@ -363,7 +364,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.accept("event", "alice") } throws
+        coEvery { repository.accept("event", "alice", any()) } throws
             MembershipRequestRepositoryException.Unavailable()
         vm.accept("alice")
         advanceUntilIdle()
@@ -458,7 +459,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.accept("event", "alice") } throws
+        coEvery { repository.accept("event", "alice", any()) } throws
             MembershipRequestRepositoryException.PermissionDenied()
         vm.accept("alice")
         advanceUntilIdle()
@@ -468,7 +469,7 @@ class MembershipRequestVMTest {
         assertFalse(refused?.retryable ?: true)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
-        coEvery { repository.reject("event", "alice") } throws
+        coEvery { repository.reject("event", "alice", any()) } throws
             MembershipRequestRepositoryException.Unknown()
         vm.reject("alice")
         advanceUntilIdle()
@@ -484,7 +485,7 @@ class MembershipRequestVMTest {
         assertTrue(failed?.retryable ?: false)
         assertEquals(items(requests), vm.uiState.value.requests)
         assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
-        coEvery { repository.accept("event", "alice") } returns Unit
+        coEvery { repository.accept("event", "alice", any()) } returns Unit
         vm.accept("alice")
         advanceUntilIdle()
         assertNull(vm.uiState.value.errorMsg)
@@ -492,11 +493,12 @@ class MembershipRequestVMTest {
       }
 
   @Test
-  fun decisions_onConflict_showTheConflictMessage() =
+  fun decisions_onConflictWhileTheListenerIsSilent_showTheStatusFound() =
       runTest(dispatcher) {
+        // The listener, stopped or behind, still shows the request pending.
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.reject("event", "alice") } throws
+        coEvery { repository.reject("event", "alice", any()) } throws
             MembershipRequestRepositoryException.Conflict(MembershipRequestStatus.ACCEPTED)
         vm.reject("alice")
         advanceUntilIdle()
@@ -504,7 +506,333 @@ class MembershipRequestVMTest {
         val failure = vm.uiState.value.decisionFailure
         assertEquals(R.string.membership_requests_error_conflict, failure?.target?.message)
         assertFalse(failure?.retryable ?: true)
-        assertEquals(items(requests), vm.uiState.value.requests)
+        assertEquals(MembershipRequestStatus.ACCEPTED, vm.uiState.value.requests[0].request.status)
+      }
+
+  @Test
+  fun decisions_passTheStatusShown() =
+      runTest(dispatcher) {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.accept("alice")
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        coVerify { repository.accept("event", "alice", MembershipRequestStatus.PENDING) }
+        coVerify { repository.reject("event", "alice", MembershipRequestStatus.ACCEPTED) }
+      }
+
+  @Test
+  fun accept_afterARejectionMeanwhile_showsTheConflictWithoutAccepting() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        // Rejected on another device, before this one hears of it.
+        requests.reject("event", "alice")
+        vm.accept("alice")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.membership_requests_error_conflict,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
+        assertEquals(MembershipRequestStatus.REJECTED, vm.uiState.value.requests[0].request.status)
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+      }
+
+  @Test
+  fun reject_afterAnAcceptanceMeanwhile_showsTheConflictWithoutRejecting() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.accept("event", "alice")
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.membership_requests_error_conflict,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
+        assertEquals(MembershipRequestStatus.ACCEPTED, vm.uiState.value.requests[0].request.status)
+        assertEquals(setOf("alice"), requests.participants["event"])
+      }
+
+  @Test
+  fun reject_movesTheRequestOutOfReview() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.toReview.isEmpty())
+        assertEquals(listOf("alice"), vm.uiState.value.decided.map { it.request.userId })
+        assertEquals(0, vm.uiState.value.reviewCount)
+      }
+
+  @Test
+  fun reject_whenWritten_offersToUndoIt() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.reject("alice")
+        assertNull("not before the write", vm.uiState.value.justRejected)
+        advanceUntilIdle()
+        assertEquals(JustRejected("alice", "alice Smith"), vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun rejectionShown_clearsTheOffer() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val vm = vmWith(FakeMembershipRequestRepository().with(request("alice")))
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        vm.rejectionShown(JustRejected("alice", "alice Smith"))
+        assertNull(vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun rejectionShown_ofAnOlderRejection_keepsTheNewerOffer() =
+      runTest(dispatcher) {
+        // Rejecting bob while alice's offer shows cuts it short: that says alice's shown, not
+        // bob's.
+        teamsListener.value = Result.success(listOf(BAR))
+        val vm =
+            vmWith(FakeMembershipRequestRepository().with(request("alice")).with(request("bob")))
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        vm.reject("bob")
+        advanceUntilIdle()
+        vm.rejectionShown(JustRejected("alice", "alice Smith"))
+        assertEquals(JustRejected("bob", "bob Smith"), vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun reject_onAFailure_offersNothing() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.failure = MembershipRequestRepositoryException.Unknown()
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun reject_afterAnAcceptanceMeanwhile_offersNothing() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.accept("event", "alice")
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun acceptAndUndo_offerNothing() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(request("alice"), rejected("bob"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.accept("alice")
+        vm.undoRejection("bob")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun reject_ofARequestWhoseTeamIsUnknown_offersNothing() =
+      runTest(dispatcher) {
+        // No team read: the rules would refuse the undo, so it is not offered.
+        val vm = vmWith(FakeMembershipRequestRepository().with(request("alice")))
+        advanceUntilIdle()
+        vm.reject("alice")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.justRejected)
+      }
+
+  @Test
+  fun undoRejection_ofARejectedRequest_movesItBackToReview() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canUndo(vm.uiState.value.decided.single()))
+        vm.undoRejection("alice")
+        assertEquals(setOf("alice"), vm.uiState.value.processingRequestIds)
+        advanceUntilIdle()
+        assertEquals(listOf("alice"), vm.uiState.value.toReview.map { it.request.userId })
+        assertTrue(vm.uiState.value.decided.isEmpty())
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        assertNull(vm.uiState.value.decisionFailure)
+        assertEquals(
+            MembershipRequestStatus.PENDING,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_whereTheRulesWouldRefuseIt_isIgnored() =
+      runTest(dispatcher) {
+        // Alice is pending, Bob's team is unknown: neither can be undone.
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests =
+            FakeMembershipRequestRepository().with(request("alice"), rejected("bob", "gone"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        vm.undoRejection("alice")
+        vm.undoRejection("bob")
+        vm.undoRejection("nobody")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "bob")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_onceTheEventHasEnded_isIgnored() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmEndingAt(now, requests)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.canUndo(vm.uiState.value.decided.single()))
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+      }
+
+  @Test
+  fun undoRejection_ofARequestAcceptedMeanwhile_showsTheConflict() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.accept("event", "alice")
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.membership_requests_error_conflict,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
+        assertEquals(MembershipRequestStatus.ACCEPTED, vm.uiState.value.requests[0].request.status)
+      }
+
+  @Test
+  fun undoRejection_whenDenied_saysItCanNoLongerBeUndone() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.failure = MembershipRequestRepositoryException.PermissionDenied()
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.membership_requests_error_undo_denied,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
+        assertEquals(MembershipRequestStatus.REJECTED, vm.uiState.value.requests[0].request.status)
+        assertTrue(vm.uiState.value.processingRequestIds.isEmpty())
+      }
+
+  /** A Retry of an undo that failed undoes it again, never rejects again (#200). */
+  @Test
+  fun undoRejection_whenUnavailable_offersToRetryTheUndo() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.failure = MembershipRequestRepositoryException.Unavailable()
+        vm.undoRejection("alice")
+        advanceUntilIdle()
+        val failure = vm.uiState.value.decisionFailure
+        assertEquals(
+            FailedDecision(
+                "alice",
+                MembershipRequestStatus.PENDING,
+                R.string.membership_requests_error_unavailable,
+            ),
+            failure?.target,
+        )
+        assertTrue(failure?.retryable ?: false)
+      }
+
+  @Test
+  fun undoRejection_whenKnownOffline_saysTheUndoNeedsAConnection() =
+      runTest(dispatcher) {
+        teamsListener.value = Result.success(listOf(BAR))
+        val requests = FakeMembershipRequestRepository().with(rejected("alice"))
+        val vm = vmWith(requests, connectivity = Connectivity { true })
+        advanceUntilIdle()
+        vm.undoRejection("alice")
+        val failure = vm.uiState.value.decisionFailure
+        assertEquals(
+            FailedDecision(
+                "alice",
+                MembershipRequestStatus.PENDING,
+                R.string.membership_requests_undo_needs_connection,
+            ),
+            failure?.target,
+        )
+        assertFalse(failure?.retryable ?: true)
+        advanceUntilIdle()
+        assertEquals(
+            MembershipRequestStatus.REJECTED,
+            requests.getMembershipRequest("event", "alice")?.status,
+        )
+      }
+
+  @Test
+  fun accept_ofARequestWithdrawnMeanwhile_saysItWasWithdrawn() =
+      runTest(dispatcher) {
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.withdraw("event", "alice")
+        vm.accept("alice")
+        advanceUntilIdle()
+        assertEquals(
+            R.string.membership_requests_error_withdrawn,
+            vm.uiState.value.decisionFailure?.target?.message,
+        )
+      }
+
+  @Test
+  fun accept_ofARequestAcceptedMeanwhile_succeedsQuietly() =
+      runTest(dispatcher) {
+        // Two organizers taking the same decision: the second one changes nothing.
+        val requests = FakeMembershipRequestRepository().with(request("alice"))
+        val vm = vmWith(requests)
+        advanceUntilIdle()
+        requests.accept("event", "alice")
+        vm.accept("alice")
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.decisionFailure)
+        assertEquals(MembershipRequestStatus.ACCEPTED, vm.uiState.value.requests[0].request.status)
       }
 
   @Test
@@ -512,7 +840,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.accept("event", "alice") } throws
+        coEvery { repository.accept("event", "alice", any()) } throws
             MembershipRequestRepositoryException.ShiftClosed("shift0")
         vm.accept("alice")
         advanceUntilIdle()
@@ -527,7 +855,7 @@ class MembershipRequestVMTest {
       runTest(dispatcher) {
         val vm = vm()
         advanceUntilIdle()
-        coEvery { repository.accept("event", "alice") } throws CancellationException()
+        coEvery { repository.accept("event", "alice", any()) } throws CancellationException()
         vm.accept("alice")
         advanceUntilIdle()
         assertEquals(items(requests), vm.uiState.value.requests)
@@ -590,12 +918,18 @@ class MembershipRequestVMTest {
         assertNull(vm.uiState.value.errorMsg)
       }
 
-  // ── An event that has ended (#409) ──
+  // â”€â”€ An event that has ended (#409) â”€â”€
 
   private val now = Instant.ofEpochSecond(10_000)
 
-  /** A view model over an event that ends at [endAt], read from a mocked event repository. */
-  private fun vmEndingAt(endAt: Instant?): MembershipRequestVM {
+  /**
+   * A view model over an event that ends at [endAt], read from a mocked event repository, and over
+   * [requests].
+   */
+  private fun vmEndingAt(
+      endAt: Instant?,
+      requests: MembershipRequestRepository = repository,
+  ): MembershipRequestVM {
     val events = mockk<EventRepository>()
     coEvery { events.getEvent("event") } answers
         {
@@ -613,7 +947,7 @@ class MembershipRequestVMTest {
             )
           }
         }
-    return MembershipRequestVM("event", repository, userRepository, events, teamRepository) { now }
+    return MembershipRequestVM("event", requests, userRepository, events, teamRepository) { now }
   }
 
   @Test
@@ -627,8 +961,10 @@ class MembershipRequestVMTest {
         vm.reject("bob")
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { repository.accept(any(), any()) }
-        coVerify(exactly = 1) { repository.reject("event", "bob") }
+        coVerify(exactly = 0) { repository.accept(any(), any(), any()) }
+        coVerify(exactly = 1) { repository.reject("event", "bob", any()) }
+        // Once the event has ended, a rejection cannot be undone, so it is not offered.
+        assertNull(vm.uiState.value.justRejected)
       }
 
   @Test
@@ -641,7 +977,7 @@ class MembershipRequestVMTest {
         vm.accept("alice")
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { repository.accept("event", "alice") }
+        coVerify(exactly = 1) { repository.accept("event", "alice", any()) }
       }
 
   /** An event that cannot be read is taken as running: the rules still guard its end. */
@@ -667,7 +1003,7 @@ class MembershipRequestVMTest {
         assertFalse(vm.uiState.value.hasEnded)
       }
 
-  // ── The shifts each volunteer chose (#602) ──
+  // â”€â”€ The shifts each volunteer chose (#602) â”€â”€
 
   private val friday18 = slot("2026-07-03T18:00:00Z", hours = 2)
   private val saturday10 = slot("2026-07-04T10:00:00Z", hours = 4)
@@ -685,7 +1021,7 @@ class MembershipRequestVMTest {
 
         val item = vm.uiState.value.requests.single()
         assertEquals(listOf(friday18, saturday10), item.shifts)
-        // Saturday 10–14 joins two shifts: the count is of the shifts chosen, not the stretches.
+        // Saturday 10â€“14 joins two shifts: the count is of the shifts chosen, not the stretches.
         assertEquals(3, item.shiftCount)
         assertNull(vm.uiState.value.errorMsg)
       }
@@ -713,7 +1049,7 @@ class MembershipRequestVMTest {
         assertTrue(vm.uiState.value.requests.all { it.shifts.isEmpty() && it.shiftCount == 0 })
       }
 
-  // ── Teams, filter and counts (#822) ──
+  // â”€â”€ Teams, filter and counts (#822) â”€â”€
 
   @Test
   fun load_namesTheTeamOfEachRequest() =
@@ -945,9 +1281,31 @@ class MembershipRequestVMTest {
           connectivity = Connectivity { true },
       )
 
+  /** A view model over [requests], an in-memory repository, rather than the mocked one. */
+  private fun vmWith(
+      requests: FakeMembershipRequestRepository,
+      connectivity: Connectivity = Connectivity.UNKNOWN,
+  ) =
+      MembershipRequestVM(
+          "event",
+          requests,
+          userRepository,
+          eventRepository,
+          teamRepository,
+          connectivity,
+      )
+
+  /** Stores [requests] for the event. */
+  private fun FakeMembershipRequestRepository.with(vararg requests: MembershipRequest) = apply {
+    requests.forEach { add("event", it) }
+  }
+
   private fun items(requests: List<MembershipRequest>) = requests.map {
     MembershipRequestItemUIState(it, "${it.userId} Smith")
   }
+
+  private fun rejected(uid: String, teamId: String = "bar") =
+      request(uid, teamId, MembershipRequestStatus.REJECTED)
 
   private fun request(
       uid: String,
