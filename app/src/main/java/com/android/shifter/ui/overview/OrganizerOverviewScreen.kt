@@ -48,13 +48,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
@@ -739,9 +744,15 @@ private fun StaffingCard(
   // Asked by a notification: brought into view once its day is shown, then forgotten, so going
   // through the days afterwards leaves the page where it is.
   val bringIntoView = remember { BringIntoViewRequester() }
+  // Read only when revealing, so its changes do not recompose the card.
+  var size by remember { mutableStateOf(IntSize.Zero) }
+  val clearance = with(LocalDensity.current) { AddMissionClearance.toPx() }
   LaunchedEffect(revealed) {
     if (revealed) {
-      bringIntoView.bringIntoView()
+      // With the floating Add mission's clearance below it, so the button does not cover it.
+      bringIntoView.bringIntoView(
+          Rect(0f, 0f, size.width.toFloat(), size.height.toFloat() + clearance)
+      )
       onRevealed()
     }
   }
@@ -758,6 +769,7 @@ private fun StaffingCard(
           },
       modifier =
           Modifier.bringIntoViewRequester(bringIntoView)
+              .onSizeChanged { size = it }
               // A completed mission can no longer be changed, so it does not open the form.
               .clickable(
                   enabled = !mission.isCompleted,

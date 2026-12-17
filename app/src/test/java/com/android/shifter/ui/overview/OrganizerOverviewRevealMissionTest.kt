@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.ui.components.days.DayStripTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -50,12 +51,16 @@ class OrganizerOverviewRevealMissionTest {
           endAt = startAt.plus(Duration.ofHours(1)),
       )
 
-  private fun show(state: OrganizerOverviewUiState, onMissionRevealed: () -> Unit = {}) {
+  private fun show(
+      state: OrganizerOverviewUiState,
+      onMissionRevealed: () -> Unit = {},
+      onAssign: (String) -> Unit = {},
+  ) {
     compose.setContent {
       ShifterTheme {
         OrganizerOverviewContent(
             state,
-            OrganizerOverviewActions(onMissionRevealed = onMissionRevealed),
+            OrganizerOverviewActions(onMissionRevealed = onMissionRevealed, onAssign = onAssign),
             now = now,
             zone = ZoneOffset.UTC,
         )
@@ -71,6 +76,17 @@ class OrganizerOverviewRevealMissionTest {
     compose.onNodeWithTag(DayStripTestTags.day(tomorrow)).assertIsSelected()
     compose.onNodeWithTag(OrganizerOverviewScreenTestTags.mission(last.id)).assertIsDisplayed()
     assertEquals(1, revealed)
+  }
+
+  @Test
+  fun revealMission_belowTheFold_leavesItsAssignClearOfAddMission() {
+    val opened = mutableListOf<String>()
+    show(state.copy(revealMissionId = last.id), onAssign = { opened += it })
+
+    // Tapped where it was brought, without scrolling: the floating Add mission is not over it.
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton(last.id)).performClick()
+
+    compose.runOnIdle { assertEquals(listOf(last.id), opened) }
   }
 
   @Test
