@@ -315,7 +315,7 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun teams_openOnTheFormAndNextWithoutATeamSaysWhy() {
+  fun teams_openOnTheFormAndNextWithoutATeamReviewsNone() {
     show()
     reachTeams()
     compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
@@ -323,8 +323,9 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
-    node(CreateEventFlowTestTags.NO_TEAM_ERROR).performScrollTo().assertIsDisplayed()
+    compose.onNodeWithContentDescription("Review, step 5 of 6").assertExists()
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.TEAMS))
+        .assertTextContains("No team yet", substring = true)
   }
 
   @Test

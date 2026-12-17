@@ -41,9 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,7 +84,6 @@ object CreateEventFlowTestTags {
   const val TEAM_FORM = "CreateEventTeamForm"
   const val SAVE_TEAM_BUTTON = "CreateEventSaveTeam"
   const val CANCEL_TEAM_BUTTON = "CreateEventCancelTeam"
-  const val NO_TEAM_ERROR = "CreateEventNoTeamError"
   const val TEAMS_INCOMPLETE = "CreateEventTeamsIncomplete"
 
   /** The card of the team [teamId] of the draft. */
@@ -405,8 +402,8 @@ private fun StepColumn(
 
 /**
  * The teams of the draft, each as its [TeamCard], whose menu edits or deletes it; the one edited is
- * its form instead. Under them, the form of a new team, or the button that opens it, and why Next
- * did not go on without a team. Nothing is written here.
+ * its form instead. Under them, the form of a new team, or the button that opens it. A team is not
+ * required. Nothing is written here.
  */
 @Composable
 private fun TeamsStep(teams: CreateEventTeamsUiState, actions: CreateEventTeamActions) {
@@ -434,12 +431,6 @@ private fun TeamsStep(teams: CreateEventTeamsUiState, actions: CreateEventTeamAc
   }
   val form = teams.form
   if (form != null && teams.editingTeamId == null) TeamForm(form, actions)
-  // Always there, so TalkBack says the error as it appears in it: Next did not go on, and why.
-  Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-    if (teams.missing) {
-      ErrorText(R.string.create_event_error_no_team, CreateEventFlowTestTags.NO_TEAM_ERROR)
-    }
-  }
   if (form == null) {
     OutlinedButton(
         onClick = actions.onAdd,
@@ -601,6 +592,7 @@ private fun ReviewStep(
     )
   }
   ReviewPart(CreateEventStep.TEAMS, canEdit, onEdit) {
+    if (teams.isEmpty()) ReviewLine(stringResource(R.string.create_event_review_no_team))
     teams.forEach { ReviewLine(it.name, emphasized = true) }
   }
 }

@@ -203,15 +203,15 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun next_onTheTeamsWithoutTeam_staysAndSaysWhy() {
+  fun next_onTheTeamsWithoutTeam_dropsTheEmptyFormAndGoesToTheReview() {
     reachTeams()
 
     flow.next()
 
-    assertEquals(CreateEventStep.TEAMS, step)
-    assertTrue(teams.missing)
-    // The form is untouched: its own errors would not say a team is missing.
-    assertTrue(teams.form?.errors.orEmpty().isEmpty())
+    // A team is optional: volunteers then apply without one (#1083).
+    assertEquals(CreateEventStep.REVIEW, step)
+    assertTrue(teams.teams.isEmpty())
+    assertNull(teams.form)
   }
 
   @Test
@@ -237,8 +237,6 @@ class CreateEventFlowViewModelTest {
         setOf(TeamFormError.ICON_MISSING, TeamFormError.DESCRIPTION_EMPTY),
         teams.form?.errors,
     )
-    // The form's own errors say what is wrong.
-    assertFalse(teams.missing)
   }
 
   @Test
@@ -282,17 +280,6 @@ class CreateEventFlowViewModelTest {
         setOf(TeamFormError.ICON_MISSING, TeamFormError.DESCRIPTION_EMPTY),
         teams.form?.errors,
     )
-  }
-
-  @Test
-  fun addingATeam_takesBackWhyNextWaited() {
-    reachTeams()
-    flow.next()
-
-    fillTeam()
-    flow.saveTeam()
-
-    assertFalse(teams.missing)
   }
 
   @Test
@@ -521,25 +508,17 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun create_withNoTeamRestored_opensTheTeamsAndSaysWhy() = runTest {
-    // A Review kept by an older version of the app, which had no Teams.
-    val restored =
-        CreateEventFlowViewModel(
-            form,
-            teamsOfTheFlow,
-            SavedStateHandle(mapOf("createEvent.step" to "REVIEW")),
-        )
-    fillDetails()
-    form.onAddressChange("Nyon")
-    fillDates()
+  fun create_withoutATeam_writesTheEventAloneAndEnds() = runTest {
+    reachTeams()
+    flow.next()
 
-    restored.next()
+    flow.next()
     advanceUntilIdle()
 
-    assertEquals(CreateEventStep.TEAMS, restored.step.value)
-    assertTrue(restored.teams.value.missing)
-    assertNotNull(restored.teams.value.form)
-    assertTrue(repository.events.isEmpty())
+    val created = checkNotNull(form.uiState.value.createdEvent)
+    assertEquals(listOf(created.id), repository.events.map { it.id })
+    assertTrue(teamRepository.teams.isEmpty())
+    assertEquals(created, teams.createdEvent)
   }
 
   @Test

@@ -50,7 +50,6 @@ enum class CreateEventStep(val fields: Set<EventFormField>) {
  * @property form the team form shown, to add a team or to edit [editingTeamId], or null while none
  *   is open. It opens on a draft without teams.
  * @property editingTeamId the team [form] edits, or null when it adds one.
- * @property missing Next was tapped without any team: volunteers pick one when they apply.
  * @property isCreating the teams are being written, once the event was.
  * @property failure the last writing of the teams failed, the event being created: Create tries
  *   again, for the teams not written yet. A refusal of the rules offers no Retry.
@@ -60,7 +59,6 @@ data class CreateEventTeamsUiState(
     val teams: List<Team> = emptyList(),
     val form: CreateTeamUiState? = CreateTeamUiState(),
     val editingTeamId: String? = null,
-    val missing: Boolean = false,
     val isCreating: Boolean = false,
     val failure: ActionFailure<Unit>? = null,
     val createdEvent: CreatedEventSummary? = null,
@@ -126,9 +124,10 @@ class CreateEventFlowViewModel(
 
   /**
    * Goes on from the current step once its fields are valid, showing their errors otherwise; Teams
-   * waits for a team, closing a form left open. On Review, creates the event: a field found invalid
-   * then, such as a start that went by while the organizer read the review, opens the first step
-   * holding one, its error under it. Once the event exists, writes the teams that failed again.
+   * closes a form left open, and may go on without a team (#1083). On Review, creates the event: a
+   * field found invalid then, such as a start that went by while the organizer read the review,
+   * opens the first step holding one, its error under it. Once the event exists, writes the teams
+   * that failed again.
    */
   fun next() {
     if (retryTeams()) return
@@ -167,11 +166,6 @@ class CreateEventFlowViewModel(
   }
 
   private fun create() {
-    // A draft restored without its teams, e.g. from an older version of the app, is not created.
-    if (_teams.value.teams.isEmpty()) {
-      _teams.update { it.copy(missing = true, form = it.form ?: CreateTeamUiState()) }
-      return goTo(CreateEventStep.TEAMS)
-    }
     form.createEvent()
     val errors = form.uiState.value.errors
     CreateEventStep.entries
@@ -238,7 +232,7 @@ class CreateEventFlowViewModel(
         if (edited == null) state.teams + team
         else state.teams.map { if (it.id == team.id) team else it }
     putTeams(teams)
-    _teams.update { it.copy(teams = teams, form = null, editingTeamId = null, missing = false) }
+    _teams.update { it.copy(teams = teams, form = null, editingTeamId = null) }
     return true
   }
 
@@ -300,20 +294,11 @@ class CreateEventFlowViewModel(
   }
 
   /**
-   * Whether Teams may be left forward: the form open is closed first, as [closeTeamForm] does, and
-   * the draft holds a team. Says why otherwise; without a team, an empty form stays open for one.
+   * Whether Teams may be left forward: the form open is closed first, as [closeTeamForm] does, a
+   * new team still empty dropped and a filled one kept once valid. No team is needed: volunteers
+   * then apply without one, and the organizer adds teams later from Manage teams (#1083).
    */
-  private fun leaveTeams(): Boolean {
-    if (_teams.value.teams.isNotEmpty() && !closeTeamForm()) return false
-    if (_teams.value.teams.isEmpty()) {
-      // A filled form is the first team: kept if valid, its errors shown otherwise.
-      if (_teams.value.form?.isBlank == false && !saveTeam()) return false
-      if (_teams.value.teams.isNotEmpty()) return true
-      _teams.update { it.copy(missing = true) }
-      return false
-    }
-    return true
-  }
+  private fun leaveTeams(): Boolean = closeTeamForm()
 
   /**
    * Writes again the teams whose writing failed, once the event exists. Returns whether the event
