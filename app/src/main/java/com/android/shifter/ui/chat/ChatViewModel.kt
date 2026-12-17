@@ -298,7 +298,10 @@ class ChatViewModel(
   private val markerRead: Job = viewModelScope.launch {
     val upTo =
         currentUserId()?.let { me ->
-          readMarkerRepository.lastRead(me, channel).catch { emit(null) }.first()
+          readMarkerRepository
+              .lastRead(me, channel)
+              .catch { emit(null) } // NOSONAR: only SharedFlow.catch is deprecated (S1874)
+              .first()
         }
     _uiState.update { it.copy(readUpTo = upTo) }
     readUpToKnown = true
