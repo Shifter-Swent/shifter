@@ -33,6 +33,8 @@
     <string name="content_description_loading">Loading</string>
     <!-- The button that loads again what could not be loaded, and the action that tries again what failed -->
     <string name="retry">Retry</string>
+    <!-- In place of a team, for a member or a request without one (#1083): People and the requests. -->
+    <string name="no_team">No team</string>
     <!-- A change the app said was kept on the phone, then refused by the server once back online (#1058). %1$s is what the user named it. -->
     <string name="refused_write_mission_created">Mission “%1$s” was not saved: the server refused it.</string>
     <string name="refused_write_mission_created_unnamed">A new mission was not saved: the server refused it.</string>

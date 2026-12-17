@@ -233,7 +233,7 @@ private fun LoadError(error: ParticipantsError, enabled: Boolean, onRetry: () ->
 @Composable
 private fun TeamBar(group: ParticipantGroup) {
   val colors = MaterialTheme.colorScheme
-  val name = group.team?.name ?: stringResource(R.string.participants_no_team)
+  val name = group.team?.name ?: stringResource(R.string.no_team)
   Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),

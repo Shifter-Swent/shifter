@@ -378,7 +378,7 @@ fun MembershipRequestCard(
             modifier = Modifier.refreshAction(),
         )
         val applied = appliedAgo(item.request.createdAt, now, zone)
-        Subtitle(subtitle(item.teamName, applied) ?: applied, fontSize = 13.sp)
+        Subtitle(subtitle(item.teamLabel(), applied) ?: applied, fontSize = 13.sp)
       }
     }
     if (item.shifts.isNotEmpty()) ChosenShifts(item, zone)
@@ -533,7 +533,7 @@ private fun DecidedRow(
           // TalkBack focuses the row: it offers the list's Refresh there, as on a card.
           modifier = Modifier.refreshAction(),
       )
-      subtitle(item.teamName, item.shifts.formatDaySpan(zone).ifEmpty { null })?.let {
+      subtitle(item.teamLabel(), item.shifts.formatDaySpan(zone).ifEmpty { null })?.let {
         Subtitle(it, fontSize = 12.sp)
       }
     }
@@ -543,6 +543,14 @@ private fun DecidedRow(
     )
   }
 }
+
+/**
+ * The team of the request: its name, "No team" for a request that names none (#1083), or null when
+ * the name could not be read, which leaves the team out.
+ */
+@Composable
+private fun MembershipRequestItemUIState.teamLabel(): String? =
+    if (request.teamId == null) stringResource(R.string.no_team) else teamName
 
 /** The volunteer's public name, or "Unknown volunteer" as in the participants list without one. */
 @Composable

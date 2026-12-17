@@ -45,7 +45,8 @@ import kotlinx.coroutines.launch
  *   without shifts has none.
  * @property shiftCount how many shifts the volunteer chose, before joining.
  * @property teamName the name of the team the volunteer applied to, or null when it could not be
- *   read: the card then leaves the team out, not the request.
+ *   read, which leaves the team out of the card but not the request, or when the request names no
+ *   team (#1083), which the card says.
  */
 data class MembershipRequestItemUIState(
     val request: MembershipRequest,

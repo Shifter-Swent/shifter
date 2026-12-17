@@ -158,6 +158,29 @@ class MembershipRequestsScreenTest {
   }
 
   @Test
+  fun pendingCard_ofNoTeam_saysNoTeam_andAccepts() {
+    setContent(
+        state(item("alice", team = null, teamId = null, appliedBefore = Duration.ofHours(2)))
+    )
+
+    compose.onNodeWithText("No team · applied 2 h ago").assertIsDisplayed()
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice"))
+        .assert(hasText("Accept"))
+  }
+
+  @Test
+  fun decidedRow_ofNoTeam_saysNoTeam() {
+    setContent(
+        state(item("bob", team = null, teamId = null, status = MembershipRequestStatus.ACCEPTED))
+    )
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.decided("bob"))
+        .assert(hasText("No team · Fri 19 - Sat 20"))
+  }
+
+  @Test
   fun decidedRow_showsTeamDaysAndStatus() {
     setContent(state(item("bob", name = "Bob Rossi", status = MembershipRequestStatus.ACCEPTED)))
 
@@ -316,6 +339,7 @@ class MembershipRequestsScreenTest {
       uid: String,
       name: String? = "$uid Smith",
       team: String? = "Bar",
+      teamId: String? = "bar",
       status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
       appliedBefore: Duration = Duration.ofHours(1),
       appliedAt: Instant = NOW.minus(appliedBefore),
@@ -327,7 +351,7 @@ class MembershipRequestsScreenTest {
             MembershipRequest(
                 id = uid,
                 userId = uid,
-                teamId = "bar",
+                teamId = teamId,
                 // A request always has an availability; the shifts shown are the item's.
                 availability = listOf(FRIDAY_EVENING),
                 shiftIds = shifts.indices.map { "shift$it" },
