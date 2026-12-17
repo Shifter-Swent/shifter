@@ -242,8 +242,15 @@ class JoinEventViewModel(
         it.copy(
             event = event,
             teams = teams.orEmpty(),
-            selectedTeamId = request?.teamId,
-            shiftPicking = shiftPickingOf(shifts, request),
+            // BOTA demo only: a new request for the demo event starts with Stage and its shifts.
+            selectedTeamId =
+                request?.teamId
+                    ?: BotaDemo.STAGE_TEAM_ID.takeIf { id ->
+                      event?.id == BotaDemo.EVENT_ID && teams.orEmpty().any { it.id == id }
+                    },
+            shiftPicking =
+                if (request != null) shiftPickingOf(shifts, request)
+                else BotaDemo.joinPicking(event?.id, shiftPickingOf(shifts, null)),
             requestStatus = request?.status,
             error = if (event == null) JoinEventError.UNKNOWN_CODE else null,
             hasEnded = event != null && !now().isBefore(event.endAt),

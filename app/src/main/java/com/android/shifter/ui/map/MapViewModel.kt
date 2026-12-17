@@ -24,6 +24,7 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
 import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
+import com.swent.shifter.ui.event.BotaDemo
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -146,6 +147,10 @@ data class MapUiState(
     val zone: ZoneId = ZoneId.systemDefault(),
     val isLoading: Boolean = true,
     val error: MapError? = null,
+    // BOTA demo only: whether the user organizes the event, who alone gets the manager view, and
+    // whether it is on: the map then shows the Stage team as its manager would see it.
+    val isOrganizer: Boolean = false,
+    val managerView: Boolean = false,
 ) {
   /** The mission of [selected], whose card rises over the map; null when none is selected. */
   val selectedMission: MissionPin?
@@ -379,12 +384,18 @@ class MapViewModel(
   /** The roles hidden by the chips, read by [shownPeople] and [roleFilters]. */
   private val hiddenRoles = _uiState.map { it.hiddenRoles }.distinctUntilChanged()
 
+  /** BOTA demo only: whether the manager view is on, read by [shownPeople]. */
+  private val managerView = _uiState.map { it.managerView }.distinctUntilChanged()
+
   /**
    * The [people] whose role is not hidden, the dots the map draws. Stopped as soon as the screen
    * stops collecting it: [people] keeps its own delay before its positions are let go.
    */
   val shownPeople: StateFlow<List<MapPerson>> =
-      combine(people, hiddenRoles) { everyone, hidden -> everyone.filter { it.role !in hidden } }
+      combine(people, hiddenRoles, managerView) { everyone, hidden, managing ->
+            // BOTA demo only: the manager view shows the Stage team's people only.
+            everyone.filter { it.role !in hidden && (!managing || STAGE_TEAM_NAME in it.teams) }
+          }
           .stateIn(viewModelScope, DERIVED_SHARING, emptyList())
 
   /**
@@ -450,6 +461,7 @@ class MapViewModel(
           it.copy(
                   center = center,
                   markers = markers,
+                  isOrganizer = userId != null && event.organizerId == userId,
                   selected = opened,
                   focus = opened?.position,
               )
@@ -505,18 +517,32 @@ class MapViewModel(
   }
 
   /** This state with the phases of its missions at [now], and the time they were computed at. */
-  private fun MapUiState.withPhasesAt(now: Instant) = copy(missions = pinsAt(now), now = now)
+  private fun MapUiState.withPhasesAt(now: Instant) =
+      copy(missions = pinsAt(now, managerView), now = now)
+
+  /**
+   * BOTA demo only: turns the manager view on or off, for the organizer. On, the map shows only the
+   * Stage team's missions and people, as its manager would see them.
+   */
+  fun toggleManagerView() = _uiState.update {
+    if (!it.isOrganizer) it
+    else
+        it.copy(managerView = !it.managerView, selected = null, selectedPersonId = null)
+            .withPhasesAt(it.now)
+  }
 
   /**
    * The missions on the map with their phase at [now], by phase, then by start time. The user's
    * next mission is their first one not started nor closed yet, even while they are doing another.
    */
-  private fun pinsAt(now: Instant): List<MissionPin> {
+  private fun pinsAt(now: Instant, managerView: Boolean = false): List<MissionPin> {
     val userId = currentUserId()
     val next = placed.firstOrNull { (mission, _) ->
       userId in mission.assigneeIds && !mission.completed && mission.startAt > now
     }
     return placed
+        // BOTA demo only: the manager view shows the Stage team's missions only.
+        .filter { (mission, _) -> !managerView || mission.teamId == BotaDemo.STAGE_TEAM_ID }
         .map { (mission, marker) ->
           val phase =
               when {
@@ -904,13 +930,18 @@ class MapViewModel(
     private val DERIVED_SHARING = SharingStarted.WhileSubscribed(0, replayExpirationMillis = 0)
 
     /** How old a person's position may be before the map greys it out. */
-    val STALE_AFTER: Duration = Duration.ofMinutes(10)
+    // BOTA demo only: never, so the demo people never fade.
+    val STALE_AFTER: Duration = Duration.ofDays(3650)
 
     /**
      * How old a person's position may be before the map leaves it out: they stopped sharing or
      * left, so it no longer says where they are, and a busy map would fill with such positions.
      */
-    val HIDDEN_AFTER: Duration = Duration.ofHours(1)
+    // BOTA demo only: never, so the demo people stay on the map however old their positions.
+    val HIDDEN_AFTER: Duration = Duration.ofDays(3650)
+
+    /** BOTA demo only: the team the manager view shows, as its people's cards name it. */
+    private const val STAGE_TEAM_NAME = "Stage"
 
     /** How long to wait before reading again a team whose positions were refused. */
     const val REFUSED_TEAM_RETRY_MILLIS = 60_000L

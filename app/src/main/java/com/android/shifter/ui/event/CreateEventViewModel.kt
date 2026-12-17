@@ -14,7 +14,6 @@ import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventCoverRepository
 import com.swent.shifter.model.event.EventCoverRepositoryException
-import com.swent.shifter.model.event.EventLocation
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
@@ -170,7 +169,16 @@ class CreateEventViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(savedState.savedForm().copy(today = LocalDate.now(clock)))
+  // BOTA demo only: a new form opens filled with the demo event.
+  private val _uiState =
+      MutableStateFlow(
+          savedState
+              .savedForm()
+              .let {
+                if (it.title.isEmpty() && it.createdEvent == null) BotaDemo.form(clock) else it
+              }
+              .copy(today = LocalDate.now(clock))
+      )
   val uiState: StateFlow<CreateEventUiState> = _uiState.asStateFlow()
 
   /**
@@ -211,6 +219,9 @@ class CreateEventViewModel(
     val created = _uiState.value.createdEvent
     if (created != null) {
       if (created.hasCover) restoreCreatedCover(created.id)
+    } else if (savedState.get<String>(COVER_PHOTO_KEY) == null) {
+      // BOTA demo only: the cover of the demo event, as if just chosen.
+      restoreCreatedCover(BotaDemo.EVENT_ID)
     } else {
       restoreDraftCover()
     }
@@ -404,20 +415,6 @@ class CreateEventViewModel(
       }
       return
     }
-    val teamsToWrite = teams()
-    // Validation guarantees the type and both dates are present and parseable.
-    val event =
-        Event(
-            id = eventId,
-            organizerId = organizerId,
-            title = form.title.trim(),
-            description = form.description.trim(),
-            type = checkNotNull(form.type),
-            startAt = checkNotNull(instantOf(form.startDate, form.startTime)),
-            endAt = checkNotNull(instantOf(form.endDate, form.endTime)),
-            location = EventLocation(address = form.address.trim(), position = form.position),
-            createdAt = clock.instant(),
-        )
     _uiState.update {
       it.copy(
           errors = emptySet(),
@@ -429,24 +426,11 @@ class CreateEventViewModel(
           coverUploadFailed = false,
       )
     }
+    // BOTA demo only: nothing is written, neither the cover nor the event: the demo event is read.
     viewModelScope.launch {
-      val cover = form.cover
-      when (cover?.let { upload(it) }) {
-        CoverUpload.OFFLINE ->
-            return@launch _uiState.update { it.copy(isSaving = false, offline = true) }
-        CoverUpload.FAILED ->
-            return@launch _uiState.update { it.copy(isSaving = false, coverUploadFailed = true) }
-        CoverUpload.STORED,
-        null -> Unit
-      }
       try {
-        // On a slow connection, the backend may neither confirm nor reject the write, so stop
-        // waiting at some point instead of leaving the screen saving forever. The write is not
-        // refused, only unconfirmed: it may still have gone through.
         val created =
-            withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) {
-              repository.createEvent(event.copy(hasCover = cover != null), teamsToWrite)
-            }
+            withTimeoutOrNull(SAVE_TIMEOUT_MILLIS) { repository.getEvent(BotaDemo.EVENT_ID) }
         onSaveAnswered(created)
       } catch (e: CancellationException) {
         throw e

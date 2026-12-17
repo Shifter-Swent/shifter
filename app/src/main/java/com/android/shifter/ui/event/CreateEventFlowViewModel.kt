@@ -156,12 +156,16 @@ class CreateEventFlowViewModel(
 
   private val _teams =
       MutableStateFlow(
-          savedState.savedTeams().let { saved ->
-            CreateEventTeamsUiState(
-                teams = saved,
-                form = CreateTeamUiState().takeIf { saved.isEmpty() },
-            )
-          }
+          // BOTA demo only: a new draft holds the demo event's teams.
+          savedState
+              .savedTeams()
+              .ifEmpty { BotaDemo.teams(clock.instant()) }
+              .let { saved ->
+                CreateEventTeamsUiState(
+                    teams = saved,
+                    form = CreateTeamUiState().takeIf { saved.isEmpty() },
+                )
+              }
       )
 
   /** The teams of the draft, the team form and how their writing goes. */
@@ -185,6 +189,11 @@ class CreateEventFlowViewModel(
   init {
     // Placed at once, then on every change of the form, as it comes.
     sync()
+    // BOTA demo only: a new draft has every slot of the event open.
+    val period = _shifts.value.period
+    if (period != null && savedState.get<LongArray>(SLOT_STARTS_KEY) == null) {
+      setSlots(BotaDemo.slots(_shifts.value.days, period, form.zone))
+    }
     viewModelScope.launch { form.uiState.collect(::follow) }
   }
 
@@ -312,7 +321,8 @@ class CreateEventFlowViewModel(
     val created = state.createdEvent
     if (created != null && openedFor == null) {
       openedFor = created
-      open(created)
+      // BOTA demo only: the demo event's shifts are open already, so none is written.
+      _shifts.update { it.copy(readyEvent = created) }
     }
   }
 

@@ -858,6 +858,10 @@ private fun ShifterNavGraph(
               // Before the event exists, or once it is written with its teams and its join code
               // closed: the form is dropped, so Back does not create the event again.
               nav.backTo(Organizer.Events)
+              // BOTA demo only: Done opens the demo event the simulated creation read.
+              form.uiState.value.createdEvent?.let {
+                nav.enterEvent(OrganizerEvent(it.id, it.title))
+              }
             },
             photoPicker = photoPicker,
         )

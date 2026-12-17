@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -157,6 +160,7 @@ fun MapScreen(
       peopleUnreadable = peopleUnreadable,
       roleFilters = roleFilters,
       onToggleRole = viewModel::toggleRole,
+      onToggleManagerView = viewModel::toggleManagerView,
       locationStatus = locationStatus,
       onRefreshLocation = viewModel::refreshLocation,
       contentPadding = contentPadding,
@@ -220,6 +224,7 @@ fun MapContent(
     peopleUnreadable: Boolean = false,
     roleFilters: List<RoleFilter> = emptyList(),
     onToggleRole: (PersonRole) -> Unit = {},
+    onToggleManagerView: () -> Unit = {},
     locationStatus: LocationStatus? = null,
     onRefreshLocation: () -> Unit = {},
     cameraPositionState: CameraPositionState = rememberCameraPositionState {
@@ -249,7 +254,8 @@ fun MapContent(
     }
     FollowSelection(uiState.selected, uiState.focus, cameraPositionState)
     val showGate = locationStatus != null && locationStatus != LocationStatus.GRANTED
-    val showOverlay = showGate || peopleUnreadable || roleFilters.isNotEmpty()
+    val showOverlay =
+        showGate || peopleUnreadable || roleFilters.isNotEmpty() || uiState.isOrganizer
     // The height of the gate, the notice and the chips, so the map's own controls, such as its
     // compass, stay below them.
     var overlayHeight by remember { mutableStateOf(0.dp) }
@@ -380,6 +386,23 @@ fun MapContent(
         }
         // Under the gate, which asks for something, and the notice, which says why people may be
         // missing; the chips only sort what the map shows.
+        // BOTA demo only: the organizer's switch to the Stage manager's view.
+        if (uiState.isOrganizer) {
+          FilterChip(
+              selected = uiState.managerView,
+              onClick = onToggleManagerView,
+              label = { Text("Manager view") },
+              leadingIcon =
+                  if (uiState.managerView) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                  } else null,
+              colors =
+                  FilterChipDefaults.filterChipColors(
+                      containerColor = MaterialTheme.colorScheme.surfaceContainer
+                  ),
+              modifier = Modifier.align(Alignment.Start).padding(horizontal = 16.dp),
+          )
+        }
         if (roleFilters.isNotEmpty()) {
           // As wide as its chips, up to the screen's width, and at its start: the rest of the
           // strip, which its scroll would otherwise take, is left to the map's pans and taps.
