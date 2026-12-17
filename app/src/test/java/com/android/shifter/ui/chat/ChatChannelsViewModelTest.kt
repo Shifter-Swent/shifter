@@ -12,6 +12,7 @@ import com.swent.shifter.model.chat.FakeChatRepository
 import com.swent.shifter.model.chat.FakeReadMarkerRepository
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.FakeUserRepository
 import com.swent.shifter.model.user.PublicProfile
@@ -23,7 +24,9 @@ import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -63,16 +66,37 @@ class ChatChannelsViewModelTest {
   private val chatWithBrokenBar =
       object : ChatRepository by chat {
         override fun messages(channel: ChatChannelId): Flow<List<ChatMessage>> =
-            chat.messages(channel).onEach {
-              if (channel == BAR && brokenBar.value) throw ChatRepositoryException.NotAllowed()
-            }
+            chat
+                .messages(channel)
+                .onEach {
+                  if (channel == BAR && brokenBar.value) throw ChatRepositoryException.NotAllowed()
+                }
+                .onStart { listeners.merge(channel, 1, Int::plus) }
+                .onCompletion { listeners.merge(channel, -1, Int::plus) }
       }
 
-  private fun viewModel(asOrganizer: Boolean = false, userId: String? = ME) =
+  /** How many times the messages of each channel are listened to now. */
+  private val listeners = mutableMapOf<ChatChannelId, Int>()
+
+  /** When set, [slowTeams] answers only once it completes. */
+  private var teamsHeld: CompletableDeferred<Unit>? = null
+  private val slowTeams =
+      object : TeamRepository by teams {
+        override suspend fun getTeamsOfMember(eventId: String, userId: String): List<Team> {
+          teamsHeld?.await()
+          return teams.getTeamsOfMember(eventId, userId)
+        }
+      }
+
+  private fun viewModel(
+      asOrganizer: Boolean = false,
+      userId: String? = ME,
+      teamsRead: TeamRepository = teams,
+  ) =
       ChatChannelsViewModel(
           EVENT,
           asOrganizer,
-          teams,
+          teamsRead,
           chatWithBrokenBar,
           users,
           readMarkers,
@@ -212,15 +236,79 @@ class ChatChannelsViewModelTest {
   }
 
   @Test
-  fun load_failingAfterASuccess_clearsTheChannels() = runTest {
+  fun load_afterAnError_showsItsProgressInPlaceOfTheError() = runTest {
+    say(GENERAL, "Welcome", at = 1)
+    teams.failure = TeamRepositoryException.Unavailable()
+    val viewModel = viewModel(teamsRead = slowTeams)
+    teams.failure = null
+    teamsHeld = CompletableDeferred()
+
+    viewModel.load()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isLoading)
+    assertNull(state.error)
+    assertEquals("Welcome", state.general.lastMessage)
+  }
+
+  @Test
+  fun load_failingAfterASuccess_keepsTheChannels() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
     val viewModel = viewModel()
+    val before = viewModel.uiState.value
     teams.failure = TeamRepositoryException.Unavailable()
 
     viewModel.load()
 
-    assertEquals(ChatError.OFFLINE, viewModel.uiState.value.error)
-    assertTrue(viewModel.uiState.value.channels.isEmpty())
+    assertEquals(listOf("bar", "kitchen"), before.channels.map { it.teamId })
+    assertEquals(before, viewModel.uiState.value)
+  }
+
+  @Test
+  fun load_again_keepsTheListUntilTheNewOneIsRead() = runTest {
+    say(BAR, "Bring the cooler", at = 1)
+    val viewModel = viewModel(teamsRead = slowTeams)
+    val before = viewModel.uiState.value
+    teams.addMember(EVENT, "security", ME)
+    teamsHeld = CompletableDeferred()
+
+    viewModel.load()
+
+    assertEquals(before, viewModel.uiState.value)
+
+    teamsHeld?.complete(Unit)
+
+    val after = viewModel.uiState.value
+    assertEquals(listOf("bar", "kitchen", "security"), after.channels.map { it.teamId })
+    assertEquals(before.channels, after.channels.take(2))
+  }
+
+  @Test
+  fun load_afterTheManagerWasReplaced_takesTheAdminChannelAndItsActivityOut() = runTest {
+    say(ADMIN, "Budget is set", at = 1)
+    val viewModel = viewModel()
+    assertEquals("Budget is set", viewModel.uiState.value.admin.lastMessage)
+
+    teams.setManager(EVENT, "kitchen", OTHER)
+    viewModel.load()
+    say(ADMIN, "Two more at the bar", at = 2)
+
     assertFalse(viewModel.uiState.value.showsAdmin)
+    assertEquals(ChannelActivity(), viewModel.uiState.value.admin)
+    assertEquals(0, listeners.getValue(ADMIN))
+  }
+
+  @Test
+  fun load_again_listensToEachChannelShownOnce() = runTest {
+    val viewModel = viewModel()
+    teams.teams.removeAll { it.id == "bar" }
+
+    viewModel.load()
+
+    assertEquals(
+        mapOf(GENERAL to 1, ADMIN to 1, KITCHEN to 1),
+        listeners.filterValues { it > 0 },
+    )
   }
 
   private fun viewModelOf(team: Team) =
@@ -260,6 +348,28 @@ class ChatChannelsViewModelTest {
         state.channels.first { it.teamId == "bar" }.activity,
     )
     assertEquals(ChannelActivity(), state.channels.first { it.teamId == "kitchen" }.activity)
+  }
+
+  @Test
+  fun activity_ofTheGeneralChannel_doesNotWaitForTheTeams() = runTest {
+    say(GENERAL, "Welcome", at = 1)
+    teamsHeld = CompletableDeferred()
+
+    val state = viewModel(teamsRead = slowTeams).uiState.value
+
+    assertTrue(state.isLoading)
+    assertEquals("Welcome", state.general.lastMessage)
+  }
+
+  @Test
+  fun activity_ofTheGeneralChannel_staysLiveWhenTheTeamsCannotBeRead() = runTest {
+    teams.failure = TeamRepositoryException.Unavailable()
+    val viewModel = viewModel()
+
+    say(GENERAL, "Welcome", at = 1)
+
+    assertEquals(ChatError.OFFLINE, viewModel.uiState.value.error)
+    assertEquals("Welcome", viewModel.uiState.value.general.lastMessage)
   }
 
   @Test
@@ -511,5 +621,6 @@ class ChatChannelsViewModelTest {
     val GENERAL = ChatChannelId.General(EVENT)
     val ADMIN = ChatChannelId.Admin(EVENT)
     val BAR = ChatChannelId.Team(EVENT, "bar")
+    val KITCHEN = ChatChannelId.Team(EVENT, "kitchen")
   }
 }

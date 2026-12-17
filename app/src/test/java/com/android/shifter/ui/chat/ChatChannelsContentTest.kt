@@ -85,10 +85,37 @@ class ChatChannelsContentTest {
       }
 
   @Test
-  fun loading_showsTheSpinner() {
+  fun loading_showsTheSpinnerUnderTheTeams_andOpensTheGeneralChannel() {
     setContent(ChatChannelsUiState())
 
     tag(ChatChannelsTestTags.LOADING).assertIsDisplayed()
+    tag(ChatChannelsTestTags.TEAMS_HEADER).assertIsDisplayed()
+    tag(ChatChannelsTestTags.EMPTY).assertDoesNotExist()
+    tag(ChatChannelsTestTags.ADMIN).assertDoesNotExist()
+
+    tag(ChatChannelsTestTags.GENERAL).assertIsDisplayed().performClick()
+
+    assertEquals(listOf(Triple(ChannelKind.GENERAL, null, "General")), opened)
+  }
+
+  @Test
+  fun error_keepsTheGeneralChannelWithItsLastMessage() {
+    setContent(
+        ChatChannelsUiState(
+            general = ChannelActivity("Doors open", "Sam", Instant.EPOCH),
+            isLoading = false,
+            error = ChatError.OFFLINE,
+        )
+    )
+
+    tag(ChatChannelsTestTags.TEAMS_HEADER).assertIsDisplayed()
+    tag(ChatChannelsTestTags.EMPTY).assertDoesNotExist()
+    inner(ChatChannelsTestTags.preview(ChatChannelsTestTags.GENERAL))
+        .assertTextEquals("Sam: Doors open")
+
+    tag(ChatChannelsTestTags.GENERAL).performClick()
+
+    assertEquals(listOf(Triple(ChannelKind.GENERAL, null, "General")), opened)
   }
 
   @Test
@@ -228,10 +255,10 @@ class ChatChannelsContentTest {
   }
 
   @Test
-  fun error_unexpected_saysTheChannelsCouldNotBeLoaded() {
+  fun error_unexpected_saysTheTeamChannelsCouldNotBeLoaded() {
     setContent(ChatChannelsUiState(isLoading = false, error = ChatError.UNEXPECTED))
 
-    composeTestRule.onNodeWithText("The channels could not be loaded.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("The team channels could not be loaded.").assertIsDisplayed()
   }
 
   @Test

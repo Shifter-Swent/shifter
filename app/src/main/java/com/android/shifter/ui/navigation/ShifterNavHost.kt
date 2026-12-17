@@ -1318,17 +1318,19 @@ private inline fun <reified C : ChannelScreen, reified E : EventMode> NavGraphBu
       pages,
       built = true,
       content = { entry, event ->
+        val channels: ChatChannelsViewModel =
+            viewModel(
+                factory =
+                    ChatChannelsViewModel.factory(
+                        event.eventId,
+                        asOrganizer,
+                        repositories,
+                        currentUserId,
+                    )
+            )
+        RefreshOnReturn(channels::load)
         ChatChannelsScreen(
-            viewModel =
-                viewModel(
-                    factory =
-                        ChatChannelsViewModel.factory(
-                            event.eventId,
-                            asOrganizer,
-                            repositories,
-                            currentUserId,
-                        )
-                ),
+            viewModel = channels,
             onOpenChannel = { kind, teamId, name ->
               // A second channel tapped before the first opens would reuse its entry, with the
               // first channel's ViewModel: only the list still on top may open one.

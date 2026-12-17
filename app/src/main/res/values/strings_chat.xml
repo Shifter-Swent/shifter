@@ -43,8 +43,8 @@
     </plurals>
     <!-- The badge of a channel with more unread messages than it counts: %1$d is that most, 99. -->
     <string name="chat_channels_unread_max">%1$d+</string>
-    <string name="chat_channels_error_offline">You are offline. The channels will show once you are back online.</string>
-    <string name="chat_channels_error_unexpected">The channels could not be loaded.</string>
+    <string name="chat_channels_error_offline">You are offline. Try again once you are back online to see the team channels.</string>
+    <string name="chat_channels_error_unexpected">The team channels could not be loaded.</string>
     <string name="chat_announcement_tag">Announcement</string>
     <string name="chat_send_as_announcement">Send as an announcement</string>
     <string name="chat_announcement_placeholder">Write an announcement</string>

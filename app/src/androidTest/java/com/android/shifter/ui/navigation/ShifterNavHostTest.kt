@@ -2216,6 +2216,25 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun organizerChat_reloadsTheChannelsWhenComingBackToTheList() {
+    val event = createEvent(signIn())
+    val bar = createTeam(event, "Bar")
+    openOrganizerEvent(event)
+    waitForNode(NavigationTestTags.CHAT_TAB)
+    composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
+    waitForNode(ChatChannelsTestTags.channel(bar.id))
+
+    // The team is created while a channel is open on top of the list.
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).performClick()
+    waitForNode(TeamChatTestTags.INPUT)
+    val kitchen = createTeam(event, "Kitchen")
+    pressBack()
+
+    waitForNode(ChatChannelsTestTags.channel(kitchen.id))
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.channel(bar.id)).assertIsDisplayed()
+  }
+
+  @Test
   fun volunteerChat_withASingleTeam_listsItAndTheGeneralChannelButNotTheAdminOne() {
     val event = acceptedEvent(asManager = false)
     showApp()
@@ -2225,9 +2244,9 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
 
     // The list is shown even with a single team, with the general channel above it.
-    waitForNode(ChatChannelsTestTags.GENERAL)
     val team = ChatChannelsTestTags.channel(teamIds.getValue(event.id))
-    composeTestRule.onNodeWithTag(team).assertIsDisplayed()
+    waitForNode(team)
+    composeTestRule.onNodeWithTag(ChatChannelsTestTags.GENERAL).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ChatChannelsTestTags.ADMIN).assertDoesNotExist()
     composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).assertDoesNotExist()
     val teamChannel = ChatChannelId.Team(event.id, teamIds.getValue(event.id))
@@ -2268,8 +2287,8 @@ class ShifterNavHostTest {
     openEvent(event)
     waitForNode(NavigationTestTags.CHAT_TAB)
     composeTestRule.onNodeWithTag(NavigationTestTags.CHAT_TAB).performClick()
-    waitForNode(ChatChannelsTestTags.GENERAL)
     val team = ChatChannelsTestTags.channel(teamIds.getValue(event.id))
+    waitForNode(team)
 
     // The clock is held, so the list is still shown, and tappable, while General opens.
     composeTestRule.mainClock.autoAdvance = false
