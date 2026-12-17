@@ -123,19 +123,19 @@ class CenterPinPickerTest {
   }
 
   @Test
-  fun opening_withoutASelection_asksToMoveTheMapUnderThePin() {
+  fun opening_withoutASelection_asksToMoveTheMapAndShowsNoPin() {
     show()
 
     compose
         .onNodeWithTag(CenterPinPickerTestTags.HINT)
-        .assertTextEquals("Move the map to put the place under the pin")
-    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertTextEquals(PIN_LABEL)
+        .assertTextEquals("Move the map to choose the place")
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
     compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertDoesNotExist()
   }
 
   @Test
-  fun opening_disabled_doesNotAskToMoveTheMap() {
-    show(enabled = false)
+  fun opening_disabledWithASelection_showsThePinWithoutTheLine() {
+    show(initialSelection = OUCHY, enabled = false)
 
     // The form keeps a disabled map from moving, so the line would ask for what cannot be done.
     compose.onNodeWithTag(CenterPinPickerTestTags.HINT).assertDoesNotExist()
@@ -143,7 +143,15 @@ class CenterPinPickerTest {
   }
 
   @Test
-  fun dragging_showsTheCrossInsteadOfThePinAndTheLine() {
+  fun opening_disabledWithoutASelection_showsNothingOnTheMap() {
+    show(enabled = false)
+
+    compose.onNodeWithTag(CenterPinPickerTestTags.HINT).assertDoesNotExist()
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
+  }
+
+  @Test
+  fun dragging_withoutASelection_showsTheCrossInsteadOfTheLine() {
     show()
 
     compose.onNodeWithTag(DRAG).performClick()
@@ -152,6 +160,19 @@ class CenterPinPickerTest {
     compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertExists()
     compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
     compose.onNodeWithTag(CenterPinPickerTestTags.HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun dragging_withASelection_showsTheCrossInsteadOfThePin() {
+    show(initialSelection = OUCHY)
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertTextEquals(PIN_LABEL)
+    compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertDoesNotExist()
+
+    compose.onNodeWithTag(DRAG).performClick()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertExists()
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
   }
 
   @Test
@@ -165,6 +186,39 @@ class CenterPinPickerTest {
     compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertTextEquals(PIN_LABEL)
     compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertDoesNotExist()
     compose.onNodeWithTag(CenterPinPickerTestTags.HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun removingTheSelection_hidesThePinUntilTheNextDragPicksAPoint() {
+    show(initialSelection = OUCHY)
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertTextEquals(PIN_LABEL)
+
+    // As Remove does.
+    selection.value = null
+    compose.waitForIdle()
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
+
+    compose.onNodeWithTag(DRAG).performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertExists()
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
+
+    compose.onNodeWithTag(REST_EPFL).performClick()
+    compose.waitForIdle()
+    assertEquals(EPFL, selection.value)
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertTextEquals(PIN_LABEL)
+    compose.onNodeWithTag(CenterPinPickerTestTags.CROSS).assertDoesNotExist()
+  }
+
+  @Test
+  fun aDrag_beforeTheMapLoaded_withoutASelection_showsNoPin() {
+    show(map = fakeMap(loads = false))
+
+    drag(REST_EPFL)
+
+    // Nothing was picked, so no pin stands for a place the form does not keep.
+    assertNull(selection.value)
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
   }
 
   @Test
@@ -228,7 +282,7 @@ class CenterPinPickerTest {
         .assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.ContentDescription,
-                listOf("Map to pick a place. Move it to put the place under the pin."),
+                listOf("Map to pick a place. Move the map to choose the place."),
             )
         )
   }
@@ -292,9 +346,10 @@ class CenterPinPickerTest {
 
     assertEquals(0, picks)
     assertNull(selection.value)
+    compose.onNodeWithTag(CenterPinPickerTestTags.PIN).assertDoesNotExist()
     compose
         .onNodeWithTag(CenterPinPickerTestTags.HINT)
-        .assertTextEquals("Move the map to put the place under the pin")
+        .assertTextEquals("Move the map to choose the place")
 
     // The next drag picks again.
     drag(REST_OUCHY)
