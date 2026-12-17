@@ -279,6 +279,18 @@ class EventTabsTest {
   }
 
   @Test
+  fun pendingWrites_comingAndGoing_leavesThePageInPlace() {
+    show()
+    val before = compose.onNodeWithTag(page(OrganizerTabs.Overview)).getBoundsInRoot()
+
+    pending = PendingWritesStatus.WAITING
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(PendingWritesTestTags.PILL).assertIsDisplayed()
+    assertEquals(before, compose.onNodeWithTag(page(OrganizerTabs.Overview)).getBoundsInRoot())
+  }
+
+  @Test
   fun pendingWrites_none_showsNoPill() {
     show()
 
