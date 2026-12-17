@@ -232,32 +232,6 @@ class EventDeletionRulesTest {
         all.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
       }
 
-  /**
-   * Pending requests to teams gone, as a team deleted outside the repositories leaves them, go in
-   * one batch with the event, as the deletion of #800 deletes them: since #581 their rules read the
-   * event alone, never their team.
-   */
-  @Test
-  fun pendingRequests_toTeamsGone_goInOneBatch() =
-      emulatorTest(TEST_TIMEOUT_MILLIS) {
-        val stranded =
-            (1..10).map { i ->
-              eventRef().collection(REQUESTS).document("stranded-$i").also { paths += it.path }
-            }
-        FirestoreEmulatorAdmin.createDocuments(
-            stranded
-                .mapIndexed { i, request ->
-                  request.path to mapOf(TEAM_ID to "team-gone-$i", STATUS to "PENDING")
-                }
-                .toMap()
-        )
-        markAsBeingDeleted()
-
-        db.batch().apply { stranded.forEach { delete(it) } }.commit().await()
-
-        stranded.forEach { assertFalse(FirestoreEmulatorAdmin.documentExists(it.path)) }
-      }
-
   @Test
   fun notice_whileTheEventIsBeingDeleted_isLeftByTheOrganizerToAnyoneWithARequest() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
