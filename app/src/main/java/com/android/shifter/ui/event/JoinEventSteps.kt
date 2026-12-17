@@ -67,7 +67,8 @@ private fun applyStepsOf(state: JoinEventUiState): List<ApplyStep> {
  *
  * While a request is being sent, the sheet cannot be closed (#1206): its close button is disabled,
  * and a pull or the device's Back on the first step leaves it open, so the result of the request
- * always lands on the event. Once the request fails, the sheet can be closed again.
+ * always lands on the event. Once the request fails, the sheet can be closed again; a request that
+ * succeeds needs no such case, since the screen then leaves for My Events.
  */
 @Composable
 internal fun JoinEventSteps(
