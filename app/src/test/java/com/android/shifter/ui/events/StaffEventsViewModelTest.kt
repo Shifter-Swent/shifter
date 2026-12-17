@@ -351,6 +351,7 @@ class StaffEventsViewModelTest {
         StaffEventsViewModel(
             SampleMyEvents.staffLoader,
             { eventId -> answers.getValue(eventId).await() },
+            remover,
             noCovers,
             { USER },
             syncTimes,
