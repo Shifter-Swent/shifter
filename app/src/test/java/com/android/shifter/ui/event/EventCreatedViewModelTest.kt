@@ -121,34 +121,6 @@ class EventCreatedViewModelTest {
   }
 
   @Test
-  fun createdEvent_isShownRightAwayWithoutFetchingIt() = runTest {
-    val event = createdEvent()
-    repository.failure = EventRepositoryException.Unavailable()
-
-    val viewModel = EventCreatedViewModel(repository, event.id, createdEvent = event)
-    val shownBeforeAnyLoad = viewModel.uiState.value
-    dispatcher.scheduler.advanceUntilIdle()
-
-    val expected =
-        EventCreatedUiState(eventTitle = event.title, joinCode = event.joinCode, isLoading = false)
-    assertEquals(expected, shownBeforeAnyLoad)
-    assertEquals(expected, viewModel.uiState.value)
-  }
-
-  @Test
-  fun unusableCreatedEvent_loadsTheStoredOneInstead() = runTest {
-    val stored = createdEvent()
-    val other = createdEvent()
-
-    for (given in listOf(other, stored.copy(joinCode = ""))) {
-      val viewModel = EventCreatedViewModel(repository, stored.id, createdEvent = given)
-      dispatcher.scheduler.advanceUntilIdle()
-
-      assertEquals(stored.joinCode, viewModel.uiState.value.joinCode)
-    }
-  }
-
-  @Test
   fun offline_reportsOfflineAndRetryLoadsTheEvent() = runTest {
     val event = createdEvent()
     repository.failure = EventRepositoryException.Unavailable()
@@ -208,8 +180,7 @@ class EventCreatedViewModelTest {
   @Test
   fun factory_createsViewModelForTheGivenEvent() = runTest {
     val event = createdEvent()
-    val factory = EventCreatedViewModel.factory(repository, event.id, createdEvent = event)
-    repository.failure = EventRepositoryException.Unavailable()
+    val factory = EventCreatedViewModel.factory(repository, event.id)
 
     val viewModel = factory.create(EventCreatedViewModel::class.java, CreationExtras.Empty)
     dispatcher.scheduler.advanceUntilIdle()

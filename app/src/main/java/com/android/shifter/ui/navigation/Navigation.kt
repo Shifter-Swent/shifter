@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: OpenAI Codex <noreply@openai.com>
 package com.swent.shifter.ui.navigation
@@ -37,8 +38,7 @@ import kotlinx.serialization.Serializable
  *       (+ AddMission, EditMission, Channel)
  * Organizer
  *   ├── Events (OR-00) (+ Tutorial), ProfileSettings (+ BlockedPeople, Tutorial),
- *   │     CreateEvent → TeamSetup(eventId)
- *   │     → EventCreated(eventId)
+ *   │     CreateEvent (including the join-code confirmation) → TeamSetup(eventId)
  *   └── OrganizerEvent(eventId, eventTitle): Tabs, the pager of Overview, People, Map, Chat and
  *       Sharing (+ AddMission, EditMission, ManageTeams, ManageShifts, AutoSchedule, Channel)
  *
@@ -300,14 +300,12 @@ data object Organizer : App {
   @Serializable data object CreateEvent : Destination
 
   /**
-   * Teams of the event [eventId] just created, in place of the creation form: the event is already
-   * saved, so Back from here returns to the events list rather than to a form that would save it
-   * again.
+   * Teams of the event [eventId] just created, opened once its join code is closed: volunteers pick
+   * a team when they apply, so the event needs one. The event is already saved, so Back from here
+   * returns to the events list rather than to a form that would save it again. #1158 moves this
+   * step into the creation sheet.
    */
   @Serializable data class TeamSetup(val eventId: String) : Destination
-
-  /** Shows the join code of the event [eventId] just created, in place of the creation form. */
-  @Serializable data class EventCreated(val eventId: String) : Destination
 }
 
 @Serializable

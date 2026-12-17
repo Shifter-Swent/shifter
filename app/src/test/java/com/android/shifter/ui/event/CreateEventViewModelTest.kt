@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -337,7 +338,7 @@ class CreateEventViewModelTest {
     assertEquals(EventStatus.PREPARATION, saved.status)
     assertFalse(state.isSaving)
     assertTrue(state.errors.isEmpty())
-    assertEquals(saved, state.createdEvent)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
   }
 
   @Test
@@ -352,20 +353,48 @@ class CreateEventViewModelTest {
   }
 
   @Test
-  fun onEventCreatedHandled_marksItHandledAndKeepsTheEvent() = runTest {
+  fun restoredAfterSuccess_keepsTheJoinCodeAndUploadedCoverAndPreventsAnotherWrite() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = restoredFrom(savedState)
     fillValidForm()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    dispatcher.scheduler.advanceUntilIdle()
     viewModel.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
-    assertFalse(state.createdEventHandled)
-    val created = state.createdEvent
+    val saved = repository.events.single()
 
-    viewModel.onEventCreatedHandled()
-    viewModel.createEvent()
+    val restored = restoredFrom(savedState)
+    restored.createEvent()
     dispatcher.scheduler.advanceUntilIdle()
 
-    assertTrue(state.createdEventHandled)
-    assertEquals(created, state.createdEvent)
-    assertEquals(1, repository.events.size)
+    assertEquals(saved.joinCode, restored.uiState.value.createdEvent?.joinCode)
+    assertEquals(saved.title, restored.uiState.value.createdEvent?.title)
+    assertEquals(listOf<Byte>(1), restored.uiState.value.cover?.jpeg?.toList())
+    assertEquals(listOf(saved), repository.events)
+  }
+
+  @Test
+  fun restoredAfterSuccess_withTheCoverUnreadable_showsTheDefaultCoverAndKeepsTheCode() = runTest {
+    val savedState = SavedStateHandle()
+    viewModel = restoredFrom(savedState)
+    fillValidForm()
+    viewModel.onCoverPhotoPicked("content://photo/1")
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+    val saved = repository.events.single()
+    covers.failure = EventCoverRepositoryException.Unavailable()
+
+    val restored = restoredFrom(savedState)
+    dispatcher.scheduler.advanceUntilIdle()
+    restored.createEvent()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val state = restored.uiState.value
+    assertNull(state.cover)
+    assertNull(state.saveFailure)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
+    assertEquals(listOf(saved), repository.events)
   }
 
   @Test
@@ -491,7 +520,7 @@ class CreateEventViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     assertNull(state.saveFailure)
-    assertEquals(repository.events.single(), state.createdEvent)
+    assertEquals(repository.events.single().joinCode, state.createdEvent?.joinCode)
   }
 
   @Test
@@ -558,7 +587,7 @@ class CreateEventViewModelTest {
 
     val saved = repository.events.single()
     assertEquals(firstAttempt.id, saved.id)
-    assertEquals(saved, state.createdEvent)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
     assertFalse(state.saveUnconfirmed)
   }
 
@@ -904,7 +933,7 @@ class CreateEventViewModelTest {
     val saved = repository.events.single()
     assertEquals(listOf<Byte>(1), covers.covers[saved.id]?.toList())
     assertTrue(saved.hasCover)
-    assertEquals(saved, state.createdEvent)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
   }
 
   @Test
@@ -1152,7 +1181,7 @@ class CreateEventViewModelTest {
 
     val saved = repository.events.single()
     assertEquals(firstAttempt.id, saved.id)
-    assertEquals(saved, state.createdEvent)
+    assertEquals(saved.joinCode, state.createdEvent?.joinCode)
     assertFalse(state.saveUnconfirmed)
   }
 

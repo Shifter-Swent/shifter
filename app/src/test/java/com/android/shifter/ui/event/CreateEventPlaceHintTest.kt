@@ -1,11 +1,14 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.swent.shifter.ui.components.rememberStepFlowSheetState
 import com.swent.shifter.ui.theme.ShifterTheme
 import org.junit.Rule
 import org.junit.Test
@@ -25,10 +28,12 @@ class CreateEventPlaceHintTest {
     compose.setContent {
       ShifterTheme {
         CreateEventFlowContent(
-            CreateEventStep.LOCATION,
-            CreateEventUiState(),
-            CreateEventActions(),
-            CreateEventFlowActions(),
+            step = CreateEventStep.LOCATION,
+            state = CreateEventUiState(),
+            actions = CreateEventActions(),
+            flowActions = CreateEventFlowActions(),
+            sheetState = rememberStepFlowSheetState(),
+            placePicker = { _, _, modifier -> Box(modifier) },
         )
       }
     }

@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
@@ -88,9 +89,7 @@ class ChosenCover(val jpeg: ByteArray)
  * @property saveUnconfirmed the last save timed out on a slow connection: the backend has not
  *   confirmed it, but it may still have created the event. Trying again is safe: it writes the same
  *   event, which keeps its join code.
- * @property createdEvent the persisted event once creation succeeded, null before.
- * @property createdEventHandled whether the screen already reacted to [createdEvent], e.g. by
- *   opening it, so it does not react again after a recomposition or configuration change.
+ * @property createdEvent the confirmation details of the persisted event, null before success.
  * @property position the optional point of the event, picked on the map, never typed as numbers
  *   (#747). The address stays mandatory on its own.
  * @property cover the photo chosen as the cover, null for the default cover drawn from the type.
@@ -118,8 +117,7 @@ data class CreateEventUiState(
     val notSignedIn: Boolean = false,
     val offline: Boolean = false,
     val saveUnconfirmed: Boolean = false,
-    val createdEvent: Event? = null,
-    val createdEventHandled: Boolean = false,
+    val createdEvent: CreatedEventSummary? = null,
     val cover: ChosenCover? = null,
     val isPreparingCover: Boolean = false,
     val coverUnreadable: Boolean = false,
@@ -128,6 +126,15 @@ data class CreateEventUiState(
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: EventFormField): EventFormError? = errors.firstOrNull { it.field == field }
 }
+
+/** The saved event details needed by the confirmation page, small enough for saved state. */
+data class CreatedEventSummary(
+    val id: String,
+    val title: String,
+    val type: EventType,
+    val joinCode: String,
+    val hasCover: Boolean,
+) : java.io.Serializable
 
 /**
  * Holds the event creation form, validates it and creates the event through [repository].
@@ -194,9 +201,33 @@ class CreateEventViewModel(
   private var uploaded: ChosenCover? = null
 
   init {
+    val created = _uiState.value.createdEvent
+    if (created != null) {
+      if (created.hasCover) restoreCreatedCover(created.id)
+    } else {
+      restoreDraftCover()
+    }
+  }
+
+  private fun restoreDraftCover() {
     // The photo chosen before Android stopped the app is read again, so the cover comes back with
     // the form. It no longer opening is not an error: the cover is then the default one.
     savedState.get<String>(COVER_PHOTO_KEY)?.let { prepareCover(it, reportFailure = false) }
+  }
+
+  /** Recovers an uploaded cover after process recreation, falling back to the event type. */
+  private fun restoreCreatedCover(id: String) {
+    viewModelScope.launch {
+      val jpeg =
+          try {
+            covers.getCover(id)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: EventCoverRepositoryException) {
+            null
+          }
+      if (jpeg != null) _uiState.update { it.copy(cover = ChosenCover(jpeg)) }
+    }
   }
 
   fun onTitleChange(title: String) = edit { it.copy(title = title) }
@@ -404,9 +435,15 @@ class CreateEventViewModel(
             }
         // Stored with the event: reading the photo it was made from is no longer needed. An
         // unconfirmed save keeps it, since submitting again may have to upload it once more.
-        if (created != null) forgetPhoto()
+        val summary = created?.let {
+          CreatedEventSummary(it.id, it.title, it.type, it.joinCode, it.hasCover)
+        }
+        if (summary != null) {
+          savedState[CREATED_EVENT_KEY] = summary
+          forgetPhoto()
+        }
         _uiState.update {
-          it.copy(isSaving = false, saveUnconfirmed = created == null, createdEvent = created)
+          it.copy(isSaving = false, saveUnconfirmed = summary == null, createdEvent = summary)
         }
       } catch (e: CancellationException) {
         throw e
@@ -452,14 +489,6 @@ class CreateEventViewModel(
   /** Forgets the failed save once the screen has said it, so that it is said only once. */
   fun onErrorShown() {
     _uiState.update { it.copy(saveFailure = null) }
-  }
-
-  /**
-   * Marks [CreateEventUiState.createdEvent] as handled once the screen reacted to it. The event
-   * itself is kept, so the form still cannot create it a second time.
-   */
-  fun onEventCreatedHandled() {
-    _uiState.update { it.copy(createdEventHandled = true) }
   }
 
   /**
@@ -562,6 +591,7 @@ class CreateEventViewModel(
 
 // What the form keeps in its SavedStateHandle. The handle is the destination's own, shared
 // with the keys the navigation puts there, so each one says which form it belongs to.
+private const val CREATED_EVENT_KEY = "createEvent.createdEvent"
 private const val EVENT_ID_KEY = "createEvent.eventId"
 private const val TITLE_KEY = "createEvent.title"
 private const val DESCRIPTION_KEY = "createEvent.description"
@@ -587,7 +617,7 @@ private const val COVER_PHOTO_KEY = "createEvent.coverPhoto"
  * Only the fields, the event's id and the cover photo being kept under their own keys: the errors
  * come back on the next submit, which is also what first shows them, and what this leaves out
  * belongs to an attempt that did not outlive the process it was made in — what was being saved,
- * what failed, the map left open, the event created.
+ * what failed, the map left open. The confirmed result is stored separately when the save succeeds.
  *
  * The point goes in as its two degrees, since [GeoPosition] is plain Kotlin, neither `Parcelable`
  * nor `Serializable`.
@@ -624,6 +654,7 @@ private fun SavedStateHandle.savedForm() =
         startTime = savedTime(START_TIME_KEY),
         endDate = savedDate(END_DATE_KEY),
         endTime = savedTime(END_TIME_KEY),
+        createdEvent = get<CreatedEventSummary>(CREATED_EVENT_KEY),
     )
 
 /**

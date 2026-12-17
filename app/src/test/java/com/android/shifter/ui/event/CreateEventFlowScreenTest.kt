@@ -1,3 +1,4 @@
+// Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -5,7 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,18 +23,22 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.event.CoverPhotoCompressor
-import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.ui.components.FailureSnackbarChecks
+import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -76,24 +87,36 @@ class CreateEventFlowScreenTest {
   private val snackbar by lazy {
     FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
   }
-  private val created = mutableListOf<Event>()
+  private var copiedEntry: ClipEntry? = null
+  private val clipboard =
+      object : Clipboard {
+        override suspend fun getClipEntry() = copiedEntry
+
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+          copiedEntry = clipEntry
+        }
+
+        override val nativeClipboard: NativeClipboard
+          get() = error("Only Compose clipboard operations are used")
+      }
   private var closes = 0
 
   private fun show() {
     compose.setContent {
       ShifterTheme {
-        CreateEventFlowScreen(
-            flow = flow,
-            form = form,
-            onEventCreated = { created += it },
-            onClose = { closes++ },
-            photoPicker = { onPicked -> PhotoPicker { onPicked("content://photo/1") } },
-            placePicker = { _, onPick, modifier ->
-              Box(modifier) {
-                Button(onClick = { onPick(OUCHY) }, Modifier.testTag(MAP)) { Text("Map") }
-              }
-            },
-        )
+        CompositionLocalProvider(LocalClipboard provides clipboard) {
+          CreateEventFlowScreen(
+              flow = flow,
+              form = form,
+              onClose = { closes++ },
+              photoPicker = { onPicked -> PhotoPicker { onPicked("content://photo/1") } },
+              placePicker = { _, onPick, modifier ->
+                Box(modifier) {
+                  Button(onClick = { onPick(OUCHY) }, Modifier.testTag(MAP)) { Text("Map") }
+                }
+              },
+          )
+        }
       }
     }
   }
@@ -130,7 +153,7 @@ class CreateEventFlowScreenTest {
   fun opening_showsTheDetailsWithoutBack() {
     show()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
     node(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.COVER).assertExists()
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
@@ -142,7 +165,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
     // The error is merged into its field, so it is only found in the unmerged tree.
     compose
         .onNodeWithTag(
@@ -160,7 +183,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 4").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 5").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.LOCATION_MAP).assertExists()
   }
@@ -185,7 +208,7 @@ class CreateEventFlowScreenTest {
 
     compose.activity.onBackPressedDispatcher.onBackPressed()
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Event details, step 1 of 4").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 5").assertExists()
     assertEquals(0, closes)
 
     compose.activity.onBackPressedDispatcher.onBackPressed()
@@ -221,7 +244,7 @@ class CreateEventFlowScreenTest {
 
     reachReview()
 
-    compose.onNodeWithContentDescription("Review, step 4 of 4").assertExists()
+    compose.onNodeWithContentDescription("Review, step 4 of 5").assertExists()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DETAILS))
         .assertTextContains("Paléo Festival", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
@@ -249,21 +272,69 @@ class CreateEventFlowScreenTest {
         .performScrollTo()
         .performClick()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 4").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 5").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertTextContains("Nyon")
   }
 
-  @Test
-  fun create_writesTheEventAndReportsItOnce() {
+  private fun createSuccessfully() {
     show()
     reachReview()
-
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    compose.waitUntil { created.isNotEmpty() }
+    compose.waitUntil { form.uiState.value.createdEvent != null }
+  }
+
+  @Test
+  fun create_showsTheSavedEventAndCopyConfirmsIt() {
+    createSuccessfully()
+
+    val event = repository.events.single()
+    assertEquals("Paléo Festival", event.title)
+    compose.onNodeWithContentDescription("Event created, step 5 of 5").assertExists()
+    node(CreateEventFlowTestTags.CREATED_COVER).assertTextContains(event.title)
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
+    node(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
+    compose
+        .onNodeWithText("Share this code with volunteers so they can join your event.")
+        .performScrollTo()
+        .assertIsDisplayed()
+    node(JoinCodeCardTestTags.COPY_BUTTON).performScrollTo().performClick()
+    compose.onNodeWithText("Code copied").assertIsDisplayed()
+    assertEquals(event.joinCode, copiedEntry?.clipData?.getItemAt(0)?.text?.toString())
+    assertEquals(0, closes)
+  }
+
+  @Test
+  fun done_afterSaving_closesTheSheetOnce() {
+    createSuccessfully()
+
+    node(CreateEventFlowTestTags.DONE_BUTTON).performClick()
     compose.waitForIdle()
 
-    assertEquals(listOf("Paléo Festival"), created.map { it.title })
-    assertEquals(created, repository.events)
+    assertEquals(1, closes)
+    assertEquals(1, repository.events.size)
+  }
+
+  @Test
+  fun systemBack_afterSaving_closesTheSheet() {
+    createSuccessfully()
+
+    compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.waitForIdle()
+
+    assertEquals(1, closes)
+  }
+
+  @Test
+  fun pullDown_afterSaving_closesTheSheet() {
+    createSuccessfully()
+
+    val distance = with(compose.density) { 210.dp.toPx() }
+    node(StepFlowSheetTestTags.HEADER).performTouchInput {
+      swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
+    }
+    compose.waitForIdle()
+
+    assertEquals(1, closes)
   }
 
   /** Fills every step and taps Create, which fails while [repository] does. */
@@ -282,7 +353,7 @@ class CreateEventFlowScreenTest {
     snackbar.assertShown()
     node(CreateEventFlowTestTags.step(CreateEventStep.REVIEW)).assertIsDisplayed()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
-    assertTrue(created.isEmpty())
+    assertTrue(repository.events.isEmpty())
   }
 
   @Test
@@ -291,10 +362,10 @@ class CreateEventFlowScreenTest {
 
     repository.failure = null
     snackbar.retry()
-    compose.waitUntil { created.isNotEmpty() }
+    compose.waitUntil { form.uiState.value.createdEvent != null }
 
-    assertEquals(listOf("Paléo Festival"), created.map { it.title })
-    assertEquals(created, repository.events)
+    assertEquals("Paléo Festival", repository.events.single().title)
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
     snackbar.assertGone()
   }
 
@@ -384,7 +455,7 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.START_TIME_FIELD).assertTextEquals("14:00")
     node(CreateEventScreenTestTags.END_DATE_FIELD).assertTextEquals("Choose")
     node(CreateEventScreenTestTags.END_TIME_FIELD).assertTextEquals("Choose")
-    compose.onNodeWithContentDescription("Dates, step 3 of 4").assertExists()
+    compose.onNodeWithContentDescription("Dates, step 3 of 5").assertExists()
   }
 
   private companion object {
