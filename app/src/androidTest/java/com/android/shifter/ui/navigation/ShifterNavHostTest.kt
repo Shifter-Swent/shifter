@@ -804,7 +804,13 @@ class ShifterNavHostTest {
   @Test
   fun organizerEvent_deleteConfirmedReturnsToTheEventsWithoutIt() {
     val event = createEvent(signIn())
-    openOrganizerEvent(event)
+    val navController = showSignedInApp(UserMode.ORGANIZER)
+    // My events lists the event before it is opened, as when its card is tapped, and keeps that
+    // list in the back stack while the event is open (#1231).
+    waitForNode(MyEventsTestTags.eventCard(event.id))
+    composeTestRule.runOnUiThread {
+      NavigationActions(navController).enterEvent(OrganizerEvent(event.id, event.title))
+    }
     waitForNode(OrganizerOverviewScreenTestTags.MENU_BUTTON)
 
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.MENU_BUTTON).performClick()
@@ -813,15 +819,12 @@ class ShifterNavHostTest {
     composeTestRule.onNodeWithTag(DeleteEventDialogTestTags.CONFIRM_BUTTON).performClick()
 
     waitForNode(MyEventsTestTags.ORGANIZER_SCREEN)
+    // Gone as soon as My events is back, without waiting for the list to be read again: its old
+    // card would still open the deleted event.
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard(event.id)).assertDoesNotExist()
     composeTestRule.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).assertDoesNotExist()
     // Read as the emulator's admin, so it proves the event is gone, not only hidden from the list.
     assertFalse(runBlocking { FirestoreEmulatorAdmin.documentExists("events/${event.id}") })
-    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
-      composeTestRule
-          .onAllNodesWithTag(MyEventsTestTags.eventCard(event.id))
-          .fetchSemanticsNodes()
-          .isEmpty()
-    }
   }
 
   @Test
