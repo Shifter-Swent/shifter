@@ -4,6 +4,7 @@
 package com.swent.shifter.ui.team
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -429,7 +430,17 @@ private fun EditableTeamCard(
       viewModel(key = "$EDIT_TEAM_FORM_KEY${team.id}", factory = factory)
   val state by form.uiState.collectAsState()
   var askingToLeave by rememberSaveable { mutableStateOf(false) }
+  // Read when a tap or Back comes, not when the card was drawn: a deletion may have started since.
+  val currentEnabled by rememberUpdatedState(enabled)
+  val saveIfEnabled = { if (currentEnabled) form.save() }
   LaunchedEffect(form, team) { form.onTeamChanged(team) }
+  // A card that leaves without Cancel or Save, e.g. its team was deleted from another phone, takes
+  // its draft with it: the team would otherwise come back on it if the deletion is rolled back. A
+  // rotation keeps it.
+  val activity = LocalActivity.current
+  DisposableEffect(form) {
+    onDispose { if (activity?.isChangingConfigurations != true) form.discard() }
+  }
   LaunchedEffect(state.saved) {
     state.saved?.let {
       form.onSavedHandled()
@@ -441,7 +452,7 @@ private fun EditableTeamCard(
       message = stringResource(R.string.team_setup_save_failed, team.name),
       hostState = snackbarHostState,
       onShown = form::onErrorShown,
-      onRetry = { form.save() },
+      onRetry = { saveIfEnabled() },
   )
   val cancel = {
     form.discard()
@@ -450,8 +461,9 @@ private fun EditableTeamCard(
   val currentState by rememberUpdatedState(state)
   DisposableEffect(editBack) {
     editBack.onBack = {
-      // A save that runs cannot be taken back, and its card is about to close.
-      if (currentState.isEditable) {
+      // A save that runs cannot be taken back, and its card is about to close; a card disabled by a
+      // deletion has nothing to leave.
+      if (currentEnabled && currentState.isEditable) {
         if (currentState.hasChanges) askingToLeave = true else onFinish()
       }
     }
@@ -485,7 +497,7 @@ private fun EditableTeamCard(
         team = team,
         onSave = {
           askingToLeave = false
-          form.save()
+          saveIfEnabled()
         },
         onDiscard = {
           askingToLeave = false

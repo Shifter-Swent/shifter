@@ -219,7 +219,8 @@ class CreateTeamViewModel(
             icon = checkNotNull(form.icon).trim(),
         )
     if (next == previous) {
-      _uiState.update { it.copy(saved = Saved(previous, previous.pending)) }
+      // Nothing to write, and a failure still held would come back on the next edit of the team.
+      _uiState.update { it.copy(saved = Saved(previous, previous.pending), saveFailure = null) }
       return
     }
     _uiState.update { it.copy(isSaving = true, saveFailure = null) }
@@ -259,7 +260,8 @@ class CreateTeamViewModel(
   /**
    * Writes the fields of [next] that differ from [previous], and only them, then makes them the
    * confirmed team. A write kept on the phone offline counts as done, saved but pending. A failed
-   * write leaves everything as the organizer left it, for another save.
+   * write leaves everything as the organizer left it, for another save, after taking back the
+   * fields [onTeamChanged] already took in from the local write the server then refused.
    */
   private suspend fun write(previous: Team, next: Team) {
     try {
@@ -283,16 +285,37 @@ class CreateTeamViewModel(
             icon = it.icon?.trim(),
             description = it.description.trim(),
             isSaving = false,
+            saveFailure = null,
             saved = Saved(next, written.pending),
         )
       }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      _uiState.update {
+      takeBackRefused(previous, next)
+      edit {
         it.copy(isSaving = false, saveFailure = ActionFailure(Unit, retryable = e.mayClear()))
       }
     }
+  }
+
+  /**
+   * Puts back the fields of [previous] that a refused write changed to those of [next]. Firestore
+   * lists a write on the phone before the server answers, so [onTeamChanged] may have made the
+   * refused values the confirmed ones; left so, the rollback that follows would overwrite the
+   * organizer's draft with the old values, and a retry would find nothing to write. A field another
+   * value has replaced since, e.g. another organizer's, is left alone.
+   */
+  private fun takeBackRefused(previous: Team, next: Team) {
+    val latest = confirmed ?: return
+    confirmed =
+        latest.copy(
+            name = if (latest.name == next.name) previous.name else latest.name,
+            description =
+                if (latest.description == next.description) previous.description
+                else latest.description,
+            icon = if (latest.icon == next.icon) previous.icon else latest.icon,
+        )
   }
 
   /**
