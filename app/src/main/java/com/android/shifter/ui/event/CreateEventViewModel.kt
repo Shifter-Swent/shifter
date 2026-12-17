@@ -24,6 +24,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -552,6 +553,24 @@ class CreateEventViewModel(
       end == null -> add(EventFormError.END_MISSING)
       start != null && !end.isAfter(start) -> add(EventFormError.END_NOT_AFTER_START)
     }
+  }
+
+  /**
+   * The zone the dates are read in, the clock's: the slots of the event's shifts are read in it
+   * too, so the days of the grid are those the dates name (#1157).
+   */
+  val zone: ZoneId
+    get() = clock.zone
+
+  /**
+   * When the dates of [form] say the event runs, its end excluded, or null while either is not
+   * chosen or the end is not after the start. Whether the start is still ahead is left to the
+   * validation: the period only places the slots of the event's shifts.
+   */
+  fun periodOf(form: CreateEventUiState): ClosedRange<Instant>? {
+    val start = instantOf(form.startDate, form.startTime) ?: return null
+    val end = instantOf(form.endDate, form.endTime)?.takeIf { it.isAfter(start) } ?: return null
+    return start..end
   }
 
   /** [date] at [time] in the clock's zone, or null while either is not chosen. */

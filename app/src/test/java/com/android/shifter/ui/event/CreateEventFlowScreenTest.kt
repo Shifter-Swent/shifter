@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -39,12 +40,18 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftSlot
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FailureSnackbarChecks
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
+import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.team.CreateTeamFormTestTags
 import com.swent.shifter.ui.team.TeamCardTestTags
 import com.swent.shifter.ui.team.TeamIcon
@@ -54,6 +61,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -72,6 +80,7 @@ class CreateEventFlowScreenTest {
   private val clock = Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), ZoneId.of("Europe/Zurich"))
 
   private val repository = FakeEventRepository()
+  private val shiftRepository = FakeShiftRepository()
   private val savedState = SavedStateHandle()
   private val coverPhotos =
       object : CoverPhotoCompressor {
@@ -90,8 +99,17 @@ class CreateEventFlowScreenTest {
           clock,
           savedState,
       )
+  /** When set, every slot waits for it before it opens, for a test to act while they open. */
+  private var opening: CompletableDeferred<Unit>? = null
+  private val heldShifts =
+      object : ShiftRepository by shiftRepository {
+        override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
+          opening?.await()
+          return shiftRepository.openSlot(eventId, slot)
+        }
+      }
   private val teamRepository = FakeTeamRepository()
-  private val flow = CreateEventFlowViewModel(form, teamRepository, savedState, clock)
+  private val flow = CreateEventFlowViewModel(form, teamRepository, heldShifts, savedState, clock)
   private val snackbar by lazy {
     FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
   }
@@ -168,10 +186,24 @@ class CreateEventFlowScreenTest {
   /** The draft's only team. */
   private fun team(): Team = flow.teams.value.teams.single()
 
-  /** Fills every step, with a team called Logistics, and opens Review. */
-  private fun reachReview() {
+  /** Fills the steps up to Teams, with a team called Logistics, and opens Shifts. */
+  private fun reachShifts() {
     reachTeams()
     fillTeam("Logistics")
+    next()
+  }
+
+  /** Taps the cell of the slot of [day] at [hour] in the grid of Shift selection. */
+  private fun tapSlot(day: LocalDate, hour: Int) {
+    node(ShiftGridTestTags.slot(day, hour)).performScrollTo().performClick()
+    compose.waitForIdle()
+  }
+
+  /** Fills every step, opening the slots of 16:00 and 18:00 on the first day, and opens Review. */
+  private fun reachReview() {
+    reachShifts()
+    tapSlot(FIRST_DAY, 16)
+    tapSlot(FIRST_DAY, 18)
     next()
   }
 
@@ -179,7 +211,7 @@ class CreateEventFlowScreenTest {
   fun opening_showsTheDetailsWithoutBack() {
     show()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 7").assertExists()
     node(CreateEventScreenTestTags.TITLE_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.COVER).assertExists()
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
@@ -191,7 +223,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 7").assertExists()
     // The error is merged into its field, so it is only found in the unmerged tree.
     compose
         .onNodeWithTag(
@@ -209,7 +241,7 @@ class CreateEventFlowScreenTest {
 
     next()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 6").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 7").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertIsDisplayed()
     node(CreateEventScreenTestTags.LOCATION_MAP).assertExists()
   }
@@ -233,7 +265,7 @@ class CreateEventFlowScreenTest {
     next()
 
     pressBack()
-    compose.onNodeWithContentDescription("Event details, step 1 of 6").assertExists()
+    compose.onNodeWithContentDescription("Event details, step 1 of 7").assertExists()
     node(StepFlowSheetTestTags.CLOSE_CONFIRMATION).assertDoesNotExist()
     assertEquals(0, closes)
 
@@ -271,6 +303,31 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
+  fun systemBack_onTheFirstStepOnceTheEventExists_staysInTheFlow() {
+    val held = CompletableDeferred<Unit>()
+    opening = held
+    show()
+    reachReview()
+    repeat(CreateEventStep.REVIEW.ordinal) {
+      compose.activity.onBackPressedDispatcher.onBackPressed()
+      compose.waitForIdle()
+    }
+    // The Retry of a failed save, tapped on the first step.
+    compose.runOnIdle { flow.retry() }
+    compose.waitUntil { flow.shifts.value.isOpening }
+
+    compose.activity.onBackPressedDispatcher.onBackPressed()
+    compose.waitForIdle()
+
+    assertEquals(0, closes)
+    compose.onNodeWithContentDescription("Event details, step 1 of 7").assertExists()
+    held.complete(Unit)
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
+    assertEquals(0, closes)
+  }
+
+  @Test
   fun pickingThePlace_offersToRemoveItAndIsShownOnTheReview() {
     show()
     fillDetails()
@@ -290,6 +347,8 @@ class CreateEventFlowScreenTest {
     next()
     fillTeam("Logistics")
     next()
+    tapSlot(FIRST_DAY, 16)
+    next()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
         .assertTextContains("Placed on the map")
   }
@@ -300,7 +359,7 @@ class CreateEventFlowScreenTest {
 
     reachReview()
 
-    compose.onNodeWithContentDescription("Review, step 5 of 6").assertExists()
+    compose.onNodeWithContentDescription("Review, step 6 of 7").assertExists()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.DETAILS))
         .assertTextContains("Paléo Festival", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.LOCATION))
@@ -309,21 +368,29 @@ class CreateEventFlowScreenTest {
         .assertTextContains("Wed 21 Jul 2027 14:00 → Mon 26 Jul 2027 23:30", substring = true)
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.TEAMS))
         .assertTextContains("Logistics", substring = true)
+    node(CreateEventFlowTestTags.reviewPart(CreateEventStep.SHIFTS))
+        .performScrollTo()
+        .assertTextContains("2 slots open · 4 h", substring = true)
+        .assertTextContains("Over 1 day", substring = true)
     node(CreateEventFlowTestTags.REVIEW_COVER).assertExists()
     assertTrue(repository.events.isEmpty())
     assertTrue(teamRepository.teams.isEmpty())
+    assertTrue(shiftRepository.shifts.isEmpty())
   }
 
   @Test
   fun teams_openOnTheFormAndNextWithoutATeamReviewsNone() {
     show()
     reachTeams()
-    compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
+    compose.onNodeWithContentDescription("Team creation, step 4 of 7").assertExists()
     node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
 
     next()
+    compose.onNodeWithContentDescription("Shift selection, step 5 of 7").assertExists()
+    tapSlot(FIRST_DAY, 16)
+    next()
 
-    compose.onNodeWithContentDescription("Review, step 5 of 6").assertExists()
+    compose.onNodeWithContentDescription("Review, step 6 of 7").assertExists()
     node(CreateEventFlowTestTags.reviewPart(CreateEventStep.TEAMS))
         .assertTextContains("No team yet", substring = true)
   }
@@ -386,7 +453,7 @@ class CreateEventFlowScreenTest {
 
     node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.TEAMS)).performScrollTo().performClick()
 
-    compose.onNodeWithContentDescription("Team creation, step 4 of 6").assertExists()
+    compose.onNodeWithContentDescription("Team creation, step 4 of 7").assertExists()
     node(CreateEventFlowTestTags.team(team().id)).assertExists()
   }
 
@@ -407,7 +474,7 @@ class CreateEventFlowScreenTest {
         .performScrollTo()
         .performClick()
 
-    compose.onNodeWithContentDescription("Location selection, step 2 of 6").assertExists()
+    compose.onNodeWithContentDescription("Location selection, step 2 of 7").assertExists()
     node(CreateEventScreenTestTags.ADDRESS_FIELD).assertTextContains("Nyon")
   }
 
@@ -416,7 +483,7 @@ class CreateEventFlowScreenTest {
     show()
     reachReview()
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    compose.waitUntil { flow.teams.value.createdEvent != null }
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
   }
 
   @Test
@@ -425,7 +492,7 @@ class CreateEventFlowScreenTest {
 
     val event = repository.events.single()
     assertEquals("Paléo Festival", event.title)
-    compose.onNodeWithContentDescription("Event created, step 6 of 6").assertExists()
+    compose.onNodeWithContentDescription("Event created, step 7 of 7").assertExists()
     node(CreateEventFlowTestTags.CREATED_COVER).assertTextContains(event.title)
     node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
     node(JoinCodeCardTestTags.CODE).assertTextEquals(event.joinCode)
@@ -497,7 +564,7 @@ class CreateEventFlowScreenTest {
 
     teamRepository.failure = null
     teamsSnackbar.retry()
-    compose.waitUntil { flow.teams.value.createdEvent != null }
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
 
     assertEquals(listOf("Logistics"), teamRepository.teams.map { it.name })
     assertEquals(1, repository.events.size)
@@ -536,6 +603,127 @@ class CreateEventFlowScreenTest {
     node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
   }
 
+  @Test
+  fun create_opensTheSlotsOfTheEvent() {
+    createSuccessfully()
+
+    val event = repository.events.single()
+    assertEquals(
+        listOf(slotOf(FIRST_DAY, 16, ZURICH), slotOf(FIRST_DAY, 18, ZURICH)),
+        shiftRepository.shifts.map { it.slot },
+    )
+    assertTrue(shiftRepository.shifts.all { it.eventId == event.id })
+  }
+
+  @Test
+  fun shifts_showTheGridOverTheEventsDays() {
+    show()
+
+    reachShifts()
+
+    compose.onNodeWithContentDescription("Shift selection, step 5 of 7").assertExists()
+    node(ShiftGridTestTags.GRID).assertExists()
+    node(ShiftGridTestTags.day(FIRST_DAY)).assertExists()
+    // The event starts at 14:00: the slot of 10:00 is outside it.
+    compose
+        .onNodeWithTag(ShiftGridTestTags.slot(FIRST_DAY, 10))
+        .assertContentDescriptionContains("outside the event", substring = true)
+  }
+
+  @Test
+  fun tappingASlot_opensItAndAgainClosesItWithoutWriting() {
+    show()
+    reachShifts()
+
+    tapSlot(FIRST_DAY, 16)
+    compose
+        .onNodeWithTag(ShiftGridTestTags.slot(FIRST_DAY, 16))
+        .assertContentDescriptionContains(", open", substring = true)
+    assertEquals(setOf(slotOf(FIRST_DAY, 16, ZURICH)), flow.shifts.value.slots)
+
+    tapSlot(FIRST_DAY, 16)
+    assertTrue(flow.shifts.value.slots.isEmpty())
+    assertTrue(shiftRepository.shifts.isEmpty())
+  }
+
+  @Test
+  fun next_withNoSlotOpen_saysWhy() {
+    show()
+    reachShifts()
+
+    next()
+
+    compose.onNodeWithContentDescription("Shift selection, step 5 of 7").assertExists()
+    node(CreateEventFlowTestTags.SLOTS_MISSING_ERROR)
+        .performScrollTo()
+        .assertTextContains("Open at least one slot", substring = true)
+  }
+
+  @Test
+  fun openingTheSlotsFailing_offersToRetryOrSkip() {
+    shiftRepository.offline = true
+    show()
+    reachReview()
+
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { flow.shifts.value.openError != null }
+
+    node(CreateEventFlowTestTags.SLOTS_OPEN_ERROR).assertTextContains("offline", substring = true)
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertTextContains("Try again").assertIsEnabled()
+    // The event exists with its teams: closing keeps it, its slots opened later from its Shifts
+    // tab.
+    node(StepFlowSheetTestTags.CLOSE).assertIsEnabled()
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertDoesNotExist()
+
+    node(CreateEventFlowTestTags.SKIP_SLOTS_BUTTON).performClick()
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
+    assertEquals(1, repository.events.size)
+  }
+
+  @Test
+  fun openingTheSlotsFailing_retryOpensThemAndGoesOn() {
+    shiftRepository.offline = true
+    show()
+    reachReview()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { flow.shifts.value.openError != null }
+
+    shiftRepository.offline = false
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
+
+    assertEquals(2, shiftRepository.shifts.size)
+    assertEquals(1, repository.events.size)
+  }
+
+  @Test
+  fun review_whileTheSlotsOpen_holdsEveryButton() {
+    showContent(
+        CreateEventStep.REVIEW,
+        CreateEventUiState(title = "Paléo"),
+        ShiftSelectionUiState(isOpening = true),
+    )
+
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
+    node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
+  }
+
+  @Test
+  fun review_withTheSlotsFailedToOpen_saysWhy() {
+    showContent(
+        CreateEventStep.REVIEW,
+        CreateEventUiState(title = "Paléo"),
+        ShiftSelectionUiState(openError = SlotsOpenError.FAILED),
+    )
+
+    node(CreateEventFlowTestTags.SLOTS_OPEN_ERROR)
+        .assertTextContains("could not all be opened", substring = true)
+    node(CreateEventFlowTestTags.SKIP_SLOTS_BUTTON).assertIsEnabled()
+    node(CreateEventFlowTestTags.BACK_BUTTON).assertDoesNotExist()
+  }
+
   /** Fills every step and taps Create, which fails while [repository] does. */
   private fun createFailing() {
     repository.failure = IllegalStateException("server down")
@@ -561,7 +749,7 @@ class CreateEventFlowScreenTest {
 
     repository.failure = null
     snackbar.retry()
-    compose.waitUntil { flow.teams.value.createdEvent != null }
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
 
     assertEquals("Paléo Festival", repository.events.single().title)
     node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
@@ -585,11 +773,21 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.REMOVE_PHOTO_BUTTON).assertExists()
   }
 
-  /** Shows [step] of [state] in the stateless sheet, with no ViewModel. */
-  private fun showContent(step: CreateEventStep, state: CreateEventUiState) {
+  /** Shows [step] of [state] and of [shifts] in the stateless sheet, with no ViewModel. */
+  private fun showContent(
+      step: CreateEventStep,
+      state: CreateEventUiState,
+      shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
+  ) {
     compose.setContent {
       ShifterTheme {
-        CreateEventFlowContent(step, state, CreateEventActions(), CreateEventFlowActions())
+        CreateEventFlowContent(
+            step,
+            state,
+            CreateEventActions(),
+            CreateEventFlowActions(),
+            shifts = shifts,
+        )
       }
     }
   }
@@ -673,7 +871,7 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.START_TIME_FIELD).assertTextEquals("14:00")
     node(CreateEventScreenTestTags.END_DATE_FIELD).assertTextEquals("Choose")
     node(CreateEventScreenTestTags.END_TIME_FIELD).assertTextEquals("Choose")
-    compose.onNodeWithContentDescription("Dates, step 3 of 6").assertExists()
+    compose.onNodeWithContentDescription("Dates, step 3 of 7").assertExists()
   }
 
   private companion object {
@@ -682,5 +880,7 @@ class CreateEventFlowScreenTest {
     const val TEAMS_FAILED =
         "Your event is created, but not all of its teams. Try again to add them."
     val OUCHY = GeoPosition(46.5069, 6.6266)
+    val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
+    val FIRST_DAY: LocalDate = LocalDate.of(2027, 7, 21)
   }
 }

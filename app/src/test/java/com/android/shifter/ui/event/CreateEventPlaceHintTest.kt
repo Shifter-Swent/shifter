@@ -30,6 +30,7 @@ class CreateEventPlaceHintTest {
             state = CreateEventUiState(),
             actions = CreateEventActions(),
             flowActions = CreateEventFlowActions(),
+            shifts = ShiftSelectionUiState(),
             sheetState = rememberStepFlowSheetState(),
             placePicker = { _, _, modifier -> Box(modifier) },
         )

@@ -848,6 +848,7 @@ private fun ShifterNavGraph(
                         CreateEventFlowViewModel.factory(
                             form,
                             repositories.teamRepository,
+                            repositories.shiftRepository,
                             entry.savedStateHandle,
                         )
                 ),

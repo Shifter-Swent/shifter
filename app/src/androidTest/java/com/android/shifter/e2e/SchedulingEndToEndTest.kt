@@ -16,6 +16,7 @@ import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.event.CreateEventFlowTestTags
@@ -24,6 +25,7 @@ import com.swent.shifter.ui.navigation.OrganizerTabs
 import com.swent.shifter.ui.overview.OrganizerOverviewScreenTestTags
 import com.swent.shifter.ui.planning.PlanningTestTags
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,11 +68,13 @@ class SchedulingEndToEndTest {
     // ── 1. The organizer creates the event and its team, and gets the join code ──
     val organizerId = app.signInAs(organizer, chooses = UserMode.ORGANIZER)
     app.click(MyEventsTestTags.CREATE_EVENT_BUTTON)
+    // Its two shifts are opened as it is created (#1157).
     app.fillAndSubmitEventForm(
         "Paléo Festival",
         start = EVENT_DAY.atTime(EVENT_START_HOUR, 0),
         end = EVENT_DAY.plusDays(1).atTime(EVENT_START_HOUR, 0),
         team = "Logistics",
+        slotHours = listOf(EVENT_START_HOUR, EVENT_START_HOUR + 2),
     )
 
     // The event and its team are written once Create is tapped, then the join code shows.
@@ -78,7 +82,7 @@ class SchedulingEndToEndTest {
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
-    app.createdPaths += "events/${event.id}"
+    app.registerEvent(event.id)
 
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.
@@ -86,11 +90,15 @@ class SchedulingEndToEndTest {
     val joinCode = app.textOf(composeTestRule.onNodeWithTag(JoinCodeCardTestTags.CODE))
     app.click(CreateEventFlowTestTags.DONE_BUTTON)
 
-    // ── 2. The organizer opens two shifts of the event ──
-    app.click(MyEventsTestTags.eventCard(event.id))
+    // ── 2. The event was created with its two shifts open ──
     val (chosenShift, otherShift) =
-        app.openShifts(event.id, EVENT_DAY, listOf(EVENT_START_HOUR, EVENT_START_HOUR + 2))
-    app.backTo(MyEventsTestTags.ORGANIZER_SCREEN)
+        listOf(EVENT_START_HOUR, EVENT_START_HOUR + 2).map {
+          slotOf(EVENT_DAY, it, ZoneId.systemDefault()).shiftId
+        }
+    assertEquals(
+        listOf(chosenShift, otherShift),
+        runBlocking { repositories.shiftRepository.getShifts(event.id) }.map { it.id },
+    )
     app.signOut()
 
     // ── 3. The volunteer applies to the team, free only during the first shift ──

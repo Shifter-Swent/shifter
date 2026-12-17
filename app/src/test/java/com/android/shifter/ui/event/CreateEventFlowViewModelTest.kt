@@ -9,6 +9,8 @@ import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
@@ -44,6 +46,7 @@ class CreateEventFlowViewModelTest {
   private val clock = Clock.fixed(Instant.parse("2027-06-01T10:00:00Z"), ZoneId.of("Europe/Zurich"))
 
   private val repository = FakeEventRepository()
+  private val shiftRepository = FakeShiftRepository()
   private val savedState = SavedStateHandle()
   private val coverPhotos =
       object : CoverPhotoCompressor {
@@ -83,7 +86,9 @@ class CreateEventFlowViewModelTest {
       }
   // Built in the test, once the rule made the test dispatcher the main one: the flow follows the
   // form from its init, in a scope bound to the main dispatcher of that moment.
-  private val flow by lazy { CreateEventFlowViewModel(form, teamsOfTheFlow, savedState, clock) }
+  private val flow by lazy {
+    CreateEventFlowViewModel(form, teamsOfTheFlow, shiftRepository, savedState, clock)
+  }
 
   private val step
     get() = flow.step.value
@@ -93,6 +98,9 @@ class CreateEventFlowViewModelTest {
 
   private val teams
     get() = flow.teams.value
+
+  private val shifts
+    get() = flow.shifts.value
 
   private fun fillDetails() {
     form.onTitleChange("Paléo Festival")
@@ -124,10 +132,18 @@ class CreateEventFlowViewModelTest {
     flow.next()
   }
 
-  /** Fills every step, with one team, and goes to Review. */
-  private fun reachReview() {
+  /** Fills the steps up to Teams, with one team, and goes to Shift selection. */
+  private fun reachShifts() {
     reachTeams()
     fillTeam()
+    flow.next()
+  }
+
+  /** Fills every step, opening [FIRST_DAY_16] and [LAST_DAY_22], and goes to Review. */
+  private fun reachReview() {
+    reachShifts()
+    flow.toggleSlot(FIRST_DAY_16)
+    flow.toggleSlot(LAST_DAY_22)
     flow.next()
   }
 
@@ -203,26 +219,80 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun next_onTheTeamsWithoutTeam_dropsTheEmptyFormAndGoesToTheReview() {
+  fun next_onTheTeamsWithoutTeam_dropsTheEmptyFormAndGoesToTheShifts() {
     reachTeams()
 
     flow.next()
 
     // A team is optional: volunteers then apply without one (#1083).
-    assertEquals(CreateEventStep.REVIEW, step)
+    assertEquals(CreateEventStep.SHIFTS, step)
     assertTrue(teams.teams.isEmpty())
     assertNull(teams.form)
   }
 
+  fun next_withValidDates_goesToTheShiftsOverTheEventsDays() {
+    reachShifts()
+
+    assertEquals(CreateEventStep.SHIFTS, step)
+    assertEquals((21..26).map { LocalDate.of(2027, 7, it) }, shifts.days)
+    assertEquals(
+        Instant.parse("2027-07-21T12:00:00Z")..Instant.parse("2027-07-26T21:30:00Z"),
+        shifts.period,
+    )
+  }
+
   @Test
-  fun next_withAFilledForm_keepsItsTeamAndGoesToTheReviewWithoutWriting() {
+  fun toggleSlot_opensThenClosesTheSlotWithoutWriting() {
+    reachShifts()
+
+    flow.toggleSlot(FIRST_DAY_16)
+    assertEquals(setOf(FIRST_DAY_16), shifts.slots)
+
+    flow.toggleSlot(FIRST_DAY_16)
+    assertTrue(shifts.slots.isEmpty())
+    assertTrue(shiftRepository.shifts.isEmpty())
+  }
+
+  @Test
+  fun toggleSlot_outsideTheEvent_isIgnored() {
+    reachShifts()
+
+    flow.toggleSlot(slotOf(LocalDate.of(2027, 7, 21), 10, ZURICH))
+
+    assertTrue(shifts.slots.isEmpty())
+  }
+
+  @Test
+  fun toggleSlot_beforeTheDatesSayAPeriod_isIgnored() {
+    flow.toggleSlot(FIRST_DAY_16)
+
+    assertTrue(shifts.slots.isEmpty())
+  }
+
+  @Test
+  fun next_withNoSlotOpen_staysAndSaysWhy() {
+    reachShifts()
+
+    flow.next()
+
+    assertEquals(CreateEventStep.SHIFTS, step)
+    assertTrue(shifts.missing)
+    flow.toggleSlot(FIRST_DAY_16)
+    assertFalse(shifts.missing)
+  }
+
+  @Test
+  fun next_withATeamAndASlot_goesToTheReviewWithoutWriting() {
     reachReview()
 
     assertEquals(CreateEventStep.REVIEW, step)
     assertEquals(listOf("Logistics"), teams.teams.map { it.name })
     assertNull(teams.form)
+    assertEquals(2, shifts.slotDays)
+    assertEquals(4L, shifts.openHours)
     assertTrue(repository.events.isEmpty())
     assertTrue(teamRepository.teams.isEmpty())
+    assertTrue(shiftRepository.shifts.isEmpty())
   }
 
   @Test
@@ -248,7 +318,7 @@ class CreateEventFlowViewModelTest {
 
     flow.next()
 
-    assertEquals(CreateEventStep.REVIEW, step)
+    assertEquals(CreateEventStep.SHIFTS, step)
     assertNull(teams.form)
     assertEquals(1, teams.teams.size)
   }
@@ -361,6 +431,190 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
+  fun movingTheDates_dropsTheSlotsOutsideThem() = runTest {
+    reachReview()
+
+    form.onEndDateChange(LocalDate.of(2027, 7, 25))
+    advanceUntilIdle()
+
+    assertEquals(setOf(FIRST_DAY_16), shifts.slots)
+    assertEquals(1, shifts.slotDays)
+    assertEquals((21..25).map { LocalDate.of(2027, 7, it) }, shifts.days)
+  }
+
+  @Test
+  fun datesHalfwayChanged_keepTheSlots() = runTest {
+    reachReview()
+
+    form.onEndDateChange(LocalDate.of(2027, 7, 20))
+    advanceUntilIdle()
+
+    assertNull(shifts.period)
+    assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), shifts.slots)
+  }
+
+  @Test
+  fun create_withEverySlotDropped_opensTheShiftsWithoutWriting() {
+    reachReview()
+    flow.edit(CreateEventStep.DATES)
+    form.onStartDateChange(LocalDate.of(2027, 7, 27))
+    form.onStartTimeChange(LocalTime.of(10, 0))
+    form.onEndDateChange(LocalDate.of(2027, 7, 27))
+    form.onEndTimeChange(LocalTime.of(12, 0))
+
+    flow.retry()
+
+    assertEquals(CreateEventStep.SHIFTS, step)
+    assertTrue(shifts.missing)
+    assertTrue(repository.events.isEmpty())
+  }
+
+  @Test
+  fun create_opensTheSlotsOnceTheEventExists() = runTest {
+    reachReview()
+
+    flow.next()
+    advanceUntilIdle()
+
+    val created = checkNotNull(form.uiState.value.createdEvent)
+    assertEquals(listOf(FIRST_DAY_16, LAST_DAY_22), shiftRepository.shifts.map { it.slot })
+    assertTrue(shiftRepository.shifts.all { it.eventId == created.id })
+    assertEquals(created, shifts.readyEvent)
+    assertFalse(shifts.isOpening)
+  }
+
+  @Test
+  fun create_beforeTheSlotsAreOpen_isNotReady() = runTest {
+    reachReview()
+
+    flow.next()
+
+    assertNull(shifts.readyEvent)
+  }
+
+  @Test
+  fun openingFailing_offline_saysItAndKeepsTheEvent() = runTest {
+    shiftRepository.offline = true
+    reachReview()
+
+    flow.next()
+    advanceUntilIdle()
+
+    assertEquals(SlotsOpenError.OFFLINE, shifts.openError)
+    assertEquals(1, repository.events.size)
+    assertNull(shifts.readyEvent)
+  }
+
+  @Test
+  fun openingFailing_otherwise_saysItFailed() = runTest {
+    shiftRepository.failure = IllegalStateException("refused")
+    reachReview()
+
+    flow.next()
+    advanceUntilIdle()
+
+    assertEquals(SlotsOpenError.FAILED, shifts.openError)
+  }
+
+  @Test
+  fun openingFailing_nextTriesTheSlotsAgainOnTheSameEvent() = runTest {
+    shiftRepository.offline = true
+    reachReview()
+    flow.next()
+    advanceUntilIdle()
+
+    shiftRepository.offline = false
+    flow.next()
+    advanceUntilIdle()
+
+    val created = checkNotNull(form.uiState.value.createdEvent)
+    assertEquals(1, repository.events.size)
+    assertEquals(2, shiftRepository.shifts.size)
+    assertNull(shifts.openError)
+    assertEquals(created, shifts.readyEvent)
+  }
+
+  @Test
+  fun openingFailing_afterARetryFromAnotherStep_opensTheReview() = runTest {
+    repository.failure = IllegalStateException("server down")
+    shiftRepository.offline = true
+    reachReview()
+    flow.next()
+    advanceUntilIdle()
+    flow.edit(CreateEventStep.DETAILS)
+
+    repository.failure = null
+    flow.retry()
+    advanceUntilIdle()
+
+    assertEquals(SlotsOpenError.OFFLINE, shifts.openError)
+    assertEquals(CreateEventStep.REVIEW, step)
+  }
+
+  @Test
+  fun movingTheDates_onceCreated_keepsTheSlotsToOpen() = runTest {
+    shiftRepository.offline = true
+    reachReview()
+    flow.next()
+    advanceUntilIdle()
+
+    // The dates are still editable on the step the Retry of a failed save was tapped on.
+    form.onEndDateChange(LocalDate.of(2027, 7, 21))
+    advanceUntilIdle()
+    shiftRepository.offline = false
+    flow.next()
+    advanceUntilIdle()
+
+    assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), shifts.slots)
+    assertEquals(2, shiftRepository.shifts.size)
+    assertEquals(form.uiState.value.createdEvent, shifts.readyEvent)
+  }
+
+  @Test
+  fun openingFailing_skipGoesOnWithoutTheSlots() = runTest {
+    shiftRepository.offline = true
+    reachReview()
+    flow.next()
+    advanceUntilIdle()
+
+    flow.skipSlots()
+
+    assertEquals(form.uiState.value.createdEvent, shifts.readyEvent)
+    assertNull(shifts.openError)
+    assertTrue(shiftRepository.shifts.isEmpty())
+  }
+
+  @Test
+  fun skipSlots_withoutAFailure_isIgnored() {
+    reachReview()
+
+    flow.skipSlots()
+
+    assertNull(shifts.readyEvent)
+  }
+
+  @Test
+  fun toggleSlot_onceCreated_isIgnored() = runTest {
+    reachReview()
+    flow.next()
+
+    flow.toggleSlot(FIRST_DAY_16)
+    advanceUntilIdle()
+
+    assertEquals(2, shiftRepository.shifts.size)
+  }
+
+  @Test
+  fun slots_areRestoredFromTheSavedState() {
+    reachReview()
+
+    val restored = CreateEventFlowViewModel(form, teamRepository, shiftRepository, savedState)
+
+    assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), restored.shifts.value.slots)
+    assertEquals(2, restored.shifts.value.slotDays)
+  }
+
+  @Test
   fun checkedField_errorFollowsEveryEdit() {
     flow.next()
 
@@ -445,6 +699,20 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
+  fun create_withTheTeamsFailing_opensTheSlotsOnlyOnceTheyAreWritten() = runTest {
+    createWithTeamsFailing(IllegalStateException("server down"))
+    assertTrue(shiftRepository.shifts.isEmpty())
+    assertNull(shifts.readyEvent)
+
+    teamRepository.failure = null
+    flow.retry()
+    advanceUntilIdle()
+
+    assertEquals(2, shiftRepository.shifts.size)
+    assertEquals(form.uiState.value.createdEvent, shifts.readyEvent)
+  }
+
+  @Test
   fun create_withTheTeamsRefused_offersNoRetry() = runTest {
     createWithTeamsFailing(TeamRepositoryException.PermissionDenied())
 
@@ -473,6 +741,8 @@ class CreateEventFlowViewModelTest {
     flow.saveTeam()
     flow.addTeam()
     fillTeam("Logistics")
+    flow.next()
+    flow.toggleSlot(FIRST_DAY_16)
     flow.next()
     failingTeam = "Logistics"
     flow.next()
@@ -511,6 +781,8 @@ class CreateEventFlowViewModelTest {
   fun create_withoutATeam_writesTheEventAloneAndEnds() = runTest {
     reachTeams()
     flow.next()
+    flow.toggleSlot(FIRST_DAY_16)
+    flow.next()
 
     flow.next()
     advanceUntilIdle()
@@ -519,6 +791,7 @@ class CreateEventFlowViewModelTest {
     assertEquals(listOf(created.id), repository.events.map { it.id })
     assertTrue(teamRepository.teams.isEmpty())
     assertEquals(created, teams.createdEvent)
+    assertEquals(created, shifts.readyEvent)
   }
 
   @Test
@@ -642,7 +915,8 @@ class CreateEventFlowViewModelTest {
   fun stepAndTeams_areRestoredFromTheSavedState() {
     reachReview()
 
-    val restored = CreateEventFlowViewModel(form, teamsOfTheFlow, savedState, clock)
+    val restored =
+        CreateEventFlowViewModel(form, teamsOfTheFlow, shiftRepository, savedState, clock)
 
     assertEquals(CreateEventStep.REVIEW, restored.step.value)
     assertEquals(teams.teams, restored.teams.value.teams)
@@ -655,6 +929,7 @@ class CreateEventFlowViewModelTest {
         CreateEventFlowViewModel(
             form,
             teamRepository,
+            shiftRepository,
             SavedStateHandle(mapOf("createEvent.step" to "X")),
         )
 
@@ -671,7 +946,7 @@ class CreateEventFlowViewModelTest {
             )
         )
 
-    val restored = CreateEventFlowViewModel(form, teamRepository, saved)
+    val restored = CreateEventFlowViewModel(form, teamRepository, shiftRepository, saved)
 
     assertTrue(restored.teams.value.teams.isEmpty())
     assertNotNull(restored.teams.value.form)
@@ -680,9 +955,17 @@ class CreateEventFlowViewModelTest {
   @Test
   fun factory_buildsTheFlowOverTheForm() {
     val built =
-        CreateEventFlowViewModel.factory(form, teamRepository, savedState)
+        CreateEventFlowViewModel.factory(form, teamRepository, shiftRepository, savedState)
             .create(CreateEventFlowViewModel::class.java, CreationExtras.Empty)
 
     assertEquals(CreateEventStep.DETAILS, built.step.value)
+  }
+
+  private companion object {
+    val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
+
+    /** 16:00 to 18:00 on the first day of the event, and 22:00 to midnight on its last. */
+    val FIRST_DAY_16 = slotOf(LocalDate.of(2027, 7, 21), 16, ZURICH)
+    val LAST_DAY_22 = slotOf(LocalDate.of(2027, 7, 26), 22, ZURICH)
   }
 }

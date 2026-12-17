@@ -257,8 +257,16 @@ class EventDayEndToEndTest {
     val event = runBlocking {
       repositories.eventRepository.getEventsByOrganizer(organizerId).single()
     }
-    app.createdPaths += "events/${event.id}"
+    app.registerEvent(event.id)
     assertEquals(start.atZone(ZoneId.systemDefault()).toInstant(), event.startAt)
+    // The event starts within minutes, so the slot opened as it was created (#1157) has started
+    // by the time the volunteers apply, and nobody could pick it. The organizer closes it, as from
+    // the Shifts tab, so they apply to the team alone, as to an event with no shift.
+    runBlocking {
+      repositories.shiftRepository.getShifts(event.id).forEach {
+        repositories.shiftRepository.closeSlot(event.id, it.id)
+      }
+    }
 
     val team = runBlocking { repositories.teamRepository.getTeamsByEvent(event.id).single() }
     // Deleted before its event, as Firestore does not cascade the deletion.

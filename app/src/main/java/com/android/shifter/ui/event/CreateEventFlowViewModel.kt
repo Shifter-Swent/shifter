@@ -8,6 +8,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftRepositoryException
+import com.swent.shifter.model.shift.ShiftSlot
+import com.swent.shifter.model.shift.overlaps
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
@@ -16,27 +20,30 @@ import com.swent.shifter.ui.team.CreateTeamUiState
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.validationErrors
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /**
  * The steps of the event creation, in order, each with the fields its Next checks. Teams checks its
- * own draft rather than a field of the form (#1158), and Review none: its Create validates the
- * whole form.
+ * own draft rather than a field of the form (#1158), Shift selection none of the form's but needs a
+ * slot open (#1157), and Review none: its Create validates the whole form.
  */
 enum class CreateEventStep(val fields: Set<EventFormField>) {
   DETAILS(setOf(EventFormField.TITLE, EventFormField.TYPE, EventFormField.DESCRIPTION)),
   LOCATION(setOf(EventFormField.ADDRESS)),
   DATES(setOf(EventFormField.START, EventFormField.END)),
   TEAMS(emptySet()),
+  SHIFTS(emptySet()),
   REVIEW(emptySet()),
 }
 
@@ -53,7 +60,8 @@ enum class CreateEventStep(val fields: Set<EventFormField>) {
  * @property isCreating the teams are being written, once the event was.
  * @property failure the last writing of the teams failed, the event being created: Create tries
  *   again, for the teams not written yet. A refusal of the rules offers no Retry.
- * @property createdEvent the event, once it and all its teams are written: the creation is over.
+ * @property createdEvent the event, once it and all its teams are written: its slots are opened
+ *   next.
  */
 data class CreateEventTeamsUiState(
     val teams: List<Team> = emptyList(),
@@ -64,23 +72,67 @@ data class CreateEventTeamsUiState(
     val createdEvent: CreatedEventSummary? = null,
 )
 
+/** Why the slots of the event just created could not all be opened. */
+enum class SlotsOpenError {
+  /** The backend could not be reached: opening a slot needs it. */
+  OFFLINE,
+  /** Anything else, e.g. a refusal. */
+  FAILED,
+}
+
 /**
- * The event creation in steps (#1155): holds the step the organizer is on and the teams of the
- * event (#1158), while the event's fields, their rules, the cover and the save stay in [form], the
- * [CreateEventViewModel] of the one-page form it replaces. Nothing is written before Create, on
- * Review: the event first, then its teams through [teamRepository].
+ * The slots the organizer opens while creating the event (#1157): a draft until Create, opened once
+ * the event exists.
+ *
+ * @property zone the zone the slots and [days] are read in, the one the dates are.
+ * @property period when the dates say the event runs, its end excluded, or null while they do not
+ *   say it: the grid greys out the slots it does not run through.
+ * @property days the calendar days from the start to the end of the last [period], the columns of
+ *   the grid.
+ * @property slots the slots tapped open, none of them outside [period].
+ * @property slotDays how many days hold one of [slots], for Review to sum them up.
+ * @property missing whether a Next or a Create found no slot open, until one is.
+ * @property isOpening whether the slots of the event just created are being opened.
+ * @property openError why the last opening of the slots failed; the event exists all the same.
+ * @property readyEvent the event once it is created with its teams and its slots, or once the
+ *   organizer chose to go on without the slots, for the sheet to show its join code.
+ */
+data class ShiftSelectionUiState(
+    val zone: ZoneId = ZoneId.systemDefault(),
+    val period: ClosedRange<Instant>? = null,
+    val days: List<LocalDate> = emptyList(),
+    val slots: Set<ShiftSlot> = emptySet(),
+    val slotDays: Int = 0,
+    val missing: Boolean = false,
+    val isOpening: Boolean = false,
+    val openError: SlotsOpenError? = null,
+    val readyEvent: CreatedEventSummary? = null,
+) {
+  /** The hours [slots] add up to, each from its own start and end, as on the Shifts tab. */
+  val openHours: Long
+    get() = slots.sumOf { Duration.between(it.startAt, it.endAt).toHours() }
+}
+
+/**
+ * The event creation in steps (#1155): holds the step the organizer is on, the teams of the event
+ * (#1158) and the slots they open (#1157), while the event's fields, their rules, the cover and the
+ * save stay in [form], the [CreateEventViewModel] of the one-page form it replaces. Nothing is
+ * written before Create, on Review: the event first, then its teams through [teamRepository], then
+ * its slots through [shiftRepository]. Writing them in one commit is left to #415.
  *
  * Both share the destination, so they are cleared together; [form] is the one the screen draws the
- * fields from.
+ * fields from. This one follows [form]'s dates, to drop the slots they no longer run through, and
+ * its event, to write the teams and the slots once it exists.
  *
- * @param savedState the destination's handle, where the step and the teams are kept while Android
- *   stops the app, as [form] keeps the fields there.
+ * @param savedState the destination's handle, where the step, the teams and the slots are kept
+ *   while Android stops the app, as [form] keeps the fields there.
  * @param clock stamps [Team.createdAt] when a team is added, so the teams keep the order they were
  *   added in; inject a fixed clock in tests.
  */
 class CreateEventFlowViewModel(
     private val form: CreateEventViewModel,
     private val teamRepository: TeamRepository,
+    private val shiftRepository: ShiftRepository,
     private val savedState: SavedStateHandle,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
@@ -103,40 +155,56 @@ class CreateEventFlowViewModel(
   /** The teams of the draft, the team form and how their writing goes. */
   val teams: StateFlow<CreateEventTeamsUiState> = _teams.asStateFlow()
 
+  private val _shifts =
+      MutableStateFlow(ShiftSelectionUiState(zone = form.zone).withSlots(savedState.savedSlots()))
+
+  /** The slots opened so far, and how opening them with the event goes. */
+  val shifts: StateFlow<ShiftSelectionUiState> = _shifts.asStateFlow()
+
   /** Whether the team form tried to save, after which its errors follow every edit. */
   private var teamFormChecked = false
 
   /** The teams already written, skipped when Create tries again after a failure. */
   private val writtenTeamIds = mutableSetOf<String>()
 
+  /** The ids of the slots already opened, so a retry opens only the others. */
+  private val opened = mutableSetOf<String>()
+
+  /**
+   * The event whose teams and slots are written, so they are written once, however often [form]
+   * emits.
+   */
+  private var openedFor: CreatedEventSummary? = null
+
   init {
-    // The teams are written once the form created the event, which they need the id of.
-    viewModelScope.launch { createTeams(form.uiState.mapNotNull { it.createdEvent }.first()) }
+    // Placed at once, then on every change of the form, as it comes.
+    sync()
+    viewModelScope.launch { form.uiState.collect(::follow) }
   }
 
   /**
-   * Whether the event is being written, or was, when the step and the teams must not change: what
-   * is being saved stays in view, then the sheet shows the event's join code once its teams are
-   * written too.
+   * Whether the event is being written, or was, when the step, the teams and the slots must not
+   * change: what is being saved stays in view, then the sheet shows the event's join code once its
+   * teams are written and its slots open.
    */
   private val isLocked: Boolean
-    get() = form.uiState.value.let { it.isSaving || it.createdEvent != null }
+    get() = form.uiState.value.isSubmitted
 
   /**
-   * Goes on from the current step once its fields are valid, showing their errors otherwise; Teams
-   * closes a form left open, and may go on without a team (#1083). On Review, creates the event: a
-   * field found invalid then, such as a start that went by while the organizer read the review,
-   * opens the first step holding one, its error under it. Once the event exists, writes the teams
-   * that failed again.
+   * Goes on from the current step once its fields are valid, showing why not otherwise: Teams
+   * closes a form left open, and may go on without a team (#1083); Shift selection needs a slot
+   * open. On Review, creates the event: a field found invalid then, such as a start that went by
+   * while the organizer read the review, opens the first step holding one, its error under it. Once
+   * the event exists, writes again the teams that failed, or opens again the slots that did.
    */
   fun next() {
+    if (_shifts.value.openError != null) return openAgain()
     if (retryTeams()) return
     if (isLocked) return
+    sync()
     val current = _step.value
     if (current == CreateEventStep.REVIEW) return create()
-    val valid =
-        if (current == CreateEventStep.TEAMS) leaveTeams() else form.checkFields(current.fields)
-    if (valid) goTo(CreateEventStep.entries[current.ordinal + 1])
+    if (isComplete(current)) goTo(CreateEventStep.entries[current.ordinal + 1])
   }
 
   /**
@@ -152,10 +220,12 @@ class CreateEventFlowViewModel(
   /**
    * Creates the event again after a failed save, from the Retry of its Snackbar: from whichever
    * step is shown, as the organizer may have gone to change one meanwhile, which is saved with it.
+   * Once the event exists, writes again the teams that failed, from the Retry of theirs.
    */
   fun retry() {
     if (retryTeams()) return
     if (isLocked) return
+    sync()
     create()
   }
 
@@ -165,12 +235,131 @@ class CreateEventFlowViewModel(
     goTo(step)
   }
 
+  /**
+   * Opens [slot] when it is closed, closes it when it is open: in the draft only, nothing is
+   * written before Create. Ignored for a slot the event does not run through, which the rules would
+   * refuse, and once Create was tapped.
+   */
+  fun toggleSlot(slot: ShiftSlot) {
+    if (isLocked) return
+    sync()
+    val period = _shifts.value.period ?: return
+    if (!slot.overlaps(period.start, period.endInclusive)) return
+    setSlots(_shifts.value.slots.let { if (slot in it) it - slot else it + slot })
+    _shifts.update { it.copy(missing = false) }
+  }
+
+  /**
+   * Goes on without the slots that could not be opened, once the event exists: the organizer opens
+   * them later from its Shifts tab. Ignored unless an opening failed.
+   */
+  fun skipSlots() {
+    if (_shifts.value.openError == null) return
+    _shifts.update { it.copy(openError = null, readyEvent = openedFor) }
+  }
+
+  /** Whether [step] lets the organizer go on, showing why not otherwise. */
+  private fun isComplete(step: CreateEventStep): Boolean =
+      when (step) {
+        CreateEventStep.TEAMS -> leaveTeams()
+        CreateEventStep.SHIFTS -> hasSlots()
+        else -> form.checkFields(step.fields)
+      }
+
+  /** Whether a slot is open, saying it is missing otherwise. */
+  private fun hasSlots(): Boolean {
+    val hasSlots = _shifts.value.slots.isNotEmpty()
+    _shifts.update { it.copy(missing = !hasSlots) }
+    return hasSlots
+  }
+
+  /**
+   * Creates the event, which needs a slot: without one, nothing is written and Shift selection
+   * opens, saying why.
+   */
   private fun create() {
+    if (!hasSlots()) return goTo(CreateEventStep.SHIFTS)
     form.createEvent()
     val errors = form.uiState.value.errors
     CreateEventStep.entries
         .firstOrNull { step -> errors.any { it.field in step.fields } }
         ?.let(::goTo)
+  }
+
+  /**
+   * Catches up with the form as it is now, rather than as its last emission collected said: a tap
+   * right after the dates changed must see the period they give.
+   */
+  private fun sync() = follow(form.uiState.value)
+
+  /**
+   * Follows the form: its dates place the slots, dropping those they no longer run through, and its
+   * event, once created, gets its teams written, then its slots opened. Once Create went through,
+   * the slots are those of the event being written: dates moved meanwhile, on a step where the
+   * Retry of a failed save was tapped, no longer drop any, so a Try again opens the same ones.
+   */
+  private fun follow(state: CreateEventUiState) {
+    if (!state.isSubmitted) {
+      val period = form.periodOf(state)
+      if (period != _shifts.value.period) place(period)
+    }
+    val created = state.createdEvent
+    if (created != null && openedFor == null) {
+      openedFor = created
+      createTeams(created)
+    }
+  }
+
+  /**
+   * Draws the grid over [period] and drops the slots it does not run through. While the dates do
+   * not say a period, e.g. halfway through moving them, the slots and the days stay as they were.
+   */
+  private fun place(period: ClosedRange<Instant>?) {
+    if (period == null) return _shifts.update { it.copy(period = null) }
+    val placed = _shifts.updateAndGet { state ->
+      val kept =
+          state.slots.filterTo(mutableSetOf()) { it.overlaps(period.start, period.endInclusive) }
+      state.copy(period = period, days = daysOf(period, state.zone)).withSlots(kept)
+    }
+    savedState.putSlots(placed.slots)
+  }
+
+  /** Opens the slots of [event] not opened yet, in order, then says the event is ready. */
+  private fun open(event: CreatedEventSummary) {
+    _shifts.update { it.copy(isOpening = true, openError = null) }
+    viewModelScope.launch {
+      try {
+        _shifts.value.slots
+            .filterNot { it.shiftId in opened }
+            .sortedBy { it.startAt }
+            .forEach {
+              shiftRepository.openSlot(event.id, it)
+              opened += it.shiftId
+            }
+        _shifts.update { it.copy(isOpening = false, readyEvent = event) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val error =
+            if (e is ShiftRepositoryException.Unavailable) SlotsOpenError.OFFLINE
+            else SlotsOpenError.FAILED
+        _shifts.update { it.copy(isOpening = false, openError = error) }
+        // Said on Review, with its Skip and Try again, even after the Retry of a failed save
+        // created the event from another step.
+        goTo(CreateEventStep.REVIEW)
+      }
+    }
+  }
+
+  /** Tries the slots again after their opening failed: the event they belong to exists. */
+  private fun openAgain() {
+    // An opening only fails once it started, which set the event.
+    open(checkNotNull(openedFor))
+  }
+
+  private fun setSlots(slots: Set<ShiftSlot>) {
+    _shifts.update { it.withSlots(slots) }
+    savedState.putSlots(slots)
   }
 
   private fun goTo(step: CreateEventStep) {
@@ -311,10 +500,10 @@ class CreateEventFlowViewModel(
   }
 
   /**
-   * Writes the teams not written yet under [event], one after the other. Offline, each one is kept
-   * on the phone and sent once the connection is back, as any team is. The creation is over once
-   * all are written; a failure keeps the ones written, and Create tries the others again. Ignored
-   * while they are being written, or once they all are.
+   * Writes the teams not written yet under [event], one after the other, then opens its slots.
+   * Offline, each team is kept on the phone and sent once the connection is back, as any team is. A
+   * failure keeps the ones written, and Create tries the others again. Ignored while they are being
+   * written, or once they all are.
    */
   private fun createTeams(event: CreatedEventSummary) {
     val state = _teams.value
@@ -329,6 +518,7 @@ class CreateEventFlowViewModel(
               writtenTeamIds += team.id
             }
         _teams.update { it.copy(isCreating = false, createdEvent = event) }
+        open(event)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -356,9 +546,10 @@ class CreateEventFlowViewModel(
     fun factory(
         form: CreateEventViewModel,
         teamRepository: TeamRepository,
+        shiftRepository: ShiftRepository,
         savedState: SavedStateHandle,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateEventFlowViewModel(form, teamRepository, savedState) }
+      initializer { CreateEventFlowViewModel(form, teamRepository, shiftRepository, savedState) }
     }
   }
 }
@@ -366,6 +557,17 @@ class CreateEventFlowViewModel(
 /** Whether nothing was typed in nor picked in this team form. */
 private val CreateTeamUiState.isBlank: Boolean
   get() = name.isBlank() && icon == null && description.isBlank()
+
+/** Whether Create went through: the event is being written, or it exists. */
+private val CreateEventUiState.isSubmitted: Boolean
+  get() = isSaving || createdEvent != null
+
+/** This state holding [slots], with the days they fall on counted in its zone. */
+private fun ShiftSelectionUiState.withSlots(slots: Set<ShiftSlot>) =
+    copy(
+        slots = slots,
+        slotDays = slots.map { it.startAt.atZone(zone).toLocalDate() }.distinct().size,
+    )
 
 /** Where the step is kept, next to the form's own keys in the destination's handle. */
 private const val STEP_KEY = "createEvent.step"
@@ -376,6 +578,10 @@ private const val TEAM_NAMES_KEY = "createEvent.teamNames"
 private const val TEAM_ICONS_KEY = "createEvent.teamIcons"
 private const val TEAM_DESCRIPTIONS_KEY = "createEvent.teamDescriptions"
 private const val TEAM_CREATED_AT_KEY = "createEvent.teamCreatedAt"
+
+/** Where the slots are kept: the epoch milliseconds of their starts, and of their ends. */
+private const val SLOT_STARTS_KEY = "createEvent.slotStarts"
+private const val SLOT_ENDS_KEY = "createEvent.slotEnds"
 
 /** The step kept in this handle, or the first one; a step the app no longer has is the first. */
 private fun SavedStateHandle.savedStep(): CreateEventStep =
@@ -402,4 +608,31 @@ private fun SavedStateHandle.savedTeams(): List<Team> {
         createdAt = Instant.ofEpochMilli(createdAt[i]),
     )
   }
+}
+
+/** Keeps [slots] in this handle, as two arrays of epoch milliseconds, which a bundle holds. */
+private fun SavedStateHandle.putSlots(slots: Set<ShiftSlot>) {
+  this[SLOT_STARTS_KEY] = slots.map { it.startAt.toEpochMilli() }.toLongArray()
+  this[SLOT_ENDS_KEY] = slots.map { it.endAt.toEpochMilli() }.toLongArray()
+}
+
+/** The slots [putSlots] kept in this handle, or none. */
+private fun SavedStateHandle.savedSlots(): Set<ShiftSlot> {
+  val starts = get<LongArray>(SLOT_STARTS_KEY) ?: return emptySet()
+  val ends = get<LongArray>(SLOT_ENDS_KEY) ?: return emptySet()
+  return starts
+      .zip(ends) { start, end -> ShiftSlot(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)) }
+      .toSet()
+}
+
+/**
+ * The calendar days from the start of [period] to its end, the columns of the grid, as the Shifts
+ * tab draws them: calendar days rather than the event days of `eventDays`, since the grid draws the
+ * slots of 00:00 and 02:00 in the column of their own date. The end is when the event is over, so
+ * one ending at midnight sharp ends with the day before.
+ */
+private fun daysOf(period: ClosedRange<Instant>, zone: ZoneId): List<LocalDate> {
+  val first = period.start.atZone(zone).toLocalDate()
+  val last = period.endInclusive.minusNanos(1).atZone(zone).toLocalDate()
+  return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
 }

@@ -4,6 +4,7 @@ package com.swent.shifter.ui.event
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.swent.shifter.model.event.EventType
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.team.CreateTeamUiState
 import com.swent.shifter.ui.team.TeamIcon
@@ -11,6 +12,7 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** An event filled in up to Review. */
 private val FILLED =
@@ -91,6 +93,38 @@ private fun CreateEventReviewPreview() {
         actions = CreateEventActions(),
         flowActions = CreateEventFlowActions(),
         teams = CreateEventTeamsUiState(teams = TEAMS, form = null),
+        shifts = SHIFTS,
+    )
+  }
+}
+
+/** The first three days of the event, with the afternoons of the first two open. */
+private val SHIFTS =
+    ZoneId.of("Europe/Zurich").let { zone ->
+      val first = LocalDate.of(2027, 7, 21)
+      val start = first.atTime(14, 0).atZone(zone).toInstant()
+      val end = first.plusDays(5).atTime(23, 30).atZone(zone).toInstant()
+      val slots =
+          (0L..1L).flatMap { day -> listOf(14, 16).map { slotOf(first.plusDays(day), it, zone) } }
+      ShiftSelectionUiState(
+          zone = zone,
+          period = start..end,
+          days = (0L..5L).map { first.plusDays(it) },
+          slots = slots.toSet(),
+          slotDays = 2,
+      )
+    }
+
+@Preview(showBackground = true)
+@Composable
+private fun CreateEventShiftsPreview() {
+  ShifterTheme {
+    CreateEventFlowContent(
+        step = CreateEventStep.SHIFTS,
+        state = FILLED,
+        actions = CreateEventActions(),
+        flowActions = CreateEventFlowActions(),
+        shifts = SHIFTS,
     )
   }
 }

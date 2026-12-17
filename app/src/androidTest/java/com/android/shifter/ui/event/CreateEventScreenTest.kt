@@ -56,6 +56,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
+import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.CoverPhotoCompressor
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventCoverRepository
@@ -63,6 +64,10 @@ import com.swent.shifter.model.event.EventCoverRepositoryException
 import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftSlot
+import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
@@ -82,6 +87,7 @@ import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -198,7 +204,7 @@ class CreateEventScreenTest {
     val savedState = SavedStateHandle()
     form =
         CreateEventViewModel(repository, covers, coverPhotos, { "organizer-1" }, clock, savedState)
-    flow = CreateEventFlowViewModel(form, FakeTeams(), savedState, clock)
+    flow = CreateEventFlowViewModel(form, FakeTeams(), RecordingShifts(), savedState, clock)
   }
 
   /** The screen over [form] and [flow], with a fake photo picker. */
@@ -248,6 +254,7 @@ class CreateEventScreenTest {
       form.onEndDateChange(LocalDate.of(2027, 7, 26))
       form.onEndTimeChange(LocalTime.of(23, 30))
       fillTeam()
+      flow.toggleSlot(slotOf(JULY_21, 16, clock.zone))
     }
     repeat(step.ordinal) { next() }
   }
@@ -314,6 +321,8 @@ class CreateEventScreenTest {
     composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 26, 23, 30))
     next()
     composeTestRule.runOnIdle { fillTeam() }
+    next()
+    composeTestRule.tapShiftSelectionSlot(JULY_21, 16)
     next()
   }
 
@@ -1107,4 +1116,22 @@ private fun InLocale(locale: Locale?, content: @Composable () -> Unit) {
     val configuration = Configuration(LocalConfiguration.current).apply { setLocale(locale) }
     CompositionLocalProvider(LocalConfiguration provides configuration, content = content)
   }
+}
+
+/** Opens every slot asked, as the backend would, for the flow to go on once the event exists. */
+private class RecordingShifts : ShiftRepository {
+  val opened = mutableListOf<Shift>()
+
+  override suspend fun getShifts(eventId: String) = opened.toList()
+
+  override fun observeShifts(eventId: String) = flowOf(opened.toList())
+
+  override suspend fun getShiftSlots(eventId: String) = opened.map { it.slot }
+
+  override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift =
+      Shift(eventId, startAt = slot.startAt, endAt = slot.endAt, createdAt = Instant.EPOCH).also {
+        opened += it
+      }
+
+  override suspend fun closeSlot(eventId: String, shiftId: String) = Saved(Unit)
 }
