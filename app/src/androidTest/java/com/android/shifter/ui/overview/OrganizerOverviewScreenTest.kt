@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.overview
 
 import androidx.compose.runtime.getValue
@@ -230,7 +231,7 @@ class OrganizerOverviewScreenTest {
     compose.onNodeWithTag(OrganizerOverviewScreenTestTags.PROGRESS_PERCENT).assertTextEquals("0%")
     compose
         .onNodeWithTag(OrganizerOverviewScreenTestTags.EMPTY_MISSIONS)
-        .assertTextEquals("No missions yet. Add the first one above.")
+        .assertTextEquals("No missions yet. Add a mission to get started.")
   }
 
   @Test

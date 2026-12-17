@@ -1,7 +1,9 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 package com.swent.shifter.ui.overview
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.swent.shifter.R
 import com.swent.shifter.model.time.MinuteClock
@@ -85,6 +86,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+
+private val AddMissionBottomMargin = 12.dp
+private val AddMissionClearance = 56.dp + AddMissionBottomMargin + 12.dp
 
 object OrganizerOverviewScreenTestTags {
   const val SCREEN = "OrganizerOverviewScreen"
@@ -283,16 +287,22 @@ fun OrganizerOverviewContent(
   LaunchedEffect(state.deletion) {
     if (state.deletion == EventDeletion.DELETED) actions.onDeleted()
   }
+  val showOverview = !state.deletion.hidesTheOverview
   Box(modifier = Modifier.fillMaxSize()) {
     if (state.deletion.isUnfinished) {
       DeletionUnfinishedPage(state.deletion, actions.onFinishDeletion)
-    } else if (!state.deletion.hidesTheOverview) {
+    } else if (showOverview) {
       OverviewColumn(state, actions, now, zone)
+      AddMissionButton(
+          actions.onAddMission,
+          Modifier.align(Alignment.BottomEnd).padding(bottom = AddMissionBottomMargin),
+      )
     }
     SnackbarHost(
         snackbarHostState,
         modifier =
             Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = if (showOverview) AddMissionClearance else 0.dp)
                 .testTag(OrganizerOverviewScreenTestTags.SNACKBAR),
     )
   }
@@ -330,22 +340,35 @@ private fun OverviewColumn(
   Column(
       modifier =
           Modifier.fillMaxSize()
+              .testTag(OrganizerOverviewScreenTestTags.SCREEN)
               .verticalScroll(rememberScrollState())
-              .padding(vertical = 12.dp)
-              .testTag(OrganizerOverviewScreenTestTags.SCREEN),
+              .padding(top = 12.dp, bottom = AddMissionClearance),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    AddMissionButton(actions.onAddMission)
-    // Side by side, as the design has them, each taking half the row and the height of the taller
-    // of the two, so a label wrapping at a large font scale grows the pair instead of being cut.
+    // Match the tallest action so longer labels can wrap while all three stay in one row.
     Row(
         modifier = Modifier.height(IntrinsicSize.Min).heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      ManageTeamsButton(actions.onManageTeams, Modifier.weight(1f).fillMaxHeight())
-      ShiftsButton(actions.onManageShifts, Modifier.weight(1f).fillMaxHeight())
+      OverviewAction(
+          R.string.overview_manage_teams,
+          OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON,
+          actions.onManageTeams,
+          Modifier.weight(1f).fillMaxHeight(),
+      )
+      OverviewAction(
+          R.string.overview_shifts,
+          OrganizerOverviewScreenTestTags.SHIFTS_BUTTON,
+          actions.onManageShifts,
+          Modifier.weight(1f).fillMaxHeight(),
+      )
+      OverviewAction(
+          R.string.overview_generate_schedule,
+          OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON,
+          actions.onGenerateSchedule,
+          Modifier.weight(1f).fillMaxHeight(),
+      )
     }
-    GenerateScheduleButton(actions.onGenerateSchedule)
     ProgressCard(state)
     if (state.loadFailed) {
       ErrorMessage(
@@ -386,78 +409,35 @@ private fun OverviewColumn(
 }
 
 @Composable
-private fun AddMissionButton(onClick: () -> Unit) {
-  Button(
+private fun AddMissionButton(onClick: () -> Unit, modifier: Modifier) {
+  ExtendedFloatingActionButton(
       onClick = onClick,
-      shape = RoundedCornerShape(14.dp),
-      colors =
-          ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-      modifier =
-          Modifier.fillMaxWidth()
-              .height(48.dp)
-              .testTag(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON),
-  ) {
-    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-    Text(
-        text = stringResource(R.string.overview_add_mission),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 8.dp).weight(1f),
-    )
-  }
+      icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+      text = { Text(stringResource(R.string.overview_add_mission)) },
+      containerColor = MaterialTheme.colorScheme.primary,
+      contentColor = MaterialTheme.colorScheme.onPrimary,
+      modifier = modifier.testTag(OrganizerOverviewScreenTestTags.ADD_MISSION_BUTTON),
+  )
 }
 
 @Composable
-private fun ManageTeamsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun OverviewAction(
+    @StringRes label: Int,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
   OutlinedButton(
       onClick = onClick,
       shape = RoundedCornerShape(14.dp),
-      modifier = modifier.testTag(OrganizerOverviewScreenTestTags.MANAGE_TEAMS_BUTTON),
+      modifier = modifier.testTag(testTag),
+      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
   ) {
-    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(20.dp))
     Text(
-        text = stringResource(R.string.overview_manage_teams),
+        text = stringResource(label),
+        modifier = Modifier.fillMaxWidth(),
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 8.dp).weight(1f),
-    )
-  }
-}
-
-/** Opens the week grid where the organizer opens and closes the event's 2 h slots (#597). */
-@Composable
-private fun ShiftsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-  OutlinedButton(
-      onClick = onClick,
-      shape = RoundedCornerShape(14.dp),
-      modifier = modifier.testTag(OrganizerOverviewScreenTestTags.SHIFTS_BUTTON),
-  ) {
-    Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(20.dp))
-    Text(
-        text = stringResource(R.string.overview_shifts),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 8.dp).weight(1f),
-    )
-  }
-}
-
-/** Opens the proposed schedule of the event, which fills its missions from the shifts chosen. */
-@Composable
-private fun GenerateScheduleButton(onClick: () -> Unit) {
-  OutlinedButton(
-      onClick = onClick,
-      shape = RoundedCornerShape(14.dp),
-      modifier =
-          Modifier.fillMaxWidth()
-              .height(48.dp)
-              .testTag(OrganizerOverviewScreenTestTags.GENERATE_SCHEDULE_BUTTON),
-  ) {
-    Icon(Icons.Filled.EventAvailable, contentDescription = null, modifier = Modifier.size(20.dp))
-    Text(
-        text = stringResource(R.string.overview_generate_schedule),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 8.dp).weight(1f),
+        textAlign = TextAlign.Center,
     )
   }
 }
