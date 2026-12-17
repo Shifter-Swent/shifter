@@ -1024,15 +1024,16 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   - a change made meanwhile on another phone is overwritten once it is sent, and the notifications
     may tell someone of an assignment the stored list already had, or no longer had;
   - a cleanup that took someone off the mission meanwhile is undone when that person is still
-    picked: someone who left the event (`leaveEveryEvent`), was moved out of the team, or deleted
-    their account (`leaveAssignedMissions`), who then also gets a MISSION_ASSIGNED in an inbox
-    `deleteAll` may already have emptied. The rules let the organizer add anyone, so they do not
-    refuse it. The transaction this replaced also wrote the picked list, so the same happened when
-    the cleanup ran while the dialog was open; offline, the window lasts until the save is sent.
-    A rule that lets an organizer add only the event's participants would close it.
+    picked and still a participant of the event: someone moved out of the team, who then also gets
+    a MISSION_ASSIGNED in an inbox `deleteAll` may already have emptied. The transaction this
+    replaced also wrote the picked list, so the same happened when the cleanup ran while the dialog
+    was open; offline, the window lasts until the save is sent. Someone who left the event
+    (`leaveEveryEvent`) or deleted their account (`leaveAssignedMissions`) is out of
+    `eventParticipants`, so the rules now refuse the save that would put them back (#1121).
 
-  The rules still refuse a list above `volunteersNeeded` or onto a completed mission, but such a
-  refusal, once the app said the change was kept, is not reported yet (#1058).
+  The rules still refuse a list above `volunteersNeeded`, onto a completed mission, or one that adds
+  someone who is no longer a participant, but such a refusal, once the app said the change was
+  kept, is not reported.
 
 - **A mission assigned during a move keeps the volunteer.** The missions to leave are found by a
   query, which a transaction cannot run, so they are read before it: a mission of the old team
