@@ -427,7 +427,7 @@ class OrganizerOverviewViewModelTest {
   }
 
   @Test
-  fun selectTeam_whenTheTeamsComeFromTheCacheWithoutIt_isOnlyDroppedByTheBackend() = runTest {
+  fun selectTeam_whenTheTeamsComeFromTheCacheWithoutIt_keepsTheTeam() = runTest {
     addMission("Set up", "logistics", hour = 1)
     addMission("Serve drinks", "bar", hour = 2)
     open()
@@ -440,17 +440,32 @@ class OrganizerOverviewViewModelTest {
     teams.fromCache = true
     teams.teamsChanged()
     advanceUntilIdle()
-    assertEquals("bar", viewModel.uiState.value.selectedTeamId)
+    val cached = viewModel.uiState.value
+    assertTrue(cached.teams.isEmpty())
+    assertEquals("bar", cached.selectedTeamId)
+    assertEquals(listOf("Serve drinks"), cached.visibleMissions.map { it.title })
 
     teams.teams += backendTeams
     teams.fromCache = false
     teams.teamsChanged()
     advanceUntilIdle()
-    assertEquals(listOf("Serve drinks"), viewModel.uiState.value.visibleMissions.map { it.title })
 
-    // Only the backend no longer listing the team leaves nothing to filter on.
+    assertEquals(listOf("Serve drinks"), viewModel.uiState.value.visibleMissions.map { it.title })
+  }
+
+  @Test
+  fun selectTeam_whenTheBackendNoLongerListsTheTeam_clearsIt() = runTest {
+    open()
+    viewModel.selectTeam("bar")
+
+    // Teams from the cache may simply be missing it.
     teams.teams.removeAll { it.id == "bar" }
+    teams.fromCache = true
     teams.teamsChanged()
+    advanceUntilIdle()
+    assertEquals("bar", viewModel.uiState.value.selectedTeamId)
+
+    teams.fromCache = false
     advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.selectedTeamId)
