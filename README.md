@@ -58,9 +58,11 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 - Shifts: open 2-hour slots on a week grid.
 - Missions: create and edit them, with their place, time, team and number of spots. A manager does
   the same for their own team's missions, and marks them completed.
-- Offline, creating or editing a mission or a team, closing a slot and marking a mission completed
-  are kept on the phone and sent once back online; until then their cards say "Not synced yet".
-  Assigning people and saving a generated schedule say they need a connection.
+- Offline, creating a mission, creating or editing a team, closing a slot, assigning people from
+  the Overview and marking a mission completed are kept on the phone and sent once back online;
+  until then their cards say "Not synced yet". Editing a mission, assigning people from the dialog
+  and saving a generated schedule say they need a connection. Each write is listed in
+  [Offline writes and conflicts](docs/firestore-schema.md#offline-writes-and-conflicts).
 
 **Joining an event**
 - Join with the code, typed or scanned with the camera, and pick a team, if the event has any,
@@ -140,7 +142,9 @@ Firebase Auth · Firestore · device GPS · camera · clock
   role: organizer, manager, member), and is tested against the emulator. Its schema is in
   [`docs/firestore-schema.md`](docs/firestore-schema.md).
 - **Offline**: Firestore keeps a cache on the phone. Screens read it while offline, and a
-  repository says when what it gives comes from the cache (`Synced.fromCache`).
+  repository says when what it gives comes from the cache (`Synced.fromCache`). Which writes are
+  kept on the phone, which need a connection, and how two changes of the same data resolve is in
+  [Offline writes and conflicts](docs/firestore-schema.md#offline-writes-and-conflicts).
 
 Key components:
 
