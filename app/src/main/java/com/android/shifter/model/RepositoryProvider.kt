@@ -42,8 +42,12 @@ import kotlinx.coroutines.SupervisorJob
  * repositories they need, never on this container: whoever builds a ViewModel takes those
  * repositories out and passes them to its constructor, so a ViewModel cannot reach the repositories
  * that are none of its business and a unit test builds it from fakes alone.
+ *
+ * A data class, so a test swaps one repository with [copy] and keeps every other, even one added
+ * later. [copy] keeps [notificationPreferences] as it was: one that swaps [userRepository] passes
+ * it again.
  */
-class RepositoryProvider(
+data class RepositoryProvider(
     val authRepository: AuthRepository,
     val eventRepository: EventRepository,
     val userRepository: UserRepository,

@@ -1603,27 +1603,9 @@ class ShifterNavHostTest {
     saveMode(organizer.uid, UserMode.ORGANIZER)
     val sent = CompletableDeferred<Boolean>()
     val waitingRepositories =
-        RepositoryProvider(
-            authRepository = repositories.authRepository,
-            eventRepository = repositories.eventRepository,
-            userRepository = repositories.userRepository,
-            membershipRequestRepository = repositories.membershipRequestRepository,
-            missionRepository = repositories.missionRepository,
-            teamRepository = repositories.teamRepository,
-            checkInRepository = repositories.checkInRepository,
-            chatRepository = repositories.chatRepository,
-            liveLocationRepository = repositories.liveLocationRepository,
-            notificationInbox = repositories.notificationInbox,
-            shiftRepository = repositories.shiftRepository,
-            blockRepository = repositories.blockRepository,
-            reportRepository = repositories.reportRepository,
-            readMarkerRepository = repositories.readMarkerRepository,
-            accountLocalData = repositories.accountLocalData,
-            eventCoverRepository = repositories.eventCoverRepository,
-            syncTimeRepository = repositories.syncTimeRepository,
-            themeRepository = repositories.themeRepository,
+        repositories.copy(
             // Changes wait until the test says they are sent.
-            pendingWrites = PendingWrites { sent.await() },
+            pendingWrites = PendingWrites { sent.await() }
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
