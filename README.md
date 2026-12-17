@@ -42,22 +42,23 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 - Google Sign-In, then the privacy policy and the terms of use to accept, then the choice of a
   mode, confirmed before it is saved.
 - An introduction to the mode chosen, which opens once by itself and is replayable from Settings.
-- Settings: the mode (applied at once, also offline), sharing one's location, a switch per kind of
-  notification, the people one blocked, the privacy policy and terms of use, and deleting one's
-  account.
-- Light and dark themes, following the phone's.
+- Settings: the mode (applied at once, also offline), the theme, sharing one's location, a switch
+  per kind of notification, the people one blocked, the privacy policy and terms of use, and
+  deleting one's account.
+- Light and dark themes: System default, Dark or Light, chosen in Settings and applied at once.
 
 **Organizing an event**
-- Create an event, with its place picked on a map and a cover photo, or the default cover of its
-  type.
+- Create an event step by step: its details and a cover photo, or the default cover of its type;
+  its place picked on a map; its dates; its teams; its shifts; then a review and the join code.
 - Invite volunteers with a join code, shown as text and as a QR code in the event's Sharing tab,
   and shared to another app, the QR code as an image.
 - Delete the event from its Overview, with everything under it.
 - Teams: create, edit and delete them, each with its icon. In People, appoint or remove each
   team's manager, and move a volunteer to another team.
 - Shifts: open 2-hour slots on a week grid.
-- Missions: create and edit them, with their place, time, team and number of spots. A manager does
-  the same for their own team's missions, and marks them completed.
+- Missions: create and edit them, with their place, time, team and number of spots. The place may
+  be an address alone, with no point on the map, and such a mission has no GPS check-in. A manager
+  does the same for their own team's missions, and marks them completed.
 - Offline, creating a mission, creating or editing a team, closing a slot, assigning people from
   the Overview and marking a mission completed are kept on the phone and sent once back online;
   until then their cards say "Not synced yet". Editing a mission, assigning people from the dialog
@@ -65,8 +66,8 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   [Offline writes and conflicts](docs/firestore-schema.md#offline-writes-and-conflicts).
 
 **Joining an event**
-- Join with the code, typed or scanned with the camera, and pick a team, if the event has any,
-  and the shifts one can work.
+- Join with the code, typed or scanned with the camera, then apply step by step: the event's
+  details, a team, if the event has any, and the shifts one can work.
 - My Events: the events one organizes or volunteers in, with the state of each application; change
   one's shifts while the application is pending, or withdraw from the event.
 - The organizer accepts or rejects each application, in a list that updates live.
@@ -84,7 +85,7 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   phone, as long as its missions were loaded before, and sent once the connection is back; the
   volunteer is told once it is confirmed.
 - Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
-  the attendance of each mission.
+  the attendance of each mission. A manager is checked in by GPS to their own missions too.
 - Live map: the missions that concern one's role and the venue, with one's own position, and the
   people shown as dots with their initials, filtered by role. A tap on a mission opens its card,
   swiped between the missions sharing a place; a tap on a person opens theirs, with their teams,
@@ -97,7 +98,8 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 - A chat per team, a general channel for the whole event and an admin channel for organizers and
   managers, each listed with its last message and how many are unread. Organizers post
   announcements in the general and admin channels, managers in their team's, and the latest one
-  stays pinned above the messages.
+  stays pinned above the messages. A divider marks where the unread messages start, with a button
+  to come back down to them.
 - Report a message to the event's organizer, or block its author: a blocked person's messages are
   hidden. The organizer handles each report from People: dismiss it, delete the message, or remove
   its author from the event.
@@ -112,10 +114,8 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 Still open, and tracked on the
 [Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page:
 
-- Where the unread messages start in a chat, and coming back down to them (#715, #716).
 - The members of a deleted event told that it was deleted (#802).
-- The administrative cleanup behind an account deletion (#817), and clearing Firestore's own cache
-  of a deleted account (#999).
+- The administrative cleanup behind an account deletion (#817).
 
 ## Architecture
 
