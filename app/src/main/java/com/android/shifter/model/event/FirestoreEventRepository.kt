@@ -132,13 +132,13 @@ class FirestoreEventRepository(
    *    its deletion, so nothing arrives once a collection was read. Every collection is read after
    *    the server acknowledged the mark, and from the server: the cache could miss documents.
    * 2. The notice of each accepted volunteer and pending applicant, unless the event is over
-   *    (#802): the requests that find them go with the teams and the requests below, so this comes
-   *    before, and a notice already left by an interrupted attempt is written again. A deletion
-   *    never finished leaves its notices next to an event that is still there.
+   *    (#802): the requests that find them go with the requests below, so this comes before, and a
+   *    notice already left by an interrupted attempt is written again. A deletion never finished
+   *    leaves its notices next to an event that is still there.
    * 3. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
-   *    messages, shared positions and pending applications, then any card left without its team,
-   *    then the organizer's position in the staff channel (#889), which has no team document to
-   *    list it.
+   *    messages and shared positions, its pending applications kept without a team (#581), then any
+   *    card left without its team, then the organizer's position in the staff channel (#889), which
+   *    has no team document to list it.
    * 4. The missions left, which belong to no team by then, each in one commit with its check-ins.
    * 5. The shifts: emptied first, since the rules only delete a shift nobody is in before the
    *    commit, then deleted, each with its public slot, then any slot left without its shift.
@@ -254,12 +254,7 @@ class FirestoreEventRepository(
       channels.document(channel).collection(ChatMessageSchema.COLLECTION).deleteAllOnServer()
     }
     event.collection(ReportSchema.COLLECTION).deleteAllOnServer()
-    val requests = event.collection(MembershipRequestSchema.COLLECTION)
-    // The pending ones first, a few per batch; the others read no team, so they go 500 at a time.
-    requests
-        .whereEqualTo(MembershipRequestSchema.STATUS, MembershipRequestStatus.PENDING.name)
-        .deleteAllOnServer(batchSize = PENDING_REQUESTS_PER_BATCH)
-    requests.deleteAllOnServer()
+    event.collection(MembershipRequestSchema.COLLECTION).deleteAllOnServer()
     event.collection(ManagerIndexSchema.COLLECTION).deleteAllOnServer()
     // Gone meanwhile: another deletion finished it.
     val current = event.get(Source.SERVER).await()
@@ -388,14 +383,6 @@ class FirestoreEventRepository(
         }
 
     private const val JOIN_CODE_ATTEMPTS = 5
-
-    /**
-     * The organizer's delete of a pending request may read its team, a different one per request at
-     * worst, if the rules evaluate the branch that lets one go with its team too. A batch may read
-     * at most 20 documents: 10 teams and the event stay under it. The emulator does not enforce it,
-     * so this is a precaution for the production rules.
-     */
-    private const val PENDING_REQUESTS_PER_BATCH = 10
 
     /**
      * The notices written in one batch. The rules of each read its request, and all of them the

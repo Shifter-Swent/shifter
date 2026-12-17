@@ -13,9 +13,7 @@ internal const val MAX_BATCH_WRITES = 500
  * Deletes on the server every document this collection or query holds, for an account or an event
  * deletion: every write this device has not had confirmed is settled first, not only this
  * collection's, then the documents are read from the server and deleted in batches of at most
- * [batchSize], awaiting each, so a refusal fails the call rather than being logged. A smaller
- * [batchSize] keeps a batch under the 20 documents its rules may read, when each delete reads a
- * different one.
+ * [MAX_BATCH_WRITES], awaiting each, so a refusal fails the call rather than being logged.
  *
  * Settling first is not about seeing a queued write: [Source.SERVER] still compensates latency and
  * merges this device's unconfirmed writes into the server's answer, so one of those is already
@@ -31,9 +29,9 @@ internal const val MAX_BATCH_WRITES = 500
  * the writes do not, and Firestore sends them on reconnect. It also fails, rather than reporting an
  * empty collection, when the signed-in user changes while it waits.
  */
-internal suspend fun Query.deleteAllOnServer(batchSize: Int = MAX_BATCH_WRITES) {
+internal suspend fun Query.deleteAllOnServer() {
   firestore.waitForPendingWrites().await()
-  for (chunk in get(Source.SERVER).await().documents.chunked(batchSize)) {
+  for (chunk in get(Source.SERVER).await().documents.chunked(MAX_BATCH_WRITES)) {
     val batch = firestore.batch()
     chunk.forEach { batch.delete(it.reference) }
     batch.commit().await()

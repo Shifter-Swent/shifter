@@ -141,9 +141,10 @@ interface TeamRepository {
 
   /**
    * Deletes the team with everything that belongs to it: its missions with their check-ins, its
-   * chat messages, the positions its members and its manager shared with it and the pending
-   * applications to it, whose volunteers leave the shifts they are in. Its members stay
-   * participants of the event, without a team, and its manager stops managing it. Deleting a team
+   * chat messages and the positions its members and its manager shared with it. Its members stay
+   * participants of the event, without a team, and its manager stops managing it. Its pending
+   * applications stay pending, without a team, with the shifts they chose (#581): the organizer
+   * still decides them, and an accepted volunteer has no team until moved to one. Deleting a team
    * that no longer exists has no effect.
    *
    * The deletion takes several writes, the team going last, so one interrupted halfway (connection
@@ -158,7 +159,8 @@ interface TeamRepository {
    * Throws [TeamRepositoryException.PermissionDenied] when the user is not the event's organizer,
    * and also when an application to the team is accepted or rejected, e.g. from another device,
    * while the deletion runs: the last write then fails whole. Unlike the first case, trying again
-   * completes the deletion, as that application is no longer pending.
+   * completes the deletion, as that application is no longer pending. An application withdrawn
+   * while the deletion runs makes it fail too, and trying again completes it as well.
    */
   suspend fun deleteTeam(eventId: String, teamId: String)
 
