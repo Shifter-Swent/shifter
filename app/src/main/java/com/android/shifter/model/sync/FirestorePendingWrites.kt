@@ -4,6 +4,7 @@ package com.swent.shifter.model.sync
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -21,6 +22,9 @@ class FirestorePendingWrites(private val firestore: FirebaseFirestore) : Pending
       try {
         firestore.waitForPendingWrites().await()
         true
+      } catch (e: CancellationException) {
+        // An IllegalStateException too: the caller's own timeout or stop, not a wait given up.
+        throw e
       } catch (e: FirebaseFirestoreException) {
         // Only the code: the message could name the user's data.
         Log.i(TAG, "Wait for the pending writes given up: ${e.code}")
