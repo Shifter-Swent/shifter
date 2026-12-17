@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +101,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 private val AddMissionBottomMargin = 12.dp
 private val AddMissionClearance = 56.dp + AddMissionBottomMargin + 12.dp
@@ -749,9 +751,11 @@ private fun StaffingCard(
   val clearance = with(LocalDensity.current) { AddMissionClearance.toPx() }
   LaunchedEffect(revealed) {
     if (revealed) {
+      // Once laid out, e.g. when revealed as the page opens: until then its size is unknown.
+      val laidOut = snapshotFlow { size }.first { it != IntSize.Zero }
       // With the floating Add mission's clearance below it, so the button does not cover it.
       bringIntoView.bringIntoView(
-          Rect(0f, 0f, size.width.toFloat(), size.height.toFloat() + clearance)
+          Rect(0f, 0f, laidOut.width.toFloat(), laidOut.height.toFloat() + clearance)
       )
       onRevealed()
     }

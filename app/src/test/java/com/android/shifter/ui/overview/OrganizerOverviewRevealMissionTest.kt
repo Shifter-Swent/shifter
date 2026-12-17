@@ -90,6 +90,23 @@ class OrganizerOverviewRevealMissionTest {
   }
 
   @Test
+  fun revealMission_onTheDayShown_leavesItsAssignClearOfAddMission() {
+    // Revealed as the page first opens, before any card has been laid out.
+    val todays = (0 until 12).map { mission("today-$it", now.plus(Duration.ofMinutes(it * 30L))) }
+    val opened = mutableListOf<String>()
+    show(
+        state.copy(missions = todays, revealMissionId = todays.last().id),
+        onAssign = { opened += it },
+    )
+
+    compose
+        .onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton(todays.last().id))
+        .performClick()
+
+    compose.runOnIdle { assertEquals(listOf(todays.last().id), opened) }
+  }
+
+  @Test
   fun noMissionToReveal_opensOnToday() {
     var revealed = 0
     show(state, onMissionRevealed = { revealed++ })
