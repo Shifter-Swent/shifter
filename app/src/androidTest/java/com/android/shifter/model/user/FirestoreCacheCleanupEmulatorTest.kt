@@ -117,6 +117,57 @@ class FirestoreCacheCleanupEmulatorTest {
     assertEquals(true, sent.getBoolean(LOCATION_SHARING_ENABLED))
   }
 
+  @Test
+  fun run_atALaunch_clearsTheCacheThePreviousSessionLeft() = emulatorTest {
+    val previous = firestore()
+    step("delete the account") { UserRepositoryFirestore(previous).deleteAccountData(uid) }
+    localData.startDeletion(uid)
+    localData.finishDeletion(uid)
+    auth.signOut()
+    // The process ends: the cache stays on the phone, and the next launch starts a new instance
+    // over it, nobody signed in.
+    step("end the session") { previous.terminate().await() }
+
+    val launch = firestore()
+    val used = step("clean the cache") { FirestoreCacheCleanup(localData).run { firestore() } }
+
+    assertNotSame("the instance of the launch was cleared, so it is not used", launch, used)
+    assertTrue("the tombstone is kept on the phone", uid in localData.knownDeleted())
+    assertTrue("nothing is owed any more", localData.cachesToClear().isEmpty())
+    assertTrue(
+        step("read the cache") { UserRepositoryFirestore(used).cachedDeletionTombstones() }
+            .isEmpty()
+    )
+  }
+
+  @Test
+  fun run_withAWriteOfAnAccountSignedOutUnmarked_keepsIt() = emulatorTest {
+    val first = firestore()
+    val writer = auth.currentUser!!
+    localData.startDeletion(OTHER)
+    localData.finishDeletion(OTHER)
+    val profile = first.collection(USERS_COLLECTION).document(uid)
+    step("go offline") { first.disableNetwork().await() }
+    // Queued only, then left behind by a sign-out no unsynced mark recorded, as one the SDK makes
+    // itself would be: the cleanup has nothing but the cache itself to tell it is there.
+    profile.update(LOCATION_SHARING_ENABLED, true)
+    auth.signOut()
+    auth.signInForFirestore { auth.signInAnonymously().await() }
+
+    val used = step("clean the cache") { FirestoreCacheCleanup(localData).run { firestore() } }
+
+    assertTrue("no unsynced mark held it back", localData.unsyncedAccounts().isEmpty())
+    assertEquals("still owed", setOf(OTHER), localData.cachesToClear())
+    // The write is still queued in the new instance's cache: it is sent once its account is back.
+    auth.signInForFirestore { auth.updateCurrentUser(writer).await() }
+    step("send the write") { used.waitForPendingWrites().await() }
+    val sent =
+        step("read from the server") {
+          used.collection(USERS_COLLECTION).document(uid).get(Source.SERVER).await()
+        }
+    assertEquals(true, sent.getBoolean(LOCATION_SHARING_ENABLED))
+  }
+
   /** The app's current instance, pointed at the emulator the first time it is given. */
   private fun firestore(): FirebaseFirestore {
     val db = Firebase.firestore(app)

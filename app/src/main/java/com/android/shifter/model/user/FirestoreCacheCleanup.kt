@@ -4,7 +4,9 @@ package com.swent.shifter.model.user
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -20,19 +22,27 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - the account signed in has no write pending, which a launch offline cannot know before
  *   [timeoutMillis], so it then does not clear;
  * - the phone [kept][AccountLocalData.rememberDeleted] every tombstone the cache holds, so the
- *   accounts they name stay refused offline once it is cleared.
+ *   accounts they name stay refused offline once it is cleared;
+ * - once the instance is terminated, its cache holds no write of any account ([queuedWrites]). The
+ *   marks and the wait above miss some writes of other accounts (see
+ *   [com.swent.shifter.model.authentication.FirestoreSessionWrites]), so this last check is the one
+ *   that guarantees no write is lost: the others only spare a termination when it would fail.
  *
  * In any other case nothing is cleared and every mark stays for a later launch: the app runs on the
- * instance as it is. Only the checks are bounded: once the instance is terminated, the clearing is
- * waited for, as a new instance must never open the cache while it is being cleared.
+ * instance as it is, or on a new one once it was terminated. Only the checks before the termination
+ * are bounded, by [timeoutMillis]: once the instance is terminated, the rest is waited for, and
+ * never cancelled, as a new instance must never open the cache while it is being cleared.
  *
  * @param tombstones the deleted accounts whose tombstone the cache of the given instance holds.
+ * @param queuedWrites whether the cache of the given terminated instance holds a write of any
+ *   account the backend has not confirmed; a failure counts as yes.
  */
 class FirestoreCacheCleanup(
     private val localData: AccountLocalData,
     private val tombstones: suspend (FirebaseFirestore) -> Set<String> = {
       UserRepositoryFirestore(it).cachedDeletionTombstones()
     },
+    private val queuedWrites: (FirebaseFirestore) -> Boolean = ::hasQueuedWrites,
     private val timeoutMillis: Long = TIMEOUT_MILLIS,
 ) {
 
@@ -53,14 +63,22 @@ class FirestoreCacheCleanup(
 
   /**
    * Clears [firestore]'s cache if it is safe, and answers whether it did. Once it is terminated,
-   * the clearing is waited for whatever the time: a new instance must not open the cache meanwhile.
+   * the rest is waited for whatever the time, even by a cancelled caller: a new instance must not
+   * open the cache meanwhile.
    */
   private suspend fun clear(firestore: FirebaseFirestore): Boolean {
     try {
       if (!keepTombstones(firestore)) return false
-      firestore.terminate().await()
-      firestore.clearPersistence().await()
-      return true
+      return withContext(NonCancellable) {
+        firestore.terminate().await()
+        if (queuedWrites(firestore)) {
+          Log.i(TAG, "The cache is not cleared: it still holds a write of another account")
+          false
+        } else {
+          firestore.clearPersistence().await()
+          true
+        }
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
