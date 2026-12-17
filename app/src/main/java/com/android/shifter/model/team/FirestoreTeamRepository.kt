@@ -29,8 +29,10 @@ import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.NotificationData
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -347,7 +349,8 @@ class FirestoreTeamRepository(
    * 1. The team is marked [TeamSchema.DELETING], which the rules require to delete its messages,
    *    and which stops new messages, missions and applications, so none arrives after they were
    *    read.
-   * 2. Its missions, each in one commit with its check-ins, which the rules only let go with it.
+   * 2. Its missions, at the same time, each in one commit with its check-ins, which the rules only
+   *    let go with it.
    * 3. Its chat messages.
    * 4. The team itself last, in one batch with its public card, its manager's index entry and the
    *    positions its members and its manager shared with it, all taken from the team as it is then,
@@ -436,8 +439,11 @@ class FirestoreTeamRepository(
     cardsEnsured += eventId
   }
 
-  /** Deletes the missions of the team [teamId], each in one commit with its check-ins. */
-  private suspend fun deleteMissionsOf(eventId: String, teamId: String) {
+  /**
+   * Deletes the missions of the team [teamId] at the same time (#1101), each in one commit with its
+   * check-ins: none depends on another. The first to fail cancels the others.
+   */
+  private suspend fun deleteMissionsOf(eventId: String, teamId: String): Unit = coroutineScope {
     val missions =
         eventDocument(eventId)
             .collection(MissionSchema.COLLECTION)
@@ -445,11 +451,13 @@ class FirestoreTeamRepository(
             .get(Source.SERVER)
             .await()
     for (mission in missions.documents) {
-      val checkIns =
-          mission.reference.collection(CheckInSchema.COLLECTION).get(Source.SERVER).await()
-      val batch = firestore.batch()
-      checkIns.documents.forEach { batch.delete(it.reference) }
-      batch.delete(mission.reference).commit().await()
+      launch {
+        val checkIns =
+            mission.reference.collection(CheckInSchema.COLLECTION).get(Source.SERVER).await()
+        val batch = firestore.batch()
+        checkIns.documents.forEach { batch.delete(it.reference) }
+        batch.delete(mission.reference).commit().await()
+      }
     }
   }
 

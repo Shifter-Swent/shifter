@@ -98,6 +98,22 @@ class EventDeletionTest {
       }
 
   /**
+   * Several teams with several missions each, missions of no team and more shifts than one batch
+   * holds: the deletion runs them at the same time (#1101), and leaves none of them behind.
+   */
+  @Test
+  fun deleteEvent_withSeveralTeamsAndMissions_leavesNothingBehind() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        val event = storeEvent(crowded = true)
+
+        signIn(organizer)
+        events.deleteEvent(event.id)
+
+        event.documents.forEach { assertGone(it) }
+        assertNoCheckInLeftOf(event)
+      }
+
+  /**
    * Interrupted halfway, as a killed app would leave it: the event and its team marked, the team
    * not deleted yet, the shift emptied but not deleted, and the general mission gone. Trying again
    * deletes the rest, and once more, as a retry whose attempt had in fact gone through, does
@@ -313,12 +329,13 @@ class EventDeletionTest {
    * join code; a team the current rules refuse, led by one of its members, with a shared position;
    * the organizer's position in the staff channel (#889), under no team document; and, unless
    * [withCover] is false, its cover (#923). It ends an hour from now, or an hour ago when [over],
-   * and has a title unless [titled] is false.
+   * and has a title unless [titled] is false. When [crowded], it also holds what [crowdOf] lists.
    */
   private suspend fun storeEvent(
       withCover: Boolean = true,
       over: Boolean = false,
       titled: Boolean = true,
+      crowded: Boolean = false,
   ): StoredEvent {
     val eventId = "event-${UUID.randomUUID()}"
     val joinCode = "CODE-${UUID.randomUUID()}"
@@ -426,7 +443,7 @@ class EventDeletionTest {
     val cover =
         if (withCover) mapOf("$event/cover/image" to mapOf("organizerId" to organizer.uid))
         else emptyMap()
-    val documents = owned + stranded + cover
+    val documents = owned + stranded + cover + if (crowded) crowdOf(eventId) else emptyMap()
     // The notices its deletion leaves: a request each, but the rejected one's.
     val notices =
         (listOf(volunteer.uid, "applicant") + stranded.keys.map { it.substringAfterLast('/') })
@@ -435,6 +452,59 @@ class EventDeletionTest {
     step("store event") { FirestoreEmulatorAdmin.createDocuments(documents) }
     return StoredEvent(eventId, documents.keys.toList(), notices)
   }
+
+  /**
+   * [CROWD_TEAMS] more teams of the event [eventId], with their cards and [CROWD_MISSIONS] missions
+   * each, as many missions of no team, each mission with a check-in, and [CROWD_SHIFTS] shifts the
+   * volunteer is in, with their slots: more than one batch of shifts.
+   */
+  private fun crowdOf(eventId: String): Map<String, Map<String, Any?>> {
+    val event = "events/$eventId"
+    val teams =
+        (1..CROWD_TEAMS).flatMap { t ->
+          val teamId = "team-crowd-$t"
+          val card = mapOf("name" to "Team $t", "description" to "Helps", "icon" to "truck")
+          listOf(
+              "$event/teams/$teamId" to
+                  Team(
+                          eventId = eventId,
+                          name = "Team $t",
+                          description = "Helps",
+                          icon = "truck",
+                          memberIds = listOf(volunteer.uid),
+                          createdAt = Instant.EPOCH,
+                      )
+                      .toFirestoreMap(),
+              "$event/publicTeams/$teamId" to card,
+          ) + missionsWithCheckIns("$event/$MISSIONS/crowd-$t", teamId)
+        }
+    val shifts =
+        (0 until CROWD_SHIFTS).flatMap { k ->
+          // After the shift and the slot of storeEvent, two hours apart.
+          val start = FIRST_CROWD_SHIFT + k * TWO_HOURS_MILLIS
+          val period =
+              mapOf(
+                  "startAt" to Instant.ofEpochMilli(start),
+                  "endAt" to Instant.ofEpochMilli(start + TWO_HOURS_MILLIS),
+              )
+          listOf(
+              "$event/shifts/$start" to
+                  period +
+                      mapOf("volunteerIds" to listOf(volunteer.uid), "createdAt" to Instant.EPOCH),
+              "$event/publicShifts/$start" to period,
+          )
+        }
+    return (teams + missionsWithCheckIns("$event/$MISSIONS/crowd-general", null) + shifts).toMap()
+  }
+
+  /** [CROWD_MISSIONS] missions of the team [teamId], under ids starting with [prefix]. */
+  private fun missionsWithCheckIns(prefix: String, teamId: String?) =
+      (1..CROWD_MISSIONS).flatMap {
+        listOf(
+            "$prefix-$it" to mission(teamId),
+            "$prefix-$it/$CHECK_INS/${volunteer.uid}" to checkIn(),
+        )
+      }
 
   private fun mission(teamId: String?): Map<String, Any?> =
       mapOf("teamId" to teamId, "assigneeIds" to listOf(volunteer.uid), "completed" to false)
@@ -479,5 +549,15 @@ class EventDeletionTest {
 
     /** Pending requests to teams gone, as a team deleted outside the repositories leaves them. */
     const val STRANDED_REQUESTS = 25
+
+    const val CROWD_TEAMS = 3
+    const val CROWD_MISSIONS = 3
+
+    /** More than the 8 shifts one batch deletes. */
+    const val CROWD_SHIFTS = 10
+
+    /** 14:00 UTC on 1 January 2100, after the shift and the slot every event has. */
+    const val FIRST_CROWD_SHIFT = 4102495200000
+    const val TWO_HOURS_MILLIS = 7_200_000L
   }
 }
