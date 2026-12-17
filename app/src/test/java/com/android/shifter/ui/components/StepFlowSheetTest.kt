@@ -1,4 +1,5 @@
 // Co-authored-by: Codex (GPT-6.2 Sol) <noreply@openai.com>
+// Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
 import android.view.View
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -196,7 +198,8 @@ class StepFlowSheetTest {
 
   @Test
   fun notDismissible_disablesCloseAndAPullReturnsTheSheet() {
-    show(dismissible = false, confirmClose = CONFIRMATION)
+    flow.dismissible = false
+    show(confirmClose = CONFIRMATION)
     val header = tag(StepFlowSheetTestTags.HEADER)
     val originalTop = header.getUnclippedBoundsInRoot().top
     tag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
@@ -209,6 +212,21 @@ class StepFlowSheetTest {
     tag(StepFlowSheetTestTags.SHEET).assertExists()
     assertEquals(originalTop, header.getUnclippedBoundsInRoot().top)
     assertEquals(0, flow.closeCount)
+  }
+
+  @Test
+  fun dismissibleAgain_enablesCloseAndAPullClosesTheSheet() {
+    flow.dismissible = false
+    show()
+    tag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
+
+    // As when the request the sheet waited for fails.
+    compose.runOnIdle { flow.dismissible = true }
+
+    tag(StepFlowSheetTestTags.CLOSE).assertIsEnabled()
+    pull(StepFlowSheetTestTags.HEADER, 210)
+    tag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    assertEquals(1, flow.closeCount)
   }
 
   @Test
@@ -298,7 +316,6 @@ class StepFlowSheetTest {
 
   private fun show(
       fieldNearBottom: Boolean = false,
-      dismissible: Boolean = true,
       confirmClose: StepFlowCloseConfirmation? = null,
       setContent: (@Composable () -> Unit) -> Unit = compose::setContent,
   ) {
@@ -314,7 +331,7 @@ class StepFlowSheetTest {
                 title = if (flow.step == 0) "Event details" else "Review",
                 onClose = { flow.closeCount++ },
                 state = sheetState,
-                dismissible = dismissible,
+                dismissible = flow.dismissible,
                 confirmClose = confirmClose,
                 bottomBar = {
                   Column(Modifier.padding(24.dp)) {
@@ -367,6 +384,7 @@ private val CONFIRMATION =
 private class FakeFlow {
   var step by mutableIntStateOf(0)
   var closeCount by mutableIntStateOf(0)
+  var dismissible by mutableStateOf(true)
 }
 
 @Composable

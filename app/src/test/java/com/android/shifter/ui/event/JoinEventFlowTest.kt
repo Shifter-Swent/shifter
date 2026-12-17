@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -42,6 +43,7 @@ import com.swent.shifter.ui.events.MyEventsUiState
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
@@ -65,6 +67,9 @@ class JoinEventFlowTest {
 
   /** What sending a request throws, or null to send it. */
   private var applyFailure: Exception? = null
+
+  /** What sending a request waits for before it ends, or null to end at once. */
+  private var applyGate: CompletableDeferred<Unit>? = null
 
   /** The navigation of [showMyEventsThenJoin], to come back to My Events. */
   private lateinit var navController: NavHostController
@@ -93,6 +98,7 @@ class JoinEventFlowTest {
   private val requests =
       object : MembershipRequestRepository {
         override suspend fun apply(eventId: String, request: MembershipRequest): MembershipRequest {
+          applyGate?.await()
           applyFailure?.let { throw it }
           return request.also { sentRequests += eventId to it }
         }
@@ -273,6 +279,30 @@ class JoinEventFlowTest {
         .assertTextEquals("You are offline, try again later")
     composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertDoesNotExist()
     composeTestRule.onNodeWithText("Request sent to Lakeside").assertDoesNotExist()
+  }
+
+  @Test
+  fun applying_whileTheRequestIsSent_keepsTheSheetOpenUntilItFails() {
+    val gate = CompletableDeferred<Unit>().also { applyGate = it }
+    applyFailure = MembershipRequestRepositoryException.Unavailable()
+    showMyEventsThenJoin()
+
+    findEventAndApply()
+
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { gate.complete(Unit) }
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE)
+        .assertTextEquals("You are offline, try again later")
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsEnabled().performClick()
+
+    // Closed once the request failed, the sheet returns to the code with the code kept.
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(JoinEventScreenTestTags.JOIN_CODE_FIELD)
+        .assertTextContains(EVENT.joinCode)
   }
 
   @Test

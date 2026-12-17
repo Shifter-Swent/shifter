@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,9 +31,12 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -308,17 +312,28 @@ class JoinEventScreenTest {
   }
 
   @Test
-  fun closingTheSheet_whileTheRequestIsSent_bringsItBack() {
-    composeTestRule.setContent {
-      // The code step does not take the request back, so the event stays.
-      Content(uiState = shiftsState().copy(isLoading = true))
-    }
+  fun sending_blocksClosingTheSheetUntilTheRequestFails() {
+    var uiState by mutableStateOf(shiftsState().copy(isLoading = true))
+    var backClicks = 0
+    composeTestRule.setContent { Content(uiState = uiState, onBack = { backClicks++ }) }
 
-    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).performClick()
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
+    pullTheSheetDown()
+    // The device's Back on the first step, like the close button, leaves the sheet open.
+    pressBack()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(StepFlowSheetTestTags.SHEET).assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.EVENT_TITLE).assertIsDisplayed()
+    assertEquals(0, backClicks)
+
+    composeTestRule.runOnIdle {
+      uiState = uiState.copy(isLoading = false, error = JoinEventError.OFFLINE)
+    }
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.CLOSE).assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, backClicks)
   }
 
   @Test
@@ -698,6 +713,15 @@ class JoinEventScreenTest {
   private fun tapSlot(day: LocalDate, hour: Int) {
     composeTestRule.onNodeWithTag(ShiftGridTestTags.GRID).performScrollTo()
     composeTestRule.onNodeWithTag(ShiftGridTestTags.slot(day, hour)).performClick()
+  }
+
+  /** Pulls the header of the sheet down far enough to close it, when it can be closed. */
+  private fun pullTheSheetDown() {
+    val distance = with(composeTestRule.density) { 300.dp.toPx() }
+    composeTestRule.onNodeWithTag(StepFlowSheetTestTags.HEADER).performTouchInput {
+      swipe(center, center + Offset(0f, distance), durationMillis = 1_000)
+    }
+    composeTestRule.waitForIdle()
   }
 
   /** The event of [SHIFTS], with a team picked and the shifts of [picked]. */

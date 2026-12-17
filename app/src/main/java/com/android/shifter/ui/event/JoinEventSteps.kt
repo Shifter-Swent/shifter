@@ -65,8 +65,9 @@ private fun applyStepsOf(state: JoinEventUiState): List<ApplyStep> {
  * the previous step; on the first step the device's Back closes the sheet, as its close button and
  * a pull down do, and [onClose] then returns to the code.
  *
- * The code step does not take a request being sent back: [onClose] is then ignored, and the sheet
- * comes back up instead of leaving the volunteer on an empty screen.
+ * While a request is being sent, the sheet cannot be closed (#1206): its close button is disabled,
+ * and a pull or the device's Back on the first step leaves it open, so the result of the request
+ * always lands on the event. Once the request fails, the sheet can be closed again.
  */
 @Composable
 internal fun JoinEventSteps(
@@ -108,6 +109,7 @@ internal fun JoinEventSteps(
           onClose()
         },
         state = sheetState,
+        dismissible = !uiState.isLoading,
         bottomBar = {
           StepActions(
               uiState = uiState,
