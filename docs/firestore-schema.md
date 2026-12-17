@@ -815,7 +815,7 @@ When two people change the same data, the outcome is one of:
 | Remove a message | `ChatRepository.remove` | Queued, not waited for | Last write per field | Removed at once; a refusal rolls it back |
 | Share one's position | `LiveLocationRepository.shareLocation`, `removeLocation` | Queued, 10 s wait | Last write (own document) | Past the wait, `Unavailable`, the write staying queued |
 | Join an event | `MembershipRequestRepository.apply` | Needs a connection (transaction) | Transaction | "You are offline, try again later" |
-| Accept, reject, undo a rejection | `MembershipRequestRepository.accept`, `reject`, `undoRejection` | Needs a connection (transaction) | Transaction | Error, retry |
+| Accept, reject, undo a rejection | `MembershipRequestRepository.accept`, `reject`, `undoRejection` | Needs a connection (transaction) | Transaction: refused when the request changed since the organizer saw it (#1051) | Offline, "Accepting or rejecting a request needs a connection", or "Undoing a rejection needs a connection"; on a conflict, "This request was decided meanwhile", with its current status |
 | Withdraw from an event | `MembershipRequestRepository.withdraw` | Needs a connection (transaction) | Transaction | Error, retry |
 | Change one's shifts | `MembershipRequestRepository.updateShifts` | Needs a connection (transaction) | Transaction | "You are offline: your shifts could not be saved" |
 | Move a volunteer to another team | `MembershipRequestRepository.moveToTeam` | Needs a connection (transaction) | Transaction | Error, retry |
