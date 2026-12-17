@@ -78,6 +78,13 @@ class FakeChatRepository(
    */
   var announcingChannels: Set<ChatChannelId> = emptySet()
 
+  /**
+   * What an announcement throws before anything is stored, as the real one does when it cannot read
+   * the members it notifies, such as [ChatRepositoryException.NeedsConnection] (#823); null to send
+   * it. A normal message ignores it.
+   */
+  var announcementFailure: ChatRepositoryException? = null
+
   /** Stores [message] in [channel] as is, to set up a test. */
   fun add(channel: ChatChannelId, message: ChatMessage) {
     state.update { it.copy(stored = it.stored + Stored(channel, message)) }
@@ -115,6 +122,7 @@ class FakeChatRepository(
     val trimmed = chatMessageText(text)
     failure?.let { throw it }
     if (announce && channel !in announcingChannels) throw ChatRepositoryException.NotAllowed()
+    if (announce) announcementFailure?.let { throw it }
     val confirmation = confirmation
     val message =
         ChatMessage(

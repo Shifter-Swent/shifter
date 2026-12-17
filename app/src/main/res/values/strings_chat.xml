@@ -58,6 +58,8 @@
         <item quantity="other">%d new messages. Scroll to the latest messages</item>
     </plurals>
     <string name="chat_announcement_refused">Your announcement could not be sent here. Your message was kept.</string>
+    <!-- An announcement notifies the members of the channel, read from the server, so it is never kept on the phone offline (#823). -->
+    <string name="chat_announcement_needs_connection">Sending an announcement needs a connection. Your message was kept.</string>
     <string name="chat_message_actions">show the actions</string>
     <string name="chat_report_message">Report message</string>
     <string name="chat_report_message_explanation">Only the organizer sees it.</string>

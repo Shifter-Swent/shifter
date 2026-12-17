@@ -56,7 +56,8 @@ interface ChatRepository {
    *
    * An announcement also notifies the channel's members, whom an implementation may read from the
    * backend first: when it cannot read them, nothing is sent, and the failure is not
-   * [ChatRepositoryException.Unavailable].
+   * [ChatRepositoryException.Unavailable]. When it cannot reach the backend for them, it throws
+   * [ChatRepositoryException.NeedsConnection]: an announcement is never kept on the phone (#823).
    *
    * @throws IllegalArgumentException if the trimmed text is empty or longer than
    *   [ChatRules.MAX_TEXT_LENGTH]; nothing is sent, whatever the state of the backend.
@@ -65,6 +66,8 @@ interface ChatRepository {
    *   again.
    * @throws ChatRepositoryException.Unavailable when the message cannot even be queued for the
    *   backend; nothing is sent. Giving up waiting is not a failure: see the answer above.
+   * @throws ChatRepositoryException.NeedsConnection when an announcement cannot reach the backend
+   *   to read its members, offline or in time; nothing is sent.
    * @throws ChatRepositoryException.Unknown on any other failure.
    */
   suspend fun send(channel: ChatChannelId, text: String, announce: Boolean = false): Deferred<Unit>

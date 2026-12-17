@@ -64,6 +64,27 @@ class FirestoreChatRepositoryErrorTest {
     assertTrue("Expected NotAllowed, got $thrown", thrown is ChatRepositoryException.NotAllowed)
   }
 
+  /**
+   * Known offline, an announcement is not tried: its members could only be read from the server
+   * (#823). The mocked Firestore answers no call, so this fails if it reads or writes first.
+   */
+  @Test
+  fun send_anAnnouncementKnownOffline_throwsNeedsConnectionWithoutWriting() = runTest {
+    val auth = mockk<FirebaseAuth> { every { currentUser?.uid } returns "user-1" }
+    val repository =
+        FirestoreChatRepository(mockk<FirebaseFirestore>(), auth, connectivity = { true })
+
+    val thrown = runCatching {
+      repository.send(ChatChannelId.Team("event-1", "team-1"), "Gates open", announce = true)
+    }
+        .exceptionOrNull()
+
+    assertTrue(
+        "Expected NeedsConnection, got $thrown",
+        thrown is ChatRepositoryException.NeedsConnection,
+    )
+  }
+
   /** The backend refuses the message in time: its refusal is thrown, translated. */
   @Test
   fun send_refusedInTime_throwsNotAllowed() = runTest {

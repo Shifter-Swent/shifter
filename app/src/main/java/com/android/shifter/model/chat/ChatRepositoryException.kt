@@ -20,6 +20,14 @@ sealed class ChatRepositoryException(message: String, cause: Throwable? = null) 
   class Unavailable(cause: Throwable? = null) :
       ChatRepositoryException("The chat is unavailable", cause)
 
+  /**
+   * An announcement could not read the members it notifies from the backend, typically because the
+   * device is offline: nothing is sent, as an announcement is not kept on the phone without them
+   * (#823).
+   */
+  class NeedsConnection(cause: Throwable? = null) :
+      ChatRepositoryException("An announcement needs a connection", cause)
+
   /** Any other failure, including a stored message that cannot be read. */
   class Unknown(cause: Throwable? = null) :
       ChatRepositoryException("Unexpected error while accessing the chat", cause)

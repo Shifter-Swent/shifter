@@ -178,8 +178,12 @@ class FirestoreAnnouncementNotificationsTest {
     }
   }
 
+  /**
+   * Offline, the members cannot be read from the server, so the announcement is not kept on the
+   * phone like a message: it needs a connection, which the chat tells (#823).
+   */
   @Test
-  fun send_anAnnouncementWhileOffline_failsWithNothingSent() = emulatorTest {
+  fun send_anAnnouncementWhileOffline_needsAConnectionWithNothingSent() = emulatorTest {
     signIn(organizer)
 
     db.disableNetwork().await()
@@ -190,7 +194,7 @@ class FirestoreAnnouncementNotificationsTest {
           db.enableNetwork().await()
         }
 
-    assertRefusedWithNothingSent(failure)
+    assertRefusedWithNothingSent(failure, ChatRepositoryException.NeedsConnection::class)
   }
 
   /** One person more than a batch of 500 writes can tell along with the message (#677). */
