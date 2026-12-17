@@ -3,7 +3,8 @@ package com.swent.shifter.model.sync
 
 /**
  * Tells whether the changes made on this phone still wait to be sent to the backend (#1109), so the
- * app can show that they are kept and will be sent once back online.
+ * app can show that they are kept and will be sent once back online. Every write counts, the ones
+ * the app makes on its own too, such as the shared live location.
  */
 fun interface PendingWrites {
 

@@ -64,9 +64,10 @@ private const val RISE = 4
 private const val SMALLER = 0.96f
 
 /**
- * Says in words that the changes made on this phone wait to be sent, then that they were sent
- * (#1109), above the navigation bar of an event's tabs. It is not a button: nothing is to be done,
- * the app sends them on its own.
+ * Says in words that what this phone keeps waits to sync, then that it synced (#1109), above the
+ * navigation bar of an event's tabs. It names no change of the user's: Firestore's queue also holds
+ * the shared live location, sent without the user doing anything. It is not a button: nothing is to
+ * be done, the app sends them on its own.
  *
  * It rises out of the bar under it and sinks back into it the same way, on a spring without bounce,
  * and changes its words in place when [status] goes from waiting to sent. A screen reader announces
