@@ -25,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,10 +74,10 @@ private const val SMALLER = 0.96f
  */
 @Composable
 fun PendingWritesPill(status: PendingWritesStatus, modifier: Modifier = Modifier) {
-  // What it said last, kept while it leaves so it does not go blank on its way out. Not a state:
-  // it only follows [status], whose change already recomposes it.
-  val lastShown = remember { LastShown() }
-  if (status != PendingWritesStatus.NONE) lastShown.status = status
+  // What it said last, kept while it leaves so it does not go blank on its way out. Saved once the
+  // composition is applied rather than during it, and only read once [status] is NONE.
+  val lastShown = remember { mutableStateOf(PendingWritesStatus.WAITING) }
+  SideEffect { if (status != PendingWritesStatus.NONE) lastShown.value = status }
   AnimatedVisibility(
       visible = status != PendingWritesStatus.NONE,
       modifier = modifier,
@@ -88,12 +90,8 @@ fun PendingWritesPill(status: PendingWritesStatus, modifier: Modifier = Modifier
               slideOutVertically(settle()) { it / RISE } +
               scaleOut(settle(), targetScale = SMALLER),
   ) {
-    Pill(lastShown.status)
+    Pill(if (status != PendingWritesStatus.NONE) status else lastShown.value)
   }
-}
-
-private class LastShown {
-  var status = PendingWritesStatus.WAITING
 }
 
 @Composable
