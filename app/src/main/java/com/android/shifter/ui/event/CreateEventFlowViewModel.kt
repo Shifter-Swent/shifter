@@ -8,14 +8,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.swent.shifter.model.event.EventRepository
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftRepositoryException
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.overlaps
 import com.swent.shifter.model.team.Team
-import com.swent.shifter.model.team.TeamRepository
-import com.swent.shifter.model.team.TeamRepositoryException
-import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.team.CreateTeamUiState
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.ui.team.validationErrors
@@ -49,7 +48,7 @@ enum class CreateEventStep(val fields: Set<EventFormField>) {
 
 /**
  * The teams of the event being created (#1158), kept on the phone until the event is: nothing is
- * written before Create.
+ * written before Create, which writes them with the event, in one commit (#415).
  *
  * @property teams the teams of the draft, in the order they were added. Their [Team.eventId] is
  *   empty until the event is created, and their id is made once, so a retried creation writes each
@@ -57,20 +56,24 @@ enum class CreateEventStep(val fields: Set<EventFormField>) {
  * @property form the team form shown, to add a team or to edit [editingTeamId], or null while none
  *   is open. It opens on a draft without teams.
  * @property editingTeamId the team [form] edits, or null when it adds one.
- * @property isCreating the teams are being written, once the event was.
- * @property failure the last writing of the teams failed, the event being created: Create tries
- *   again, for the teams not written yet. A refusal of the rules offers no Retry.
- * @property createdEvent the event, once it and all its teams are written: its slots are opened
- *   next.
  */
 data class CreateEventTeamsUiState(
     val teams: List<Team> = emptyList(),
     val form: CreateTeamUiState? = CreateTeamUiState(),
     val editingTeamId: String? = null,
-    val isCreating: Boolean = false,
-    val failure: ActionFailure<Unit>? = null,
-    val createdEvent: CreatedEventSummary? = null,
-)
+) {
+  /**
+   * Whether the draft holds as many teams as are written with the event, [MAX_NEW_TEAMS]: the
+   * others are added from Manage teams once the event exists.
+   */
+  val isFull: Boolean
+    get() = teams.size >= MAX_NEW_TEAMS
+
+  companion object {
+    /** The most teams the draft holds, all that [EventRepository.createEvent] writes at once. */
+    const val MAX_NEW_TEAMS = EventRepository.MAX_NEW_TEAMS
+  }
+}
 
 /** Why the slots of the event just created could not all be opened. */
 enum class SlotsOpenError {
@@ -117,25 +120,37 @@ data class ShiftSelectionUiState(
  * The event creation in steps (#1155): holds the step the organizer is on, the teams of the event
  * (#1158) and the slots they open (#1157), while the event's fields, their rules, the cover and the
  * save stay in [form], the [CreateEventViewModel] of the one-page form it replaces. Nothing is
- * written before Create, on Review: the event first, then its teams through [teamRepository], then
- * its slots through [shiftRepository]. Writing them in one commit is left to #415.
+ * written before Create, on Review: the event and its teams first, in one commit through [form]
+ * (#415), so a failure leaves neither and keeps the draft to try again, then its slots through
+ * [shiftRepository]. The slots cannot go in that commit: the rules of each read two documents, and
+ * a commit's rules read 20 at most. A failure to open them leaves the event, which they are opened
+ * from later.
  *
  * Both share the destination, so they are cleared together; [form] is the one the screen draws the
  * fields from. This one follows [form]'s dates, to drop the slots they no longer run through, and
- * its event, to write the teams and the slots once it exists.
+ * its event, to open the slots once it exists.
  *
  * @param savedState the destination's handle, where the step, the teams and the slots are kept
  *   while Android stops the app, as [form] keeps the fields there.
+ * @param connectivity tells whether the phone is offline as the creation opens: creating an event
+ *   needs a connection, which [openedOffline] has the first step say before anything is entered.
  * @param clock stamps [Team.createdAt] when a team is added, so the teams keep the order they were
  *   added in; inject a fixed clock in tests.
  */
 class CreateEventFlowViewModel(
     private val form: CreateEventViewModel,
-    private val teamRepository: TeamRepository,
     private val shiftRepository: ShiftRepository,
     private val savedState: SavedStateHandle,
+    connectivity: Connectivity = Connectivity.UNKNOWN,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
+
+  /**
+   * Whether the phone was known to be offline as the creation opened. An event is never created
+   * offline, since only the server can tell that its join code is free: the first step says so, and
+   * the draft can still be filled in, to be created once the connection is back.
+   */
+  val openedOffline: Boolean = connectivity.isKnownOffline()
 
   private val _step = MutableStateFlow(savedState.savedStep())
 
@@ -164,16 +179,10 @@ class CreateEventFlowViewModel(
   /** Whether the team form tried to save, after which its errors follow every edit. */
   private var teamFormChecked = false
 
-  /** The teams already written, skipped when Create tries again after a failure. */
-  private val writtenTeamIds = mutableSetOf<String>()
-
   /** The ids of the slots already opened, so a retry opens only the others. */
   private val opened = mutableSetOf<String>()
 
-  /**
-   * The event whose teams and slots are written, so they are written once, however often [form]
-   * emits.
-   */
+  /** The event whose slots are opened, so they are opened once, however often [form] emits. */
   private var openedFor: CreatedEventSummary? = null
 
   init {
@@ -185,7 +194,7 @@ class CreateEventFlowViewModel(
   /**
    * Whether the event is being written, or was, when the step, the teams and the slots must not
    * change: what is being saved stays in view, then the sheet shows the event's join code once its
-   * teams are written and its slots open.
+   * slots are open.
    */
   private val isLocked: Boolean
     get() = form.uiState.value.isSubmitted
@@ -195,11 +204,10 @@ class CreateEventFlowViewModel(
    * closes a form left open, and may go on without a team (#1083); Shift selection needs a slot
    * open. On Review, creates the event: a field found invalid then, such as a start that went by
    * while the organizer read the review, opens the first step holding one, its error under it. Once
-   * the event exists, writes again the teams that failed, or opens again the slots that did.
+   * the event exists, opens again the slots that failed.
    */
   fun next() {
     if (_shifts.value.openError != null) return openAgain()
-    if (retryTeams()) return
     if (isLocked) return
     sync()
     val current = _step.value
@@ -219,11 +227,10 @@ class CreateEventFlowViewModel(
 
   /**
    * Creates the event again after a failed save, from the Retry of its Snackbar: from whichever
-   * step is shown, as the organizer may have gone to change one meanwhile, which is saved with it.
-   * Once the event exists, writes again the teams that failed, from the Retry of theirs.
+   * step is shown, as the organizer may have gone to change one meanwhile, which is saved with it,
+   * its teams included.
    */
   fun retry() {
-    if (retryTeams()) return
     if (isLocked) return
     sync()
     create()
@@ -274,12 +281,12 @@ class CreateEventFlowViewModel(
   }
 
   /**
-   * Creates the event, which needs a slot: without one, nothing is written and Shift selection
-   * opens, saying why.
+   * Creates the event with the teams of the draft, in one commit, which needs a slot: without one,
+   * nothing is written and Shift selection opens, saying why.
    */
   private fun create() {
     if (!hasSlots()) return goTo(CreateEventStep.SHIFTS)
-    form.createEvent()
+    form.createEvent { _teams.value.teams }
     val errors = form.uiState.value.errors
     CreateEventStep.entries
         .firstOrNull { step -> errors.any { it.field in step.fields } }
@@ -294,9 +301,10 @@ class CreateEventFlowViewModel(
 
   /**
    * Follows the form: its dates place the slots, dropping those they no longer run through, and its
-   * event, once created, gets its teams written, then its slots opened. Once Create went through,
-   * the slots are those of the event being written: dates moved meanwhile, on a step where the
-   * Retry of a failed save was tapped, no longer drop any, so a Try again opens the same ones.
+   * event, once created with its teams, gets its slots opened, also when it comes back with the
+   * form after Android stopped the app: a slot already open is not opened twice. Once Create went
+   * through, the slots are those of the event being written: dates moved meanwhile, on a step where
+   * the Retry of a failed save was tapped, no longer drop any, so a Try again opens the same ones.
    */
   private fun follow(state: CreateEventUiState) {
     if (!state.isSubmitted) {
@@ -306,7 +314,7 @@ class CreateEventFlowViewModel(
     val created = state.createdEvent
     if (created != null && openedFor == null) {
       openedFor = created
-      createTeams(created)
+      open(created)
     }
   }
 
@@ -377,8 +385,14 @@ class CreateEventFlowViewModel(
     it.copy(description = description)
   }
 
-  /** Opens an empty team form, to add a team; ignored while a form is open. */
-  fun addTeam() = openTeamForm(CreateTeamUiState(), editingTeamId = null)
+  /**
+   * Opens an empty team form, to add a team; ignored while a form is open, and once the draft
+   * [CreateEventTeamsUiState.isFull].
+   */
+  fun addTeam() {
+    if (_teams.value.isFull) return
+    openTeamForm(CreateTeamUiState(), editingTeamId = null)
+  }
 
   /** Opens the team form on the team [teamId], to edit it; ignored while a form is open. */
   fun editTeam(teamId: String) {
@@ -445,9 +459,13 @@ class CreateEventFlowViewModel(
     _teams.update { it.copy(form = null, editingTeamId = null) }
   }
 
-  /** Takes the team [teamId] out of the draft: nothing was written, so nothing is deleted. */
+  /**
+   * Takes the team [teamId] out of the draft: nothing was written, so nothing is deleted. Ignored
+   * once a save went unconfirmed ([CreateEventUiState.mayBeWritten]): the event may exist with the
+   * team, which a retry would then leave behind, as it writes only the teams of the draft.
+   */
   fun deleteTeam(teamId: String) {
-    if (isLocked) return
+    if (isLocked || form.uiState.value.mayBeWritten) return
     val teams = _teams.value.teams.filterNot { it.id == teamId }
     putTeams(teams)
     _teams.update { state ->
@@ -458,11 +476,6 @@ class CreateEventFlowViewModel(
           editingTeamId = state.editingTeamId.takeUnless { editedGone },
       )
     }
-  }
-
-  /** Forgets the failed writing of the teams once the screen has said it. */
-  fun onTeamsErrorShown() {
-    _teams.update { it.copy(failure = null) }
   }
 
   private fun openTeamForm(teamForm: CreateTeamUiState, editingTeamId: String?) {
@@ -488,47 +501,6 @@ class CreateEventFlowViewModel(
    */
   private fun leaveTeams(): Boolean = closeTeamForm()
 
-  /**
-   * Writes again the teams whose writing failed, once the event exists. Returns whether the event
-   * exists, when nothing else is left to do.
-   */
-  private fun retryTeams(): Boolean {
-    val event = form.uiState.value.createdEvent ?: return false
-    createTeams(event)
-    return true
-  }
-
-  /**
-   * Writes the teams not written yet under [event], one after the other, then opens its slots.
-   * Offline, each team is kept on the phone and sent once the connection is back, as any team is. A
-   * failure keeps the ones written, and Create tries the others again. Ignored while they are being
-   * written, or once they all are.
-   */
-  private fun createTeams(event: CreatedEventSummary) {
-    val state = _teams.value
-    if (state.isCreating || state.createdEvent != null) return
-    _teams.update { it.copy(isCreating = true, failure = null) }
-    viewModelScope.launch {
-      try {
-        _teams.value.teams
-            .filterNot { it.id in writtenTeamIds }
-            .forEach { team ->
-              teamRepository.createTeam(team.copy(eventId = event.id))
-              writtenTeamIds += team.id
-            }
-        _teams.update { it.copy(isCreating = false, createdEvent = event) }
-        open(event)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        // A refusal of the rules fails the same way again: said without a Retry.
-        val failure =
-            ActionFailure(Unit, retryable = e !is TeamRepositoryException.PermissionDenied)
-        _teams.update { it.copy(isCreating = false, failure = failure) }
-      }
-    }
-  }
-
   /** Keeps [teams] in the handle, so Android stopping the app does not lose them. */
   private fun putTeams(teams: List<Team>) {
     savedState[TEAM_IDS_KEY] = ArrayList(teams.map { it.id })
@@ -544,11 +516,11 @@ class CreateEventFlowViewModel(
      */
     fun factory(
         form: CreateEventViewModel,
-        teamRepository: TeamRepository,
         shiftRepository: ShiftRepository,
         savedState: SavedStateHandle,
+        connectivity: Connectivity,
     ): ViewModelProvider.Factory = viewModelFactory {
-      initializer { CreateEventFlowViewModel(form, teamRepository, shiftRepository, savedState) }
+      initializer { CreateEventFlowViewModel(form, shiftRepository, savedState, connectivity) }
     }
   }
 }

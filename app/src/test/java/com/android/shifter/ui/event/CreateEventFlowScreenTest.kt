@@ -45,7 +45,6 @@ import com.swent.shifter.model.shift.Shift
 import com.swent.shifter.model.shift.ShiftRepository
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
-import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.ui.components.FailureSnackbarChecks
 import com.swent.shifter.ui.components.JoinCodeCardTestTags
@@ -108,8 +107,7 @@ class CreateEventFlowScreenTest {
           return shiftRepository.openSlot(eventId, slot)
         }
       }
-  private val teamRepository = FakeTeamRepository()
-  private val flow = CreateEventFlowViewModel(form, teamRepository, heldShifts, savedState, clock)
+  private val flow = CreateEventFlowViewModel(form, heldShifts, savedState, clock = clock)
   private val snackbar by lazy {
     FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
   }
@@ -373,8 +371,7 @@ class CreateEventFlowScreenTest {
         .assertTextContains("2 slots open · 4 h", substring = true)
         .assertTextContains("Over 1 day", substring = true)
     node(CreateEventFlowTestTags.REVIEW_COVER).assertExists()
-    assertTrue(repository.events.isEmpty())
-    assertTrue(teamRepository.teams.isEmpty())
+    assertEquals(0, repository.createCalls)
     assertTrue(shiftRepository.shifts.isEmpty())
   }
 
@@ -408,7 +405,7 @@ class CreateEventFlowScreenTest {
     node(CreateEventFlowTestTags.TEAM_FORM).assertDoesNotExist()
     node(CreateEventFlowTestTags.ADD_TEAM_BUTTON).performScrollTo().performClick()
     node(CreateEventFlowTestTags.TEAM_FORM).assertExists()
-    assertTrue(teamRepository.teams.isEmpty())
+    assertEquals(0, repository.createCalls)
   }
 
   @Test
@@ -545,49 +542,94 @@ class CreateEventFlowScreenTest {
     createSuccessfully()
 
     val event = repository.events.single()
-    val written = teamRepository.teams.single()
+    val written = checkNotNull(repository.teams[event.id]).single()
     assertEquals("Logistics" to event.id, written.name to written.eventId)
+    assertEquals(1, repository.createCalls)
   }
 
   @Test
-  fun createWithTheTeamsFailing_saysItAndRetryWritesThem() {
-    teamRepository.failure = IllegalStateException("server down")
-    show()
-    reachReview()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    compose.waitUntil { flow.teams.value.failure != null }
-    val teamsSnackbar = FailureSnackbarChecks(compose, TEAMS_FAILED) { flow.teams.value.failure }
-    teamsSnackbar.assertShown()
-    // The join code waits for the teams.
-    node(CreateEventFlowTestTags.DONE_BUTTON).assertDoesNotExist()
-    node(CreateEventFlowTestTags.BACK_BUTTON).assertIsNotEnabled()
+  fun teams_onceTheDraftIsFull_sayWhereToAddMore() {
+    val full =
+        List(CreateEventTeamsUiState.MAX_NEW_TEAMS) {
+          Team(
+              id = "team-$it",
+              eventId = "",
+              name = "Team $it",
+              description = "Helps",
+              icon = TeamIcon.TRUCK.id,
+              createdAt = Instant.EPOCH,
+          )
+        }
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.TEAMS,
+            CreateEventUiState(),
+            CreateEventActions(),
+            CreateEventFlowActions(),
+            teams = CreateEventTeamsUiState(teams = full, form = null),
+        )
+      }
+    }
 
-    teamRepository.failure = null
-    teamsSnackbar.retry()
-    compose.waitUntil { flow.shifts.value.readyEvent != null }
-
-    assertEquals(listOf("Logistics"), teamRepository.teams.map { it.name })
-    assertEquals(1, repository.events.size)
-    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
+    node(CreateEventFlowTestTags.TEAMS_FULL)
+        .performScrollTo()
+        .assertTextEquals(
+            "You can add up to 8 teams here. Add more from Manage teams once your event is created."
+        )
+    node(CreateEventFlowTestTags.ADD_TEAM_BUTTON).assertDoesNotExist()
   }
 
   @Test
-  fun createWithTheTeamsFailing_saysItOnTheReviewAndCloseLeavesTheEvent() {
-    teamRepository.failure = IllegalStateException("server down")
+  fun teams_afterAnUnconfirmedSave_keepTheirMenusClosed() {
+    val bar =
+        Team(
+            id = "team-bar",
+            eventId = "",
+            name = "Bar",
+            description = "Helps",
+            icon = TeamIcon.TRUCK.id,
+            createdAt = Instant.EPOCH,
+        )
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.TEAMS,
+            CreateEventUiState(mayBeWritten = true),
+            CreateEventActions(),
+            CreateEventFlowActions(),
+            teams = CreateEventTeamsUiState(teams = listOf(bar), form = null),
+        )
+      }
+    }
+
+    node(TeamCardTestTags.menuButton("team-bar")).assertIsNotEnabled()
+  }
+
+  @Test
+  fun details_openedOffline_sayCreatingNeedsAConnection() {
+    compose.setContent {
+      ShifterTheme {
+        CreateEventFlowContent(
+            CreateEventStep.DETAILS,
+            CreateEventUiState(),
+            CreateEventActions(),
+            CreateEventFlowActions(),
+            openedOffline = true,
+        )
+      }
+    }
+
+    node(CreateEventFlowTestTags.OFFLINE_NOTICE)
+        .assertIsDisplayed()
+        .assertTextContains("Creating an event needs a connection", substring = true)
+  }
+
+  @Test
+  fun details_openedOnline_sayNothingOfTheConnection() {
     show()
-    reachReview()
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
-    compose.waitUntil { flow.teams.value.failure != null }
-    node(CreateEventFlowTestTags.TEAMS_INCOMPLETE).assertExists()
-    // It adds the teams left, rather than seeming to create a second event.
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertTextEquals("Add the teams")
 
-    node(StepFlowSheetTestTags.CLOSE).performClick()
-    // The sheet slides down first.
-    compose.waitForIdle()
-
-    assertEquals(1, repository.events.size)
-    assertEquals(1, closes)
+    node(CreateEventFlowTestTags.OFFLINE_NOTICE).assertDoesNotExist()
   }
 
   @Test
@@ -744,14 +786,17 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun createFailing_retryCreatesTheEvent() {
+  fun createFailing_writesNoTeamAndRetryWritesThemWithTheEvent() {
     createFailing()
+    assertTrue(repository.teams.isEmpty())
 
     repository.failure = null
     snackbar.retry()
     compose.waitUntil { flow.shifts.value.readyEvent != null }
 
-    assertEquals("Paléo Festival", repository.events.single().title)
+    val event = repository.events.single()
+    assertEquals("Paléo Festival", event.title)
+    assertEquals(listOf("Logistics"), repository.teams[event.id]?.map { it.name })
     node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
     snackbar.assertGone()
   }
@@ -800,25 +845,6 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
     node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
     node(CreateEventFlowTestTags.reviewEdit(CreateEventStep.DETAILS)).assertIsNotEnabled()
-    node(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
-  }
-
-  @Test
-  fun review_whileTheTeamsAreWritten_disablesCreateAndClose() {
-    compose.setContent {
-      ShifterTheme {
-        CreateEventFlowContent(
-            CreateEventStep.REVIEW,
-            CreateEventUiState(),
-            CreateEventActions(),
-            CreateEventFlowActions(),
-            teams = CreateEventTeamsUiState(isCreating = true),
-        )
-      }
-    }
-
-    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
-    node(CreateEventScreenTestTags.SAVING_INDICATOR).assertExists()
     node(StepFlowSheetTestTags.CLOSE).assertIsNotEnabled()
   }
 
@@ -877,8 +903,6 @@ class CreateEventFlowScreenTest {
   private companion object {
     const val MAP = "StandInMap"
     const val SAVE_FAILED = "Could not create the event"
-    const val TEAMS_FAILED =
-        "Your event is created, but not all of its teams. Try again to add them."
     val OUCHY = GeoPosition(46.5069, 6.6266)
     val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
     val FIRST_DAY: LocalDate = LocalDate.of(2027, 7, 21)

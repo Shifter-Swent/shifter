@@ -15,6 +15,7 @@ import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
+import com.swent.shifter.model.team.Team
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -339,6 +340,17 @@ class CreateEventViewModelTest {
     assertFalse(state.isSaving)
     assertTrue(state.errors.isEmpty())
     assertEquals(saved.joinCode, state.createdEvent?.joinCode)
+  }
+
+  @Test
+  fun createEvent_withTeams_writesThemUnderTheEvent() = runTest {
+    fillValidForm()
+
+    viewModel.createEvent { listOf(BAR) }
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertEquals(listOf(BAR.copy(eventId = saved.id)), repository.teams[saved.id])
   }
 
   @Test
@@ -834,6 +846,23 @@ class CreateEventViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
     val saved = repository.events.single()
     assertEquals(listOf<Byte>(1), covers.covers[saved.id]?.toList())
+  }
+
+  @Test
+  fun retry_whileACoverIsPrepared_writesTheTeamsAsTheyAreOnceReady() = runTest {
+    var teams = listOf(BAR)
+    failASaveThenPickAPhoto("content://photo/1")
+    viewModel.onErrorShown()
+    viewModel.createEvent { teams }
+    dispatcher.scheduler.advanceUntilIdle()
+    // Renamed while the photo is prepared: the held submit writes the team as it now is.
+    teams = listOf(BAR.copy(name = "Pub"))
+
+    compressing?.complete(Unit)
+    dispatcher.scheduler.advanceUntilIdle()
+
+    val saved = repository.events.single()
+    assertEquals(listOf("Pub"), repository.teams[saved.id]?.map { it.name })
   }
 
   @Test
@@ -1421,3 +1450,14 @@ class CreateEventViewModelTest {
     assertTrue(kept.isEmpty())
   }
 }
+
+/** A team set up in the creation, written with the event. */
+private val BAR =
+    Team(
+        id = "team-bar",
+        eventId = "",
+        name = "Bar",
+        description = "Serves the drinks",
+        icon = "bar",
+        createdAt = Instant.parse("2027-06-01T09:00:00Z"),
+    )

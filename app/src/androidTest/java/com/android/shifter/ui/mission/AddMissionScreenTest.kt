@@ -702,7 +702,8 @@ private class RecordingMissionRepository : MissionRepository {
 }
 
 private class SingleEventRepository(private val event: Event) : EventRepository {
-  override suspend fun createEvent(event: Event): Event = throw UnsupportedOperationException()
+  override suspend fun createEvent(event: Event, teams: List<Team>): Event =
+      throw UnsupportedOperationException()
 
   override suspend fun getEvent(eventId: String): Event? = event.takeIf { it.id == eventId }
 

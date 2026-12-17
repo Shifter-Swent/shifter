@@ -60,6 +60,7 @@ import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FailureSnackbar
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.JoinCodeCard
+import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.StepFlowCloseConfirmation
 import com.swent.shifter.ui.components.StepFlowSheet
@@ -90,7 +91,8 @@ object CreateEventFlowTestTags {
   const val TEAM_FORM = "CreateEventTeamForm"
   const val SAVE_TEAM_BUTTON = "CreateEventSaveTeam"
   const val CANCEL_TEAM_BUTTON = "CreateEventCancelTeam"
-  const val TEAMS_INCOMPLETE = "CreateEventTeamsIncomplete"
+  const val TEAMS_FULL = "CreateEventTeamsFull"
+  const val OFFLINE_NOTICE = "CreateEventOfflineNotice"
   const val SLOTS_MISSING_ERROR = "CreateEventSlotsMissing"
   const val SLOTS_OPEN_ERROR = "CreateEventSlotsOpenError"
   const val SKIP_SLOTS_BUTTON = "CreateEventSkipSlots"
@@ -140,7 +142,6 @@ data class CreateEventFlowActions(
  * @property onDelete takes a team out of the draft, by its id.
  * @property onSave keeps the team of the form and closes it, once it is valid.
  * @property onCancel closes the form, dropping what it holds.
- * @property onErrorShown reports the failed writing of the teams said.
  */
 data class CreateEventTeamActions(
     val form: CreateTeamActions = CreateTeamActions(),
@@ -149,20 +150,21 @@ data class CreateEventTeamActions(
     val onDelete: (String) -> Unit = {},
     val onSave: () -> Unit = {},
     val onCancel: () -> Unit = {},
-    val onErrorShown: () -> Unit = {},
 )
 
 /**
  * Lets an organizer create an event in steps (#1155): Event details, Location selection, Dates,
  * Team creation (#1158), Shift selection (#1157) and Review, in the [StepFlowSheet]. The event is
- * written by Create, on Review, then its teams, then its slots are opened, and nothing before; once
- * all are, or the organizer went on without the slots, the sheet shows its join code.
+ * written by Create, on Review, with its teams in the same commit (#415), then its slots are
+ * opened, and nothing before; once they are, or the organizer went on without them, the sheet shows
+ * its join code.
  *
- * @param flow holds the step, the teams and the slots, and writes them once the event is.
- * @param form holds the event's fields, checks them and saves the event; the [flow]'s own.
+ * @param flow holds the step, the teams and the slots, and opens the slots once the event exists.
+ * @param form holds the event's fields, checks them and saves the event with its teams; the
+ *   [flow]'s own.
  * @param onClose called once the sheet slid down: before the event exists, to leave the creation;
- *   after, to leave its join code, or the event without the teams that failed, which can be added
- *   from Manage teams.
+ *   after, to leave its join code, or the event without the slots that failed, which can be opened
+ *   from its Shifts tab.
  * @param photoPicker builds the picker "Choose a photo" and "Change" open: the system's Photo
  *   Picker, or a fake in tests.
  */
@@ -192,7 +194,7 @@ internal fun CreateEventFlowScreen(
 
   BackHandler {
     when {
-      state.isSaving || teams.isCreating || shifts.isOpening -> Unit
+      state.isSaving || shifts.isOpening -> Unit
       state.createdEvent != null -> sheet.close()
       step == CreateEventStep.DETAILS -> sheet.requestClose()
       else -> flow.back()
@@ -244,15 +246,16 @@ internal fun CreateEventFlowScreen(
               onDelete = flow::deleteTeam,
               onSave = { flow.saveTeam() },
               onCancel = flow::cancelTeam,
-              onErrorShown = flow::onTeamsErrorShown,
           ),
       shifts = shifts,
+      openedOffline = flow.openedOffline,
   )
 }
 
 /**
  * Stateless sheet of [CreateEventFlowScreen]: shows [step] of the form [state], of the [teams] and
- * of the slots [shifts], and reports every interaction.
+ * of the slots [shifts], and reports every interaction. [openedOffline] has the first step say that
+ * creating the event needs a connection.
  */
 @Composable
 fun CreateEventFlowContent(
@@ -265,6 +268,7 @@ fun CreateEventFlowContent(
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
     shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
+    openedOffline: Boolean = false,
 ) =
     CreateEventFlowContent(
         step,
@@ -277,6 +281,7 @@ fun CreateEventFlowContent(
         teams,
         teamActions,
         shifts,
+        openedOffline,
     )
 
 /** The [CreateEventFlowContent] drawing the map of the location step with [placePicker]. */
@@ -292,6 +297,7 @@ internal fun CreateEventFlowContent(
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
     shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
+    openedOffline: Boolean = false,
 ) {
   FailureSnackbar(
       failure = state.saveFailure,
@@ -300,20 +306,13 @@ internal fun CreateEventFlowContent(
       onShown = flowActions.onErrorShown,
       onRetry = { flowActions.onRetry() },
   )
-  FailureSnackbar(
-      failure = teams.failure,
-      message = stringResource(R.string.create_event_error_teams_failed),
-      hostState = snackbarHostState,
-      onShown = teamActions.onErrorShown,
-      onRetry = { flowActions.onRetry() },
-  )
-  // The event, its teams or its slots are being written: nothing may change, nor the sheet close.
-  val busy = state.isSaving || teams.isCreating || shifts.isOpening
-  // Once the event exists, only Create, which writes the teams or the slots left, still does
-  // something.
+  // The event with its teams, or its slots, are being written: nothing may change, nor the sheet
+  // close.
+  val busy = state.isSaving || shifts.isOpening
+  // Once the event exists, only Try again, which opens the slots left, still does something.
   val canMove = !busy && state.createdEvent == null
-  // Set once the event, all its teams and its slots are written, or the slots skipped: the sheet
-  // then shows its join code.
+  // Set once the event, its teams and its slots are written, or the slots skipped: the sheet then
+  // shows its join code.
   val createdEvent = shifts.readyEvent
   val createdIndex = CreateEventStep.entries.size
   val copy = rememberCopyJoinCode(snackbarHostState)
@@ -324,9 +323,9 @@ internal fun CreateEventFlowContent(
           stringResource(if (createdEvent != null) R.string.event_created_title else step.title),
       onClose = flowActions.onClose,
       state = sheetState,
-      // Leaving while the event is written would leave it without its teams or its slots.
+      // Leaving while the event is written would leave it without its slots.
       dismissible = !busy,
-      // Once the event is saved, closing keeps it, even with teams left to add: no need to ask.
+      // Once the event is saved, closing keeps it, even with slots left to open: no need to ask.
       confirmClose =
           if (state.createdEvent != null) null
           else
@@ -351,8 +350,7 @@ internal fun CreateEventFlowContent(
             )
           }
         } else {
-          val teamsIncomplete = state.createdEvent != null && teams.createdEvent == null && !busy
-          StepButtons(step, state, shifts, flowActions, busy, canMove, teamsIncomplete)
+          StepButtons(step, state, shifts, flowActions, busy, canMove)
         }
       },
   ) { index ->
@@ -361,13 +359,14 @@ internal fun CreateEventFlowContent(
       CreatedStep(createdEvent, state.cover) { copy(createdEvent.joinCode) }
     } else if (index < createdIndex) {
       when (val shown = CreateEventStep.entries[index]) {
-        CreateEventStep.TEAMS -> StepColumn(shown) { TeamsStep(teams, teamActions) }
+        CreateEventStep.TEAMS ->
+            StepColumn(shown) { TeamsStep(teams, teamActions, keepTeams = state.mayBeWritten) }
         CreateEventStep.SHIFTS -> StepColumn(shown) { ShiftsStep(shifts, flowActions.onSlot) }
         CreateEventStep.REVIEW ->
             StepColumn(shown) {
               ReviewStep(state, teams.teams, shifts, flowActions.onEdit, canMove)
             }
-        else -> StepBody(shown, state, actions, flowActions, placePicker)
+        else -> StepBody(shown, state, actions, flowActions, placePicker, openedOffline)
       }
     }
   }
@@ -396,11 +395,21 @@ private fun StepBody(
     actions: CreateEventActions,
     flowActions: CreateEventFlowActions,
     placePicker: EventPlacePicker,
+    openedOffline: Boolean,
 ) {
   var mapTouched by remember { mutableStateOf(false) }
   StepColumn(step, scrollable = !mapTouched) {
     when (step) {
-      CreateEventStep.DETAILS -> DetailsStep(state, actions, flowActions.onNext)
+      CreateEventStep.DETAILS -> {
+        // Said before anything is entered: the draft is kept, but only created online (#415).
+        if (openedOffline) {
+          OfflineNotice(
+              modifier = Modifier.testTag(CreateEventFlowTestTags.OFFLINE_NOTICE),
+              text = stringResource(R.string.create_event_needs_connection),
+          )
+        }
+        DetailsStep(state, actions, flowActions.onNext)
+      }
       CreateEventStep.LOCATION ->
           LocationStep(state, actions, placePicker, onMapTouchChange = { mapTouched = it })
       // The dates; Teams, Shift selection and Review hold no field of the form, and are drawn on
@@ -430,11 +439,17 @@ private fun StepColumn(
 
 /**
  * The teams of the draft, each as its [TeamCard], whose menu edits or deletes it; the one edited is
- * its form instead. Under them, the form of a new team, or the button that opens it. A team is not
- * required. Nothing is written here.
+ * its form instead. Under them, the form of a new team, or the button that opens it, until the
+ * draft [CreateEventTeamsUiState.isFull], when a line says where to add the others. A team is not
+ * required. Nothing is written here. [keepTeams] closes the menus once a save went unconfirmed: the
+ * event may exist with these teams, which its retry would not take back.
  */
 @Composable
-private fun TeamsStep(teams: CreateEventTeamsUiState, actions: CreateEventTeamActions) {
+private fun TeamsStep(
+    teams: CreateEventTeamsUiState,
+    actions: CreateEventTeamActions,
+    keepTeams: Boolean,
+) {
   Text(
       text = stringResource(R.string.create_event_teams_intro),
       style = MaterialTheme.typography.bodySmall,
@@ -448,7 +463,7 @@ private fun TeamsStep(teams: CreateEventTeamsUiState, actions: CreateEventTeamAc
       } else {
         TeamCard(
             team = team,
-            canOpenMenu = form == null,
+            canOpenMenu = form == null && !keepTeams,
             deleting = false,
             onEdit = { actions.onEdit(team.id) },
             onDelete = { actions.onDelete(team.id) },
@@ -459,7 +474,15 @@ private fun TeamsStep(teams: CreateEventTeamsUiState, actions: CreateEventTeamAc
   }
   val form = teams.form
   if (form != null && teams.editingTeamId == null) TeamForm(form, actions)
-  if (form == null) {
+  if (form == null && teams.isFull) {
+    Text(
+        text =
+            stringResource(R.string.create_event_teams_full, CreateEventTeamsUiState.MAX_NEW_TEAMS),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.shifterColors.mutedText,
+        modifier = Modifier.testTag(CreateEventFlowTestTags.TEAMS_FULL),
+    )
+  } else if (form == null) {
     OutlinedButton(
         onClick = actions.onAdd,
         shape = MaterialTheme.shapes.medium,
@@ -787,9 +810,8 @@ private const val REVIEW_DESCRIPTION_LINES = 3
  * The buttons of the sheet: Back from the second step on, then Next, or Create on Review, which
  * shows above them why the last Create did not go through. Both are off while the event, its teams
  * or its slots are written ([busy]), Back too once the event exists, and Create while a photo just
- * chosen is prepared, so the event does not go without it. [teamsIncomplete] says the event exists
- * without all its teams, which Create then adds, and is labelled for. Once the event and its teams
- * exist but its slots could not all be opened, they are Skip and Try again.
+ * chosen is prepared, so the event does not go without it. Once the event and its teams exist but
+ * its slots could not all be opened, they are Skip and Try again.
  */
 @Composable
 private fun StepButtons(
@@ -799,11 +821,10 @@ private fun StepButtons(
     flowActions: CreateEventFlowActions,
     busy: Boolean,
     canGoBack: Boolean,
-    teamsIncomplete: Boolean,
 ) {
   val isReview = step == CreateEventStep.REVIEW
   val openFailed = shifts.openError != null
-  if (isReview) SaveProblems(state, teamsIncomplete, shifts.openError)
+  if (isReview) SaveProblems(state, shifts.openError)
   Row(
       modifier =
           Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
@@ -832,7 +853,7 @@ private fun StepButtons(
     }
     Box(Modifier.weight(if (step.ordinal > 0) 2f else 1f)) {
       FormPrimaryButton(
-          text = stringResource(primaryLabel(isReview, teamsIncomplete, openFailed)),
+          text = stringResource(primaryLabel(isReview, openFailed)),
           onClick = flowActions.onNext,
           testTag =
               if (isReview) CreateEventScreenTestTags.SUBMIT_BUTTON
@@ -846,30 +867,23 @@ private fun StepButtons(
 }
 
 /**
- * The label of the main button: Next, or on Review, Create, which reads as adding the teams once
- * the event exists without all of them ([teamsIncomplete]), so it does not seem to create another,
- * and as Try again once its slots failed to open ([openFailed]).
+ * The label of the main button: Next, or on Review, Create, which reads as Try again once the
+ * event's slots failed to open ([openFailed]), so it does not seem to create another event.
  */
 @StringRes
-private fun primaryLabel(isReview: Boolean, teamsIncomplete: Boolean, openFailed: Boolean): Int =
+private fun primaryLabel(isReview: Boolean, openFailed: Boolean): Int =
     when {
       openFailed -> R.string.create_event_retry_slots
       !isReview -> R.string.step_flow_next
-      teamsIncomplete -> R.string.create_event_add_teams
       else -> R.string.create_event_submit
     }
 
 /**
- * Why the last Create did not go through, if it did not, above the buttons of Review, and that the
- * event exists without all its teams, if [teamsIncomplete], once the Snackbar that said it is gone,
- * or why its slots could not all be opened, if [openError].
+ * Why the last Create did not go through, if it did not, above the buttons of Review, or why the
+ * slots of the event it created could not all be opened, if [openError].
  */
 @Composable
-private fun SaveProblems(
-    state: CreateEventUiState,
-    teamsIncomplete: Boolean,
-    openError: SlotsOpenError?,
-) {
+private fun SaveProblems(state: CreateEventUiState, openError: SlotsOpenError?) {
   Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -890,9 +904,6 @@ private fun SaveProblems(
       ErrorText(R.string.create_event_error_offline, CreateEventScreenTestTags.OFFLINE_ERROR)
     }
     if (state.saveUnconfirmed) SaveUnconfirmed()
-    if (teamsIncomplete) {
-      ErrorText(R.string.create_event_teams_incomplete, CreateEventFlowTestTags.TEAMS_INCOMPLETE)
-    }
     openError?.let {
       ErrorText(
           if (it == SlotsOpenError.OFFLINE) R.string.create_event_error_slots_offline

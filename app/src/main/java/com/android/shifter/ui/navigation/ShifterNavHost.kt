@@ -848,14 +848,14 @@ private fun ShifterNavGraph(
                     factory =
                         CreateEventFlowViewModel.factory(
                             form,
-                            repositories.teamRepository,
                             repositories.shiftRepository,
                             entry.savedStateHandle,
+                            repositories.connectivity,
                         )
                 ),
             form = form,
             onClose = {
-              // Before the event exists, or once it and its teams are written and its join code
+              // Before the event exists, or once it is written with its teams and its join code
               // closed: the form is dropped, so Back does not create the event again.
               nav.backTo(Organizer.Events)
             },

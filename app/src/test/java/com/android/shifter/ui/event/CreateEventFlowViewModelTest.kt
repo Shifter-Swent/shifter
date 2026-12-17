@@ -4,17 +4,14 @@ package com.swent.shifter.ui.event
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.swent.shifter.model.Saved
 import com.swent.shifter.model.event.CoverPhotoCompressor
+import com.swent.shifter.model.event.EventRepositoryException
 import com.swent.shifter.model.event.EventType
 import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.shift.FakeShiftRepository
 import com.swent.shifter.model.shift.slotOf
-import com.swent.shifter.model.team.FakeTeamRepository
-import com.swent.shifter.model.team.Team
-import com.swent.shifter.model.team.TeamRepository
-import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.ui.team.TeamFormError
 import com.swent.shifter.ui.team.TeamIcon
 import com.swent.shifter.utils.MainDispatcherRule
@@ -23,10 +20,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -65,29 +60,10 @@ class CreateEventFlowViewModelTest {
           clock,
           savedState,
       )
-  private val teamRepository = FakeTeamRepository()
-
-  /** The name of the team whose writing fails, while the others are written. */
-  private var failingTeam: String? = null
-
-  /** When set, every team writing waits for it. */
-  private var teamGate: CompletableDeferred<Unit>? = null
-
-  /** How many team writings were asked for. */
-  private var teamWrites = 0
-  private val teamsOfTheFlow =
-      object : TeamRepository by teamRepository {
-        override suspend fun createTeam(team: Team): Saved<Team> {
-          teamWrites++
-          teamGate?.await()
-          if (team.name == failingTeam) throw IllegalStateException("server down")
-          return teamRepository.createTeam(team)
-        }
-      }
   // Built in the test, once the rule made the test dispatcher the main one: the flow follows the
   // form from its init, in a scope bound to the main dispatcher of that moment.
   private val flow by lazy {
-    CreateEventFlowViewModel(form, teamsOfTheFlow, shiftRepository, savedState, clock)
+    CreateEventFlowViewModel(form, shiftRepository, savedState, clock = clock)
   }
 
   private val step
@@ -291,7 +267,7 @@ class CreateEventFlowViewModelTest {
     assertEquals(2, shifts.slotDays)
     assertEquals(4L, shifts.openHours)
     assertTrue(repository.events.isEmpty())
-    assertTrue(teamRepository.teams.isEmpty())
+    assertEquals(0, repository.createCalls)
     assertTrue(shiftRepository.shifts.isEmpty())
   }
 
@@ -608,7 +584,7 @@ class CreateEventFlowViewModelTest {
   fun slots_areRestoredFromTheSavedState() {
     reachReview()
 
-    val restored = CreateEventFlowViewModel(form, teamRepository, shiftRepository, savedState)
+    val restored = CreateEventFlowViewModel(form, shiftRepository, savedState)
 
     assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), restored.shifts.value.slots)
     assertEquals(2, restored.shifts.value.slotDays)
@@ -664,117 +640,145 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun create_onTheReview_writesTheEventOnceThenItsTeams() = runTest {
+  fun create_onTheReview_writesTheEventWithItsTeamsAtOnce() = runTest {
     reachReview()
 
     flow.next()
     advanceUntilIdle()
 
     val created = repository.events.single()
+    assertEquals(1, repository.createCalls)
     assertEquals(created.joinCode, form.uiState.value.createdEvent?.joinCode)
     assertEquals("Paléo Festival", created.title)
     assertEquals("Nyon", created.location.address)
-    val team = teamRepository.teams.single()
+    val team = checkNotNull(repository.teams[created.id]).single()
     assertEquals("Logistics" to created.id, team.name to team.eventId)
     assertEquals(teams.teams.single().id, team.id)
-    assertEquals(created.id, teams.createdEvent?.id)
   }
 
-  /** Creates the event with one team, its writing failing with [failure]. */
-  private fun TestScope.createWithTeamsFailing(failure: Exception) {
+  @Test
+  fun create_failing_writesNeitherTheEventNorItsTeamsAndKeepsTheDraft() = runTest {
     reachReview()
-    teamRepository.failure = failure
+    val draft = teams.teams
+    repository.failure = IllegalStateException("server down")
+
     flow.next()
     advanceUntilIdle()
-  }
 
-  @Test
-  fun create_withTheTeamsFailing_keepsTheEventAndSaysIt() = runTest {
-    createWithTeamsFailing(IllegalStateException("server down"))
-
-    assertEquals(1, repository.events.size)
-    assertTrue(checkNotNull(teams.failure).retryable)
-    assertNull(teams.createdEvent)
-    assertFalse(teams.isCreating)
-  }
-
-  @Test
-  fun create_withTheTeamsFailing_opensTheSlotsOnlyOnceTheyAreWritten() = runTest {
-    createWithTeamsFailing(IllegalStateException("server down"))
+    assertTrue(repository.events.isEmpty())
+    assertTrue(repository.teams.isEmpty())
+    assertTrue(checkNotNull(form.uiState.value.saveFailure).retryable)
+    assertEquals(CreateEventStep.REVIEW, step)
+    assertEquals(draft, teams.teams)
+    assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), shifts.slots)
     assertTrue(shiftRepository.shifts.isEmpty())
-    assertNull(shifts.readyEvent)
-
-    teamRepository.failure = null
-    flow.retry()
-    advanceUntilIdle()
-
-    assertEquals(2, shiftRepository.shifts.size)
-    assertEquals(form.uiState.value.createdEvent, shifts.readyEvent)
   }
 
   @Test
-  fun create_withTheTeamsRefused_offersNoRetry() = runTest {
-    createWithTeamsFailing(TeamRepositoryException.PermissionDenied())
-
-    assertFalse(checkNotNull(teams.failure).retryable)
-  }
-
-  @Test
-  fun retry_afterTheTeamsFailed_writesThemUnderTheSameEvent() = runTest {
-    createWithTeamsFailing(IllegalStateException("server down"))
-    flow.onTeamsErrorShown()
-    assertNull(teams.failure)
-
-    teamRepository.failure = null
-    flow.retry()
-    advanceUntilIdle()
-
-    assertEquals(1, repository.events.size)
-    assertEquals(repository.events.map { it.id }, listOfNotNull(teams.createdEvent?.id))
-    assertEquals(listOf(repository.events.single().id), teamRepository.teams.map { it.eventId })
-  }
-
-  @Test
-  fun next_onceTheEventExists_writesOnlyTheTeamsLeft() = runTest {
-    reachTeams()
-    fillTeam("Bar")
-    flow.saveTeam()
-    flow.addTeam()
-    fillTeam("Logistics")
-    flow.next()
-    flow.toggleSlot(FIRST_DAY_16)
-    flow.next()
-    failingTeam = "Logistics"
-    flow.next()
-    advanceUntilIdle()
-    assertNotNull(teams.failure)
-    // Bar was written: renamed here, it would take its name back if written again.
-    teamRepository.teams[0] = teamRepository.teams[0].copy(name = "Kept")
-
-    failingTeam = null
-    flow.next()
-    advanceUntilIdle()
-
-    assertEquals(listOf("Kept", "Logistics"), teamRepository.teams.map { it.name })
-    assertNotNull(teams.createdEvent)
-  }
-
-  @Test
-  fun nextOrRetry_whileTheTeamsAreWritten_writeNothingMore() = runTest {
+  fun create_offline_writesNothingAndSaysItNeedsAConnection() = runTest {
     reachReview()
-    val gate = CompletableDeferred<Unit>()
-    teamGate = gate
-    flow.next()
-    advanceUntilIdle()
-    assertTrue(teams.isCreating)
+    repository.failure = EventRepositoryException.Unavailable()
 
     flow.next()
+    advanceUntilIdle()
+
+    assertTrue(form.uiState.value.offline)
+    assertTrue(repository.events.isEmpty())
+    assertTrue(repository.teams.isEmpty())
+    assertEquals(1, teams.teams.size)
+  }
+
+  @Test
+  fun retry_afterAFailure_writesTheTeamsAsTheyWereChanged() = runTest {
+    reachReview()
+    repository.failure = IllegalStateException("server down")
+    flow.next()
+    advanceUntilIdle()
+    val teamId = teams.teams.single().id
+    flow.edit(CreateEventStep.TEAMS)
+    flow.editTeam(teamId)
+    flow.onTeamNameChange("Bar")
+    flow.saveTeam()
+
+    repository.failure = null
     flow.retry()
-    gate.complete(Unit)
     advanceUntilIdle()
 
-    assertEquals(1, teamWrites)
-    assertNotNull(teams.createdEvent)
+    val created = repository.events.single()
+    val written = checkNotNull(repository.teams[created.id]).single()
+    assertEquals(teamId to "Bar", written.id to written.name)
+    assertEquals(created.id, shifts.readyEvent?.id)
+  }
+
+  @Test
+  fun retry_afterAnUnconfirmedSave_writesTheSameTeamsInTheSamePlace() = runTest {
+    reachReview()
+    repository.unconfirmedWrites = true
+    flow.next()
+    advanceUntilIdle()
+    assertTrue(form.uiState.value.saveUnconfirmed)
+
+    repository.unconfirmedWrites = false
+    flow.retry()
+    advanceUntilIdle()
+
+    val created = repository.events.single()
+    assertEquals(teams.teams.map { it.id }, repository.teams[created.id]?.map { it.id })
+    assertEquals(created.id, shifts.readyEvent?.id)
+  }
+
+  @Test
+  fun deleteTeam_afterAnUnconfirmedSave_isIgnored() = runTest {
+    reachReview()
+    repository.unconfirmedWrites = true
+    flow.next()
+    advanceUntilIdle()
+    val team = teams.teams.single()
+
+    flow.edit(CreateEventStep.TEAMS)
+    flow.deleteTeam(team.id)
+
+    // The event may exist with the team: the retry writes it again rather than leave it behind.
+    assertEquals(listOf(team), teams.teams)
+  }
+
+  @Test
+  fun deleteTeam_afterAnUnconfirmedSaveThenAFailedRetry_isStillIgnored() = runTest {
+    reachReview()
+    repository.unconfirmedWrites = true
+    flow.next()
+    advanceUntilIdle()
+    repository.unconfirmedWrites = false
+    repository.failure = EventRepositoryException.Unavailable()
+    flow.retry()
+    advanceUntilIdle()
+    assertFalse(form.uiState.value.saveUnconfirmed)
+    val team = teams.teams.single()
+
+    flow.edit(CreateEventStep.TEAMS)
+    flow.deleteTeam(team.id)
+
+    assertEquals(listOf(team), teams.teams)
+  }
+
+  @Test
+  fun mayBeWritten_isRestoredFromTheSavedState() = runTest {
+    reachReview()
+    repository.unconfirmedWrites = true
+    flow.next()
+    advanceUntilIdle()
+
+    val restored =
+        CreateEventViewModel(
+            repository,
+            FakeEventCoverRepository(),
+            coverPhotos,
+            { "organizer-1" },
+            clock,
+            savedState,
+        )
+
+    assertTrue(restored.uiState.value.mayBeWritten)
   }
 
   @Test
@@ -789,9 +793,58 @@ class CreateEventFlowViewModelTest {
 
     val created = checkNotNull(form.uiState.value.createdEvent)
     assertEquals(listOf(created.id), repository.events.map { it.id })
-    assertTrue(teamRepository.teams.isEmpty())
-    assertEquals(created, teams.createdEvent)
+    assertEquals(emptyList<Any>(), repository.teams[created.id])
     assertEquals(created, shifts.readyEvent)
+  }
+
+  @Test
+  fun createdEvent_restoredAfterAndroidStoppedTheApp_opensItsSlots() = runTest {
+    reachReview()
+    shiftRepository.offline = true
+    flow.next()
+    advanceUntilIdle()
+    assertNotNull(shifts.openError)
+
+    // Android stops the app: the form and the flow come back from the same handle.
+    shiftRepository.offline = false
+    val restoredForm =
+        CreateEventViewModel(
+            repository,
+            FakeEventCoverRepository(),
+            coverPhotos,
+            { "organizer-1" },
+            clock,
+            savedState,
+        )
+    val restored = CreateEventFlowViewModel(restoredForm, shiftRepository, savedState)
+    advanceUntilIdle()
+
+    assertEquals(1, repository.createCalls)
+    assertEquals(2, shiftRepository.shifts.size)
+    assertEquals(restoredForm.uiState.value.createdEvent, restored.shifts.value.readyEvent)
+  }
+
+  @Test
+  fun addTeam_onceTheDraftIsFull_isIgnored() {
+    reachTeams()
+    repeat(CreateEventTeamsUiState.MAX_NEW_TEAMS) {
+      fillTeam("Team $it")
+      flow.saveTeam()
+      flow.addTeam()
+    }
+
+    assertTrue(teams.isFull)
+    assertNull(teams.form)
+    assertEquals(CreateEventTeamsUiState.MAX_NEW_TEAMS, teams.teams.size)
+  }
+
+  @Test
+  fun openedOffline_saysWhatTheConnectivityKnew() {
+    val offline =
+        CreateEventFlowViewModel(form, shiftRepository, savedState, Connectivity { true }, clock)
+
+    assertTrue(offline.openedOffline)
+    assertFalse(flow.openedOffline)
   }
 
   @Test
@@ -841,7 +894,7 @@ class CreateEventFlowViewModelTest {
     assertEquals(CreateEventStep.REVIEW, step)
     assertEquals(written, teams.teams)
     assertNull(teams.form)
-    assertEquals(1, teamRepository.teams.size)
+    assertEquals(1, repository.createCalls)
   }
 
   @Test
@@ -855,7 +908,7 @@ class CreateEventFlowViewModelTest {
 
     assertEquals(CreateEventStep.REVIEW, step)
     advanceUntilIdle()
-    assertEquals(1, repository.events.size)
+    assertEquals(1, repository.createCalls)
   }
 
   @Test
@@ -884,7 +937,7 @@ class CreateEventFlowViewModelTest {
     flow.retry()
     advanceUntilIdle()
 
-    assertEquals(1, repository.events.size)
+    assertEquals(1, repository.createCalls)
   }
 
   @Test
@@ -915,8 +968,7 @@ class CreateEventFlowViewModelTest {
   fun stepAndTeams_areRestoredFromTheSavedState() {
     reachReview()
 
-    val restored =
-        CreateEventFlowViewModel(form, teamsOfTheFlow, shiftRepository, savedState, clock)
+    val restored = CreateEventFlowViewModel(form, shiftRepository, savedState, clock = clock)
 
     assertEquals(CreateEventStep.REVIEW, restored.step.value)
     assertEquals(teams.teams, restored.teams.value.teams)
@@ -928,7 +980,6 @@ class CreateEventFlowViewModelTest {
     val restored =
         CreateEventFlowViewModel(
             form,
-            teamRepository,
             shiftRepository,
             SavedStateHandle(mapOf("createEvent.step" to "X")),
         )
@@ -946,7 +997,7 @@ class CreateEventFlowViewModelTest {
             )
         )
 
-    val restored = CreateEventFlowViewModel(form, teamRepository, shiftRepository, saved)
+    val restored = CreateEventFlowViewModel(form, shiftRepository, saved)
 
     assertTrue(restored.teams.value.teams.isEmpty())
     assertNotNull(restored.teams.value.form)
@@ -955,7 +1006,7 @@ class CreateEventFlowViewModelTest {
   @Test
   fun factory_buildsTheFlowOverTheForm() {
     val built =
-        CreateEventFlowViewModel.factory(form, teamRepository, shiftRepository, savedState)
+        CreateEventFlowViewModel.factory(form, shiftRepository, savedState, Connectivity.UNKNOWN)
             .create(CreateEventFlowViewModel::class.java, CreationExtras.Empty)
 
     assertEquals(CreateEventStep.DETAILS, built.step.value)

@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.event
 
+import com.swent.shifter.model.team.Team
 import java.util.UUID
 
 /**
@@ -25,11 +26,19 @@ interface EventRepository {
   fun newEventId(): String = UUID.randomUUID().toString()
 
   /**
-   * Persists [event] and returns it with the fields the backend assigns, such as its id and join
-   * code. When [Event.id] is already set, it is kept, so creating the same event again overwrites
-   * it instead of duplicating it.
+   * Persists [event] with its [teams] and returns it with the fields the backend assigns, such as
+   * its id and join code. When [Event.id] is already set, it is kept, so creating the same event
+   * again overwrites it instead of duplicating it.
+   *
+   * The event, its join code and its teams, each with its public card, are written in one commit
+   * (#415): a failure writes none of them, so an organizer never leaves an event without the teams
+   * they set up. Each team is written under [Team.id] and under the event, whatever its
+   * [Team.eventId], so a retry writes it again in the same place.
+   *
+   * Throws [IllegalArgumentException] when there are more than [MAX_NEW_TEAMS] teams, or when one
+   * has a blank id, a manager or members: a team gets those once the event exists.
    */
-  suspend fun createEvent(event: Event): Event
+  suspend fun createEvent(event: Event, teams: List<Team> = emptyList()): Event
 
   /** Returns the event identified by [eventId], or null when no such event exists. */
   suspend fun getEvent(eventId: String): Event?
@@ -83,4 +92,22 @@ interface EventRepository {
    * server and waits for each delete, so a failure is reported rather than left behind.
    */
   suspend fun removeAllDeletedEvents(userId: String)
+
+  companion object {
+    /**
+     * The most teams [createEvent] writes with the event. The rules of each team and of its card
+     * read the other after the commit, and those of the commit the event, before and after it, and
+     * the organizer's profile, out of the 20 documents a commit may read: 8 teams read 16, and 19
+     * in all. The emulator does not enforce it, so this is a precaution for the production rules.
+     */
+    const val MAX_NEW_TEAMS = 8
+
+    /** Checks that [teams] may be written with a new event, as [createEvent] says. */
+    fun requireNewTeams(teams: List<Team>) {
+      require(teams.size <= MAX_NEW_TEAMS) { "At most $MAX_NEW_TEAMS teams come with a new event" }
+      require(teams.all { it.id.isNotBlank() && it.managerId == null && it.memberIds.isEmpty() }) {
+        "A team created with its event has an id, and neither manager nor members"
+      }
+    }
+  }
 }
