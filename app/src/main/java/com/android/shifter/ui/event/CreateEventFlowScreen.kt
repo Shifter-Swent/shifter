@@ -303,9 +303,9 @@ internal fun CreateEventFlowContent(
       state = sheetState,
       // Leaving while the event is written would leave it without its teams.
       dismissible = !busy,
-      // Once the event is saved, closing loses nothing: no need to ask.
+      // Once the event is saved, closing keeps it, even with teams left to add: no need to ask.
       confirmClose =
-          if (createdEvent != null) null
+          if (state.createdEvent != null) null
           else
               StepFlowCloseConfirmation(
                   title = stringResource(R.string.create_event_leave_title),
