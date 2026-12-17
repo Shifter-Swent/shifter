@@ -1,3 +1,4 @@
+// Co-authored-by: Codex (GPT-6) <noreply@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
@@ -65,6 +66,7 @@ object TeamCardTestTags {
  *
  * @param canOpenMenu whether its menu may open: not while another team is being edited, whose draft
  *   the organizer must first save or cancel (#1078). The three dots are disabled meanwhile.
+ * @param onDelete the deletion action, or null to offer only editing.
  * @param deleting whether the team's deletion runs: a spinner then takes the place of its actions.
  */
 @Composable
@@ -73,7 +75,7 @@ fun TeamCard(
     canOpenMenu: Boolean,
     deleting: Boolean,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -136,7 +138,7 @@ private fun TeamCardMenu(
     team: Team,
     canOpen: Boolean,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   var expanded by remember { mutableStateOf(false) }
@@ -169,20 +171,22 @@ private fun TeamCardMenu(
         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
         modifier = Modifier.testTag(TeamCardTestTags.editButton(team.id)),
     )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.team_setup_delete)) },
-        onClick = {
-          expanded = false
-          onDelete()
-        },
-        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-        colors =
-            MenuDefaults.itemColors(
-                textColor = colorScheme.error,
-                leadingIconColor = colorScheme.error,
-            ),
-        modifier = Modifier.testTag(TeamCardTestTags.deleteButton(team.id)),
-    )
+    if (onDelete != null) {
+      DropdownMenuItem(
+          text = { Text(stringResource(R.string.team_setup_delete)) },
+          onClick = {
+            expanded = false
+            onDelete()
+          },
+          leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+          colors =
+              MenuDefaults.itemColors(
+                  textColor = colorScheme.error,
+                  leadingIconColor = colorScheme.error,
+              ),
+          modifier = Modifier.testTag(TeamCardTestTags.deleteButton(team.id)),
+      )
+    }
   }
 }
 

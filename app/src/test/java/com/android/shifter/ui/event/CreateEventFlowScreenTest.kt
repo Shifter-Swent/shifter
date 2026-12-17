@@ -581,7 +581,7 @@ class CreateEventFlowScreenTest {
   }
 
   @Test
-  fun teams_afterAnUnconfirmedSave_keepTheirMenusClosed() {
+  fun teams_afterAnUnconfirmedSave_allowEditingButHideDelete() {
     val bar =
         Team(
             id = "team-bar",
@@ -603,7 +603,9 @@ class CreateEventFlowScreenTest {
       }
     }
 
-    node(TeamCardTestTags.menuButton("team-bar")).assertIsNotEnabled()
+    node(TeamCardTestTags.menuButton(bar.id)).performClick()
+    node(TeamCardTestTags.editButton(bar.id)).assertIsDisplayed().assertIsEnabled()
+    node(TeamCardTestTags.deleteButton(bar.id)).assertDoesNotExist()
   }
 
   @Test

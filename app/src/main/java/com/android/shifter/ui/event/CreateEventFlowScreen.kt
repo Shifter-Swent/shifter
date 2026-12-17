@@ -441,8 +441,8 @@ private fun StepColumn(
  * The teams of the draft, each as its [TeamCard], whose menu edits or deletes it; the one edited is
  * its form instead. Under them, the form of a new team, or the button that opens it, until the
  * draft [CreateEventTeamsUiState.isFull], when a line says where to add the others. A team is not
- * required. Nothing is written here. [keepTeams] closes the menus once a save went unconfirmed: the
- * event may exist with these teams, which its retry would not take back.
+ * required. Nothing is written here. [keepTeams] hides Delete after an unconfirmed save: the event
+ * may exist with these teams, which its retry would not take back.
  */
 @Composable
 private fun TeamsStep(
@@ -463,10 +463,14 @@ private fun TeamsStep(
       } else {
         TeamCard(
             team = team,
-            canOpenMenu = form == null && !keepTeams,
+            canOpenMenu = form == null,
             deleting = false,
             onEdit = { actions.onEdit(team.id) },
-            onDelete = { actions.onDelete(team.id) },
+            onDelete =
+                if (keepTeams) null
+                else {
+                  { actions.onDelete(team.id) }
+                },
             modifier = Modifier.testTag(CreateEventFlowTestTags.team(team.id)),
         )
       }
