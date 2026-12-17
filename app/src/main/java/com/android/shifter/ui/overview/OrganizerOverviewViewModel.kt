@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.overview
 
@@ -34,6 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,10 +117,16 @@ data class OverviewMission(
  * @property offline whether the teams and missions shown may be out of date or incomplete: they
  *   came from the phone's cache for more than [OrganizerOverviewViewModel.OFFLINE_GRACE_MILLIS], or
  *   they stopped being followed after the connection was lost, until they are followed again.
+ * @property connected whether the teams and missions last read came from the backend, so that the
+ *   connection is known to work. False until then, and as soon as they come from the cache again or
+ *   the connection is lost, unlike [offline], which only says so after a grace.
  * @property deletion where the deletion of the event stands, [EventDeletion.NONE] until it is asked
  *   for or the event is read as being deleted.
  * @property lastSyncedAt when the event's data was last known to be up to date on this phone, for
  *   the [offline] notice (#1055); null while it never was, or cannot be read.
+ * @property deletionSlow whether the deletion being run, or finished, lasts longer than
+ *   [OrganizerOverviewViewModel.DELETION_SLOW_MILLIS], so the screen offers to leave it running in
+ *   the background. False once it ends.
  */
 data class OrganizerOverviewUiState(
     val isLoading: Boolean = true,
@@ -134,7 +142,17 @@ data class OrganizerOverviewUiState(
     val offline: Boolean = false,
     val deletion: EventDeletion = EventDeletion.NONE,
     val lastSyncedAt: Instant? = null,
+    val deletionSlow: Boolean = false,
+    val connected: Boolean = false,
 ) {
+  /**
+   * Whether finishing an interrupted deletion may be tried: the lists came from the backend, which
+   * proves the connection, or could not be read at all, which says nothing about it and must not
+   * leave the organizer with a button that never works.
+   */
+  val canFinishDeletion: Boolean
+    get() = connected || loadFailed
+
   /** The missions of the selected team, or all of them when none is selected. */
   val visibleMissions: List<OverviewMission>
     get() =
@@ -293,7 +311,10 @@ class OrganizerOverviewViewModel(
         listsShown = { !_uiState.value.isLoading },
         show = { teams, missions -> show(teams.value, missions, named) },
         sayOffline = ::sayOffline,
-        onRead = { fromCache -> syncTracker?.onRead(fromCache) },
+        onRead = { fromCache ->
+          _uiState.update { it.copy(connected = !fromCache) }
+          syncTracker?.onRead(fromCache)
+        },
         fail = {
           _uiState.update { it.copy(isLoading = false, loadFailed = true, offline = false) }
         },
@@ -676,8 +697,13 @@ class OrganizerOverviewViewModel(
    * finished ([EventDeletion.UNFINISHED]). When it cannot be read, nothing tells that it was not
    * marked, so it is taken as marked: the organizer confirmed the deletion, and finishing it is
    * safe either way, as deleting again completes an interrupted deletion.
+   *
+   * Offline, a first confirmation is refused, as a deletion would wait for the network: the dialog
+   * says so and disables its button. A "Try again" is not, so it is never a silent tap.
    */
   fun deleteEvent() {
+    val state = _uiState.value
+    if (state.offline && state.deletion == EventDeletion.CONFIRMING) return
     val started =
         moveDeletion(
             EventDeletion.CONFIRMING,
@@ -685,19 +711,24 @@ class OrganizerOverviewViewModel(
             to = EventDeletion.DELETING,
         )
     if (!started) return
-    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      val end =
-          when {
-            deleted() -> EventDeletion.DELETED
-            readEvent()?.deleting != false -> EventDeletion.UNFINISHED
-            else -> EventDeletion.NOT_DELETED
-          }
-      _uiState.update { it.copy(deletion = end) }
+    launchDeletion {
+      when {
+        deleted() -> EventDeletion.DELETED
+        readEvent()?.deleting != false -> EventDeletion.UNFINISHED
+        else -> EventDeletion.NOT_DELETED
+      }
     }
   }
 
-  /** Finishes a deletion that did not finish. When it fails again, the screen says so. */
+  /**
+   * Finishes a deletion that did not finish. When it fails again, the screen says so. Refused until
+   * the connection is known to work ([OrganizerOverviewUiState.canFinishDeletion]), as it would
+   * wait for the network: the page says so and disables its button, so there is never a try in
+   * vain.
+   */
   fun finishDeletion() {
+    val state = _uiState.value
+    if (!state.canFinishDeletion && state.deletion.isUnfinished) return
     val started =
         moveDeletion(
             EventDeletion.UNFINISHED,
@@ -705,9 +736,29 @@ class OrganizerOverviewViewModel(
             to = EventDeletion.FINISHING,
         )
     if (!started) return
+    launchDeletion { if (deleted()) EventDeletion.DELETED else EventDeletion.STILL_UNFINISHED }
+  }
+
+  /**
+   * Runs [run], which tells where the deletion ends. Started undispatched, as [deleted] asks. Once
+   * it lasts longer than [DELETION_SLOW_MILLIS] the state says so
+   * ([OrganizerOverviewUiState.deletionSlow]), as offline it would wait for the network and never
+   * end; the screen then offers to leave it running. The state is told in the same update as the
+   * end, so neither is shown without the other.
+   */
+  private fun launchDeletion(run: suspend () -> EventDeletion) {
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      val end = if (deleted()) EventDeletion.DELETED else EventDeletion.STILL_UNFINISHED
-      _uiState.update { it.copy(deletion = end) }
+      val slowTimer = launch {
+        delay(DELETION_SLOW_MILLIS)
+        _uiState.update { it.copy(deletionSlow = true) }
+      }
+      val end =
+          try {
+            run()
+          } finally {
+            slowTimer.cancel()
+          }
+      _uiState.update { it.copy(deletion = end, deletionSlow = false) }
     }
   }
 
@@ -755,6 +806,13 @@ class OrganizerOverviewViewModel(
      * lost.
      */
     const val RETRY_DELAY_MILLIS = LISTS_RETRY_DELAY_MILLIS
+
+    /**
+     * How long a deletion may run before the screen says it takes longer than expected and offers
+     * to leave it running (#1037). Firestore waits for the network when offline, so it would never
+     * end by itself.
+     */
+    const val DELETION_SLOW_MILLIS = 5_000L
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor

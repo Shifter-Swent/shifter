@@ -133,6 +133,20 @@ object OrganizerOverviewScreenTestTags {
   /** "It still didn't finish", after a second failure. */
   const val FINISH_DELETION_ERROR = "OrganizerOverviewFinishDeletionError"
 
+  /** "Finishing a deletion needs a connection", while the phone is offline. */
+  const val FINISH_DELETION_OFFLINE = "OrganizerOverviewFinishDeletionOffline"
+
+  /** "Checking the connection…", until the connection is known to work or to be lost. */
+  const val FINISH_DELETION_CHECKING = "OrganizerOverviewFinishDeletionChecking"
+
+  /** "Taking longer than expected", while a deletion is being finished. */
+  const val FINISH_DELETION_SLOW = "OrganizerOverviewFinishDeletionSlow"
+
+  /**
+   * "Back to my events", while the phone is offline or a deletion is being finished and takes long.
+   */
+  const val FINISH_DELETION_LEAVE_BUTTON = "OrganizerOverviewFinishDeletionLeaveButton"
+
   fun teamChip(teamId: String) = "OrganizerOverviewTeamChip_$teamId"
 
   fun mission(missionId: String) = "OrganizerOverviewMission_$missionId"
@@ -159,7 +173,8 @@ object OrganizerOverviewScreenTestTags {
  *
  * @param clock moves today on, so the screen opens on the right day and passes 04:00 by itself.
  * @param onAddMission called to open the mission creation form.
- * @param onDeleted called once the event is deleted, so the app leaves it.
+ * @param onDeleted called once the event is deleted, so the app leaves it, and when the organizer
+ *   goes back to their events from a deletion that takes long, which goes on without the screen.
  * @param onManageTeams called to open the teams of the event.
  * @param onGenerateSchedule called to open the proposed schedule of the event.
  * @param onEditMission called with the id of a mission to open its edit form.
@@ -213,6 +228,7 @@ fun OrganizerOverviewScreen(
               onDeleteEvent = viewModel::deleteEvent,
               onFinishDeletion = viewModel::finishDeletion,
               onDeleted = onDeleted,
+              onLeave = onDeleted,
           ),
   )
 }
@@ -242,6 +258,8 @@ data class OrganizerOverviewActions(
     val onFinishDeletion: () -> Unit = {},
     /** Called once the event is deleted, so the app leaves it. */
     val onDeleted: () -> Unit = {},
+    /** "Back to my events" of a deletion that takes long, which goes on without the screen. */
+    val onLeave: () -> Unit = {},
 )
 
 /**
@@ -306,7 +324,14 @@ fun OrganizerOverviewContent(
   val showOverview = !state.deletion.hidesTheOverview
   Box(modifier = Modifier.fillMaxSize()) {
     if (state.deletion.isUnfinished) {
-      DeletionUnfinishedPage(state.deletion, actions.onFinishDeletion)
+      DeletionUnfinishedPage(
+          state.deletion,
+          state.deletionSlow,
+          state.canFinishDeletion,
+          state.offline,
+          actions.onFinishDeletion,
+          actions.onLeave,
+      )
     } else if (showOverview) {
       OverviewColumn(state, actions, now, zone)
       AddMissionButton(
@@ -334,7 +359,15 @@ fun OrganizerOverviewContent(
       )
     }
   }
-  DeleteEventDialog(eventTitle, state.deletion, actions.onDeleteEvent, actions.onKeepEvent)
+  DeleteEventDialog(
+      eventTitle = eventTitle,
+      deletion = state.deletion,
+      slow = state.deletionSlow,
+      offline = state.offline,
+      onConfirm = actions.onDeleteEvent,
+      onKeep = actions.onKeepEvent,
+      onLeave = actions.onLeave,
+  )
 }
 
 @Composable
