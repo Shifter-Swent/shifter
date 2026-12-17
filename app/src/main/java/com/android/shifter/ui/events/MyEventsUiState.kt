@@ -16,29 +16,31 @@ enum class EventTab {
  * The status shown on an event card, as a colored dot and its word.
  *
  * Staff cards show the user's participation status ([CONFIRMED], [PENDING_APPROVAL], [REJECTED]),
- * organizer cards show the event lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once
- * the event is over. A single enum on purpose: it describes what the shared card displays, not a
- * domain status.
+ * or [DELETED] once the organizer deleted the event (#802); organizer cards show the event
+ * lifecycle ([IN_PREPARATION], [ONGOING]). Both show [ENDED] once the event is over. A single enum
+ * on purpose: it describes what the shared card displays, not a domain status.
  */
 enum class EventBadge {
   CONFIRMED,
   PENDING_APPROVAL,
   REJECTED,
+  DELETED,
   IN_PREPARATION,
   ONGOING,
   ENDED;
 
   /**
-   * Whether the card's cover is dimmed: a rejected application or an event that is over no longer
-   * calls for the user, so the cards that still do stand out.
+   * Whether the card's cover is dimmed: a rejected application, a deleted event or an event that is
+   * over no longer calls for the user, so the cards that still do stand out.
    */
   val dimsCover: Boolean
-    get() = this == REJECTED || this == ENDED
+    get() = this == REJECTED || this == DELETED || this == ENDED
 }
 
 /**
  * The user's part in an event, named after the status on its card: their role, the role they
- * applied for ([AWAITING_APPROVAL]), or none once their application was [DECLINED].
+ * applied for ([AWAITING_APPROVAL]), or none once their application was [DECLINED] or the event
+ * [DELETED].
  */
 enum class EventCardFooter {
   VOLUNTEER,
@@ -46,6 +48,7 @@ enum class EventCardFooter {
   ORGANIZER,
   AWAITING_APPROVAL,
   DECLINED,
+  DELETED,
 }
 
 /**
@@ -74,10 +77,20 @@ data class EventCardUi(
 ) {
   /**
    * Whether the user can enter the event: as its organizer, or once their application to it was
-   * accepted, not while it is pending nor after it was rejected.
+   * accepted, not while it is pending, after it was rejected, nor once it was deleted.
    */
   val opens: Boolean
-    get() = badge != EventBadge.PENDING_APPROVAL && badge != EventBadge.REJECTED
+    get() =
+        badge != EventBadge.PENDING_APPROVAL &&
+            badge != EventBadge.REJECTED &&
+            badge != EventBadge.DELETED
+
+  /**
+   * Whether this is the notice of an event its organizer deleted (#802): tapping it explains what
+   * happened, since there is no event left to open.
+   */
+  val isDeleted: Boolean
+    get() = badge == EventBadge.DELETED
 
   /**
    * What withdrawing from this event does, which the user confirms before it happens (#796), or
@@ -119,6 +132,8 @@ enum class WithdrawConsequence {
  * @property failedWithdrawal the last withdrawal that failed, until the screen has said it (staff
  *   view only), with the id of its event, so that Retry knows which event to leave. Forgotten once
  *   that event can no longer be withdrawn from, so that Retry never leaves it.
+ * @property failedRemoval the last removal of a deleted-event card (#802) that failed, with the id
+ *   of its event, until the screen has said it (staff view only). Forgotten once that card is gone.
  * @property covers the cover photos read so far, by event id. A card missing from it shows the
  *   default cover of its type: while its photo loads, when it cannot be read, or offline when it
  *   was never seen. A cover is not essential, so its failure is never shown as an error.
@@ -145,6 +160,7 @@ data class MyEventsUiState(
     val loadFailed: Boolean = false,
     val failedWithdrawal: ActionFailure<String>? = null,
     val withdrawingIds: Set<String> = emptySet(),
+    val failedRemoval: ActionFailure<String>? = null,
     val covers: Map<String, ImageBitmap> = emptyMap(),
     val fromCache: Boolean = false,
     val offline: Boolean = false,

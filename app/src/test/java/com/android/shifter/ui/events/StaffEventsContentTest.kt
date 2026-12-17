@@ -42,6 +42,7 @@ import com.swent.shifter.ui.components.OfflineNoticeTestTags
 import com.swent.shifter.ui.components.isIndeterminateSpinner
 import com.swent.shifter.ui.components.time.formatLastSynced
 import com.swent.shifter.ui.events.staff.ChangeShiftsViewModel
+import com.swent.shifter.ui.events.staff.DeletedEventDialogTestTags
 import com.swent.shifter.ui.events.staff.StaffEventsContent
 import com.swent.shifter.ui.events.staff.StaffEventsScreen
 import com.swent.shifter.ui.events.staff.WithdrawDialogTestTags
@@ -65,6 +66,7 @@ class StaffEventsContentTest {
   private val past = SampleMyEvents.staff.filter { it.badge == EventBadge.ENDED }
 
   private val withdrawn = mutableListOf<String>()
+  private val removedDeleted = mutableListOf<String>()
   private val opened = mutableListOf<EventCardUi>()
   private var scanQrClicks = 0
   private var avatarClicks = 0
@@ -93,9 +95,10 @@ class StaffEventsContentTest {
           onAvatarClick = { avatarClicks++ },
           onRefresh = { refreshes++ },
           onChangeShifts = { changedShifts += it },
+          onRemoveDeleted = { removedDeleted += it },
           onErrorShown = {
             errorsShown++
-            shown = shown.copy(failedWithdrawal = null)
+            shown = shown.copy(failedWithdrawal = null, failedRemoval = null)
           },
       )
     }
@@ -216,6 +219,7 @@ class StaffEventsContentTest {
               upcoming
             },
             withdrawer = {},
+            deletedEventRemover = {},
             covers = { null },
             currentUserId = { null },
             syncTimes = FakeSyncTimeRepository(),
@@ -243,6 +247,7 @@ class StaffEventsContentTest {
               requests += it
               throw MembershipRequestRepositoryException.Unavailable()
             },
+            deletedEventRemover = {},
             covers = { null },
             currentUserId = { null },
             syncTimes = FakeSyncTimeRepository(),
@@ -695,7 +700,88 @@ class StaffEventsContentTest {
     composeTestRule.onNodeWithTag(MyEventsTestTags.changeShifts(ended.id)).assertDoesNotExist()
   }
 
+  private val deletedCard =
+      EventCardUi(
+          id = "gone",
+          title = "Closing party",
+          dateLabel = "Sat 14 Jun 2025",
+          timeLabel = "08:00 – 14:00",
+          badge = EventBadge.DELETED,
+          footer = EventCardFooter.DELETED,
+      )
+
+  private fun deletedDialog() = composeTestRule.onNodeWithTag(DeletedEventDialogTestTags.DIALOG)
+
+  private fun tapDeletedCard() =
+      composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("gone")).performClick()
+
+  @Test
+  fun deletedCard_whenTapped_explainsWithoutOpeningTheEvent() {
+    setContent(MyEventsUiState(upcoming = listOf(deletedCard)))
+
+    tapDeletedCard()
+
+    deletedDialog().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Closing party was deleted").assertIsDisplayed()
+    assertEquals(emptyList<EventCardUi>(), opened)
+    assertEquals(emptyList<String>(), removedDeleted)
+  }
+
+  @Test
+  fun deletedCard_hasNoWithdrawAction() {
+    setContent(MyEventsUiState(upcoming = listOf(deletedCard)))
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventAction("gone")).assertDoesNotExist()
+  }
+
+  @Test
+  fun removingTheDeletedEvent_reportsItsIdOnceAndCloses() {
+    setContent(MyEventsUiState(upcoming = listOf(deletedCard)))
+    tapDeletedCard()
+
+    composeTestRule.onNodeWithTag(DeletedEventDialogTestTags.REMOVE_BUTTON).performClick()
+
+    assertEquals(listOf("gone"), removedDeleted)
+    deletedDialog().assertDoesNotExist()
+  }
+
+  @Test
+  fun closingTheDeletedEventDialog_removesNothingAndKeepsTheCard() {
+    setContent(MyEventsUiState(upcoming = listOf(deletedCard)))
+    tapDeletedCard()
+
+    composeTestRule.onNodeWithTag(DeletedEventDialogTestTags.CLOSE_BUTTON).performClick()
+
+    deletedDialog().assertDoesNotExist()
+    assertEquals(emptyList<String>(), removedDeleted)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.eventCard("gone")).assertExists()
+  }
+
+  @Test
+  fun deletedEventDialog_whenTheCardGoes_closes() {
+    setContent(MyEventsUiState(upcoming = listOf(deletedCard)))
+    tapDeletedCard()
+
+    shown = shown.copy(upcoming = emptyList())
+
+    deletedDialog().assertDoesNotExist()
+  }
+
+  @Test
+  fun removal_whenItFails_showsTheSnackbarAndRetriesWithoutAsking() {
+    setContent(
+        MyEventsUiState(upcoming = listOf(deletedCard), failedRemoval = ActionFailure("gone"))
+    )
+
+    composeTestRule.onNodeWithText(REMOVE_FAILED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(RETRY).performClick()
+
+    assertEquals(listOf("gone"), removedDeleted)
+    deletedDialog().assertDoesNotExist()
+  }
+
   private companion object {
+    const val REMOVE_FAILED = "Could not remove the event"
     const val WITHDRAW_FAILED = "Could not withdraw from the event"
     const val RETRY = "Retry"
     const val PENDING = "Your application is cancelled"

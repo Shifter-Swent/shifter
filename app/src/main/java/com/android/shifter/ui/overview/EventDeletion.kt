@@ -152,6 +152,8 @@ fun DeleteEventMenu(onDelete: () -> Unit) {
  * @param onConfirm called by "Yes, delete it" and by "Try again".
  * @param onKeep called by "No, keep it", by "Cancel", and when the dialog is dismissed.
  * @param onLeave called by "Back to my events", which leaves the deletion running.
+ * @param membersWillBeTold whether the confirmation adds that the members will see the event was
+ *   deleted (#802), which an event that is over does not leave them.
  */
 @Composable
 fun DeleteEventDialog(
@@ -162,6 +164,7 @@ fun DeleteEventDialog(
     onConfirm: () -> Unit,
     onKeep: () -> Unit,
     onLeave: () -> Unit,
+    membersWillBeTold: Boolean = false,
 ) {
   when (deletion) {
     EventDeletion.CONFIRMING,
@@ -171,6 +174,7 @@ fun DeleteEventDialog(
             deleting = deletion == EventDeletion.DELETING,
             slow = slow,
             offline = offline,
+            membersWillBeTold = membersWillBeTold,
             onConfirm,
             onKeep,
             onLeave,
@@ -186,6 +190,7 @@ private fun ConfirmDeletionDialog(
     deleting: Boolean,
     slow: Boolean,
     offline: Boolean,
+    membersWillBeTold: Boolean,
     onConfirm: () -> Unit,
     onKeep: () -> Unit,
     onLeave: () -> Unit,
@@ -202,7 +207,7 @@ private fun ConfirmDeletionDialog(
         )
       },
       title = { Text(stringResource(R.string.event_deletion_confirm_title, eventTitle)) },
-      text = { ConfirmationText(deleting, slow, offline) },
+      text = { ConfirmationText(deleting, slow, offline, membersWillBeTold) },
       confirmButton = {
         DestructiveButton(
             text = stringResource(R.string.event_deletion_confirm),
@@ -226,16 +231,26 @@ private fun ConfirmDeletionDialog(
 }
 
 /**
- * What goes with the event, with its "can't be undone" in bold; "Deleting…" once confirmed, then
- * that it takes longer than expected; before, that deleting needs a connection while offline.
+ * What goes with the event, then what the members will see when [membersWillBeTold], with its
+ * "can't be undone" in bold; "Deleting…" once confirmed, then that it takes longer than expected;
+ * before, that deleting needs a connection while offline.
  */
 @Composable
-private fun ConfirmationText(deleting: Boolean, slow: Boolean, offline: Boolean) {
+private fun ConfirmationText(
+    deleting: Boolean,
+    slow: Boolean,
+    offline: Boolean,
+    membersWillBeTold: Boolean,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
         buildAnnotatedString {
           append(stringResource(R.string.event_deletion_confirm_message))
           append(" ")
+          if (membersWillBeTold) {
+            append(stringResource(R.string.event_deletion_confirm_members_told))
+            append(" ")
+          }
           withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
             append(stringResource(R.string.event_deletion_confirm_irreversible))
           }

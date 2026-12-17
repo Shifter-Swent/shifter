@@ -162,6 +162,12 @@ data class OrganizerOverviewUiState(
   /** Name of the team [teamId], or null for "General" or a team that no longer exists. */
   fun teamName(teamId: String?): String? = teams.firstOrNull { it.id == teamId }?.name
 
+  /**
+   * Whether the members will see that the event was deleted (#802): only an event that is not over
+   * leaves them a notice, and the period is unknown until the event is read.
+   */
+  fun membersWillBeTold(now: Instant): Boolean = eventPeriod?.endInclusive?.isAfter(now) == true
+
   /** Completed missions of the whole event: the progress ignores the team filter. */
   val completedCount: Int
     get() = missions.count { it.isCompleted }

@@ -64,6 +64,7 @@ fun StaffEventsScreen(
       avatarInitial = avatarInitial,
       onTabSelected = viewModel::selectTab,
       onWithdraw = viewModel::withdraw,
+      onRemoveDeleted = viewModel::removeDeletedEvent,
       onErrorShown = viewModel::onErrorShown,
       onOpenEvent = onOpenEvent,
       onScanQrClick = onScanQrClick,
@@ -98,6 +99,10 @@ fun StaffEventsScreen(
  * A failed withdrawal is said in a Snackbar of [snackbarHostState], whose Retry withdraws again
  * through [onWithdraw], with no new question since it was confirmed; [onErrorShown] reports it
  * said.
+ *
+ * The card of an event its organizer deleted opens no event: tapping it explains what happened, and
+ * [onRemoveDeleted] is called when the user removes it (#802). A failed removal is said and retried
+ * like a withdrawal.
  */
 @Composable
 fun StaffEventsContent(
@@ -110,6 +115,7 @@ fun StaffEventsContent(
     onAvatarClick: () -> Unit,
     onRefresh: () -> Unit = {},
     onChangeShifts: (eventId: String) -> Unit = {},
+    onRemoveDeleted: (eventId: String) -> Unit = {},
     onErrorShown: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -120,6 +126,19 @@ fun StaffEventsContent(
       onShown = onErrorShown,
       onRetry = onWithdraw,
   )
+  FailureSnackbar(
+      failure = state.failedRemoval,
+      message = stringResource(R.string.my_events_deleted_remove_error),
+      hostState = snackbarHostState,
+      onShown = onErrorShown,
+      onRetry = onRemoveDeleted,
+  )
+  // The deleted event whose explanation is open. By id, like the withdrawal question.
+  var explained by rememberSaveable { mutableStateOf<String?>(null) }
+  val deleted = state.upcoming.find { it.id == explained && it.isDeleted }
+  // A card gone, e.g. once removed or after a reload, closes its dialog for good. Not while a load
+  // runs, which may not list it yet.
+  SideEffect { if (deleted == null && !state.isLoading) explained = null }
   // The event whose withdrawal waits for the user to confirm it. By id, so the question survives a
   // configuration change.
   var toWithdraw by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,8 +166,15 @@ fun StaffEventsContent(
           }
         }
       },
-      // An event opens once the application to it has been accepted, past ones included.
-      cardOpen = { card -> if (card.opens) ({ onOpenEvent(card) }) else null },
+      // An event opens once the application to it has been accepted, past ones included. A deleted
+      // one has nothing to open: it explains itself.
+      cardOpen = { card ->
+        when {
+          card.isDeleted -> ({ explained = card.id })
+          card.opens -> ({ onOpenEvent(card) })
+          else -> null
+        }
+      },
       // The shifts can change until the organizer answers, and only on an event with shifts.
       cardChangeShifts = { card ->
         if (card.badge == EventBadge.PENDING_APPROVAL && card.canChangeShifts) {
@@ -169,6 +195,16 @@ fun StaffEventsContent(
           onWithdraw(card.id)
         },
         onDismiss = { toWithdraw = null },
+    )
+  }
+  if (deleted != null) {
+    DeletedEventDialog(
+        eventTitle = deleted.title,
+        onRemove = {
+          explained = null
+          onRemoveDeleted(deleted.id)
+        },
+        onDismiss = { explained = null },
     )
   }
 }

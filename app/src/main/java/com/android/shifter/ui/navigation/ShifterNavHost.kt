@@ -90,6 +90,7 @@ import com.swent.shifter.ui.event.JoinEventScreen
 import com.swent.shifter.ui.event.JoinEventViewModel
 import com.swent.shifter.ui.event.RequestSent
 import com.swent.shifter.ui.events.EventCardUi
+import com.swent.shifter.ui.events.EventDeletedNoticeRemover
 import com.swent.shifter.ui.events.MembershipEventWithdrawer
 import com.swent.shifter.ui.events.MyEventsLoader
 import com.swent.shifter.ui.events.MyEventsViewModel
@@ -511,6 +512,8 @@ private fun ShifterNavGraph(
                                 repositories.membershipRequestRepository,
                                 currentUserId,
                             ),
+                        deletedEventRemover =
+                            EventDeletedNoticeRemover(repositories.eventRepository, currentUserId),
                         covers = RepositoryEventCoverReader(repositories.eventCoverRepository),
                         currentUserId = currentUserId,
                         syncTimes = repositories.syncTimeRepository,

@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.events
 
+import com.swent.shifter.model.event.DeletedEvent
 import com.swent.shifter.model.event.Event
 import com.swent.shifter.model.event.EventStatus
 import com.swent.shifter.model.membership.MembershipRequestStatus
@@ -59,13 +60,54 @@ internal fun Event.toStaffCard(
 }
 
 /**
+ * The card of the event [DeletedEvent] stands for, which its organizer deleted (#802): it names the
+ * event and its dates, and shows no role. The default cover is the one of an event without a type,
+ * since the notice keeps neither its type nor its photo.
+ */
+internal fun DeletedEvent.toDeletedCard(zone: ZoneId): EventCardUi {
+  val (dateLabel, timeLabel) = dateAndTimeLabels(startAt, endAt, zone)
+  return EventCardUi(
+      id = eventId,
+      title = title,
+      dateLabel = dateLabel,
+      timeLabel = timeLabel,
+      badge = EventBadge.DELETED,
+      footer = EventCardFooter.DELETED,
+  )
+}
+
+/**
  * Orders the cards as the screen lists them: the next event first among the upcoming ones, the most
  * recent first among the past ones.
  */
-internal fun List<Pair<Event, EventCardUi>>.inDisplayOrder(): List<EventCardUi> {
+internal fun List<Pair<Event, EventCardUi>>.inDisplayOrder(): List<EventCardUi> =
+    map { (event, card) ->
+      event.startAt to card
+    }
+    .inStartOrder()
+
+/**
+ * [inDisplayOrder] for cards paired with the instant their event starts, which is all it needs: the
+ * cards of a deleted event, whose event is gone, are ordered with the others.
+ */
+internal fun List<Pair<Instant, EventCardUi>>.inStartOrder(): List<EventCardUi> {
   val (past, upcoming) = partition { (_, card) -> card.badge == EventBadge.ENDED }
-  return upcoming.sortedBy { (event, _) -> event.startAt }.map { it.second } +
-      past.sortedByDescending { (event, _) -> event.startAt }.map { it.second }
+  return upcoming.sortedBy { (startAt, _) -> startAt }.map { it.second } +
+      past.sortedByDescending { (startAt, _) -> startAt }.map { it.second }
+}
+
+private fun Event.toCard(badge: EventBadge, footer: EventCardFooter, zone: ZoneId): EventCardUi {
+  val (dateLabel, timeLabel) = dateAndTimeLabels(startAt, endAt, zone)
+  return EventCardUi(
+      id = id,
+      title = title,
+      dateLabel = dateLabel,
+      timeLabel = timeLabel,
+      badge = badge,
+      footer = footer,
+      type = type,
+      hasCover = hasCover,
+  )
 }
 
 /**
@@ -73,7 +115,11 @@ internal fun List<Pair<Event, EventCardUi>>.inDisplayOrder(): List<EventCardUi> 
  * across days, with the year on the start too when it differs: "30 Dec 2026 – 2 Jan 2027". Times
  * are shown in [zone], the device's time zone in the app.
  */
-private fun Event.toCard(badge: EventBadge, footer: EventCardFooter, zone: ZoneId): EventCardUi {
+private fun dateAndTimeLabels(
+    startAt: Instant,
+    endAt: Instant,
+    zone: ZoneId,
+): Pair<String, String> {
   val startDay = startAt.atZone(zone).toLocalDate()
   val endDay = endAt.atZone(zone).toLocalDate()
   val dateLabel =
@@ -82,14 +128,5 @@ private fun Event.toCard(badge: EventBadge, footer: EventCardFooter, zone: ZoneI
         val startDate = startDay.formatDay(withYear = startDay.year != endDay.year)
         "$startDate – ${endDay.formatDay(withYear = true)}"
       }
-  return EventCardUi(
-      id = id,
-      title = title,
-      dateLabel = dateLabel,
-      timeLabel = "${startAt.formatTime(zone)} – ${endAt.formatTime(zone)}",
-      badge = badge,
-      footer = footer,
-      type = type,
-      hasCover = hasCover,
-  )
+  return dateLabel to "${startAt.formatTime(zone)} – ${endAt.formatTime(zone)}"
 }

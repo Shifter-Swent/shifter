@@ -17,6 +17,8 @@
     <string name="my_events_badge_confirmed">Confirmed</string>
     <string name="my_events_badge_pending">Pending</string>
     <string name="my_events_badge_rejected">Rejected</string>
+    <!-- The organizer deleted the event (#802). -->
+    <string name="my_events_badge_deleted">Deleted by the organizer</string>
     <string name="my_events_badge_in_preparation">In preparation</string>
     <string name="my_events_badge_ongoing">Ongoing</string>
     <string name="my_events_badge_ended">Ended</string>
@@ -39,6 +41,12 @@
     <!-- Shown under my_events_withdraw_dialog_accepted when the volunteer manages a team. -->
     <string name="my_events_withdraw_dialog_manager_note">Your team is left without a manager.</string>
     <string name="my_events_withdraw_error">Could not withdraw from the event</string>
+    <!-- Deleted-event dialog (#802): %1$s is the name of the event. -->
+    <string name="my_events_deleted_dialog_title">%1$s was deleted</string>
+    <string name="my_events_deleted_dialog_message">The organizer deleted this event, so it can no longer be opened. Remove it from your events when you no longer need to see it.</string>
+    <string name="my_events_deleted_dialog_remove">Remove from my events</string>
+    <string name="my_events_deleted_dialog_close">Close</string>
+    <string name="my_events_deleted_remove_error">Could not remove the event</string>
     <!-- Event switcher, in the title of an event's tabs (#895) -->
     <string name="event_switcher_title">Your events</string>
     <string name="event_switcher_open">Switch event</string>

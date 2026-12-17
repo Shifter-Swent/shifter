@@ -276,6 +276,7 @@ class ChangeShiftsSheetTest {
               listOf(card)
             },
             {},
+            {},
             { null },
             { UID },
             FakeSyncTimeRepository(),
