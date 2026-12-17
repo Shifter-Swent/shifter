@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -305,20 +306,24 @@ class ShiftsScreenTest {
     compose.onNodeWithText(SAVE_FAILED).assertIsDisplayed()
   }
 
-  @Test
-  fun error_whenAReadFails_saysTheShiftsCouldNotBeRead() {
-    show(loaded(error = ShiftsError.LOAD_FAILED))
-
-    compose.onNodeWithText(LOAD_FAILED).assertIsDisplayed()
-  }
-
   // -------------------------------------------------------- A follow that died
 
   @Test
   fun loadFailed_withNothingRead_saysSoRatherThanShowingAnEmptyEvent() {
-    show(ShiftsUiState(isLoading = false, shiftsFailed = true, days = listOf(sat, sun)))
+    show(
+        ShiftsUiState(
+            isLoading = false,
+            loadError = ShiftsLoadError.FAILED,
+            days = listOf(sat, sun),
+        )
+    )
 
-    compose.onNodeWithTag(ShiftsScreenTestTags.LOAD_FAILED).assertIsDisplayed()
+    compose
+        .onNodeWithTag(ShiftsScreenTestTags.LOAD_FAILED)
+        .assertIsDisplayed()
+        .assertTextEquals(LOAD_FAILED)
+    // The shared message of a failed load, without a Retry: the follow cannot be started again.
+    compose.onNodeWithText(RETRY).assertDoesNotExist()
     compose.onNodeWithTag(ShiftsScreenTestTags.EMPTY).assertDoesNotExist()
     compose.onNodeWithTag(ShiftGridTestTags.GRID).assertDoesNotExist()
     // Edit is not offered: the ViewModel refuses it, and no write would show.
@@ -326,11 +331,25 @@ class ShiftsScreenTest {
   }
 
   @Test
+  fun loadFailed_offline_saysToComeBackOnline() {
+    show(
+        ShiftsUiState(
+            isLoading = false,
+            loadError = ShiftsLoadError.OFFLINE,
+            days = listOf(sat, sun),
+        )
+    )
+
+    compose.onNodeWithTag(ShiftsScreenTestTags.LOAD_FAILED).assertTextEquals(LOAD_OFFLINE)
+    compose.onNodeWithText(RETRY).assertDoesNotExist()
+  }
+
+  @Test
   fun loadFailed_overSlotsAlreadyRead_keepsTheGridAndRefusesEdit() {
     show(
         ShiftsUiState(
             isLoading = false,
-            shiftsFailed = true,
+            loadError = ShiftsLoadError.FAILED,
             period = slotOf(sat, 8, ZONE).startAt..slotOf(sun, 22, ZONE).startAt,
             days = listOf(sat, sun),
             shifts = listOf(shift(sat, 10)),
@@ -339,6 +358,8 @@ class ShiftsScreenTest {
 
     compose.onNodeWithTag(ShiftGridTestTags.GRID).assertIsDisplayed()
     compose.onNodeWithTag(ShiftsScreenTestTags.EDIT).assertIsNotEnabled()
+    // The grid standing still says why, and keeps saying it: no Snackbar that goes away.
+    compose.onNodeWithTag(ShiftsScreenTestTags.LOAD_FAILED).assertTextEquals(LOAD_FAILED)
   }
 
   @Test
@@ -346,7 +367,7 @@ class ShiftsScreenTest {
     show(
         ShiftsUiState(
             isLoading = false,
-            shiftsFailed = true,
+            loadError = ShiftsLoadError.FAILED,
             mode = ShiftsMode.EDIT,
             period = slotOf(sat, 8, ZONE).startAt..slotOf(sun, 22, ZONE).startAt,
             days = listOf(sat, sun),
@@ -490,7 +511,13 @@ class ShiftsScreenTest {
     const val SAVE_FAILED = "The slot could not be saved."
     const val CLOSED_OFFLINE =
         "Slot closed on this phone. It will be sent once you are back online."
-    const val LOAD_FAILED = "The shifts could not be read."
+    const val RETRY = "Retry"
+    const val LOAD_FAILED =
+        "The shifts could not be read, so the slots cannot be edited. Leave the screen and open " +
+            "it again to try once more."
+    const val LOAD_OFFLINE =
+        "You are offline, so the shifts could not be read. Leave the screen and open it again " +
+            "once you are back online."
     const val PERIOD_FAILED = "The event could not be read, so the slots cannot be edited."
     const val PERIOD_OFFLINE = "You are offline. Retry once you are back online to edit the slots."
     const val PERIOD_NOT_FOUND = "The event could not be found, so the slots cannot be edited."

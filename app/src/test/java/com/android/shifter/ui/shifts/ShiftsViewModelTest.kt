@@ -624,17 +624,19 @@ class ShiftsViewModelTest {
   }
 
   @Test
-  fun messageShown_withTheShiftsAndTheEventBothFailing_keepsThePeriodError() = runTest {
+  fun messageShown_withTheShiftsAndTheEventBothFailing_keepsBothErrors() = runTest {
     shifts.failure = ShiftRepositoryException.Unavailable()
     events.failure = EventRepositoryException.Unavailable()
     start()
-    assertEquals(ShiftsError.OFFLINE, state.error)
+    // Both are said on the screen, where they stay, and neither in a Snackbar (#1195).
+    assertNull(state.error)
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
     assertEquals(PeriodError.OFFLINE, state.periodError)
 
     viewModel.messageShown()
 
-    // The snackbar's message goes; the row and its Retry stay until a retry reads the event.
-    assertNull(state.error)
+    // The row and its Retry stay until a retry reads the event, and the shifts' message stays.
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
     assertEquals(PeriodError.OFFLINE, state.periodError)
     assertFalse(state.canEdit)
   }
@@ -645,17 +647,18 @@ class ShiftsViewModelTest {
     start()
 
     assertFalse(state.isLoading)
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
     assertTrue(state.shiftsFailed)
-    assertEquals(ShiftsError.OFFLINE, state.error)
+    // Said by the screen's message, which stays, not by a Snackbar too (#1195).
+    assertNull(state.error)
     assertFalse("a failed load is not an event without slots", state.isEmpty)
     assertEquals(listOf(fri, sat, sun), state.days)
 
-    // Showing the message drops it, but not the failure: the screen never offers "Open slots"
-    // for a list it never read.
+    // Showing a message does not drop the failure: the screen never offers "Open slots" for a
+    // list it never read.
     viewModel.messageShown()
-    assertNull(state.error)
     assertFalse(state.isEmpty)
-    assertTrue(state.shiftsFailed)
+    assertEquals(ShiftsLoadError.OFFLINE, state.loadError)
   }
 
   @Test
@@ -678,10 +681,10 @@ class ShiftsViewModelTest {
     cut.complete(Unit)
     advanceUntilIdle()
 
-    // The grid keeps the shifts it last had, behind the message.
+    // The grid keeps the shifts it last had, under the message.
     assertEquals(listOf(shift(sat, 10, volunteers = 1)), state.shifts)
-    assertTrue(state.shiftsFailed)
-    assertEquals(ShiftsError.LOAD_FAILED, state.error)
+    assertEquals(ShiftsLoadError.FAILED, state.loadError)
+    assertNull(state.error)
 
     // A tap in Edit no longer writes, nor names the volunteers of a grid that is standing still,
     // and Edit is not entered again once left.

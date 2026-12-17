@@ -32,12 +32,21 @@ enum class ShiftsMode {
   EDIT,
 }
 
-/** Why the last load or save failed. The screen words it; the grid keeps what it had. */
+/** Why the last save failed, said once in a Snackbar. The grid keeps what it had. */
 enum class ShiftsError {
-  /** The shifts could not be read. */
-  LOAD_FAILED,
   /** A slot could not be opened or closed. */
   SAVE_FAILED,
+  /** The backend could not be reached: the device is offline. */
+  OFFLINE,
+}
+
+/**
+ * Why the shifts followed stopped: unlike [ShiftsError], it stays, for the screen to say it in
+ * place of the grid, or above the one it froze (#1195).
+ */
+enum class ShiftsLoadError {
+  /** The shifts could not be read. */
+  FAILED,
   /** The backend could not be reached: the device is offline. */
   OFFLINE,
 }
@@ -65,8 +74,9 @@ data class KeptSlot(val startAt: Instant, val volunteers: Int)
  * State of the organizer's Shifts screen.
  *
  * @property isLoading whether the first read of the shifts is still running.
- * @property shiftsFailed whether the shifts followed ended on a failure. Unlike [error], which the
- *   screen clears once shown, this stays: the grid keeps its last slots and writing stops.
+ * @property loadError why the shifts followed ended on a failure, or null while they are followed.
+ *   Unlike [error], which the screen clears once shown, this stays: the grid keeps its last slots,
+ *   writing stops, and the screen says why.
  * @property period when the event runs, its end excluded, or null while unknown: the screen greys
  *   out the slots of [days] that `ShiftSlot.overlaps(start, endInclusive)` refuses, as do the
  *   rules.
@@ -77,14 +87,14 @@ data class KeptSlot(val startAt: Instant, val volunteers: Int)
  * @property shifts the slots that are open, sorted by start, each with the volunteers who chose it.
  * @property savingShiftIds the slots whose open or close is in flight, for the screen to show them
  *   as pending; a further tap on one does nothing until it is answered.
- * @property error the last load or save that failed, until the screen has shown it.
+ * @property error the last save that failed, until the screen has shown it.
  * @property keptSlot the last slot that could not be closed, until the screen has shown it.
  * @property closedOffline whether the last close is kept on this phone, waiting for the backend,
  *   e.g. offline, until the screen has said so: the slot is already gone from [shifts].
  */
 data class ShiftsUiState(
     val isLoading: Boolean = true,
-    val shiftsFailed: Boolean = false,
+    val loadError: ShiftsLoadError? = null,
     val mode: ShiftsMode = ShiftsMode.VIEW,
     val period: ClosedRange<Instant>? = null,
     val isLoadingPeriod: Boolean = true,
@@ -96,6 +106,10 @@ data class ShiftsUiState(
     val keptSlot: KeptSlot? = null,
     val closedOffline: Boolean = false,
 ) {
+  /** Whether the shifts followed ended on a failure: see [loadError]. */
+  val shiftsFailed: Boolean
+    get() = loadError != null
+
   /** Whether the event is known to have no slot open: only once a read has answered with none. */
   val isEmpty: Boolean
     get() = !isLoading && !shiftsFailed && shifts.isEmpty()
@@ -274,9 +288,11 @@ class ShiftsViewModel(
       throw e
     } catch (e: Exception) {
       // The grid keeps the shifts it last had; only writing stops, as nothing would follow one.
-      _uiState.update {
-        it.copy(isLoading = false, shiftsFailed = true, error = errorOf(e, ShiftsError.LOAD_FAILED))
-      }
+      // Said by the screen's message, not a Snackbar, so the failure is told once and stays.
+      val loadError =
+          if (e is ShiftRepositoryException.Unavailable) ShiftsLoadError.OFFLINE
+          else ShiftsLoadError.FAILED
+      _uiState.update { it.copy(isLoading = false, loadError = loadError) }
     }
   }
 
@@ -324,13 +340,13 @@ class ShiftsViewModel(
     _uiState.update { it.copy(keptSlot = KeptSlot(shift.startAt, shift.volunteerIds.size)) }
   }
 
+  /** Reports a failed save: [ShiftsError.OFFLINE] when the backend could not be reached. */
   private fun fail(e: Throwable) {
-    _uiState.update { it.copy(error = errorOf(e, ShiftsError.SAVE_FAILED)) }
+    val error =
+        if (e is ShiftRepositoryException.Unavailable) ShiftsError.OFFLINE
+        else ShiftsError.SAVE_FAILED
+    _uiState.update { it.copy(error = error) }
   }
-
-  /** [ShiftsError.OFFLINE] when the backend could not be reached, [otherwise] for anything else. */
-  private fun errorOf(e: Throwable, otherwise: ShiftsError): ShiftsError =
-      if (e is ShiftRepositoryException.Unavailable) ShiftsError.OFFLINE else otherwise
 
   companion object {
     /**

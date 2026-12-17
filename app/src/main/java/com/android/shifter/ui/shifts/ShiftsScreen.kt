@@ -101,10 +101,11 @@ fun ShiftsScreen(
 /**
  * Stateless form of [ShiftsScreen]: it renders [state] and reports every interaction.
  *
- * The grid is only offered once the shifts have arrived. A read that failed with nothing to show
- * says so rather than passing for an event without a slot, and one that failed over slots already
- * read keeps them, frozen, behind its message. An event that could not be read says why Edit is
- * off, with a Retry, above whatever the shifts draw.
+ * The grid is only offered once the shifts have arrived. A read that failed says so with the shared
+ * message of a failed load, in the error color: in place of the grid when nothing was read, rather
+ * than passing for an event without a slot, and above the slots already read otherwise, which stay,
+ * frozen. An event that could not be read says why Edit is off, with a Retry, above whatever the
+ * shifts draw.
  */
 @Composable
 fun ShiftsContent(
@@ -152,18 +153,15 @@ fun ShiftsContent(
     ) {
       Header(state, editing, onSetMode)
       state.periodError?.let { PeriodErrorRow(it, state.isLoadingPeriod, onRetryPeriod) }
+      state.loadError?.let { LoadErrorRow(it) }
       when {
         state.isLoading ->
             Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
               ShifterLoadingIndicator(modifier = Modifier.testTag(ShiftsScreenTestTags.LOADING))
             }
-        // Nothing was ever read, so there is no grid to show and no empty event to claim.
-        state.shiftsFailed && state.shifts.isEmpty() ->
-            Notice(
-                stringResource(R.string.shifts_load_failed_title),
-                stringResource(R.string.shifts_load_failed_body),
-                ShiftsScreenTestTags.LOAD_FAILED,
-            )
+        // Nothing was ever read: the message above stands in place of the grid, and no empty
+        // event is claimed.
+        state.shiftsFailed && state.shifts.isEmpty() -> Unit
         state.showsEmpty ->
             Notice(
                 stringResource(R.string.shifts_empty_title),
@@ -224,8 +222,27 @@ private val ShiftsError.message: Int
       when (this) {
         ShiftsError.OFFLINE -> R.string.shifts_error_offline
         ShiftsError.SAVE_FAILED -> R.string.shifts_error_save
-        ShiftsError.LOAD_FAILED -> R.string.shifts_error_load
       }
+
+/**
+ * Why the shifts are no longer followed, with the shared message of a failed load (#1195): in place
+ * of the grid when none was read, above the grid it froze otherwise. No Retry: the screen cannot
+ * follow them again, so the message says to open it again.
+ */
+@Composable
+private fun LoadErrorRow(error: ShiftsLoadError) {
+  ErrorMessage(
+      message =
+          stringResource(
+              when (error) {
+                ShiftsLoadError.FAILED -> R.string.shifts_load_failed
+                ShiftsLoadError.OFFLINE -> R.string.shifts_load_offline
+              }
+          ),
+      testTag = ShiftsScreenTestTags.LOAD_FAILED,
+      modifier = Modifier.fillMaxWidth(),
+  )
+}
 
 /**
  * Why the slots cannot be edited while the event is unknown, which stays until [onRetry] reads it;
@@ -341,7 +358,7 @@ private fun Header(state: ShiftsUiState, editing: Boolean, onSetMode: (ShiftsMod
   }
 }
 
-/** The card of a state with no grid to draw: no slot open yet, or a read that failed. */
+/** The card of an event with no slot open yet, which has no grid to draw. */
 @Composable
 private fun Notice(title: String, body: String, testTag: String) {
   val colors = MaterialTheme.colorScheme
