@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 class MembershipRequestsScreenTest {
   @get:Rule val compose = createComposeRule()
 
-  private val picked = mutableListOf<String?>()
+  private val picked = mutableListOf<RequestTeamFilter>()
   private var retries = 0
 
   private fun setContent(state: MembershipRequestUIState, now: Instant = NOW) {
@@ -47,7 +47,7 @@ class MembershipRequestsScreenTest {
             onAccept = {},
             onReject = {},
             onRetry = { retries++ },
-            onSelectTeam = { picked += it },
+            onSelectTeamFilter = { picked += it },
             now = now,
             zone = ZoneOffset.UTC,
         )
@@ -158,6 +158,29 @@ class MembershipRequestsScreenTest {
   }
 
   @Test
+  fun pendingCard_ofNoTeam_saysNoTeam_andAccepts() {
+    setContent(
+        state(item("alice", team = null, teamId = null, appliedBefore = Duration.ofHours(2)))
+    )
+
+    compose.onNodeWithText("No team · applied 2 h ago").assertIsDisplayed()
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.acceptButton("alice"))
+        .assert(hasText("Accept"))
+  }
+
+  @Test
+  fun decidedRow_ofNoTeam_saysNoTeam() {
+    setContent(
+        state(item("bob", team = null, teamId = null, status = MembershipRequestStatus.ACCEPTED))
+    )
+
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.decided("bob"))
+        .assert(hasText("No team · Fri 19 - Sat 20"))
+  }
+
+  @Test
   fun decidedRow_showsTeamDaysAndStatus() {
     setContent(state(item("bob", name = "Bob Rossi", status = MembershipRequestStatus.ACCEPTED)))
 
@@ -189,7 +212,77 @@ class MembershipRequestsScreenTest {
     compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
     compose.onNodeWithTag(MembershipRequestsTestTags.teamFilter("desk")).performClick()
 
-    assertEquals(listOf<String?>("desk"), picked)
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.Team("desk")), picked)
+  }
+
+  @Test
+  fun teamFilter_withARequestOfNoTeam_offersNoTeam_andPicksIt() {
+    setContent(state(item("alice"), item("bob", team = null, teamId = null)))
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose
+        .onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_NO_TEAM)
+        .assert(hasText("No team"))
+        .performClick()
+
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.NoTeam), picked)
+  }
+
+  @Test
+  fun teamFilter_withoutARequestOfNoTeam_offersOnlyTheTeams() {
+    setContent(state(item("alice")))
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+
+    compose.onNodeWithTag(MembershipRequestsTestTags.teamFilter("desk")).assertIsDisplayed()
+    compose.onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_NO_TEAM).assertDoesNotExist()
+  }
+
+  @Test
+  fun teamFilter_onNoTeam_showsItsRequestsAndSaysNoTeam() {
+    setContent(
+        state(item("alice"), item("bob", team = null, teamId = null))
+            .copy(teamFilter = RequestTeamFilter.NoTeam)
+    )
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assert(hasText("No team"))
+    compose.onNodeWithTag(MembershipRequestsTestTags.card("bob")).assertIsDisplayed()
+    compose.onNodeWithTag(MembershipRequestsTestTags.card("alice")).assertDoesNotExist()
+  }
+
+  @Test
+  fun teamFilter_pickingAllTeams_selectsAll() {
+    setContent(state(item("alice")).copy(teamFilter = RequestTeamFilter.Team("desk")))
+
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose.onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_ALL).performClick()
+
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.All), picked)
+  }
+
+  @Test
+  fun teamFilter_withoutTeamsButAFilterOn_staysToClearIt() {
+    setContent(
+        state(item("alice", team = null, teamId = null))
+            .copy(teams = emptyList(), teamFilter = RequestTeamFilter.NoTeam)
+    )
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose.onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_ALL).performClick()
+
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.All), picked)
+  }
+
+  @Test
+  fun teamFilter_onATeamTheTeamsDoNotList_staysToClearIt() {
+    // A deleted team, or teams read from a cache that does not have them yet.
+    setContent(
+        state(item("alice", team = null, teamId = "gone"))
+            .copy(teams = emptyList(), teamFilter = RequestTeamFilter.Team("gone"))
+    )
+    compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).performClick()
+    compose.onNodeWithTag(MembershipRequestsTestTags.TEAM_FILTER_ALL).performClick()
+
+    assertEquals(listOf<RequestTeamFilter>(RequestTeamFilter.All), picked)
   }
 
   @Test
@@ -209,7 +302,7 @@ class MembershipRequestsScreenTest {
 
   @Test
   fun teamFilter_withATeamWithoutRequests_saysSoAndKeepsTheFilter() {
-    setContent(state(item("alice")).copy(selectedTeamId = "desk"))
+    setContent(state(item("alice")).copy(teamFilter = RequestTeamFilter.Team("desk")))
 
     compose.onNodeWithText("No requests for this team.").assertIsDisplayed()
     compose.onNodeWithTag(TeamFilterMenuTestTags.MENU).assert(hasText("Welcome desk"))
@@ -231,7 +324,7 @@ class MembershipRequestsScreenTest {
   @OptIn(ExperimentalTestApi::class)
   @Test
   fun noRequestsForTheTeam_offersTheRefreshAction() {
-    setContent(state(item("alice")).copy(selectedTeamId = "desk"))
+    setContent(state(item("alice")).copy(teamFilter = RequestTeamFilter.Team("desk")))
 
     compose
         .onNodeWithText("No requests for this team.")
@@ -316,6 +409,7 @@ class MembershipRequestsScreenTest {
       uid: String,
       name: String? = "$uid Smith",
       team: String? = "Bar",
+      teamId: String? = "bar",
       status: MembershipRequestStatus = MembershipRequestStatus.PENDING,
       appliedBefore: Duration = Duration.ofHours(1),
       appliedAt: Instant = NOW.minus(appliedBefore),
@@ -327,7 +421,7 @@ class MembershipRequestsScreenTest {
             MembershipRequest(
                 id = uid,
                 userId = uid,
-                teamId = "bar",
+                teamId = teamId,
                 // A request always has an availability; the shifts shown are the item's.
                 availability = listOf(FRIDAY_EVENING),
                 shiftIds = shifts.indices.map { "shift$it" },

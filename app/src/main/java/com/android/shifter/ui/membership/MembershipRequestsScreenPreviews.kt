@@ -42,7 +42,7 @@ private fun MembershipRequestsScreenPreview() {
         onAccept = {},
         onReject = {},
         onRetry = {},
-        onSelectTeam = {},
+        onSelectTeamFilter = {},
         now = Instant.EPOCH.plusSeconds(2 * 3600),
     )
   }
