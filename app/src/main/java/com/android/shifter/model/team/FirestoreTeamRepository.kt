@@ -3,7 +3,6 @@ package com.swent.shifter.model.team
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -28,7 +27,6 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.NotificationData
-import com.swent.shifter.model.shift.ShiftSchema
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
@@ -351,27 +349,23 @@ class FirestoreTeamRepository(
    *    read.
    * 2. Its missions, each in one commit with its check-ins, which the rules only let go with it.
    * 3. Its chat messages.
-   * 4. The shifts its pending applicants are in, freed of them: once the team is marked, the app no
-   *    longer lets them join one, and the rules let the organizer take anyone out of a shift. The
-   *    rules do not stop a request already listing a shift from joining it again meanwhile, nor the
-   *    organizer accepting an applicant, who then loses their shifts and makes the final batch fail
-   *    until the deletion is run again: both need someone to act in a few round trips.
-   * 5. The team itself last, in one batch with its public card, its manager's index entry, the
-   *    positions its members and its manager shared with it and the pending applications to it, all
-   *    taken from the team as it is then: the rules read the team to let the organizer list its
-   *    messages and to delete those applications, so nothing under it could be found once it is
-   *    gone.
+   * 4. The team itself last, in one batch with its public card, its manager's index entry and the
+   *    positions its members and its manager shared with it, all taken from the team as it is then,
+   *    and with its pending applications, kept without a team (#581): the rules read the team to
+   *    let the organizer list its messages, and let an application lose its team only once the team
+   *    is gone, which is that commit.
    *
    * Everything is read from the server: offline, the cache could miss documents, which would be
    * left behind once the team is gone.
    *
    * Check-ins recorded after a mission's were read are left behind: the window lasts a few round
    * trips and needs someone to act in it, unlike a member's app, which republishes its position on
-   * its own. The final batch holds one write per member and per pending application, plus four, so
-   * a team with more than 496 of them together cannot be deleted. The same for a position of a
-   * former member, who left the team outside these repositories without deleting it: positions are
-   * deleted by the uids of the members and the manager, since the rules only let the organizer list
-   * them during the event.
+   * its own. An application accepted, rejected or withdrawn in that window makes the final batch
+   * fail, until the deletion is run again. The final batch holds one write per member and per
+   * pending application, plus four, so a team with more than 496 of them together cannot be
+   * deleted. The same for a position of a former member, who left the team outside these
+   * repositories without deleting it: positions are deleted by the uids of the members and the
+   * manager, since the rules only let the organizer list them during the event.
    */
   override suspend fun deleteTeam(eventId: String, teamId: String) {
     val document = teamDocument(eventId, teamId)
@@ -388,7 +382,6 @@ class FirestoreTeamRepository(
               .whereEqualTo(MembershipRequestSchema.STATUS, MembershipRequestStatus.PENDING.name)
               .get(Source.SERVER)
               .await()
-      freeShifts(eventId, pendingApplications.documents)
       // Read last, as the manager or the members may have changed since the start: what goes with
       // the team is what it has when it goes. Gone meanwhile: another deletion finished it.
       val current = document.get(Source.SERVER).await()
@@ -401,7 +394,9 @@ class FirestoreTeamRepository(
         batch.delete(liveLocationOf(document, it))
       }
       current.teamMemberIds().forEach { batch.delete(liveLocationOf(document, it)) }
-      pendingApplications.documents.forEach { batch.delete(it.reference) }
+      pendingApplications.documents.forEach {
+        batch.update(it.reference, MembershipRequestSchema.TEAM_ID, FieldValue.delete())
+      }
       batch.commit().await()
     }
   }
@@ -438,43 +433,6 @@ class FirestoreTeamRepository(
       }
     }
     cardsEnsured += eventId
-  }
-
-  /**
-   * Takes the volunteers of [applications] out of the shifts they are in, one write per shift, in
-   * as few batches as Firestore allows. The shifts are found by their volunteers, since a request
-   * may no longer list a shift its volunteer is still in, at most [MAX_ARRAY_CONTAINS_ANY]
-   * volunteers per query.
-   */
-  private suspend fun freeShifts(eventId: String, applications: List<DocumentSnapshot>) {
-    val applicants = applications.map { it.id }.toSet()
-    val shifts = eventDocument(eventId).collection(ShiftSchema.COLLECTION)
-    // By path, as a shift listing volunteers of two queries is found twice but written once.
-    val listing: Collection<DocumentSnapshot> =
-        applicants
-            .chunked(MAX_ARRAY_CONTAINS_ANY)
-            .flatMap {
-              shifts
-                  .whereArrayContainsAny(ShiftSchema.VOLUNTEER_IDS, it)
-                  .get(Source.SERVER)
-                  .await()
-                  .documents
-            }
-            .associateBy { it.reference.path }
-            .values
-    for (chunk in listing.chunked(MAX_BATCH_WRITES)) {
-      val batch = firestore.batch()
-      for (shift in chunk) {
-        val leaving =
-            (shift[ShiftSchema.VOLUNTEER_IDS] as? List<*>).orEmpty().filter { it in applicants }
-        batch.update(
-            shift.reference,
-            ShiftSchema.VOLUNTEER_IDS,
-            FieldValue.arrayRemove(*leaving.toTypedArray()),
-        )
-      }
-      batch.commit().await()
-    }
   }
 
   /** Deletes the missions of the team [teamId], each in one commit with its check-ins. */
@@ -530,9 +488,6 @@ class FirestoreTeamRepository(
      * accesses Firestore allows a batch: 10 cards are already refused, so 5 leave a margin.
      */
     private const val MAX_CARDS_PER_BATCH = 5
-
-    /** The most values Firestore accepts in one `whereArrayContainsAny`. */
-    private const val MAX_ARRAY_CONTAINS_ANY = 30
 
     /** Translates a Firestore error into the [TeamRepositoryException] callers handle. */
     internal fun toRepositoryException(e: FirebaseFirestoreException): TeamRepositoryException =

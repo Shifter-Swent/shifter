@@ -1416,7 +1416,8 @@ class MembershipRequestRepositoryFirestoreEmulatorTest {
 
   @Test
   fun organizer_cannotDeleteAPendingRequestWithoutTeam() = emulatorTest {
-    // A pending request goes with its team (#398): one of no team has none to go with.
+    // Outside an event's deletion, the organizer decides a pending request, never deletes it
+    // (#581), with a team or without.
     val eventId = event()
     val pending = apply(eventId, volunteer, teamId = null)
     signIn(organizer)

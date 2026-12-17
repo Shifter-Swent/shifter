@@ -503,7 +503,7 @@ class ShiftVolunteerRulesTest {
     openShifts(12)
     signIn(organizer)
 
-    // Two at once, as deleting a team does, whatever their requests say.
+    // Two at once, as deleting the event does, whatever their requests say.
     shift(10).update(VOLUNTEER_IDS, emptyList<String>()).await()
 
     assertEquals(emptyList<String>(), volunteersOf(10))

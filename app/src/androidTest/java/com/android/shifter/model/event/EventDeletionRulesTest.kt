@@ -233,13 +233,12 @@ class EventDeletionRulesTest {
       }
 
   /**
-   * Ten pending requests to as many teams gone go in one batch, as the deletion of #800 deletes
-   * them. The production rules may read the team of each one, besides the event, and a batch may
-   * read at most 20 documents, hence 10 at a time. The emulator does not show it: it accepts 21 in
-   * one batch too, so no test here can pin that limit.
+   * Pending requests to teams gone, as a team deleted outside the repositories leaves them, go in
+   * one batch with the event, as the deletion of #800 deletes them: since #581 their rules read the
+   * event alone, never their team.
    */
   @Test
-  fun pendingRequests_toTeamsGone_goTenPerBatch() =
+  fun pendingRequests_toTeamsGone_goInOneBatch() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         val stranded =
             (1..10).map { i ->
@@ -646,16 +645,19 @@ class EventDeletionRulesTest {
 
         teams.deleteTeam(eventId, teamId)
 
-        val gone =
-            listOf(teamRef(), mission, checkIn, message, position) +
-                listOf(outsider, applicant).map { requestRef(it) }
-        for (document in gone) {
+        for (document in listOf(teamRef(), mission, checkIn, message, position)) {
           assertFalse(
               "${document.path} is left",
               FirestoreEmulatorAdmin.documentExists(document.path),
           )
         }
-        assertEquals(emptyList<String>(), shift.get().await().get(VOLUNTEER_IDS))
+        // The pending requests lose their team (#581), and go with the event, last.
+        for (request in listOf(outsider, applicant).map { requestRef(it) }) {
+          val kept = request.get().await()
+          assertEquals("PENDING", kept.getString(STATUS))
+          assertFalse("${request.path} keeps its team", kept.contains(TEAM_ID))
+        }
+        assertEquals(listOf(outsider.uid), shift.get().await().get(VOLUNTEER_IDS))
         assertEquals(emptyList<String>(), managerEntry(manager).get().await().get(TEAM_IDS))
       }
 

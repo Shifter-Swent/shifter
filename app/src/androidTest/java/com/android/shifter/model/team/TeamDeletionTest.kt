@@ -4,8 +4,10 @@ package com.swent.shifter.model.team
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.firebase.Account
 import com.swent.shifter.firebase.FirestoreEmulator
 import com.swent.shifter.firebase.FirestoreEmulatorAdmin
@@ -35,8 +37,9 @@ import org.junit.runner.RunWith
 
 /**
  * [FirestoreTeamRepository.deleteTeam] against the emulators and the real `firestore.rules` (#398):
- * nothing of the team is left, its members stay participants, an interrupted deletion is completed
- * by trying again, and only the organizer may delete a team.
+ * nothing of the team is left, its members stay participants, its pending applications stay without
+ * a team (#581), an interrupted deletion is completed by trying again, and only the organizer may
+ * delete a team.
  *
  * The data is built through the real flows where the rules depend on it (applying, accepting), and
  * with the raw SDK elsewhere. What is left is checked through [FirestoreEmulatorAdmin], since
@@ -102,7 +105,7 @@ class TeamDeletionTest {
         teams.deleteTeam(eventId, TEAM_ID)
 
         team.forEach { assertGone(it) }
-        assertGone(requestRef(applicant))
+        assertKeptWithoutTeam(applicant)
         // The manager no longer manages it, from the same commit on.
         assertEquals(emptyList<String>(), managedTeams())
       }
@@ -202,7 +205,7 @@ class TeamDeletionTest {
         teams.deleteTeam(eventId, TEAM_ID)
 
         team.forEach { assertGone(it) }
-        assertGone(requestRef(applicant))
+        assertKeptWithoutTeam(applicant)
         assertEquals(emptyList<String>(), managedTeams())
       }
 
@@ -225,14 +228,13 @@ class TeamDeletionTest {
       }
 
   /**
-   * #594: the applicants whose pending applications go with the team leave the shifts they chose,
-   * while an accepted member, whose request stays, keeps theirs.
+   * #581: the pending applications stay, without a team, with the shifts they chose, and the
+   * organizer can then accept them: the volunteer joins the event in no team.
    */
   @Test
-  fun deleteTeam_takesItsApplicantsOutOfTheirShifts() =
+  fun deleteTeam_keepsItsApplicationsPendingWithoutATeam_inTheirShifts() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         val chooser = account()
-        val other = account()
         val shift = db.document("events/$eventId/${ShiftSchema.COLLECTION}/$SHIFT_ID")
         paths += listOf(shift.path, shift.publicSlot().path)
         val startAt = Instant.ofEpochMilli(SHIFT_ID.toLong())
@@ -251,24 +253,91 @@ class TeamDeletionTest {
           FirestoreEmulatorAdmin.createDocument(shift.publicSlot().path, slot)
         }
         apply(chooser, shiftIds = listOf(SHIFT_ID))
-        apply(other, shiftIds = listOf(SHIFT_ID))
-        assertEquals(
-            listOf(volunteer.uid, chooser.uid, other.uid),
-            shift.get(Source.SERVER).await().get(ShiftSchema.VOLUNTEER_IDS),
-        )
 
         signIn(organizer)
         teams.deleteTeam(eventId, TEAM_ID)
 
+        val kept = assertKeptWithoutTeam(chooser)
+        assertEquals(listOf(SHIFT_ID), kept.get("shiftIds"))
         assertEquals(
-            listOf(volunteer.uid),
+            listOf(volunteer.uid, chooser.uid),
             shift.get(Source.SERVER).await().get(ShiftSchema.VOLUNTEER_IDS),
         )
+        step("accept") { requests.accept(eventId, chooser.uid) }
+        assertEquals(
+            MembershipRequestStatus.ACCEPTED.name,
+            requestRef(chooser).get(Source.SERVER).await().getString("status"),
+        )
+        assertTrue(chooser.uid in participants())
       }
 
-  /** The rules only let a pending application go with its team, never on its own. */
+  /** A pending application no longer goes with its team: it is kept, never deleted. */
   @Test
-  fun pendingApplication_whileItsTeamExists_cannotBeDeletedByTheOrganizer() =
+  fun pendingApplication_cannotBeDeletedWithItsTeam() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+
+        assertDenied {
+          db.batch()
+              .delete(teamRef(TEAM_ID))
+              .delete(teamRef(TEAM_ID).publicCard())
+              .delete(requestRef(applicant))
+              .commit()
+              .await()
+        }
+      }
+
+  /** An application loses its team only in the commit that deletes that team. */
+  @Test
+  fun pendingApplication_cannotLoseItsTeamWhileItExists() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+
+        assertDenied { requestRef(applicant).update(TEAM, FieldValue.delete()).await() }
+      }
+
+  /**
+   * In the commit that deletes the team, the organizer takes only the team out of a pending
+   * application: nothing else rides along, the application names no other team instead, and the
+   * field is removed rather than set to null. The last batch, which does only that, goes through.
+   */
+  @Test
+  fun pendingApplication_losesOnlyItsTeam_withIt() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+        teamRef(TEAM_ID).update(TeamSchema.DELETING, true).await()
+
+        assertDenied {
+          deleteTeamWith {
+            it.update(
+                requestRef(applicant),
+                mapOf(TEAM to FieldValue.delete(), "shiftIds" to listOf(SHIFT_ID)),
+            )
+          }
+        }
+        assertDenied { deleteTeamWith { it.update(requestRef(applicant), TEAM, OTHER_TEAM_ID) } }
+        // Removed, never null: no request of no team holds the field.
+        assertDenied { deleteTeamWith { it.update(requestRef(applicant), TEAM, null) } }
+        deleteTeamWith { it.update(requestRef(applicant), TEAM, FieldValue.delete()) }
+
+        assertGone(teamRef(TEAM_ID))
+        assertKeptWithoutTeam(applicant)
+      }
+
+  /** An accepted request names the team its volunteer is a member of: it is not taken away. */
+  @Test
+  fun acceptedRequest_cannotLoseItsTeamWithIt() =
+      emulatorTest(TEST_TIMEOUT_MILLIS) {
+        signIn(organizer)
+
+        assertDenied {
+          deleteTeamWith { it.update(requestRef(volunteer), TEAM, FieldValue.delete()) }
+        }
+      }
+
+  /** Outside an event's deletion, the organizer decides a pending application, never deletes it. */
+  @Test
+  fun pendingApplication_cannotBeDeletedByTheOrganizer() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
         signIn(organizer)
 
@@ -320,7 +389,10 @@ class TeamDeletionTest {
         assertDenied { general.update("teamId", TEAM_ID).await() }
       }
 
-  /** An application sent once the team's pending applications were read would outlive the team. */
+  /**
+   * An application sent once the team's pending applications were read would keep naming the team
+   * once it is gone.
+   */
   @Test
   fun application_toATeamBeingDeleted_isRefused() =
       emulatorTest(TEST_TIMEOUT_MILLIS) {
@@ -559,6 +631,26 @@ class TeamDeletionTest {
     assertFalse("${document.path} must be deleted", exists(document))
   }
 
+  /** Checks that the request of [user] is still pending, of no team, and returns it. */
+  private suspend fun assertKeptWithoutTeam(user: Account): DocumentSnapshot {
+    signIn(organizer)
+    val request = requestRef(user).get(Source.SERVER).await()
+    assertTrue("${request.reference.path} must stay", request.exists())
+    assertEquals(MembershipRequestStatus.PENDING.name, request.getString("status"))
+    assertFalse("${request.reference.path} must have no team", request.contains(TEAM))
+    return request
+  }
+
+  /**
+   * Deletes the team [TEAM_ID] with its public card, as the signed-in user, in one batch with
+   * [write]: what the last commit of a deletion sends, without the repository.
+   */
+  private suspend fun deleteTeamWith(write: (WriteBatch) -> Unit) {
+    val batch = db.batch().delete(teamRef(TEAM_ID)).delete(teamRef(TEAM_ID).publicCard())
+    write(batch)
+    batch.commit().await()
+  }
+
   private fun teamRef(teamId: String) =
       db.collection(EVENTS).document(eventId).collection(TEAMS).document(teamId)
 
@@ -635,6 +727,7 @@ class TeamDeletionTest {
     const val CHECK_INS = "checkIns"
     const val MESSAGES = "messages"
     const val REQUESTS = "membershipRequests"
+    const val TEAM = "teamId"
     const val PARTICIPANTS = "eventParticipants"
     const val LIVE_LOCATIONS = "liveLocations"
     const val USERS = "users"
