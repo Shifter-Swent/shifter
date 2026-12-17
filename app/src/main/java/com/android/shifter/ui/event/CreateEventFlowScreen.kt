@@ -186,6 +186,7 @@ internal fun CreateEventFlowScreen(
     placePicker: EventPlacePicker,
 ) {
   val state by form.uiState.collectAsState()
+  val offline by flow.offline.collectAsState()
   val step by flow.step.collectAsState()
   val teams by flow.teams.collectAsState()
   val shifts by flow.shifts.collectAsState()
@@ -248,13 +249,13 @@ internal fun CreateEventFlowScreen(
               onCancel = flow::cancelTeam,
           ),
       shifts = shifts,
-      openedOffline = flow.openedOffline,
+      offline = offline,
   )
 }
 
 /**
  * Stateless sheet of [CreateEventFlowScreen]: shows [step] of the form [state], of the [teams] and
- * of the slots [shifts], and reports every interaction. [openedOffline] has the first step say that
+ * of the slots [shifts], and reports every interaction. When [offline], Details and Review say that
  * creating the event needs a connection.
  */
 @Composable
@@ -268,7 +269,7 @@ fun CreateEventFlowContent(
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
     shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
-    openedOffline: Boolean = false,
+    offline: Boolean = false,
 ) =
     CreateEventFlowContent(
         step,
@@ -281,7 +282,7 @@ fun CreateEventFlowContent(
         teams,
         teamActions,
         shifts,
-        openedOffline,
+        offline,
     )
 
 /** The [CreateEventFlowContent] drawing the map of the location step with [placePicker]. */
@@ -297,7 +298,7 @@ internal fun CreateEventFlowContent(
     teams: CreateEventTeamsUiState = CreateEventTeamsUiState(),
     teamActions: CreateEventTeamActions = CreateEventTeamActions(),
     shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
-    openedOffline: Boolean = false,
+    offline: Boolean = false,
 ) {
   FailureSnackbar(
       failure = state.saveFailure,
@@ -350,7 +351,7 @@ internal fun CreateEventFlowContent(
             )
           }
         } else {
-          StepButtons(step, state, shifts, flowActions, busy, canMove)
+          StepButtons(step, state, shifts, flowActions, busy, canMove, offline)
         }
       },
   ) { index ->
@@ -366,7 +367,7 @@ internal fun CreateEventFlowContent(
             StepColumn(shown) {
               ReviewStep(state, teams.teams, shifts, flowActions.onEdit, canMove)
             }
-        else -> StepBody(shown, state, actions, flowActions, placePicker, openedOffline)
+        else -> StepBody(shown, state, actions, flowActions, placePicker, offline)
       }
     }
   }
@@ -395,19 +396,13 @@ private fun StepBody(
     actions: CreateEventActions,
     flowActions: CreateEventFlowActions,
     placePicker: EventPlacePicker,
-    openedOffline: Boolean,
+    offline: Boolean,
 ) {
   var mapTouched by remember { mutableStateOf(false) }
   StepColumn(step, scrollable = !mapTouched) {
     when (step) {
       CreateEventStep.DETAILS -> {
-        // Said before anything is entered: the draft is kept, but only created online (#415).
-        if (openedOffline) {
-          OfflineNotice(
-              modifier = Modifier.testTag(CreateEventFlowTestTags.OFFLINE_NOTICE),
-              text = stringResource(R.string.create_event_needs_connection),
-          )
-        }
+        if (offline) ConnectionNotice()
         DetailsStep(state, actions, flowActions.onNext)
       }
       CreateEventStep.LOCATION ->
@@ -829,10 +824,11 @@ private fun StepButtons(
     flowActions: CreateEventFlowActions,
     busy: Boolean,
     canGoBack: Boolean,
+    offline: Boolean,
 ) {
   val isReview = step == CreateEventStep.REVIEW
   val openFailed = shifts.openError != null
-  if (isReview) SaveProblems(state, shifts.openError)
+  if (isReview) SaveProblems(state, shifts.openError, offline)
   Row(
       modifier =
           Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
@@ -886,12 +882,20 @@ private fun primaryLabel(isReview: Boolean, openFailed: Boolean): Int =
       else -> R.string.create_event_submit
     }
 
+@Composable
+private fun ConnectionNotice() {
+  OfflineNotice(
+      modifier = Modifier.testTag(CreateEventFlowTestTags.OFFLINE_NOTICE),
+      text = stringResource(R.string.create_event_needs_connection),
+  )
+}
+
 /**
  * Why the last Create did not go through, if it did not, above the buttons of Review, or why the
  * slots of the event it created could not all be opened, if [openError].
  */
 @Composable
-private fun SaveProblems(state: CreateEventUiState, openError: SlotsOpenError?) {
+private fun SaveProblems(state: CreateEventUiState, openError: SlotsOpenError?, offline: Boolean) {
   Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -910,6 +914,8 @@ private fun SaveProblems(state: CreateEventUiState, openError: SlotsOpenError?) 
     }
     if (state.offline) {
       ErrorText(R.string.create_event_error_offline, CreateEventScreenTestTags.OFFLINE_ERROR)
+    } else if (offline && state.createdEvent == null) {
+      ConnectionNotice()
     }
     if (state.saveUnconfirmed) SaveUnconfirmed()
     openError?.let {

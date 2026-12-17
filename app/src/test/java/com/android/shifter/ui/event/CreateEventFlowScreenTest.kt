@@ -617,7 +617,7 @@ class CreateEventFlowScreenTest {
             CreateEventUiState(),
             CreateEventActions(),
             CreateEventFlowActions(),
-            openedOffline = true,
+            offline = true,
         )
       }
     }
@@ -825,6 +825,7 @@ class CreateEventFlowScreenTest {
       step: CreateEventStep,
       state: CreateEventUiState,
       shifts: ShiftSelectionUiState = ShiftSelectionUiState(),
+      offline: Boolean = false,
   ) {
     compose.setContent {
       ShifterTheme {
@@ -834,6 +835,7 @@ class CreateEventFlowScreenTest {
             CreateEventActions(),
             CreateEventFlowActions(),
             shifts = shifts,
+            offline = offline,
         )
       }
     }
@@ -855,6 +857,23 @@ class CreateEventFlowScreenTest {
     showContent(CreateEventStep.REVIEW, CreateEventUiState(isPreparingCover = true))
 
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun review_whileOffline_warnsBeforeCreate() {
+    showContent(CreateEventStep.REVIEW, CreateEventUiState(), offline = true)
+
+    node(CreateEventFlowTestTags.OFFLINE_NOTICE).assertIsDisplayed()
+    node(CreateEventScreenTestTags.OFFLINE_ERROR).assertDoesNotExist()
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun review_afterOfflineFailure_showsOnlyTheError() {
+    showContent(CreateEventStep.REVIEW, CreateEventUiState(offline = true), offline = true)
+
+    node(CreateEventFlowTestTags.OFFLINE_NOTICE).assertDoesNotExist()
+    node(CreateEventScreenTestTags.OFFLINE_ERROR).assertIsDisplayed()
   }
 
   @Test

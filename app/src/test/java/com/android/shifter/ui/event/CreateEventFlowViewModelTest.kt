@@ -60,10 +60,18 @@ class CreateEventFlowViewModelTest {
           clock,
           savedState,
       )
+  private var disconnected = false
+
   // Built in the test, once the rule made the test dispatcher the main one: the flow follows the
   // form from its init, in a scope bound to the main dispatcher of that moment.
   private val flow by lazy {
-    CreateEventFlowViewModel(form, shiftRepository, savedState, clock = clock)
+    CreateEventFlowViewModel(
+        form,
+        shiftRepository,
+        savedState,
+        Connectivity { disconnected },
+        clock,
+    )
   }
 
   private val step
@@ -677,15 +685,36 @@ class CreateEventFlowViewModelTest {
   @Test
   fun create_offline_writesNothingAndSaysItNeedsAConnection() = runTest {
     reachReview()
+    disconnected = true
     repository.failure = EventRepositoryException.Unavailable()
 
     flow.next()
     advanceUntilIdle()
 
+    assertTrue(flow.offline.value)
     assertTrue(form.uiState.value.offline)
     assertTrue(repository.events.isEmpty())
     assertTrue(repository.teams.isEmpty())
     assertEquals(1, teams.teams.size)
+  }
+
+  @Test
+  fun retry_afterReconnecting_clearsOfflineAndCreatesTheDraftOnce() = runTest {
+    reachReview()
+    disconnected = true
+    repository.failure = EventRepositoryException.Unavailable()
+    flow.next()
+    advanceUntilIdle()
+    assertTrue(flow.offline.value)
+
+    disconnected = false
+    repository.failure = null
+    flow.retry()
+    advanceUntilIdle()
+
+    assertFalse(flow.offline.value)
+    assertFalse(form.uiState.value.offline)
+    assertEquals(repository.events.single().id, shifts.readyEvent?.id)
   }
 
   @Test
@@ -839,12 +868,36 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
-  fun openedOffline_saysWhatTheConnectivityKnew() {
-    val offline =
-        CreateEventFlowViewModel(form, shiftRepository, savedState, Connectivity { true }, clock)
+  fun next_afterReconnecting_clearsTheOfflineNotice() {
+    disconnected = true
+    assertTrue(flow.offline.value)
+    fillDetails()
+    disconnected = false
 
-    assertTrue(offline.openedOffline)
-    assertFalse(flow.openedOffline)
+    flow.next()
+
+    assertFalse(flow.offline.value)
+  }
+
+  @Test
+  fun next_afterDisconnecting_reportsOfflineUntilReconnectedOnBack() {
+    assertFalse(flow.offline.value)
+    fillDetails()
+    disconnected = true
+    flow.next()
+    assertTrue(flow.offline.value)
+
+    disconnected = false
+    flow.back()
+    assertFalse(flow.offline.value)
+  }
+
+  @Test
+  fun edit_afterDisconnecting_refreshesConnectivity() {
+    reachReview()
+    disconnected = true
+    flow.edit(CreateEventStep.DETAILS)
+    assertTrue(flow.offline.value)
   }
 
   @Test

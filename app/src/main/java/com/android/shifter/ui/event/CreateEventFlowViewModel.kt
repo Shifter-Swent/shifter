@@ -132,8 +132,7 @@ data class ShiftSelectionUiState(
  *
  * @param savedState the destination's handle, where the step, the teams and the slots are kept
  *   while Android stops the app, as [form] keeps the fields there.
- * @param connectivity tells whether the phone is offline as the creation opens: creating an event
- *   needs a connection, which [openedOffline] has the first step say before anything is entered.
+ * @param connectivity checks whether the phone is offline as the organizer moves or submits.
  * @param clock stamps [Team.createdAt] when a team is added, so the teams keep the order they were
  *   added in; inject a fixed clock in tests.
  */
@@ -141,16 +140,14 @@ class CreateEventFlowViewModel(
     private val form: CreateEventViewModel,
     private val shiftRepository: ShiftRepository,
     private val savedState: SavedStateHandle,
-    connectivity: Connectivity = Connectivity.UNKNOWN,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
 
-  /**
-   * Whether the phone was known to be offline as the creation opened. An event is never created
-   * offline, since only the server can tell that its join code is free: the first step says so, and
-   * the draft can still be filled in, to be created once the connection is back.
-   */
-  val openedOffline: Boolean = connectivity.isKnownOffline()
+  private val _offline = MutableStateFlow(connectivity.isKnownOffline())
+
+  /** Whether the phone was offline at opening, the last step change or the last Create attempt. */
+  val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
   private val _step = MutableStateFlow(savedState.savedStep())
 
@@ -286,6 +283,7 @@ class CreateEventFlowViewModel(
    */
   private fun create() {
     if (!hasSlots()) return goTo(CreateEventStep.SHIFTS)
+    _offline.value = connectivity.isKnownOffline()
     form.createEvent { _teams.value.teams }
     val errors = form.uiState.value.errors
     CreateEventStep.entries
@@ -370,6 +368,7 @@ class CreateEventFlowViewModel(
   }
 
   private fun goTo(step: CreateEventStep) {
+    _offline.value = connectivity.isKnownOffline()
     _step.value = step
     savedState[STEP_KEY] = step.name
   }
