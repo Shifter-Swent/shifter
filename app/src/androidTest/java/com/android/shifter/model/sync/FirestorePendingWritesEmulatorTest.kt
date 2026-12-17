@@ -9,6 +9,7 @@ import com.swent.shifter.firebase.emulatorTest
 import com.swent.shifter.firebase.step
 import com.swent.shifter.model.event.EventSchema
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
@@ -91,7 +92,8 @@ class FirestorePendingWritesEmulatorTest {
         writeOffline(account.uid)
 
         coroutineScope {
-          val wait = async { pendingWrites.awaitSent() }
+          // Undispatched, so the wait is asked for while the user is still signed in.
+          val wait = async(start = CoroutineStart.UNDISPATCHED) { pendingWrites.awaitSent() }
           auth.signOut()
 
           assertFalse(withTimeout(ANSWER_MILLIS) { wait.await() })
