@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.mission.AssigneeOption
 import com.swent.shifter.ui.components.TeamFilterMenuTestTags
@@ -482,10 +484,17 @@ class OrganizerOverviewScreenTest {
     val opened = mutableListOf<String>()
     show(loaded, OrganizerOverviewActions(onAssign = { opened += it }))
 
-    compose
-        .onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton("m2"))
-        .performScrollTo()
-        .performClick()
+    val assign = compose.onNodeWithTag(OrganizerOverviewScreenTestTags.assignButton("m2"))
+    assign.performScrollTo()
+    // Scrolled into view, the button sits at the bottom edge, under the floating Add mission:
+    // a little further brings it above, as a person scrolls before tapping.
+    val clearFab = with(compose.density) { 120.dp.toPx() }
+    compose.onNodeWithTag(OrganizerOverviewScreenTestTags.SCREEN).performSemanticsAction(
+        SemanticsActions.ScrollBy
+    ) {
+      it(0f, clearFab)
+    }
+    assign.performClick()
 
     compose.runOnIdle { assertEquals(listOf("m2"), opened) }
   }
