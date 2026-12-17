@@ -77,7 +77,8 @@ internal typealias CenterPinMap =
 
 /**
  * A map to pick a place on, as Google Maps does: the map moves under its centre. While a finger
- * moves it, a thin X marks the centre; at rest, a pin saying [pinLabel] stands with its tip on it.
+ * moves it, a thin X marks the centre; at rest, a pin saying [pinLabel] stands with its tip on the
+ * point [selected], and nothing marks the centre while no point is selected, as once it is removed.
  * Each drag that comes to rest calls [onSelect] with the point under the pin, which the caller
  * passes back as [selected]; the camera moving on its own, as the map opens, picks nothing. It
  * knows nothing about events or missions, and keeps no selection of its own.
@@ -176,7 +177,12 @@ internal fun CenterPinPicker(
         }
       }
     }
-    CenterPin(moving = dragging, label = pinLabel, modifier = Modifier.align(Alignment.Center))
+    CenterPin(
+        moving = dragging,
+        hasPoint = selected != null,
+        label = pinLabel,
+        modifier = Modifier.align(Alignment.Center),
+    )
     hintFor(selected, isMapLoaded, asksToMove = enabled && !dragging)?.let { hint ->
       PickerHint(hint, Modifier.align(Alignment.TopCenter))
     }
@@ -250,11 +256,12 @@ private fun PickerHint(@StringRes text: Int, modifier: Modifier) {
 
 /**
  * What marks the centre of the map, the point picked. While [moving], a thin X, light enough to see
- * the streets through; at rest, the map's own pin saying [label], its tip on the point, dropping in
- * from just above.
+ * the streets through; at rest, when [hasPoint], the map's own pin saying [label], its tip on the
+ * point, dropping in from just above. At rest with no point, nothing: a pin would show a place the
+ * form does not keep.
  */
 @Composable
-private fun CenterPin(moving: Boolean, label: String, modifier: Modifier) {
+private fun CenterPin(moving: Boolean, hasPoint: Boolean, label: String, modifier: Modifier) {
   Box(modifier) {
     AnimatedVisibility(
         visible = moving,
@@ -265,7 +272,7 @@ private fun CenterPin(moving: Boolean, label: String, modifier: Modifier) {
       DiagonalCross()
     }
     AnimatedVisibility(
-        visible = !moving,
+        visible = !moving && hasPoint,
         enter =
             fadeIn(tween(160)) +
                 slideInVertically(spring(dampingRatio = 0.5f, stiffness = 600f)) { -it / 3 },
