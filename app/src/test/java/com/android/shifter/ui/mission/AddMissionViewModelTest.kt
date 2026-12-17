@@ -458,6 +458,19 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun onDayChange_toTheDayTheClocksSkipTheStart_showsTheErrorAtOnce() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(3, 15))
+
+    // The day is chosen last: the slot is checked against it at once, before any submit.
+    viewModel.onDayChange(clocksForward)
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+  }
+
+  @Test
   fun onStartTimeChange_withoutTheEnd_showsNoErrorYet() = runTest {
     openForm()
 

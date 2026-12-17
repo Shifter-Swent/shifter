@@ -283,6 +283,15 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun onStartTimeChange_fixingAStartInThePast_clearsTheErrorAtOnce() {
+    setStart(LocalDateTime.of(2027, 6, 1, 11, 0))
+
+    viewModel.onStartTimeChange(LocalTime.of(14, 0))
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
   fun onEndDateChange_withoutItsTime_showsNoErrorYet() {
     setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
 
