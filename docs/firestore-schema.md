@@ -774,13 +774,17 @@ recreated.
 What each write a user can make does without a connection, and when two people change the same
 data (#1105, #181). Firestore keeps a write made offline on the phone and sends it once the
 connection is back, so a plain `set`, `update` or batch is **queued**. A transaction, or a write
-that first reads from the server (`Source.SERVER`), **needs a connection** and fails offline.
+that first reads from the server (`Source.SERVER`), **needs a connection** and fails offline. A
+write that first reads from the server within its wait, and else from the cache, is queued offline
+only when the cache holds what it reads: a document it does not hold fails with `UNAVAILABLE`, and
+nothing is written; a query reads what the cache holds, which may miss a document added elsewhere.
 
 A queued write that the app waits for is bounded by `WRITE_CONFIRMATION_TIMEOUT` (10 s, in
 `model/firestore/WriteConfirmation.kt`): past it, the repository answers `Saved.pending` and the
 card says "Not synced yet", read from `metadata.hasPendingWrites()`. If the backend refuses it
 later, `RefusedWrites` tells the user (#1058). A write the app does not wait for is applied to the
-phone's cache at once; a later refusal only rolls it back, and is logged.
+phone's cache at once; a later refusal rolls it back, and is usually only logged: a few screens
+tell it, such as the notification switches of Settings.
 
 When two people change the same data, the outcome is one of:
 
@@ -801,9 +805,9 @@ When two people change the same data, the outcome is one of:
 | Change mode | `UserRepository.setMode` | Queued, not waited for (#842) | Last write per field | Applied at once; a refusal is logged |
 | Share one's location | `UserRepository.setLocationSharing` | Queued (batch), 10 s wait in `SettingsViewModel` | Last write per field | "Saved on this phone" past the wait |
 | Turn a notification on or off | `UserRepository.setNotificationEnabled` | Queued, applied at once | Last write per field (one key of the map) | Switch moves at once; a refusal shows under it |
-| Delete one's account | `AccountDeletion` (`MembershipRequestRepository.leaveEveryEvent`, `MissionRepository.leaveAssignedMissions`, `UserRepository.deleteAccountData`, `AuthRepository.deleteAccount`) | Needs a connection (server reads, transactions) | Transactions, on what the server holds | Error, retry |
+| Delete one's account | `AccountDeletion` (`UserRepository.deleteAccountData`, `MembershipRequestRepository.leaveEveryEvent`, `MissionRepository.leaveAssignedMissions`, `NotificationInbox.deleteAll`, `BlockRepository.deleteAll`, `EventRepository.removeAllDeletedEvents`, `EventCoverRepository.deleteOrphans`), then `AuthRepository.deleteAccount` | Needs a connection (server reads, transactions) | Transactions, on what the server holds | Error, retry |
 | Block, unblock someone | `BlockRepository.block`, `unblock` | Queued, not waited for | No conflict (own list) | Applied at once; a refusal rolls it back |
-| Report someone | `ReportRepository.report` | Queued, not waited for | No conflict: one report per reporter and subject, so a replay lands in the same place | Applied at once; a refusal is logged |
+| Report someone | `ReportRepository.report` | Queued, not waited for | A replay of the same write lands in the same place, but a second report of the same message by the same person is an update, which the rules refuse while the first one stands (see Known gaps) | "Thanks for your report" at once, even when it is refused; a refusal is only logged |
 | Handle reports | `ReportRepository.handle` | Queued (batches), not waited for | No conflict: deleting one already gone succeeds | Removed at once; a refusal brings them back |
 | Clear notifications | `NotificationInbox.remove` | Queued (batches), not waited for | No conflict | Removed at once; a refusal brings them back |
 | Send a message | `ChatRepository.send` | Queued, 10 s wait; the answer stays open and reports a late refusal (#860) | No conflict (new document) | Pending message, then sent or refused |
@@ -825,9 +829,9 @@ When two people change the same data, the outcome is one of:
 | Delete a team | `TeamRepository.deleteTeam` | Needs a connection (server reads) | Read, then deleted in one batch: what is added meanwhile, such as a check-in, may be left behind | "Deleting a team needs a connection" |
 | Open a slot | `ShiftRepository.openSlot` | Needs a connection (transaction) | Transaction: an open slot stays as it is | "Open a slot once you are back online" |
 | Close a slot | `ShiftRepository.closeSlot` | Queued (batch), 10 s wait | Refused by the rules once a volunteer chose it | "Slot closed on this phone", then a refusal if any (#1058) |
-| Create a mission | `MissionRepository.createMission` | Queued, 10 s wait | No conflict (new mission) | "Mission saved on this phone", then "Not synced yet" |
+| Create a mission | `MissionRepository.createMission` | Queued, 10 s wait; past it, the overlap check reads the missions in the cache | No conflict on the document, but the overlap check is not atomic, and offline it may miss a mission added elsewhere (#181) | "Mission saved on this phone", then "Not synced yet" |
 | Edit a mission | `MissionRepository.updateMission` | Needs a connection (transaction) | Transaction | "Editing a mission needs a connection" |
-| Assign people, from the Overview | `MissionRepository.updateAssignees` | Queued (batch), 10 s wait | Last write of the whole list: a change made meanwhile is overwritten (see Known gaps) | "Not synced yet" until confirmed |
+| Assign people, from the Overview | `MissionRepository.updateAssignees` | Queued (batch), 10 s wait; offline, the mission, and the event when someone else is told, must be in the cache, or nothing is written | Last write of the whole list: a change made meanwhile is overwritten (see Known gaps) | "Not synced yet" until confirmed |
 | Assign people, from the dialog or a generated schedule | `MissionRepository.addAssignees` | Needs a connection (transaction) | Transaction: refused above the need or on a completed mission | "Assigning volunteers needs a connection", "Saving the schedule needs a connection" |
 | Mark a mission completed | `MissionRepository.markCompleted` | Queued, 10 s wait | Last write per field; once completed, the rules refuse most changes | "Not synced yet", then a refusal if any (#1058) |
 | Check a volunteer in, as a manager | `CheckInRepository.checkIn` | Queued, waited for until sent | Refused by the rules: one check-in per volunteer and mission (`checkIns/{uid}`), so the second is `AlreadyCheckedIn`, which counts as done | "Not synced yet" on the row until sent |
@@ -936,6 +940,13 @@ only its organizer makes, and a volunteer's delete of their own position (see "D
   an announcement in an event of 500 participants or more would be refused, its message with it.
   Splitting the notifications into other commits would lose that; a Cloud Function writing them
   would not have the limit.
+- **A second report of the same message looks sent, but is refused.** A report is keyed by the
+  message and its reporter, so a replayed write lands on the same document. Reporting the same
+  message again, once the first report reached the server, is then an update, which the rules
+  refuse (`allow update: if false` on `reports/{reportId}`) until the organizer handles the
+  first. `ReportRepository.report` does not wait for the server, so the chat says "Thanks for
+  your report" and the refusal is only logged: the organizer sees the first report, with its
+  reason and details, not the second.
 - **Some bounds on a mission's assignees are only checked by the app.** The rules check the
   organizer's assignees as a manager's: nobody listed twice, and never above `volunteersNeeded`
   when a mission is created or someone is added to one, and only participants of the event, or
