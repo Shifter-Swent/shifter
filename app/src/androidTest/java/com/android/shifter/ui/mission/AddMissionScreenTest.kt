@@ -688,8 +688,11 @@ class AddMissionScreenTest {
     assertEquals(listOf(mission), missions.created)
   }
 
-  @Test
-  fun addedMission_isNotReportedAgainAfterRecreation() {
+  /**
+   * A ViewModel of the form for the Local Food Drive, from 10:00 to 18:00 on [eventDay], without
+   * teams, as its organizer opens it on 1 June 2027.
+   */
+  private fun foodDriveViewModel(): AddMissionViewModel {
     val zone = ZoneId.of("Europe/Zurich")
     val now = Instant.parse("2027-06-01T10:00:00Z")
     val event =
@@ -704,16 +707,43 @@ class AddMissionScreenTest {
             location = EventLocation(address = "Grand Place, Lille"),
             createdAt = now,
         )
-    val viewModel =
-        AddMissionViewModel(
-            eventId = "event-1",
-            missionRepository = RecordingMissionRepository(),
-            eventRepository = SingleEventRepository(event),
-            teamRepository = EventTeams(emptyList()),
-            assigneeCandidates = { _, _ -> emptyList() },
-            currentUserId = { event.organizerId },
-            clock = Clock.fixed(now, zone),
-        )
+    return AddMissionViewModel(
+        eventId = "event-1",
+        missionRepository = RecordingMissionRepository(),
+        eventRepository = SingleEventRepository(event),
+        teamRepository = EventTeams(emptyList()),
+        assigneeCandidates = { _, _ -> emptyList() },
+        currentUserId = { event.organizerId },
+        clock = Clock.fixed(now, zone),
+    )
+  }
+
+  @Test
+  fun pickingAnEndEqualToTheStart_showsTheErrorBeforeSubmit() {
+    val viewModel = foodDriveViewModel()
+    composeTestRule.setContent {
+      ShifterTheme { AddMissionScreen(viewModel, onMissionSaved = {}, onBack = {}) }
+    }
+
+    // The start picker opens on the event start, 10:00, and the end one on the chosen start.
+    node(AddMissionScreenTestTags.START_FIELD).performScrollTo().performClick()
+    node(AddMissionScreenTestTags.PICKER_CONFIRM).performClick()
+    node(AddMissionScreenTestTags.END_FIELD).performClick()
+    node(AddMissionScreenTestTags.PICKER_CONFIRM).performClick()
+
+    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE)).performScrollTo()
+    composeTestRule.onNodeWithText("The mission must not end when it starts").assertIsDisplayed()
+    // The empty title waits for the submit.
+    node(AddMissionScreenTestTags.error(MissionFormField.TITLE)).assertDoesNotExist()
+
+    viewModel.onEndTimeChange(LocalTime.of(11, 30))
+
+    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE)).assertDoesNotExist()
+  }
+
+  @Test
+  fun addedMission_isNotReportedAgainAfterRecreation() {
+    val viewModel = foodDriveViewModel()
     var reports = 0
     val restorationTester = StateRestorationTester(composeTestRule)
     restorationTester.setContent {

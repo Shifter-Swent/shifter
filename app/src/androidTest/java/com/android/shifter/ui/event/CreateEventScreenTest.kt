@@ -742,6 +742,25 @@ class CreateEventScreenTest {
   }
 
   @Test
+  fun pickingAnEndBeforeTheStart_showsItsMessageBeforeNext() {
+    setScreen(RecordingRepository())
+    openStep(CreateEventStep.DATES)
+    composeTestRule.pickEventStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+
+    composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 21, 10, 0))
+
+    val message =
+        InstrumentationRegistry.getInstrumentation()
+            .targetContext
+            .getString(R.string.create_event_error_end_not_after_start)
+    errorNode(EventFormField.END).assertTextEquals(message)
+
+    composeTestRule.pickEventEnd(LocalDateTime.of(2027, 7, 21, 18, 0))
+
+    errorNode(EventFormField.END).assertDoesNotExist()
+  }
+
+  @Test
   fun startInThePast_showsItsMessageUnderStart() {
     setScreen(RecordingRepository())
     openStep(CreateEventStep.DATES)

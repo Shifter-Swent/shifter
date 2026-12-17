@@ -83,6 +83,8 @@ class ChosenCover(val jpeg: ByteArray)
  * @property errors the current validation errors, of the fields already checked: by a step's Next
  *   ([CreateEventViewModel.checkFields]) or by a submit, which checks them all. Empty until then,
  *   so an untouched field is not shown in red; from then on they are kept up to date on every edit.
+ *   A start in the past and an end before the start are the exception, shown as soon as the dates
+ *   are chosen (#746): they only exist once they are, so an empty form never opens in red.
  * @property saveFailure the backend refused or failed the last save, so the event was not created;
  *   a refusal offers no Retry. Kept, with everything typed, until the screen has said it
  *   ([CreateEventViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
@@ -562,14 +564,19 @@ class CreateEventViewModel(
                       offline = false,
                       coverUploadFailed = false,
                   )
-          if (checkedFields.isEmpty()) edited else edited.copy(errors = shownErrors(edited))
+          edited.copy(errors = shownErrors(edited))
         }
     )
   }
 
-  /** The errors of [form] on the fields checked so far, the only ones shown. */
+  /**
+   * The errors of [form] on the fields checked so far, and those between two chosen dates, which do
+   * not wait for a check (#746).
+   */
   private fun shownErrors(form: CreateEventUiState): Set<EventFormError> =
-      validate(form).filterTo(mutableSetOf()) { it.field in checkedFields }
+      validate(form).filterTo(mutableSetOf()) {
+        it.field in checkedFields || it in ERRORS_SHOWN_AT_ONCE
+      }
 
   private fun validate(form: CreateEventUiState): Set<EventFormError> = buildSet {
     when {
@@ -626,6 +633,13 @@ class CreateEventViewModel(
       if (date == null || time == null) null else date.atTime(time).atZone(clock.zone).toInstant()
 
   companion object {
+    /**
+     * The errors shown as soon as they appear, before their step is checked (#746): each needs its
+     * dates chosen, so it says something about what the organizer just picked.
+     */
+    private val ERRORS_SHOWN_AT_ONCE =
+        setOf(EventFormError.START_IN_PAST, EventFormError.END_NOT_AFTER_START)
+
     /** Longest title accepted, so it fits on event cards and in lists. */
     const val TITLE_MAX_LENGTH = 80
 
