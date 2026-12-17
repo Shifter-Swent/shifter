@@ -45,7 +45,10 @@
     <string name="create_event_teams_save">Save the team</string>
     <string name="create_event_teams_cancel">Cancel</string>
     <!-- The most teams written with the event in one commit (#415); the others come from Manage teams. -->
-    <string name="create_event_teams_full">You can add up to %1$d teams here. Add more from Manage teams once your event is created.</string>
+    <plurals name="create_event_teams_full">
+        <item quantity="one">You can add up to %1$d team here. Add more from Manage teams once your event is created.</item>
+        <item quantity="other">You can add up to %1$d teams here. Add more from Manage teams once your event is created.</item>
+    </plurals>
     <!-- On the first step when the phone is offline: an event is only created online, as its join code is (#415). -->
     <string name="create_event_needs_connection">You are offline. Creating an event needs a connection: you can fill it in now and create it once you are back online.</string>
     <string name="create_event_step_shifts">Shift selection</string>

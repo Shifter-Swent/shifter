@@ -477,7 +477,11 @@ private fun TeamsStep(
   if (form == null && teams.isFull) {
     Text(
         text =
-            stringResource(R.string.create_event_teams_full, CreateEventTeamsUiState.MAX_NEW_TEAMS),
+            pluralStringResource(
+                R.plurals.create_event_teams_full,
+                CreateEventTeamsUiState.MAX_NEW_TEAMS,
+                CreateEventTeamsUiState.MAX_NEW_TEAMS,
+            ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.shifterColors.mutedText,
         modifier = Modifier.testTag(CreateEventFlowTestTags.TEAMS_FULL),
