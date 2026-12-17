@@ -23,7 +23,7 @@ import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
-import com.swent.shifter.ui.overview.LISTS_OFFLINE_GRACE_MILLIS
+import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -925,10 +925,10 @@ class MapViewModel(
     val READABLE_BEFORE_START: Duration = Duration.ofHours(1)
 
     /**
-     * How long the positions must stay unreadable before [peopleUnreadable] says so, as for the
-     * other lists that say they are offline.
+     * How long the positions must stay unreadable before [peopleUnreadable] says so: the shared
+     * grace of the offline notices.
      */
-    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
+    const val OFFLINE_GRACE_MILLIS = OFFLINE_NOTICE_GRACE_MILLIS
 
     /**
      * How long after the event's end the positions can still be read, as `firestore.rules` allow:

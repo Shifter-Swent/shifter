@@ -31,6 +31,13 @@ import com.swent.shifter.ui.theme.shifterColors
 import java.time.Instant
 import java.time.ZoneId
 
+/**
+ * How long a screen's data may come from the phone's cache before its [OfflineNotice] shows, shared
+ * by every screen that says it is offline (#1050). Online, the cache answers first for a moment on
+ * every opening: without this wait, the notice would flash each time.
+ */
+const val OFFLINE_NOTICE_GRACE_MILLIS = 2_000L
+
 /** The test tags of [OfflineNotice]. */
 object OfflineNoticeTestTags {
   /** The line saying when the data was last synced, under the notice's text. */

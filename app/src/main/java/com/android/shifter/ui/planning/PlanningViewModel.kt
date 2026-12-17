@@ -20,6 +20,7 @@ import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.model.time.MinuteClock
 import com.swent.shifter.model.time.eventDay
 import com.swent.shifter.model.time.runsOnEventDay
+import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
 import com.swent.shifter.ui.components.nowcard.NowState
 import com.swent.shifter.ui.components.nowcard.nowStates
 import java.time.Duration
@@ -406,10 +407,10 @@ class PlanningViewModel(
     const val RETRY_DELAY_MILLIS = 10_000L
 
     /**
-     * How long the missions may come from the phone's cache before the Planning says it is offline,
-     * as the Overviews wait.
+     * How long the missions may come from the phone's cache before the Planning says it is offline:
+     * the shared grace of the offline notices.
      */
-    const val OFFLINE_GRACE_MILLIS = 2_000L
+    const val OFFLINE_GRACE_MILLIS = OFFLINE_NOTICE_GRACE_MILLIS
 
     /**
      * How much later than its writing the backend must confirm a check-in for it to have waited for
