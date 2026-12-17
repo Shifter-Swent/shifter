@@ -135,9 +135,10 @@ fun JoinEventScreen(
  * Joining: the volunteer types the event's join code, then applies to the event it found in the
  * step sheet of [JoinEventSteps], over the code: its details, the team to pick, if it has any, and,
  * when it has shifts, the ones they can work. [onBack] is what closes the sheet: closing it, or
- * Back on its first step, calls it, which returns to the code with the code kept. On the code, the
- * back button calls [onLeave], and the device's Back is left to the navigation, which leaves the
- * screen the same way.
+ * Back on its first step, calls it, which returns to the code with the code kept, except while a
+ * request is being sent, when the sheet cannot be closed (#1206). On the code, the back button
+ * calls [onLeave], and the device's Back is left to the navigation, which leaves the screen the
+ * same way.
  */
 @Composable
 fun JoinEventContent(
