@@ -35,45 +35,46 @@ import com.swent.shifter.ui.theme.shifterColors
 import java.time.LocalDate
 import java.time.ZoneId
 
-object TeamChatTestTags {
-  const val LOADING = "teamChatLoading"
-  const val ERROR = "teamChatError"
-  const val RETRY_BUTTON = "teamChatRetryButton"
-  const val EMPTY = "teamChatEmpty"
-  const val MESSAGES = "teamChatMessages"
-  const val INPUT = "teamChatInput"
-  const val SEND_BUTTON = "teamChatSendButton"
-  const val SEND_FAILED = "teamChatSendFailed"
-  const val ANNOUNCEMENT_TOGGLE = "teamChatAnnouncementToggle"
-  const val ANNOUNCEMENT_REFUSED = "teamChatAnnouncementRefused"
-  const val NOTICE = "teamChatNotice"
-  const val STICKY_ANNOUNCEMENT = "teamChatStickyAnnouncement"
-  const val SCROLL_TO_BOTTOM = "teamChatScrollToBottom"
-  const val SCROLL_TO_BOTTOM_COUNT = "teamChatScrollToBottomCount"
-  const val UNREAD_DIVIDER = "teamChatUnreadDivider"
+object ChatTestTags {
+  const val LOADING = "chatLoading"
+  const val ERROR = "chatError"
+  const val RETRY_BUTTON = "chatRetryButton"
+  const val EMPTY = "chatEmpty"
+  const val MESSAGES = "chatMessages"
+  const val INPUT = "chatInput"
+  const val SEND_BUTTON = "chatSendButton"
+  const val SEND_FAILED = "chatSendFailed"
+  const val ANNOUNCEMENT_TOGGLE = "chatAnnouncementToggle"
+  const val ANNOUNCEMENT_REFUSED = "chatAnnouncementRefused"
+  const val NOTICE = "chatNotice"
+  const val STICKY_ANNOUNCEMENT = "chatStickyAnnouncement"
+  const val SCROLL_TO_BOTTOM = "chatScrollToBottom"
+  const val SCROLL_TO_BOTTOM_COUNT = "chatScrollToBottomCount"
+  const val UNREAD_DIVIDER = "chatUnreadDivider"
 
-  fun message(id: String) = "teamChatMessage_$id"
+  fun message(id: String) = "chatMessage_$id"
 
-  fun pending(id: String) = "teamChatMessagePending_$id"
+  fun pending(id: String) = "chatMessagePending_$id"
 
-  fun announcementTag(id: String) = "teamChatAnnouncementTag_$id"
+  fun announcementTag(id: String) = "chatAnnouncementTag_$id"
 
-  fun removedMessage(id: String) = "teamChatRemovedMessage_$id"
+  fun removedMessage(id: String) = "chatRemovedMessage_$id"
 
-  fun day(day: LocalDate) = "teamChatDay_$day"
+  fun day(day: LocalDate) = "chatDay_$day"
 }
 
 /**
- * The channel of a team, loaded and sent to by [viewModel], which it tells whether the chat is on
- * screen: from when it starts until it stops, in the background or under another screen.
+ * A channel of an event, a team's, General or Admin, loaded and sent to by [viewModel], which it
+ * tells whether the chat is on screen: from when it starts until it stops, in the background or
+ * under another screen.
  *
  * @param channelName the name of the channel, as its bar shows it, quoted with a message whose
  *   actions are open.
  * @param eventName the name of the event, whose organizer reviews the reports.
  */
 @Composable
-fun TeamChatScreen(
-    viewModel: TeamChatViewModel,
+fun ChatScreen(
+    viewModel: ChatViewModel,
     channelName: String,
     eventName: String,
     modifier: Modifier = Modifier,
@@ -83,7 +84,7 @@ fun TeamChatScreen(
     viewModel.onShownChange(true)
     onStopOrDispose { viewModel.onShownChange(false) }
   }
-  TeamChatContent(
+  ChatContent(
       state = uiState,
       onDraftChange = viewModel::onDraftChange,
       onSend = viewModel::send,
@@ -119,7 +120,7 @@ fun TeamChatScreen(
  * Snackbar above the field.
  *
  * @param onAnnouncementChange called when the user chooses whether to send the draft as an
- *   announcement, an option shown only to those who [may][TeamChatUiState.canAnnounce].
+ *   announcement, an option shown only to those who [may][ChatUiState.canAnnounce].
  * @param eventName the name of the event, whose organizer reviews the reports.
  * @param onBottomVisibleChange called with whether the bottom of the messages is visible, when they
  *   show and then each time it changes, so they are marked as read only once seen.
@@ -129,8 +130,8 @@ fun TeamChatScreen(
  * @param today the day whose chip reads "Today", replaceable in tests.
  */
 @Composable
-fun TeamChatContent(
-    state: TeamChatUiState,
+fun ChatContent(
+    state: ChatUiState,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onRetry: () -> Unit,
@@ -165,24 +166,24 @@ fun TeamChatContent(
                 onBottomVisibleChange = onBottomVisibleChange,
             )
         state.isLoading ->
-            ShifterLoadingIndicator(modifier = Modifier.testTag(TeamChatTestTags.LOADING))
+            ShifterLoadingIndicator(modifier = Modifier.testTag(ChatTestTags.LOADING))
         state.error != null -> LoadError(state.error, onRetry)
         else ->
             Text(
                 text = stringResource(R.string.chat_empty),
                 color = MaterialTheme.shifterColors.mutedText,
-                modifier = Modifier.testTag(TeamChatTestTags.EMPTY),
+                modifier = Modifier.testTag(ChatTestTags.EMPTY),
             )
       }
       SnackbarHost(
           snackbarHostState,
-          modifier = Modifier.align(Alignment.BottomCenter).testTag(TeamChatTestTags.NOTICE),
+          modifier = Modifier.align(Alignment.BottomCenter).testTag(ChatTestTags.NOTICE),
       )
     }
     if (keepsMessages && state.error != null) ErrorBanner(state.error, onRetry)
-    if (state.sendFailed) SendError(R.string.chat_send_failed, TeamChatTestTags.SEND_FAILED)
+    if (state.sendFailed) SendError(R.string.chat_send_failed, ChatTestTags.SEND_FAILED)
     if (state.announcementRefused) {
-      SendError(R.string.chat_announcement_refused, TeamChatTestTags.ANNOUNCEMENT_REFUSED)
+      SendError(R.string.chat_announcement_refused, ChatTestTags.ANNOUNCEMENT_REFUSED)
     }
     ChatComposer(state, onDraftChange, onSend, onAnnouncementChange)
   }
@@ -228,11 +229,11 @@ private fun NoticeEffect(
 private fun LoadError(error: ChatError, onRetry: () -> Unit) =
     ErrorMessage(
         message = stringResource(error.messageRes),
-        testTag = TeamChatTestTags.ERROR,
+        testTag = ChatTestTags.ERROR,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        // Retrying does not give access back: only a change of team does.
+        // Retrying does not give access back: only reopening the channel once let in again does.
         onRetry = onRetry.takeIf { error != ChatError.NOT_ALLOWED },
-        retryTestTag = TeamChatTestTags.RETRY_BUTTON,
+        retryTestTag = ChatTestTags.RETRY_BUTTON,
     )
 
 /** The error above the field, when the messages already shown are kept. */
@@ -246,7 +247,7 @@ private fun ErrorBanner(error: ChatError, onRetry: () -> Unit) {
         text = stringResource(error.messageRes),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.weight(1f).testTag(TeamChatTestTags.ERROR),
+        modifier = Modifier.weight(1f).testTag(ChatTestTags.ERROR),
     )
     RetryButton(onRetry)
   }
@@ -254,7 +255,7 @@ private fun ErrorBanner(error: ChatError, onRetry: () -> Unit) {
 
 @Composable
 private fun RetryButton(onRetry: () -> Unit) {
-  TextButton(onClick = onRetry, modifier = Modifier.testTag(TeamChatTestTags.RETRY_BUTTON)) {
+  TextButton(onClick = onRetry, modifier = Modifier.testTag(ChatTestTags.RETRY_BUTTON)) {
     Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
   }
 }

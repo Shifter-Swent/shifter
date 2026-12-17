@@ -281,7 +281,7 @@ internal fun ChatMessageList(
   Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().testTag(TeamChatTestTags.MESSAGES),
+        modifier = Modifier.fillMaxSize().testTag(ChatTestTags.MESSAGES),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
       rows.forEach { row ->
@@ -355,14 +355,14 @@ private fun ScrollToBottomButton(
           modifier =
               Modifier.padding(top = 8.dp)
                   .semantics { contentDescription = description }
-                  .testTag(TeamChatTestTags.SCROLL_TO_BOTTOM),
+                  .testTag(ChatTestTags.SCROLL_TO_BOTTOM),
       ) {
         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
       }
       if (newCount > 0) {
         UnreadBadge(
             newCount,
-            TeamChatTestTags.SCROLL_TO_BOTTOM_COUNT,
+            ChatTestTags.SCROLL_TO_BOTTOM_COUNT,
             Modifier.align(Alignment.TopCenter),
         )
       }
@@ -466,7 +466,7 @@ private fun DayChip(
     day: LocalDate,
     today: LocalDate,
     modifier: Modifier = Modifier,
-    labelModifier: Modifier = Modifier.semantics { heading() }.testTag(TeamChatTestTags.day(day)),
+    labelModifier: Modifier = Modifier.semantics { heading() }.testTag(ChatTestTags.day(day)),
 ) {
   Box(
       modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -495,7 +495,7 @@ private fun UnreadDivider(count: Int) {
           Modifier.fillMaxWidth()
               .padding(vertical = 8.dp)
               .semantics(mergeDescendants = true) { heading() }
-              .testTag(TeamChatTestTags.UNREAD_DIVIDER),
+              .testTag(ChatTestTags.UNREAD_DIVIDER),
       verticalAlignment = Alignment.CenterVertically,
   ) {
     HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.shifterColors.divider)

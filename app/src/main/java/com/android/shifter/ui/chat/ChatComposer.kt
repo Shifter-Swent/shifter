@@ -37,7 +37,7 @@ import com.swent.shifter.ui.theme.shifterColors
  */
 @Composable
 internal fun ChatComposer(
-    state: TeamChatUiState,
+    state: ChatUiState,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onAnnouncementChange: (Boolean) -> Unit,
@@ -64,7 +64,7 @@ internal fun ChatComposer(
                   checkedContainerColor = MaterialTheme.shifterColors.announcement,
                   checkedContentColor = MaterialTheme.shifterColors.onAnnouncement,
               ),
-          modifier = Modifier.size(44.dp).testTag(TeamChatTestTags.ANNOUNCEMENT_TOGGLE),
+          modifier = Modifier.size(44.dp).testTag(ChatTestTags.ANNOUNCEMENT_TOGGLE),
       ) {
         Icon(
             Icons.Filled.Campaign,
@@ -89,7 +89,7 @@ internal fun ChatComposer(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
-        modifier = Modifier.weight(1f).testTag(TeamChatTestTags.INPUT),
+        modifier = Modifier.weight(1f).testTag(ChatTestTags.INPUT),
     )
     FilledIconButton(
         onClick = onSend,
@@ -105,7 +105,7 @@ internal fun ChatComposer(
                 disabledContainerColor = colors.surfaceVariant,
                 disabledContentColor = MaterialTheme.shifterColors.mutedText,
             ),
-        modifier = Modifier.size(48.dp).testTag(TeamChatTestTags.SEND_BUTTON),
+        modifier = Modifier.size(48.dp).testTag(ChatTestTags.SEND_BUTTON),
     ) {
       Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
     }

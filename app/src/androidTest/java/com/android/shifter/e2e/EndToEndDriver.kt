@@ -49,8 +49,8 @@ import com.swent.shifter.model.user.TestAccountLocalData
 import com.swent.shifter.model.user.UserMode
 import com.swent.shifter.ui.authentication.ChooseModeTestTags
 import com.swent.shifter.ui.authentication.SignInScreenTestTags
+import com.swent.shifter.ui.chat.ChatTestTags
 import com.swent.shifter.ui.chat.MessageActionsTestTags
-import com.swent.shifter.ui.chat.TeamChatTestTags
 import com.swent.shifter.ui.components.PhotoPicker
 import com.swent.shifter.ui.components.PhotoPickerFactory
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
@@ -408,13 +408,13 @@ class EndToEndDriver(
    * once the message is sent.
    */
   fun sendChatMessage(text: String, announcement: Boolean = false) {
-    if (announcement) click(TeamChatTestTags.ANNOUNCEMENT_TOGGLE)
-    waitForNode(TeamChatTestTags.INPUT)
-    composeTestRule.onNodeWithTag(TeamChatTestTags.INPUT).performTextInput(text)
-    click(TeamChatTestTags.SEND_BUTTON)
+    if (announcement) click(ChatTestTags.ANNOUNCEMENT_TOGGLE)
+    waitForNode(ChatTestTags.INPUT)
+    composeTestRule.onNodeWithTag(ChatTestTags.INPUT).performTextInput(text)
+    click(ChatTestTags.SEND_BUTTON)
     composeTestRule.waitUntil(TIMEOUT_MILLIS) {
       composeTestRule
-          .onNodeWithTag(TeamChatTestTags.INPUT)
+          .onNodeWithTag(ChatTestTags.INPUT)
           .fetchSemanticsNode()
           .config
           .getOrElseNullable(SemanticsProperties.EditableText) { null }
@@ -428,11 +428,9 @@ class EndToEndDriver(
    * long-press action, the one TalkBack's double-tap and hold also runs.
    */
   fun openMessageActions(messageId: String) {
-    val message = TeamChatTestTags.message(messageId)
+    val message = ChatTestTags.message(messageId)
     waitForNode(message)
-    composeTestRule
-        .onNodeWithTag(TeamChatTestTags.MESSAGES)
-        .performScrollToNode(hasTestTag(message))
+    composeTestRule.onNodeWithTag(ChatTestTags.MESSAGES).performScrollToNode(hasTestTag(message))
     composeTestRule.onNodeWithTag(message).performSemanticsAction(SemanticsActions.OnLongClick)
     waitForNode(MessageActionsTestTags.SHEET)
   }

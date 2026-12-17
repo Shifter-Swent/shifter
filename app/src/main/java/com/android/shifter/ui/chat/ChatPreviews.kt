@@ -12,14 +12,14 @@ import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import java.time.ZoneOffset
 
-// Previews of the team channel, kept apart from the screen itself: they are tooling the IDE renders
+// Previews of the chat screen, kept apart from the screen itself: they are tooling the IDE renders
 // and no test ever runs, so coverage is told to leave this file alone.
 
 @Composable
-private fun PreviewHost(state: TeamChatUiState) {
+private fun PreviewHost(state: ChatUiState) {
   ShifterTheme {
     Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
-      TeamChatContent(
+      ChatContent(
           state = state,
           onDraftChange = {},
           onSend = {},
@@ -91,21 +91,21 @@ private val MESSAGES =
 @Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 640)
 @Preview(name = "Light", uiMode = Configuration.UI_MODE_NIGHT_NO, heightDp = 640)
 @Composable
-private fun TeamChatPreview() {
-  PreviewHost(TeamChatUiState(isLoading = false, messages = MESSAGES, draft = "See you there"))
+private fun ChatPreview() {
+  PreviewHost(ChatUiState(isLoading = false, messages = MESSAGES, draft = "See you there"))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatEmptyPreview() {
-  PreviewHost(TeamChatUiState(isLoading = false))
+private fun ChatEmptyPreview() {
+  PreviewHost(ChatUiState(isLoading = false))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatSendFailedPreview() {
+private fun ChatSendFailedPreview() {
   PreviewHost(
-      TeamChatUiState(
+      ChatUiState(
           isLoading = false,
           messages = MESSAGES.take(3),
           draft = "I'll take them.",
@@ -116,21 +116,21 @@ private fun TeamChatSendFailedPreview() {
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatOfflinePreview() {
-  PreviewHost(TeamChatUiState(isLoading = false, error = ChatError.OFFLINE))
+private fun ChatOfflinePreview() {
+  PreviewHost(ChatUiState(isLoading = false, error = ChatError.OFFLINE))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatNotAllowedPreview() {
-  PreviewHost(TeamChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED))
+private fun ChatNotAllowedPreview() {
+  PreviewHost(ChatUiState(isLoading = false, error = ChatError.NOT_ALLOWED))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatAnnouncingPreview() {
+private fun ChatAnnouncingPreview() {
   PreviewHost(
-      TeamChatUiState(
+      ChatUiState(
           isLoading = false,
           messages = MESSAGES,
           draft = "Lunch break at noon",
@@ -142,9 +142,9 @@ private fun TeamChatAnnouncingPreview() {
 
 @Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
 @Composable
-private fun TeamChatAnnouncementRefusedPreview() {
+private fun ChatAnnouncementRefusedPreview() {
   PreviewHost(
-      TeamChatUiState(
+      ChatUiState(
           isLoading = false,
           messages = MESSAGES,
           draft = "Lunch break at noon",
@@ -158,9 +158,9 @@ private fun TeamChatAnnouncementRefusedPreview() {
 @Preview(name = "Unread, dark", uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 640)
 @Preview(name = "Unread, light", uiMode = Configuration.UI_MODE_NIGHT_NO, heightDp = 640)
 @Composable
-private fun TeamChatUnreadPreview() {
+private fun ChatUnreadPreview() {
   PreviewHost(
-      TeamChatUiState(
+      ChatUiState(
           isLoading = false,
           messages = MESSAGES,
           readUpTo = at("07:50"),
