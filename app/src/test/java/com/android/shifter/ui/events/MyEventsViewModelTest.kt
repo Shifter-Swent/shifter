@@ -419,4 +419,37 @@ class MyEventsViewModelTest {
 
     assertTrue(viewModel.uiState.value.covers.isEmpty())
   }
+
+  @Test
+  fun onEventDeleted_takesItsCardOffAtOnce() = runTest {
+    // #1231: the list, kept while the event was open, still holds the event just deleted.
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = viewModel(following(cards))
+    cards.emit(listOf(preparation, withCover, ended))
+    advanceUntilIdle()
+
+    viewModel.onEventDeleted(withCover.id)
+    viewModel.onEventDeleted(ended.id)
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(preparation), state.upcoming)
+    assertTrue(state.past.isEmpty())
+    assertTrue(state.covers.isEmpty())
+  }
+
+  @Test
+  fun onEventDeleted_readStillHoldingTheEvent_doesNotBringItBack() = runTest {
+    // A stale read on the same following; in the app, the refresh on return reads after the
+    // deletion instead, and that is what keeps the card away there.
+    val cards = MutableSharedFlow<List<EventCardUi>>(replay = 1)
+    val viewModel = viewModel(following(cards))
+    cards.emit(listOf(preparation, confirmed))
+    advanceUntilIdle()
+
+    viewModel.onEventDeleted(confirmed.id)
+    cards.emit(listOf(preparation, confirmed))
+    advanceUntilIdle()
+
+    assertEquals(listOf(preparation), viewModel.uiState.value.upcoming)
+  }
 }

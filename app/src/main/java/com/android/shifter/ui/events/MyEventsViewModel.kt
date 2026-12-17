@@ -238,6 +238,15 @@ protected constructor(
     coversFailed -= eventId
   }
 
+  /**
+   * Takes the card of [eventId] off at once, once its organizer deleted it on this phone (#1231):
+   * the list stays in the back stack while the event is open, and would otherwise show the card,
+   * which still opens the event, until its next read answers.
+   */
+  fun onEventDeleted(eventId: String) {
+    remove(eventId)
+  }
+
   /** Takes the card of [eventId] off both tabs and out of the cards followed, with its cover. */
   protected fun remove(eventId: String) {
     removedSinceLoad += eventId

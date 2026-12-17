@@ -744,7 +744,7 @@ private fun ShifterNavGraph(
     }
 
     navigation<Organizer>(startDestination = Organizer.Events) {
-      composable<Organizer.Events> {
+      composable<Organizer.Events> { entry ->
         val viewModel: MyEventsViewModel =
             viewModel(
                 factory =
@@ -754,6 +754,15 @@ private fun ShifterNavGraph(
                     )
             )
         RefreshOnReturn(viewModel)
+        // The event just deleted from its Overview: its card goes at once, read once (#1231).
+        val deletedEvent by
+            entry.savedStateHandle.getStateFlow<String?>(DELETED_EVENT_KEY, null).collectAsState()
+        LaunchedEffect(deletedEvent) {
+          deletedEvent?.let {
+            viewModel.onEventDeleted(it)
+            entry.savedStateHandle[DELETED_EVENT_KEY] = null
+          }
+        }
         OrgaEventsScreen(
             viewModel = viewModel,
             avatarInitial = remember { avatarInitial(auth.currentUser()) },
@@ -905,7 +914,14 @@ private fun ShifterNavGraph(
                   onScheduleSavedShown = { entry.savedStateHandle[SCHEDULE_SAVED_KEY] = null },
                   // Back to the events, which pops the event's graph: its ViewModel is cleared,
                   // and its listeners stop.
-                  onDeleted = { nav.leaveEvent(OrganizerTabs) },
+                  // My events, back on top, is told which card to take off at once (#1231).
+                  onDeleted = {
+                    nav.leaveEvent(OrganizerTabs)
+                    navController.currentBackStackEntry
+                        ?.takeIf { it.destination.hasRoute(Organizer.Events::class) }
+                        ?.savedStateHandle
+                        ?.set(DELETED_EVENT_KEY, event.eventId)
+                  },
                   onEditMission = {
                     // A second row tapped before the form opens would reuse its entry, with the
                     // first mission's ViewModel: only the Overview still on top may open one.
@@ -1247,6 +1263,12 @@ private inline fun <reified E : Any, T> eventRequest(
  * just assigned: set when it is saved, then cleared once the Overview has said it.
  */
 private const val SCHEDULE_SAVED_KEY = "scheduleSaved"
+
+/**
+ * The key, in the saved state of the organizer's My events, of the event just deleted from its
+ * Overview: set when the app leaves it, then cleared once its card is taken off.
+ */
+private const val DELETED_EVENT_KEY = "deletedEvent"
 
 /**
  * Registers the Map [tab] of the event open in the graph [E], showing its missions on a map, the
