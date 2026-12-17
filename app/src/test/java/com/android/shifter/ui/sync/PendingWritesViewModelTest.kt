@@ -135,6 +135,7 @@ class PendingWritesViewModelTest {
             mockk(),
             mockk(),
             FakeThemeRepository(),
+            mockk(),
             pendingWrites = pendingWrites,
         )
     pendingWrites.answer = CompletableDeferred()

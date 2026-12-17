@@ -638,6 +638,7 @@ class AttendanceViewModelTest {
                 mockk(),
                 syncTimes,
                 FakeThemeRepository(),
+                mockk(),
             ),
         ),
     )[AttendanceViewModel::class.java]

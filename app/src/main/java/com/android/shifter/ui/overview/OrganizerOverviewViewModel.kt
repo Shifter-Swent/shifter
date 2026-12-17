@@ -825,12 +825,12 @@ class OrganizerOverviewViewModel(
 
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
-     * arguments. It takes the event's repositories out of [repositories].
+     * arguments. It takes the event's repositories and the assignee candidates out of
+     * [repositories].
      */
     fun factory(
         eventId: String,
         repositories: RepositoryProvider,
-        assigneeCandidates: AssigneeCandidates,
         currentUserId: () -> String?,
     ): ViewModelProvider.Factory = viewModelFactory {
       initializer {
@@ -838,7 +838,7 @@ class OrganizerOverviewViewModel(
             eventId,
             repositories.missionRepository,
             repositories.teamRepository,
-            assigneeCandidates,
+            repositories.assigneeCandidates,
             repositories.eventRepository,
             repositories.userRepository,
             currentUserId,

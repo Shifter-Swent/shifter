@@ -12,6 +12,7 @@ import com.swent.shifter.model.event.EventRepository
 import com.swent.shifter.model.location.LiveLocationRepository
 import com.swent.shifter.model.location.LocalSharingConsent
 import com.swent.shifter.model.membership.MembershipRequestRepository
+import com.swent.shifter.model.mission.AssigneeCandidates
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.NotificationInbox
@@ -77,6 +78,11 @@ data class RepositoryProvider(
     val syncTimeRepository: SyncTimeRepository,
     /** The theme chosen on this phone, which the application root and Settings both follow. */
     val themeRepository: ThemeRepository,
+    /**
+     * Who may be assigned to a mission, for the Assign dialog, the mission form and the Overview
+     * (#1164). Built from the repositories above by [RepositoryProviderFactory], once for the app.
+     */
+    val assigneeCandidates: AssigneeCandidates,
     /**
      * The volunteer's just-made location-sharing decision, shared between Settings and the
      * foreground publisher so turning sharing off stops GPS at once (#377). In memory, not a

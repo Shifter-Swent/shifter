@@ -753,6 +753,7 @@ class SettingsViewModelTest {
           mockk(),
           FakeSyncTimeRepository(),
           themes,
+          mockk(),
       )
 
   @Test

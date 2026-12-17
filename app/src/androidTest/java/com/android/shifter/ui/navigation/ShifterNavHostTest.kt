@@ -1675,6 +1675,7 @@ class ShifterNavHostTest {
             eventCoverRepository = repositories.eventCoverRepository,
             syncTimeRepository = repositories.syncTimeRepository,
             themeRepository = repositories.themeRepository,
+            assigneeCandidates = repositories.assigneeCandidates,
         )
     lateinit var navController: NavHostController
     composeTestRule.setContent {
@@ -1985,6 +1986,7 @@ class ShifterNavHostTest {
             repositories.eventCoverRepository,
             repositories.syncTimeRepository,
             repositories.themeRepository,
+            repositories.assigneeCandidates,
         )
     )
 

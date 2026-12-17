@@ -21,6 +21,7 @@ import com.swent.shifter.model.event.FirestoreEventRepository
 import com.swent.shifter.model.location.FirestoreLiveLocationRepository
 import com.swent.shifter.model.membership.MembershipRequestRepositoryFirestore
 import com.swent.shifter.model.mission.FirestoreMissionRepository
+import com.swent.shifter.model.mission.RepositoryAssigneeCandidates
 import com.swent.shifter.model.network.AndroidConnectivity
 import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.notification.DeviceNotifications
@@ -140,13 +141,22 @@ object RepositoryProviderFactory {
             refusedWrites = refusedWrites,
             connectivity = connectivity,
         )
+    // Shared with the assignee candidates, which read them.
+    val userRepository = UserRepositoryFirestore(firestore)
+    val membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth)
+    val shiftRepository =
+        FirestoreShiftRepository(
+            firestore,
+            refusedWrites = refusedWrites,
+            connectivity = connectivity,
+        )
     return RepositoryProvider(
         // A sign-out marks there what Firestore may still hold of the account.
         authRepository =
             AuthRepositoryFirebase(auth, FirestoreSessionWrites(firestore, accountLocalData)),
         eventRepository = FirestoreEventRepository(firestore, teamRepository),
-        userRepository = UserRepositoryFirestore(firestore),
-        membershipRequestRepository = MembershipRequestRepositoryFirestore(firestore, auth),
+        userRepository = userRepository,
+        membershipRequestRepository = membershipRequestRepository,
         missionRepository =
             FirestoreMissionRepository(
                 firestore,
@@ -160,12 +170,7 @@ object RepositoryProviderFactory {
         chatRepository = FirestoreChatRepository(firestore, auth, connectivity),
         liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth, connectivity),
         notificationInbox = FirestoreNotificationInbox(firestore),
-        shiftRepository =
-            FirestoreShiftRepository(
-                firestore,
-                refusedWrites = refusedWrites,
-                connectivity = connectivity,
-            ),
+        shiftRepository = shiftRepository,
         blockRepository = FirestoreBlockRepository(firestore, auth),
         reportRepository = FirestoreReportRepository(firestore, auth),
         readMarkerRepository = readMarkerRepository,
@@ -174,6 +179,13 @@ object RepositoryProviderFactory {
             FirestoreEventCoverRepository(firestore, auth, connectivity = connectivity),
         syncTimeRepository = syncTimeRepository,
         themeRepository = themeRepository,
+        assigneeCandidates =
+            RepositoryAssigneeCandidates(
+                teamRepository,
+                membershipRequestRepository,
+                shiftRepository,
+                userRepository,
+            ),
         refusedWrites = refusedWrites,
         connectivity = connectivity,
         pendingWrites = FirestorePendingWrites(firestore),

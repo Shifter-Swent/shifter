@@ -73,6 +73,7 @@ class DeviceNotificationsTest {
           mockk(),
           FakeSyncTimeRepository(),
           FakeThemeRepository(),
+          mockk(),
       )
 
   @Before
