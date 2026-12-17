@@ -164,8 +164,8 @@ data class MapUiState(
  *   for a person in several teams, such as a manager of two, and none when unknown. Sorted, so the
  *   card does not switch from one team to another as each team's position is updated.
  * @property channel where the Contact button of their card reaches them (#887): the channel of a
- *   team of theirs the user may open, the first by name as [teams] lists them, else the event's
- *   admin channel, as [MapAudience.chatTeamIds] tells.
+ *   team of theirs the user may open, the first by name as [teams] lists them, by id among the
+ *   teams with no name shown, else the event's admin channel, as [MapAudience.chatTeamIds] tells.
  */
 data class MapPerson(
     val userId: String,
@@ -200,14 +200,13 @@ private data class Sighting(
 
 /**
  * The order in which the channels of a person's sightings are chosen to reach them: a team's before
- * the admin one, then by team name, as the card lists them, then by id.
+ * the admin one, then by team name, as the card lists them, then by id. A team whose name is not
+ * shown, such as on the organizer's map, which reads no name, comes after the named ones.
  */
 private val CONTACT_ORDER =
-    compareBy<Sighting>(
-        { it.channel is ChatChannelId.Admin },
-        { it.teams.firstOrNull() },
-        { (it.channel as? ChatChannelId.Team)?.teamId },
-    )
+    compareBy<Sighting> { it.channel is ChatChannelId.Admin }
+        .thenBy(nullsLast()) { it.teams.firstOrNull() }
+        .thenBy { (it.channel as? ChatChannelId.Team)?.teamId }
 
 /**
  * A chip over the map for the people of [role] it follows, which hides or shows them.

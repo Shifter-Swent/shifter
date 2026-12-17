@@ -2037,16 +2037,42 @@ class MapViewModelTest {
 
   @Test
   fun people_inTwoTeams_areReachedInTheFirstByNameWhicheverPositionIsNewer() = runTest {
-    teams.addMember(EVENT.id, "stage", "alice")
-    share("alice", "bar", STAND.position, minutesAgo = 2)
-    share("alice", "stage", STAND.position, minutesAgo = 1)
-    val viewModel = open(organizerMap())
-    assertEquals(ChatChannelId.Team(EVENT.id, "bar"), viewModel.people.value.single().channel)
+    // Its id comes after the bar's, its name before: the name decides, as the card lists them.
+    teams.createTeam(team("zeta", manager = USER, "alice").copy(name = "Aid team"))
+    share("alice", "zeta", STAND.position, minutesAgo = 2)
+    share("alice", "bar", STAND.position, minutesAgo = 1)
+    val viewModel = open(volunteerMap())
+    assertEquals(ChatChannelId.Team(EVENT.id, "zeta"), viewModel.people.value.single().channel)
 
-    share("alice", "bar", STAND.position)
+    share("alice", "zeta", STAND.position)
     runCurrent()
 
-    assertEquals(ChatChannelId.Team(EVENT.id, "bar"), viewModel.people.value.single().channel)
+    assertEquals(ChatChannelId.Team(EVENT.id, "zeta"), viewModel.people.value.single().channel)
+  }
+
+  @Test
+  fun people_inATeamWithABlankName_areReachedInTheirNamedTeamFirst() = runTest {
+    // Its id comes before the bar's, but the card does not list it.
+    teams.createTeam(team("aaa", manager = USER, "alice").copy(name = " "))
+    share("alice", "aaa", STAND.position)
+    share("alice", "bar", STAND.position)
+
+    val alice = open(volunteerMap()).people.value.single()
+
+    assertEquals(listOf("Bar team"), alice.teams)
+    assertEquals(ChatChannelId.Team(EVENT.id, "bar"), alice.channel)
+  }
+
+  @Test
+  fun people_ofTheOrganizer_inTwoTeams_areReachedInTheFirstById() = runTest {
+    // The organizer's map reads no team name: the ids decide.
+    teams.createTeam(team("aaa", manager = USER, "alice").copy(name = "Zoo team"))
+    share("alice", "bar", STAND.position)
+    share("alice", "aaa", STAND.position)
+
+    val alice = open(organizerMap()).people.value.single()
+
+    assertEquals(ChatChannelId.Team(EVENT.id, "aaa"), alice.channel)
   }
 
   @Test
