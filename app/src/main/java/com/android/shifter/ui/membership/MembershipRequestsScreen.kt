@@ -105,7 +105,7 @@ object MembershipRequestsTestTags {
   /** The "All teams" entry of the team filter. */
   const val TEAM_FILTER_ALL = "MembershipRequestsTeamFilterAll"
 
-  /** The "No team" entry of the team filter, offered while a request names no team. */
+  /** The "No team" entry of the team filter, offered while a request has no team. */
   const val TEAM_FILTER_NO_TEAM = "MembershipRequestsTeamFilterNoTeam"
 
   /** The entry of the team [teamId] in the team filter. */
@@ -139,7 +139,7 @@ object MembershipRequestsTestTags {
  * both filtered by the team picked next to the first section. Pulling the list down reloads it with
  * [onRetry].
  *
- * @param onSelectTeam called with what the filter picked: every team, one, or no team.
+ * @param onSelectTeamFilter called with what the filter picked: every team, one, or no team.
  * @param now the time the requests are dated from: "applied 2 h ago". The caller moves it on, e.g.
  *   with `rememberNow`, so the dates age with the screen open.
  * @param zone the time zone of the days of the shifts and of when the volunteers applied.
@@ -150,7 +150,7 @@ fun MembershipRequestsScreen(
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
     onRetry: () -> Unit,
-    onSelectTeam: (RequestTeamFilter) -> Unit,
+    onSelectTeamFilter: (RequestTeamFilter) -> Unit,
     now: Instant,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
@@ -179,7 +179,7 @@ fun MembershipRequestsScreen(
         spacedItem { EmptyMessage(stringResource(R.string.membership_requests_empty)) }
       }
       if (uiState.requests.isNotEmpty()) {
-        requestSections(uiState, RequestActions(onAccept, onReject, onSelectTeam), zone, now)
+        requestSections(uiState, RequestActions(onAccept, onReject, onSelectTeamFilter), zone, now)
       }
     }
   }
@@ -196,7 +196,7 @@ private val ITEM_GAP = 12.dp
 private class RequestActions(
     val onAccept: (String) -> Unit,
     val onReject: (String) -> Unit,
-    val onSelectTeam: (RequestTeamFilter) -> Unit,
+    val onSelectTeamFilter: (RequestTeamFilter) -> Unit,
 )
 
 /**
@@ -215,7 +215,7 @@ private fun LazyListScope.requestSections(
   val filter: (@Composable () -> Unit)? =
       if (uiState.teams.isEmpty() && uiState.teamFilter == RequestTeamFilter.All) null
       else {
-        { RequestsTeamFilter(uiState, actions.onSelectTeam) }
+        { RequestsTeamFilter(uiState, actions.onSelectTeamFilter) }
       }
   if (toReview.isNotEmpty()) {
     spacedItem(key = "toReview") {
@@ -334,7 +334,7 @@ private fun SectionHeader(
 @Composable
 private fun RequestsTeamFilter(
     uiState: MembershipRequestUIState,
-    onSelectTeam: (RequestTeamFilter) -> Unit,
+    onSelectTeamFilter: (RequestTeamFilter) -> Unit,
 ) {
   val noTeam =
       if (uiState.hasRequestsOfNoTeam) {
@@ -349,7 +349,7 @@ private fun RequestsTeamFilter(
             RequestTeamFilter.NoTeam -> NO_TEAM_KEY
           },
       onSelectTeam = { key ->
-        onSelectTeam(
+        onSelectTeamFilter(
             when (key) {
               null -> RequestTeamFilter.All
               NO_TEAM_KEY -> RequestTeamFilter.NoTeam
@@ -584,7 +584,7 @@ private fun DecidedRow(
  */
 @Composable
 private fun MembershipRequestItemUIState.teamLabel(): String? =
-    if (request.teamId == null) stringResource(R.string.no_team) else teamName
+    if (request.hasNoTeam) stringResource(R.string.no_team) else teamName
 
 /** The volunteer's public name, or "Unknown volunteer" as in the participants list without one. */
 @Composable

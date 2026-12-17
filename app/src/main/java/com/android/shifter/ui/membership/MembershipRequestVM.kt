@@ -83,9 +83,16 @@ sealed interface RequestTeamFilter {
   }
 
   data object NoTeam : RequestTeamFilter {
-    override fun shows(request: MembershipRequest) = request.teamId == null
+    override fun shows(request: MembershipRequest) = request.hasNoTeam
   }
 }
+
+/**
+ * Whether the request has no team (#1083): the one rule behind its "No team" label and the "No
+ * team" filter.
+ */
+internal val MembershipRequest.hasNoTeam: Boolean
+  get() = teamId == null
 
 /**
  * State of the organizer's requests list.
@@ -121,7 +128,7 @@ data class MembershipRequestUIState(
   private val shown: List<MembershipRequestItemUIState>
     get() = requests.filter { teamFilter.shows(it.request) }
 
-  /** Whether a request names no team, so the filter offers "No team". */
+  /** Whether a request has no team, so the filter offers "No team". */
   val hasRequestsOfNoTeam: Boolean
     get() = requests.anyOfNoTeam()
 
@@ -145,10 +152,8 @@ data class MembershipRequestUIState(
     get() = requests.count { it.request.status == MembershipRequestStatus.PENDING }
 }
 
-/** Whether one of these requests names no team: the one rule for offering and keeping "No team". */
-private fun List<MembershipRequestItemUIState>.anyOfNoTeam(): Boolean = any {
-  RequestTeamFilter.NoTeam.shows(it.request)
-}
+/** Whether one of these requests has no team, which offers and keeps "No team". */
+private fun List<MembershipRequestItemUIState>.anyOfNoTeam(): Boolean = any { it.request.hasNoTeam }
 
 /**
  * A decision on the request of [userId] that failed, or that was not tried because the phone is
@@ -264,7 +269,7 @@ class MembershipRequestVM(
     _uiState.update {
       it.copy(
           requests = items,
-          // "No team" is no longer offered once no request names no team.
+          // "No team" is no longer offered once every request has a team.
           teamFilter =
               it.teamFilter.takeUnless { filter ->
                 filter == RequestTeamFilter.NoTeam && !items.anyOfNoTeam()
@@ -339,10 +344,10 @@ class MembershipRequestVM(
   }
 
   /**
-   * Shows only the requests [filter] picks. "No team" is ignored once no request names no team, as
-   * when the last one went away while the menu was open.
+   * Shows only the requests [filter] picks. "No team" is ignored once every request has a team, as
+   * when the last one without went away while the menu was open.
    */
-  fun selectTeam(filter: RequestTeamFilter) {
+  fun selectTeamFilter(filter: RequestTeamFilter) {
     _uiState.update {
       if (filter == RequestTeamFilter.NoTeam && !it.hasRequestsOfNoTeam) it
       else it.copy(teamFilter = filter)

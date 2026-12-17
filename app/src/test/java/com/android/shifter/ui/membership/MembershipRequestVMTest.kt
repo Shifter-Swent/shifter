@@ -1160,13 +1160,13 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.selectTeam(RequestTeamFilter.Team("desk"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("desk"))
 
         val state = vm.uiState.value
         assertEquals(RequestTeamFilter.Team("desk"), state.teamFilter)
         assertEquals(listOf("bob"), state.toReview.map { it.request.userId })
         assertEquals(listOf("dan"), state.decided.map { it.request.userId })
-        vm.selectTeam(RequestTeamFilter.All)
+        vm.selectTeamFilter(RequestTeamFilter.All)
         assertEquals(listOf("alice", "bob"), vm.uiState.value.toReview.map { it.request.userId })
         assertEquals(listOf("carol", "dan"), vm.uiState.value.decided.map { it.request.userId })
       }
@@ -1187,7 +1187,7 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.selectTeam(RequestTeamFilter.NoTeam)
+        vm.selectTeamFilter(RequestTeamFilter.NoTeam)
 
         val state = vm.uiState.value
         assertTrue(state.hasRequestsOfNoTeam)
@@ -1202,9 +1202,9 @@ class MembershipRequestVMTest {
         listener.value = Result.success(listOf(request("alice"), request("bob", teamId = null)))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.NoTeam)
+        vm.selectTeamFilter(RequestTeamFilter.NoTeam)
 
-        // Bob withdrew: no request names no team, so "No team" is no longer offered.
+        // Bob withdrew: every request has a team, so "No team" is no longer offered.
         listener.value = Result.success(listOf(request("alice")))
         advanceUntilIdle()
 
@@ -1220,7 +1220,7 @@ class MembershipRequestVMTest {
         listener.value = Result.success(listOf(request("bob", teamId = null)))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.NoTeam)
+        vm.selectTeamFilter(RequestTeamFilter.NoTeam)
 
         listener.value = Result.success(listOf(request("alice"), request("bob", teamId = null)))
         advanceUntilIdle()
@@ -1238,7 +1238,7 @@ class MembershipRequestVMTest {
         advanceUntilIdle()
 
         // As when the last request of no team went away while the menu was open.
-        vm.selectTeam(RequestTeamFilter.NoTeam)
+        vm.selectTeamFilter(RequestTeamFilter.NoTeam)
 
         assertEquals(RequestTeamFilter.All, vm.uiState.value.teamFilter)
         assertEquals(listOf("alice"), vm.uiState.value.toReview.map { it.request.userId })
@@ -1251,7 +1251,7 @@ class MembershipRequestVMTest {
         listener.value = Result.success(listOf(request("bob", teamId = null)))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.NoTeam)
+        vm.selectTeamFilter(RequestTeamFilter.NoTeam)
 
         teamsListener.value = Result.success(listOf(BAR, DESK))
         advanceUntilIdle()
@@ -1274,7 +1274,7 @@ class MembershipRequestVMTest {
         val vm = vm()
         advanceUntilIdle()
 
-        vm.selectTeam(RequestTeamFilter.Team("bar"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("bar"))
 
         assertEquals(2, vm.uiState.value.reviewCount)
       }
@@ -1285,7 +1285,7 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.Team("desk"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("desk"))
 
         teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
@@ -1300,7 +1300,7 @@ class MembershipRequestVMTest {
         listener.value = Result.success(listOf(request("alice"), request("bob", teamId = "desk")))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.Team("desk"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("desk"))
 
         // As after the app was in the background: the cache does not list the team yet.
         teamsFromCache = true
@@ -1321,7 +1321,7 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.Team("desk"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("desk"))
         teamsFromCache = true
         teamsListener.value = Result.success(listOf(BAR))
         advanceUntilIdle()
@@ -1341,7 +1341,7 @@ class MembershipRequestVMTest {
         teamsListener.value = Result.success(listOf(BAR, DESK))
         val vm = vm()
         advanceUntilIdle()
-        vm.selectTeam(RequestTeamFilter.Team("desk"))
+        vm.selectTeamFilter(RequestTeamFilter.Team("desk"))
 
         vm.loadRequests()
         advanceUntilIdle()

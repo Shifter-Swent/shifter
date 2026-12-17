@@ -90,7 +90,8 @@ data class ReportsCallbacks(
  * @param onManagerChangeFailureShown called once the Snackbar said that a change of manager failed
  *   or needs a connection.
  * @param reports the messages reported in the event; their count shows on the Reports tab.
- * @param onSelectTeam called with which requests to show: of every team, of one, or of no team.
+ * @param onSelectTeamFilter called with which requests to show: of every team, of one, or of no
+ *   team.
  * @param clock moves on the time the requests are dated from, so "applied just now" ages with the
  *   screen open.
  * @param initialTab the tab shown first, such as the requests for a notification of new ones; the
@@ -115,7 +116,7 @@ fun PeopleScreen(
     onMoveToTeam: (userId: String, teamId: String) -> Unit,
     eventTitle: String,
     onManagerChangeFailureShown: () -> Unit,
-    onSelectTeam: (RequestTeamFilter) -> Unit,
+    onSelectTeamFilter: (RequestTeamFilter) -> Unit,
     clock: MinuteClock,
     modifier: Modifier = Modifier,
     reports: ReportsUiState = ReportsUiState(isLoading = false),
@@ -210,7 +211,7 @@ fun PeopleScreen(
                 onAccept,
                 onReject,
                 onRetry,
-                onSelectTeam,
+                onSelectTeamFilter,
                 now = rememberNow(clock),
                 modifier = Modifier.weight(1f),
             )
@@ -450,7 +451,7 @@ private fun PeopleScreenPreview() {
         onMoveToTeam = { _, _ -> },
         eventTitle = "City Marathon",
         onManagerChangeFailureShown = {},
-        onSelectTeam = {},
+        onSelectTeamFilter = {},
         clock =
             object : MinuteClock {
               override fun now(): Instant = Instant.EPOCH

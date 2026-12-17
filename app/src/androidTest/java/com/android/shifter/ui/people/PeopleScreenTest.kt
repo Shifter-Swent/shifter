@@ -84,7 +84,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -116,7 +116,7 @@ class PeopleScreenTest {
             onAccept = {},
             onReject = {},
             onRetry = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -224,7 +224,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -285,7 +285,7 @@ class PeopleScreenTest {
             onMoveToTeam = onMoveToTeam,
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -407,7 +407,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -442,7 +442,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = onFailureShown,
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -469,7 +469,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
             onUndoRejection = onUndoRejection,
             onRejectionShown = onRejectionShown,
@@ -844,7 +844,7 @@ class PeopleScreenTest {
             onMoveToTeam = onMoveToTeam,
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
             onMoveFailureShown = onMoveFailureShown,
             onDecisionFailureShown = onDecisionFailureShown,
@@ -944,7 +944,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -987,7 +987,7 @@ class PeopleScreenTest {
             onMoveToTeam = { _, _ -> moves++ },
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }
@@ -1025,7 +1025,7 @@ class PeopleScreenTest {
             {},
             {},
             {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1043,7 +1043,7 @@ class PeopleScreenTest {
             {},
             {},
             {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1061,7 +1061,7 @@ class PeopleScreenTest {
             {},
             {},
             onRetry,
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1115,7 +1115,7 @@ class PeopleScreenTest {
             {},
             {},
             {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1141,7 +1141,7 @@ class PeopleScreenTest {
             {},
             {},
             { retried = true },
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1181,7 +1181,7 @@ class PeopleScreenTest {
             {},
             {},
             {},
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             now = Instant.now(),
         )
       }
@@ -1207,7 +1207,7 @@ class PeopleScreenTest {
             eventTitle = "City Marathon",
             onManagerChangeFailureShown = {},
             initialTab = PeopleTab.REQUESTS,
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = clock,
         )
       }

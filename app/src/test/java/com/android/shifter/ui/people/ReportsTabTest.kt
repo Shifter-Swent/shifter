@@ -93,7 +93,7 @@ class ReportsTabTest {
             onManagerChangeFailureShown = {
               peopleParticipants = peopleParticipants.copy(managerChangeFailure = null)
             },
-            onSelectTeam = {},
+            onSelectTeamFilter = {},
             clock = FakeMinuteClock(),
             reports = peopleReports,
             reportsCallbacks =

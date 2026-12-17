@@ -47,7 +47,7 @@ class MembershipRequestsScreenTest {
             onAccept = {},
             onReject = {},
             onRetry = { retries++ },
-            onSelectTeam = { picked += it },
+            onSelectTeamFilter = { picked += it },
             now = now,
             zone = ZoneOffset.UTC,
         )
