@@ -76,6 +76,16 @@ class AddMissionViewModelTest {
           createdAt = now,
       )
 
+  /** The day Europe/Zurich skips 02:00 to 03:00, so those local times do not exist. */
+  private val clocksForward = LocalDate.of(2027, 3, 28)
+
+  /** The same event moved over the night the clocks go forward, from 20:00 to 06:00. */
+  private val nightEvent =
+      event.copy(
+          startAt = clocksForward.minusDays(1).atTime(20, 0).atZone(zone).toInstant(),
+          endAt = clocksForward.atTime(6, 0).atZone(zone).toInstant(),
+      )
+
   private lateinit var missions: FakeMissionRepository
   private lateinit var events: StubEventRepository
   private lateinit var teamRepository: FakeTeamRepository
@@ -443,6 +453,88 @@ class AddMissionViewModelTest {
     val mission = missions.created.single()
     assertEquals(eventDay.plusDays(1).atTime(22, 0).atZone(zone).toInstant(), mission.startAt)
     assertEquals(eventDay.plusDays(2).atTime(2, 0).atZone(zone).toInstant(), mission.endAt)
+  }
+
+  @Test
+  fun save_inTheHourTheClocksSkip_reportsItOnTheTimes() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onDayChange(clocksForward)
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(3, 15))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // 02:30 is stored as 03:30, after the 03:15 end, which the repository refuses.
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertEquals(
+        MissionFormError.SKIPPED_BY_CLOCK_CHANGE,
+        state.errorFor(MissionFormField.SCHEDULE),
+    )
+    assertNull(state.saveFailure)
+    assertTrue(missions.created.isEmpty())
+
+    // The skipped hour itself, stored as a slot of no duration.
+    viewModel.onStartTimeChange(LocalTime.of(2, 0))
+    viewModel.onEndTimeChange(LocalTime.of(3, 0))
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+  }
+
+  @Test
+  fun save_overTheNightTheClocksGoForward_createsTheMission() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onStartTimeChange(LocalTime.of(23, 0))
+    viewModel.onEndTimeChange(LocalTime.of(4, 0))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Five hours on the clock, four of real time: both times exist, so the slot stands.
+    assertTrue(state.errors.isEmpty())
+    val mission = missions.created.single()
+    assertEquals(clocksForward.minusDays(1).atTime(23, 0).atZone(zone).toInstant(), mission.startAt)
+    assertEquals(clocksForward.atTime(4, 0).atZone(zone).toInstant(), mission.endAt)
+  }
+
+  @Test
+  fun save_startingInTheSkippedHour_reportsItEvenWhenTheSlotWouldStore() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onDayChange(clocksForward)
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(4, 0))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // 02:30 is stored as 03:30, so this would be kept as half an hour of the 90 minutes
+    // asked for: a slot the repositories accept, and the form still refuses.
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertTrue(missions.created.isEmpty())
+  }
+
+  @Test
+  fun save_endingInTheSkippedHour_createsTheMission() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    fillValidForm()
+    viewModel.onStartTimeChange(LocalTime.of(23, 0))
+    viewModel.onEndTimeChange(LocalTime.of(2, 30))
+
+    viewModel.save()
+    advanceUntilIdle()
+
+    // Only the end is skipped, which moves it to 03:30 without shortening the slot.
+    assertTrue(state.errors.isEmpty())
+    val mission = missions.created.single()
+    assertEquals(clocksForward.minusDays(1).atTime(23, 0).atZone(zone).toInstant(), mission.startAt)
+    assertEquals(clocksForward.atTime(3, 30).atZone(zone).toInstant(), mission.endAt)
   }
 
   @Test
@@ -1292,7 +1384,10 @@ class AddMissionViewModelTest {
           .value
 
   /** Opens the form on the mission [missionId] and lets it load. */
-  private fun TestScope.openEdit(missionId: String) {
+  private fun TestScope.openEdit(
+      missionId: String,
+      clock: Clock = this@AddMissionViewModelTest.clock,
+  ) {
     viewModel =
         AddMissionViewModel(
             event.id,
@@ -1343,6 +1438,48 @@ class AddMissionViewModelTest {
         )
     assertEquals(listOf(expected), missions.created)
     assertEquals(expected, state.savedMission)
+  }
+
+  @Test
+  fun edit_intoTheHourTheClocksSkip_reportsItWithoutSaving() = runTest {
+    events = StubEventRepository(nightEvent)
+    // A clock before that night, so the mission is over for neither the form nor the fake.
+    val beforeTheNight = Clock.fixed(Instant.parse("2027-03-01T10:00:00Z"), zone)
+    missions = FakeMissionRepository(beforeTheNight)
+    val stored =
+        missions
+            .createMission(
+                Mission(
+                    eventId = event.id,
+                    title = "Close the bar",
+                    description = "Clean and lock up.",
+                    volunteersNeeded = 1,
+                    startAt = clocksForward.minusDays(1).atTime(23, 0).atZone(zone).toInstant(),
+                    endAt = clocksForward.atTime(4, 0).atZone(zone).toInstant(),
+                    createdAt = Instant.parse("2027-02-01T08:00:00Z"),
+                )
+            )
+            .value
+    openEdit(stored.id, clock = beforeTheNight)
+
+    viewModel.onDayChange(clocksForward)
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(3, 15))
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertNull(state.savedMission)
+    assertEquals(listOf(stored), missions.created)
+
+    // Still refused with an end the stored slot would survive, which is only shortened.
+    viewModel.onEndTimeChange(LocalTime.of(4, 0))
+    viewModel.save()
+    advanceUntilIdle()
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+    assertNull(state.savedMission)
+    assertEquals(listOf(stored), missions.created)
   }
 
   @Test

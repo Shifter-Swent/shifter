@@ -326,6 +326,17 @@ class AddMissionScreenTest {
   }
 
   @Test
+  fun aSlotTheClocksSkip_isExplainedOnTheTimes() {
+    setContent(loaded.copy(errors = setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE)))
+
+    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE))
+        .performScrollTo()
+        .assertTextEquals(
+            "The clocks go forward then, so this start time does not exist. Change the times."
+        )
+  }
+
+  @Test
   fun tooLongTexts_areReportedWithTheLimit() {
     setContent(
         loaded.copy(

@@ -836,6 +836,8 @@ private val MissionFormError.message: Int
         MissionFormError.END_MISSING -> R.string.add_mission_error_end_missing
         MissionFormError.END_NOT_AFTER_START -> R.string.add_mission_error_end_not_after_start
         MissionFormError.OUTSIDE_EVENT -> R.string.add_mission_error_outside_event
+        MissionFormError.SKIPPED_BY_CLOCK_CHANGE ->
+            R.string.add_mission_error_skipped_by_clock_change
         MissionFormError.ADDRESS_MISSING -> R.string.add_mission_error_address_missing
       }
 

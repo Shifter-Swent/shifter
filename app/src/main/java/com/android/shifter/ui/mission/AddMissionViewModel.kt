@@ -100,6 +100,8 @@ enum class MissionFormError(val field: MissionFormField) {
   END_MISSING(MissionFormField.SCHEDULE),
   END_NOT_AFTER_START(MissionFormField.SCHEDULE),
   OUTSIDE_EVENT(MissionFormField.SCHEDULE),
+  /** The clocks skip the time the slot starts at, so the mission cannot start then. */
+  SKIPPED_BY_CLOCK_CHANGE(MissionFormField.SCHEDULE),
   ADDRESS_MISSING(MissionFormField.ADDRESS),
 }
 
@@ -696,7 +698,10 @@ class AddMissionViewModel(
     }
   }
 
-  /** Adds the errors of the day and times of [form], including a slot outside the event. */
+  /**
+   * Adds the errors of the day and times of [form], including a slot outside the event or one
+   * starting at a time the clocks skip.
+   */
   private fun MutableSet<MissionFormError>.addScheduleErrors(form: AddMissionUiState) {
     if (form.day == null) add(MissionFormError.DAY_MISSING)
 
@@ -709,6 +714,12 @@ class AddMissionViewModel(
       end == start -> add(MissionFormError.END_NOT_AFTER_START)
       form.day != null && form.event?.containsSlot(form.day, start, end) == false ->
           add(MissionFormError.OUTSIDE_EVENT)
+      // A start the clocks skip is stored as a later time, which shortens the slot and can
+      // leave it inverted or empty. The slot is checked as its instants too, mirroring the
+      // repositories' own rule, although the start above already covers it.
+      form.day != null &&
+          (clock.zone.rules.getValidOffsets(missionSlot(form.day, start, end).first).isEmpty() ||
+              form.missionTime() == null) -> add(MissionFormError.SKIPPED_BY_CLOCK_CHANGE)
     }
   }
 
@@ -724,7 +735,10 @@ class AddMissionViewModel(
   private fun AddMissionUiState.toLocation(): MissionLocation? =
       address.trim().takeIf { it.isNotBlank() }?.let { MissionLocation(it, position) }
 
-  /** When the mission of this form takes place, or null until its day and times say so. */
+  /**
+   * When the mission of this form takes place, or null until its day and times say so, and when the
+   * instants they become do not end after they start, as a clock change can leave them.
+   */
   private fun AddMissionUiState.missionTime(): TimeSlot? {
     if (day == null || startTime == null || endTime == null) return null
     val (start, end) = missionSlot(day, startTime, endTime)
