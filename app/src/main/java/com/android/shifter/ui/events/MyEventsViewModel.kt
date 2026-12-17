@@ -14,6 +14,7 @@ import com.swent.shifter.model.sync.SyncScope
 import com.swent.shifter.model.sync.SyncTimeRepository
 import com.swent.shifter.model.sync.SyncTracker
 import com.swent.shifter.ui.components.ActionFailure
+import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -268,10 +269,9 @@ protected constructor(
 
     /**
      * How long the cards may come from the phone's cache before the list says it is offline: the
-     * cache answers first for a moment on every opening, even online. The same as the other
-     * screens' until #1050 shares it.
+     * shared grace of the offline notices.
      */
-    const val OFFLINE_GRACE_MILLIS = 2_000L
+    const val OFFLINE_GRACE_MILLIS = OFFLINE_NOTICE_GRACE_MILLIS
 
     fun factory(loader: MyEventsLoader, covers: EventCoverReader): ViewModelProvider.Factory =
         viewModelFactory {

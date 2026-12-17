@@ -26,7 +26,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
-import com.swent.shifter.ui.overview.LISTS_OFFLINE_GRACE_MILLIS
+import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
 import com.swent.shifter.ui.overview.LISTS_RETRY_DELAY_MILLIS
 import com.swent.shifter.ui.overview.followEventLists
 import java.time.Instant
@@ -734,9 +734,9 @@ class AttendanceViewModel(
 
     /**
      * How long the teams and missions may come from the phone's cache before the screen says it is
-     * offline, as the organizer's Overview waits.
+     * offline: the shared grace of the offline notices.
      */
-    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
+    const val OFFLINE_GRACE_MILLIS = OFFLINE_NOTICE_GRACE_MILLIS
 
     /**
      * How long to wait before following the teams and missions again after the connection drops.

@@ -27,6 +27,7 @@ import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.user.UserRepository
 import com.swent.shifter.model.user.displayNames
+import com.swent.shifter.ui.components.OFFLINE_NOTICE_GRACE_MILLIS
 import com.swent.shifter.ui.mission.AssignState
 import com.swent.shifter.ui.mission.AssigneeSelection
 import java.time.Instant
@@ -746,9 +747,9 @@ class OrganizerOverviewViewModel(
 
     /**
      * How long the teams and missions must come from the cache before the screen says it is
-     * offline.
+     * offline: the shared grace of the offline notices.
      */
-    const val OFFLINE_GRACE_MILLIS = LISTS_OFFLINE_GRACE_MILLIS
+    const val OFFLINE_GRACE_MILLIS = OFFLINE_NOTICE_GRACE_MILLIS
 
     /**
      * How long the teams and missions wait before being followed again after the connection was
