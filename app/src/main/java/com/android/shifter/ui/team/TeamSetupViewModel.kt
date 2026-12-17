@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
  * @property deletingTeamIds the ids of the teams whose deletion is running.
  * @property fromCache whether [teams] come from the phone's cache, the backend not having answered
  *   yet: an empty list may then only mean that this phone never read them.
+ * @property keptApplications the deletions that kept pending applications without a team, oldest
+ *   first, until the organizer has seen each (#581).
  */
 data class TeamSetupUiState(
     val isLoading: Boolean = true,
@@ -43,6 +45,7 @@ data class TeamSetupUiState(
     val teams: List<Team> = emptyList(),
     val deletingTeamIds: Set<String> = emptySet(),
     val fromCache: Boolean = false,
+    val keptApplications: List<KeptApplications> = emptyList(),
 ) {
   /** Whether the event is known to have no team: not while a load runs, nor after one failed. */
   val isEmpty: Boolean
@@ -72,6 +75,12 @@ data class TeamSetupUiState(
  *   reads the team from the server, so it needs a connection.
  */
 data class TeamDeleteFailure(val team: Team, val needsConnection: Boolean)
+
+/**
+ * A deletion of the team [teamName] that kept [count] pending applications, now without a team: the
+ * organizer still decides them (#581).
+ */
+data class KeptApplications(val teamName: String, val count: Int)
 
 /**
  * Lists the teams of the event [eventId] while the organizer sets them up.
@@ -198,6 +207,9 @@ class TeamSetupViewModel(
    * When the backend refuses it, or the connection is missing, the team stays listed and is
    * reported through [deleteFailures], saying whether it needs a connection; calling this again
    * completes a deletion stopped halfway.
+   *
+   * A deletion that kept pending applications without a team adds them to
+   * [TeamSetupUiState.keptApplications], for the screen to tell the organizer.
    */
   fun deleteTeam(team: Team) {
     if (team.id in _uiState.value.deletingTeamIds) return
@@ -205,26 +217,39 @@ class TeamSetupViewModel(
     // Started at once, before navigation can clear this ViewModel, like the saves of
     // CreateTeamViewModel.
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      // Null once deleted, otherwise why it failed.
-      val failure =
+      // How many applications it kept once deleted, otherwise why it failed.
+      val outcome =
           withContext(NonCancellable) {
             try {
-              teamRepository.deleteTeam(eventId, team.id)
-              null
+              Result.success(teamRepository.deleteTeam(eventId, team.id))
             } catch (e: Exception) {
-              TeamDeleteFailure(team, needsConnection = e is TeamRepositoryException.Unavailable)
+              Result.failure(e)
             }
           }
-      val deleted = failure == null
+      val kept = outcome.getOrNull()
+      val deleted = kept != null
       if (deleted) deletedTeamIds += team.id
       _uiState.update { state ->
         state.copy(
             teams = if (deleted) state.teams.filterNot { it.id == team.id } else state.teams,
             deletingTeamIds = state.deletingTeamIds - team.id,
+            keptApplications =
+                if (kept != null && kept > 0)
+                    state.keptApplications + KeptApplications(team.name, kept)
+                else state.keptApplications,
         )
       }
-      if (failure != null) _deleteFailures.trySend(failure)
+      outcome.exceptionOrNull()?.let {
+        _deleteFailures.trySend(
+            TeamDeleteFailure(team, needsConnection = it is TeamRepositoryException.Unavailable)
+        )
+      }
     }
+  }
+
+  /** Forgets the oldest of [TeamSetupUiState.keptApplications], once the organizer has seen it. */
+  fun onKeptApplicationsSeen() {
+    _uiState.update { it.copy(keptApplications = it.keptApplications.drop(1)) }
   }
 
   /**

@@ -136,6 +136,7 @@ class TeamSetupDeletionTest {
             editingTeamId = null,
             onEditTeam = {},
             editCard = { _, _ -> },
+            onKeptApplicationsSeen = {},
         )
       }
     }
@@ -240,6 +241,65 @@ class TeamSetupDeletionTest {
     node(TeamCardTestTags.menuButton("team-1")).assertIsEnabled()
     text(context.getString(R.string.team_setup_delete_failed)).assertDoesNotExist()
     assertEquals(listOf("Logistics", "Bar"), teams.teams.map { it.name })
+  }
+
+  @Test
+  fun deletion_thatKeptApplications_saysSoUntilOk() {
+    teams.keptApplications = 2
+    open()
+
+    deleteAndConfirm("team-1")
+
+    val message =
+        context.resources.getQuantityString(
+            R.plurals.team_setup_kept_applications_message,
+            2,
+            2,
+            "Logistics",
+        )
+    waitForText(message)
+    text(context.getString(R.string.team_setup_kept_applications_title)).assertIsDisplayed()
+    node(KeptApplicationsDialogTestTags.OK_BUTTON).performClick()
+
+    node(KeptApplicationsDialogTestTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun deletion_thatKeptNoApplication_saysNothingMore() {
+    open()
+
+    deleteAndConfirm("team-1")
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+
+    node(KeptApplicationsDialogTestTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun keptApplications_waitForTheConfirmationOfAnotherDeletionToClose() {
+    teams.keptApplications = 1
+    val answer = CompletableDeferred<Unit>()
+    teams.deletionAnswer = answer
+    open()
+    deleteAndConfirm("team-1")
+    node(TeamCardTestTags.menuButton("team-2")).performScrollTo().performClick()
+    node(TeamCardTestTags.deleteButton("team-2")).performClick()
+
+    answer.complete(Unit)
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.savedTeam("team-1"))
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
+
+    node(KeptApplicationsDialogTestTags.DIALOG).assertDoesNotExist()
+    node(DeleteTeamDialogTestTags.CANCEL_BUTTON).performClick()
+    node(KeptApplicationsDialogTestTags.DIALOG).assertIsDisplayed()
   }
 
   /**

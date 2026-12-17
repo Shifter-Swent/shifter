@@ -114,6 +114,7 @@ class TeamSetupScreenTest {
             editingTeamId = null,
             onEditTeam = {},
             editCard = { _, _ -> },
+            onKeptApplicationsSeen = {},
         )
       }
     }

@@ -36,7 +36,9 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   val updatedNames = mutableListOf<String>()
   var deletionAnswer: CompletableDeferred<Unit>? = null
   var deletionFailure: Exception? = null
-  /** How many pending applications a deletion says it kept without a team: the fake holds none. */
+  /**
+   * How many pending applications each deletion says it kept, set by a test: the fake holds none.
+   */
   var keptApplications = 0
   private var createdCount = 0
 
