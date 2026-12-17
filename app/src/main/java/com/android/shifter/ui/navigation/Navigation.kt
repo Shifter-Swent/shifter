@@ -21,6 +21,7 @@ import androidx.navigation.NavHostController
 import com.swent.shifter.R
 import com.swent.shifter.model.chat.ChannelKind
 import com.swent.shifter.model.chat.ChatChannelId
+import com.swent.shifter.model.chat.kind
 import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.notification.NotificationTarget
 import com.swent.shifter.model.user.UserMode
@@ -571,6 +572,10 @@ open class NavigationActions(private val navController: NavHostController) {
           openChannel(OrganizerTabs.Chat, OrganizerEventScreen.Channel(kind, teamId, name))
     }
   }
+
+  /** Opens [channel] as [openChannelIn] does with its kind and its team. */
+  fun openChannelIn(event: EventMode, channel: ChatChannelId, channelNames: ChannelNames) =
+      openChannelIn(event, channel.kind, (channel as? ChatChannelId.Team)?.teamId, channelNames)
 
   /**
    * Opens the screen of a notification tapped, [target], on top of the events list of its mode, so
