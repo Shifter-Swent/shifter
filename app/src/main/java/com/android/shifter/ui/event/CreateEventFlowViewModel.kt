@@ -188,7 +188,7 @@ class CreateEventFlowViewModel(
    * teams are written and its slots open.
    */
   private val isLocked: Boolean
-    get() = form.uiState.value.let { it.isSaving || it.createdEvent != null }
+    get() = form.uiState.value.isSubmitted
 
   /**
    * Goes on from the current step once its fields are valid, showing why not otherwise: Teams
@@ -294,11 +294,15 @@ class CreateEventFlowViewModel(
 
   /**
    * Follows the form: its dates place the slots, dropping those they no longer run through, and its
-   * event, once created, gets its teams written, then its slots opened.
+   * event, once created, gets its teams written, then its slots opened. Once Create went through,
+   * the slots are those of the event being written: dates moved meanwhile, on a step where the
+   * Retry of a failed save was tapped, no longer drop any, so a Try again opens the same ones.
    */
   private fun follow(state: CreateEventUiState) {
-    val period = form.periodOf(state)
-    if (period != _shifts.value.period) place(period)
+    if (!state.isSubmitted) {
+      val period = form.periodOf(state)
+      if (period != _shifts.value.period) place(period)
+    }
     val created = state.createdEvent
     if (created != null && openedFor == null) {
       openedFor = created
@@ -553,6 +557,10 @@ class CreateEventFlowViewModel(
 /** Whether nothing was typed in nor picked in this team form. */
 private val CreateTeamUiState.isBlank: Boolean
   get() = name.isBlank() && icon == null && description.isBlank()
+
+/** Whether Create went through: the event is being written, or it exists. */
+private val CreateEventUiState.isSubmitted: Boolean
+  get() = isSaving || createdEvent != null
 
 /** This state holding [slots], with the days they fall on counted in its zone. */
 private fun ShiftSelectionUiState.withSlots(slots: Set<ShiftSlot>) =

@@ -41,6 +41,9 @@ import com.swent.shifter.model.event.FakeEventCoverRepository
 import com.swent.shifter.model.event.FakeEventRepository
 import com.swent.shifter.model.location.GeoPosition
 import com.swent.shifter.model.shift.FakeShiftRepository
+import com.swent.shifter.model.shift.Shift
+import com.swent.shifter.model.shift.ShiftRepository
+import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -58,6 +61,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,9 +99,17 @@ class CreateEventFlowScreenTest {
           clock,
           savedState,
       )
+  /** When set, every slot waits for it before it opens, for a test to act while they open. */
+  private var opening: CompletableDeferred<Unit>? = null
+  private val heldShifts =
+      object : ShiftRepository by shiftRepository {
+        override suspend fun openSlot(eventId: String, slot: ShiftSlot): Shift {
+          opening?.await()
+          return shiftRepository.openSlot(eventId, slot)
+        }
+      }
   private val teamRepository = FakeTeamRepository()
-  private val flow =
-      CreateEventFlowViewModel(form, teamRepository, shiftRepository, savedState, clock)
+  private val flow = CreateEventFlowViewModel(form, teamRepository, heldShifts, savedState, clock)
   private val snackbar by lazy {
     FailureSnackbarChecks(compose, SAVE_FAILED) { form.uiState.value.saveFailure }
   }
@@ -288,6 +300,31 @@ class CreateEventFlowScreenTest {
   private fun pressBack() {
     compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
     compose.waitForIdle()
+  }
+
+  @Test
+  fun systemBack_onTheFirstStepOnceTheEventExists_staysInTheFlow() {
+    val held = CompletableDeferred<Unit>()
+    opening = held
+    show()
+    reachReview()
+    repeat(CreateEventStep.REVIEW.ordinal) {
+      compose.activity.onBackPressedDispatcher.onBackPressed()
+      compose.waitForIdle()
+    }
+    // The Retry of a failed save, tapped on the first step.
+    compose.runOnIdle { flow.retry() }
+    compose.waitUntil { flow.shifts.value.isOpening }
+
+    compose.activity.onBackPressedDispatcher.onBackPressed()
+    compose.waitForIdle()
+
+    assertEquals(0, closes)
+    compose.onNodeWithContentDescription("Event details, step 1 of 7").assertExists()
+    held.complete(Unit)
+    compose.waitUntil { flow.shifts.value.readyEvent != null }
+    node(CreateEventFlowTestTags.DONE_BUTTON).assertIsDisplayed()
+    assertEquals(0, closes)
   }
 
   @Test

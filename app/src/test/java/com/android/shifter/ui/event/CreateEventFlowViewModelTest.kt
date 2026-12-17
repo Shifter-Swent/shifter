@@ -552,6 +552,25 @@ class CreateEventFlowViewModelTest {
   }
 
   @Test
+  fun movingTheDates_onceCreated_keepsTheSlotsToOpen() = runTest {
+    shiftRepository.offline = true
+    reachReview()
+    flow.next()
+    advanceUntilIdle()
+
+    // The dates are still editable on the step the Retry of a failed save was tapped on.
+    form.onEndDateChange(LocalDate.of(2027, 7, 21))
+    advanceUntilIdle()
+    shiftRepository.offline = false
+    flow.next()
+    advanceUntilIdle()
+
+    assertEquals(setOf(FIRST_DAY_16, LAST_DAY_22), shifts.slots)
+    assertEquals(2, shiftRepository.shifts.size)
+    assertEquals(form.uiState.value.createdEvent, shifts.readyEvent)
+  }
+
+  @Test
   fun openingFailing_skipGoesOnWithoutTheSlots() = runTest {
     shiftRepository.offline = true
     reachReview()
