@@ -46,14 +46,19 @@ class ShareSheetState {
   /**
    * Whether the sheet was started and has not shown yet, which [SHEET_OPEN_TIMEOUT_MILLIS] ends.
    */
-  val isOpening: Boolean
+  internal val isOpening: Boolean
     get() = phase == Phase.OPENING
 
   /** Opens the share sheet with [open], unless a share runs already. */
   fun share(open: () -> Unit) {
     if (!start()) return
-    open()
-    phase = Phase.OPENING
+    try {
+      open()
+      phase = Phase.OPENING
+    } finally {
+      // As in [export]: a sheet that could not be started frees the buttons.
+      if (phase == Phase.PREPARING) phase = Phase.IDLE
+    }
   }
 
   /**
@@ -88,17 +93,17 @@ class ShareSheetState {
   }
 
   /** The screen was paused: the sheet started has shown over it. */
-  fun onPause() {
+  internal fun onPause() {
     if (phase == Phase.OPENING) phase = Phase.OPEN
   }
 
   /** The screen is back: the sheet is closed, shared from or not. */
-  fun onResume() {
+  internal fun onResume() {
     if (phase == Phase.OPEN) phase = Phase.IDLE
   }
 
   /** The sheet started never showed, such as with no app to share to: the buttons are freed. */
-  fun timedOut() {
+  internal fun timedOut() {
     if (phase == Phase.OPENING) phase = Phase.IDLE
   }
 
