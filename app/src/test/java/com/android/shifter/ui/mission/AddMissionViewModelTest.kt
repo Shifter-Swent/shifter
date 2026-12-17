@@ -17,6 +17,7 @@ import com.swent.shifter.model.mission.Mission
 import com.swent.shifter.model.mission.MissionLocation
 import com.swent.shifter.model.mission.MissionRepository
 import com.swent.shifter.model.mission.MissionRepositoryException
+import com.swent.shifter.model.mission.isCompleted
 import com.swent.shifter.model.schedule.TimeSlot
 import com.swent.shifter.model.team.FakeTeamRepository
 import com.swent.shifter.model.team.Team
@@ -884,8 +885,13 @@ class AddMissionViewModelTest {
     assertTrue(state.errors.isEmpty())
   }
 
-  /** Fills the form for 14:00 to 15:30 with Ana, and saves it with the clock at [at]. */
+  /**
+   * Fills the form for 14:00 to 15:30 with Ana, and saves it with the clock at [at], for the form
+   * and for the repository alike, so the mission is completed when it is created.
+   */
   private fun TestScope.saveWithAnaAt(at: Instant) {
+    val clockAt = Clock.fixed(at, zone)
+    missions = FakeMissionRepository(clockAt)
     viewModel =
         AddMissionViewModel(
             event.id,
@@ -894,7 +900,7 @@ class AddMissionViewModelTest {
             teamRepository,
             candidates,
             { userId },
-            Clock.fixed(at, zone),
+            clockAt,
         )
     advanceUntilIdle()
     fillValidForm()
@@ -902,6 +908,8 @@ class AddMissionViewModelTest {
     viewModel.onToggleAssignee("ana")
     viewModel.save()
     advanceUntilIdle()
+    val created = missions.created.single()
+    assertTrue(isCompleted(created.completed, created.endAt, at))
   }
 
   /** Opens the form with Ana free from 14:00 to 16:00 only, and fills it for 14:00 to 15:30. */

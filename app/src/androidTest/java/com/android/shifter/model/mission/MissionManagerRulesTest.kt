@@ -479,7 +479,7 @@ class MissionManagerRulesTest {
     assertDenied { mission.update("teamId", null).await() }
   }
 
-  // ── The organizer's assignments (#753) ──
+  // ── A mission written after the fact (#1122) ──
 
   /**
    * A mission written after the fact keeps the assignees it is created with, by the organizer as by
@@ -520,6 +520,8 @@ class MissionManagerRulesTest {
       assertEquals(listOf(member.uid), assigneesOnTheServer(created.id))
     }
   }
+
+  // ── The organizer's assignments (#753) ──
 
   @Test
   fun create_byTheOrganizerAboveTheNeed_isDenied() = emulatorTest {

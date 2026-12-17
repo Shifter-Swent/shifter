@@ -129,7 +129,7 @@ class MissionTest {
     assertTrue(isCompleted(completed = false, endAt = at(12), now = at(13)))
   }
 
-  // ── requireFreeAssignees (#784) ──
+  // ── requireValidCreation of a mission written after the fact (#1122) ──
 
   /**
    * A mission may be created already completed, closed by hand or over, with the assignees it is
@@ -141,22 +141,19 @@ class MissionTest {
     requireValidCreation(geoTimed(9, 10).copy(assigneeIds = listOf("ann"), completed = true))
   }
 
+  /**
+   * It takes no clock, so a mission past its end is created like any other; from its very end, it
+   * is already completed.
+   */
   @Test
-  fun requireValidCreation_ofAMissionEndingNow_keepsItsAssignees() {
+  fun requireValidCreation_ofAMissionPastItsEnd_keepsItsAssignees() {
     val mission = geoTimed(9, 10).copy(assigneeIds = listOf("ann"))
 
-    // From its very end, it is completed, and still created with its assignees.
     assertTrue(isCompleted(mission.completed, mission.endAt, now = mission.endAt))
     requireValidCreation(mission)
   }
 
-  @Test
-  fun requireValidCreation_ofAMissionAlreadyOver_keepsItsAssignees() {
-    val mission = geoTimed(9, 10).copy(assigneeIds = listOf("ann"))
-
-    assertTrue(isCompleted(mission.completed, mission.endAt, mission.endAt.plusSeconds(3_600)))
-    requireValidCreation(mission)
-  }
+  // ── requireFreeAssignees (#784) ──
 
   @Test
   fun requireFreeAssignees_onAnOverlappingMission_throws() {
