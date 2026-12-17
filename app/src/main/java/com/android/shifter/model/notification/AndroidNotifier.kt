@@ -36,6 +36,12 @@ class AndroidNotifier(context: Context) : Notifier {
   /** The events the previous call of [show] posted into: see [summariesKept]. */
   private var previouslyPostedInto: Set<String> = emptySet()
 
+  /**
+   * The events the call of [show] before [previouslyPostedInto]'s posted into, so [cancel] keeps
+   * the groups of the last two calls, as [summariesKept] does when the next one runs.
+   */
+  private var postedIntoBefore: Set<String> = emptySet()
+
   init {
     manager.createNotificationChannelsCompat(
         NotificationKind.entries.map { kind ->
@@ -74,6 +80,7 @@ class AndroidNotifier(context: Context) : Notifier {
         .forEach { (event, channelId) ->
           manager.notify(event.id, SUMMARY_ID, summary(event, channelId))
         }
+    postedIntoBefore = previouslyPostedInto
     previouslyPostedInto = postedInto
   }
 
@@ -118,6 +125,27 @@ class AndroidNotifier(context: Context) : Notifier {
           NotificationManagerCompat.IMPORTANCE_NONE
 
   override fun clear() = manager.cancelAll()
+
+  /**
+   * Removes the notifications of [identities] still listed, then the summary of each group they
+   * leave without a notification, as a summary alone opens nothing on a tap. A group either of the
+   * last two calls of [show] posted into keeps its summary, as in [summariesKept]: what they posted
+   * may not be listed yet, and removing the summary would remove it.
+   */
+  override fun cancel(identities: Set<String>) {
+    if (identities.isEmpty()) return
+    val (cancelled, kept) =
+        manager.activeNotifications
+            .filter { it.id == NOTIFICATION_ID }
+            .partition { it.tag in identities }
+    cancelled.forEach { manager.cancel(it.tag, NOTIFICATION_ID) }
+    val groupsLeft =
+        kept.mapNotNull { it.notification.group }.toSet() + previouslyPostedInto + postedIntoBefore
+    cancelled
+        .mapNotNull { it.notification.group }
+        .filterTo(mutableSetOf()) { it !in groupsLeft }
+        .forEach { manager.cancel(it, SUMMARY_ID) }
+  }
 
   override fun activeIdentities(): Set<String> =
       manager.activeNotifications

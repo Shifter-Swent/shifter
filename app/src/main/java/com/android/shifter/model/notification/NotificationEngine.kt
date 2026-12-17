@@ -129,7 +129,8 @@ class NotificationEngine(
    * Runs every check of a kind [userId] did not turn off, at [now]. A failing check does not stop
    * the others: the first failure is thrown once they all ran. A check marks what it returns in its
    * [SeenStore] (see [TimedCheck.run]), but the marks are only kept once its notifications are
-   * shown: one whose showing fails comes again at the next run.
+   * shown: one whose showing fails comes again at the next run. The notifications still shown whose
+   * key a check forgot are removed, as what they tell is over (#818).
    */
   suspend fun runChecks(userId: String, now: Instant) = mutex.withLock {
     if (userId !in forgotten) checksNow(userId, now)
@@ -178,8 +179,9 @@ class NotificationEngine(
    * Runs [check] for [userId] at [now] and shows what it returns, keeping the keys it marked only
    * once they are shown (see [PendingSeenStore]), then throws what failed. A check that fails in
    * part, with a [PartialCheckException], has what it built shown and kept the same way, and its
-   * cause thrown after. A cancellation can only stop it in the check, before anything is shown or
-   * kept: the next run does it again.
+   * cause thrown after. The notifications whose key it forgot are then removed (see [cancelOver]),
+   * even when it failed, since the forgetting is kept in any case. A cancellation can only stop it
+   * in the check, before anything is shown or kept: the next run does it again.
    */
   private suspend fun runCheck(check: TimedCheck, userId: String, now: Instant) {
     val seen = PendingSeenStore(seenStore(userId, check.kind))
@@ -195,7 +197,18 @@ class NotificationEngine(
       notifier.show(notifications)
     }
     seen.commit(shown = failure == null)
-    (failure ?: checkFailure)?.let { throw it }
+    val cancelFailure = failureOf { cancelOver(check.kind, seen.over) }
+    (failure ?: checkFailure ?: cancelFailure)?.let { throw it }
+  }
+
+  /**
+   * Removes the notifications of [kind] still shown whose [keys] its check forgot, such as a
+   * volunteer who has checked in since, or a mission full again. A check forgets on each run every
+   * key that no longer applies, shown or not: the [notifier] skips those no longer shown.
+   */
+  private fun cancelOver(kind: NotificationKind, keys: Set<String>) {
+    if (keys.isNotEmpty())
+        notifier.cancel(keys.mapTo(mutableSetOf()) { AppNotification.identityOf(kind, it) })
   }
 
   /**
