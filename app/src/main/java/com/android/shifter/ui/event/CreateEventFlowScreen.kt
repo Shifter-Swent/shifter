@@ -722,7 +722,7 @@ private const val REVIEW_DESCRIPTION_LINES = 3
  * shows above them why the last Create did not go through. Both are off while the event or its
  * teams are written ([busy]), Back too once the event exists, and Create while a photo just chosen
  * is prepared, so the event does not go without it. [teamsIncomplete] says the event exists without
- * all its teams, which Create then adds.
+ * all its teams, which Create then adds, and is labelled for.
  */
 @Composable
 private fun StepButtons(
@@ -752,10 +752,7 @@ private fun StepButtons(
     }
     Box(Modifier.weight(if (step.ordinal > 0) 2f else 1f)) {
       FormPrimaryButton(
-          text =
-              stringResource(
-                  if (isReview) R.string.create_event_submit else R.string.step_flow_next
-              ),
+          text = stringResource(primaryLabel(isReview, teamsIncomplete)),
           onClick = flowActions.onNext,
           testTag =
               if (isReview) CreateEventScreenTestTags.SUBMIT_BUTTON
@@ -767,6 +764,18 @@ private fun StepButtons(
     }
   }
 }
+
+/**
+ * The label of the main button: Next, or on Review, Create, which reads as adding the teams once
+ * the event exists without all of them ([teamsIncomplete]), so it does not seem to create another.
+ */
+@StringRes
+private fun primaryLabel(isReview: Boolean, teamsIncomplete: Boolean): Int =
+    when {
+      !isReview -> R.string.step_flow_next
+      teamsIncomplete -> R.string.create_event_add_teams
+      else -> R.string.create_event_submit
+    }
 
 /**
  * Why the last Create did not go through, if it did not, above the buttons of Review, and that the

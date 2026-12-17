@@ -511,6 +511,8 @@ class CreateEventFlowScreenTest {
     node(CreateEventScreenTestTags.SUBMIT_BUTTON).performClick()
     compose.waitUntil { flow.teams.value.failure != null }
     node(CreateEventFlowTestTags.TEAMS_INCOMPLETE).assertExists()
+    // It adds the teams left, rather than seeming to create a second event.
+    node(CreateEventScreenTestTags.SUBMIT_BUTTON).assertTextEquals("Add the teams")
 
     node(StepFlowSheetTestTags.CLOSE).performClick()
     // The sheet slides down first.

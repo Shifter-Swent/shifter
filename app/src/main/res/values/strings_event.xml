@@ -31,6 +31,7 @@
     <string name="create_event_field_end_day">End day</string>
     <string name="create_event_field_end_time">End time</string>
     <string name="create_event_submit">Create my event</string>
+    <string name="create_event_add_teams">Add the teams</string>
     <string name="create_event_step_details">Event details</string>
     <string name="create_event_leave_title">Leave the event creation?</string>
     <string name="create_event_leave_message">Nothing has been saved yet. What you filled in will be lost.</string>
@@ -44,7 +45,7 @@
     <string name="create_event_teams_add">Add a team</string>
     <string name="create_event_teams_save">Save the team</string>
     <string name="create_event_teams_cancel">Cancel</string>
-    <string name="create_event_teams_incomplete">Your event is created without all of its teams. Create adds them; Close shows its code, and you can add them from Manage teams.</string>
+    <string name="create_event_teams_incomplete">Your event is created without all of its teams. Add the teams adds them; Close shows its code, and you can add them from Manage teams.</string>
     <string name="create_event_error_no_team">Add at least one team: volunteers pick one when they apply.</string>
     <string name="create_event_error_teams_failed">Your event is created, but not all of its teams. Try again to add them.</string>
     <string name="create_event_review_intro">Check your event before creating it. Edit opens the step to change.</string>
