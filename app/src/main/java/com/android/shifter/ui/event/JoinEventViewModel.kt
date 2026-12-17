@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -26,6 +27,8 @@ import com.swent.shifter.model.team.TeamRepositoryException
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -213,10 +216,13 @@ class JoinEventViewModel(
 
   /**
    * Keeps the code typed or pasted so far, upper-cased and cut to [JoinCode.LENGTH], since join
-   * codes are upper-case and the screen shows one box per character.
+   * codes are upper-case and the screen shows one box per character. Changing the code ends any
+   * lookup of the previous value.
    */
-  fun onJoinCodeChange(joinCode: String) = _uiState.update {
-    it.copy(joinCode = JoinCode.normalize(joinCode), error = null)
+  fun onJoinCodeChange(joinCode: String) {
+    val normalized = JoinCode.normalize(joinCode)
+    if (normalized != _uiState.value.joinCode && lookup?.isActive == true) cancelLookup()
+    _uiState.update { it.copy(joinCode = normalized, error = null) }
   }
 
   /**
@@ -238,6 +244,7 @@ class JoinEventViewModel(
           else membershipRequestRepository.getMembershipRequest(event.id, userId)
       val teams = event?.let { teamChoicesOf(it.id) }
       val shifts = event?.let { shiftRepository.getShiftSlots(it.id) }.orEmpty()
+      currentCoroutineContext().ensureActive()
       _uiState.update {
         it.copy(
             event = event,
@@ -416,6 +423,7 @@ class JoinEventViewModel(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        ensureActive()
         showError(errorOf(e))
       } finally {
         // Once cancelled, the loading flag was already lowered, and another lookup may run by now.
