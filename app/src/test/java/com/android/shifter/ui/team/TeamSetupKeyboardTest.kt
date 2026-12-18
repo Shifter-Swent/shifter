@@ -1,11 +1,15 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
 
+import android.content.Context
 import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,15 +18,18 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.model.team.Team
+import com.swent.shifter.ui.components.ActionFailure
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Instant
 import org.junit.Assert.assertTrue
@@ -33,8 +40,9 @@ import org.robolectric.annotation.Config
 
 /**
  * The team setup with the keyboard open over the form of a team (#1044): the form's actions stay
- * whole above it, and the step's own actions stay under it rather than rising over the form. The
- * keyboard is the insets a real one would send, given to the screen's view.
+ * whole above it, and the step's own actions stay under it rather than rising over the form, while
+ * a failure is said above it. The keyboard is the insets a real one would send, given to the
+ * screen's view.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w393dp-h852dp-xxhdpi")
@@ -80,6 +88,37 @@ class TeamSetupKeyboardTest {
   }
 
   @Test
+  fun creatingATeam_failingWithTheKeyboard_saysItAboveTheKeyboard() {
+    // Tapping Create the team leaves the keyboard open, and the failure comes back while it is.
+    val hostState = SnackbarHostState()
+    var formState by mutableStateOf(CreateTeamUiState(name = "Bar"))
+    show(
+        editingTeamId = null,
+        snackbarHostState = hostState,
+        form = {
+          CreateTeamFormContent(
+              state = formState,
+              actions = CreateTeamActions(),
+              onSubmit = {},
+              onCancel = {},
+              snackbarHostState = hostState,
+          )
+        },
+    )
+    typeWithTheKeyboard(CreateTeamFormTestTags.NAME_FIELD)
+
+    formState = formState.copy(saveFailure = ActionFailure(Unit))
+    compose.waitForIdle()
+
+    val message =
+        ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.create_team_error_save_failed)
+    val bottom =
+        compose.onNodeWithText(message).assertIsDisplayed().getUnclippedBoundsInRoot().bottom
+    assertTrue("The failure ends at $bottom, under the keyboard", bottom <= keyboardTop())
+  }
+
+  @Test
   fun editingATeam_withTheKeyboard_keepsCancelAndSaveAboveIt() {
     // The last team, so its card is at the bottom of the page too.
     show(editingTeamId = teams.last().id, form = null)
@@ -96,12 +135,17 @@ class TeamSetupKeyboardTest {
    * The step over [teams], with [form] open under them or the team [editingTeamId] edited in place,
    * drawn with the form and the actions the screen gives it.
    */
-  private fun show(editingTeamId: String?, form: (@Composable () -> Unit)?) {
+  private fun show(
+      editingTeamId: String?,
+      form: (@Composable () -> Unit)?,
+      snackbarHostState: SnackbarHostState = SnackbarHostState(),
+  ) {
     compose.setContent {
       view = LocalView.current
       ShifterTheme {
         TeamSetupContent(
             state = TeamSetupUiState(isLoading = false, teams = teams),
+            snackbarHostState = snackbarHostState,
             editingTeamId = editingTeamId,
             onEditTeam = {},
             editCard = { team, _ -> EditCard(team) },

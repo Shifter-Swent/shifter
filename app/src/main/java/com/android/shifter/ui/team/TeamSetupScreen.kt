@@ -265,7 +265,9 @@ fun TeamSetupContent(
     if (!state.isLoading && state.teams.none { it.id == teamToDelete }) teamToDelete = null
   }
   Scaffold(
-      snackbarHost = { SnackbarHost(snackbarHostState) },
+      // Above the keyboard, which a failed create or save is said with: the actions it would
+      // otherwise sit on stay under the keyboard.
+      snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
       topBar = {
         ShifterTopBar(
             title = stringResource(R.string.team_setup_manage_title),
