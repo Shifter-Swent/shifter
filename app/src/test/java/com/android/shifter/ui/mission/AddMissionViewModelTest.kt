@@ -424,6 +424,63 @@ class AddMissionViewModelTest {
   }
 
   @Test
+  fun onEndTimeChange_equalToTheStart_showsTheErrorAtOnce() = runTest {
+    openForm()
+    viewModel.onStartTimeChange(LocalTime.of(14, 0))
+
+    viewModel.onEndTimeChange(LocalTime.of(14, 0))
+
+    // Before any submit: the empty title and description still wait for it.
+    assertEquals(setOf(MissionFormError.END_NOT_AFTER_START), state.errors)
+    assertEquals(MissionFormError.END_NOT_AFTER_START, state.errorFor(MissionFormField.SCHEDULE))
+  }
+
+  @Test
+  fun onEndTimeChange_fixingTheSlot_clearsTheErrorAtOnce() = runTest {
+    openForm()
+    viewModel.onStartTimeChange(LocalTime.of(14, 0))
+    viewModel.onEndTimeChange(LocalTime.of(14, 0))
+
+    viewModel.onEndTimeChange(LocalTime.of(15, 30))
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun onEndTimeChange_outsideTheEventHours_showsTheErrorAtOnce() = runTest {
+    openForm()
+    viewModel.onStartTimeChange(LocalTime.of(17, 0))
+
+    // The event ends at 18:00.
+    viewModel.onEndTimeChange(LocalTime.of(19, 0))
+
+    assertEquals(setOf(MissionFormError.OUTSIDE_EVENT), state.errors)
+  }
+
+  @Test
+  fun onDayChange_toTheDayTheClocksSkipTheStart_showsTheErrorAtOnce() = runTest {
+    events = StubEventRepository(nightEvent)
+    openForm()
+    viewModel.onStartTimeChange(LocalTime.of(2, 30))
+    viewModel.onEndTimeChange(LocalTime.of(3, 15))
+
+    // The day is chosen last: the slot is checked against it at once, before any submit.
+    viewModel.onDayChange(clocksForward)
+
+    assertEquals(setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE), state.errors)
+  }
+
+  @Test
+  fun onStartTimeChange_withoutTheEnd_showsNoErrorYet() = runTest {
+    openForm()
+
+    viewModel.onStartTimeChange(LocalTime.of(14, 0))
+
+    // A missing end waits for the submit, like any field left empty.
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
   fun save_endingWhenItStarts_reportsIt() = runTest {
     openForm()
     fillValidForm()

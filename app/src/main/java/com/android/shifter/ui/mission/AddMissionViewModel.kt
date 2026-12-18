@@ -129,7 +129,11 @@ enum class MissionFormError(val field: MissionFormField) {
  * @property rejectedSubmissions increments when submitting finds validation errors.
  * @property errors the current validation errors. Empty until the organizer or a manager first
  *   tries to submit, so an untouched form is not shown in red; from then on it is kept up to date
- *   on every edit.
+ *   on every edit. The errors of the slot are the exception, shown as soon as they appear (#746):
+ *   an end equal to the start, once both times are chosen, and a slot outside the event or a start
+ *   the clocks skip, once its day is chosen too. A mission opened to be edited shows none at first;
+ *   one already wrong, as when its event was shortened since, shows on the first edit, whatever is
+ *   edited: it is true, and the submit would refuse it anyway.
  * @property saveFailure the last save failed, for a network or server reason or a refusal of the
  *   rules, which offers no Retry. Kept, with everything typed, until the screen has said it
  *   ([AddMissionViewModel.onErrorShown]): an edit meanwhile does not take it back, so its Snackbar
@@ -677,7 +681,8 @@ class AddMissionViewModel(
                   conflict = null,
                   belowAssignees = null,
               )
-      if (submitAttempted) changed.copy(errors = validate(changed)) else changed
+      val errors = validate(changed)
+      changed.copy(errors = if (submitAttempted) errors else errors intersect ERRORS_SHOWN_AT_ONCE)
     }
   }
 
@@ -761,6 +766,18 @@ class AddMissionViewModel(
   }
 
   companion object {
+    /**
+     * The errors shown as soon as they appear, before the first submit (#746): each needs the
+     * slot's times chosen, and all but [MissionFormError.END_NOT_AFTER_START] its day too, so it
+     * says something about what was just picked, never about a field left empty.
+     */
+    private val ERRORS_SHOWN_AT_ONCE =
+        setOf(
+            MissionFormError.END_NOT_AFTER_START,
+            MissionFormError.OUTSIDE_EVENT,
+            MissionFormError.SKIPPED_BY_CLOCK_CHANGE,
+        )
+
     /**
      * Builds the factory for `viewModel(factory = ...)`, since this ViewModel needs constructor
      * arguments.

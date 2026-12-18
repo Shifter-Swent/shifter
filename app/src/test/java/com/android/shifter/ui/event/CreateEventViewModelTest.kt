@@ -246,6 +246,62 @@ class CreateEventViewModelTest {
   }
 
   @Test
+  fun onEndTimeChange_beforeTheStart_showsTheErrorAtOnce() {
+    setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+    setEnd(LocalDateTime.of(2027, 7, 21, 10, 0))
+
+    // Before any Next: the empty title, type and address still wait for their step to be checked.
+    assertEquals(setOf(EventFormError.END_NOT_AFTER_START), state.errors)
+    assertEquals(EventFormError.END_NOT_AFTER_START, state.errorFor(EventFormField.END))
+  }
+
+  @Test
+  fun onEndTimeChange_fixingAnEndBeforeTheStart_clearsTheErrorAtOnce() {
+    setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+    setEnd(LocalDateTime.of(2027, 7, 21, 10, 0))
+
+    viewModel.onEndTimeChange(LocalTime.of(18, 0))
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun onStartTimeChange_afterTheEnd_showsTheErrorOnTheEndAtOnce() {
+    setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+    setEnd(LocalDateTime.of(2027, 7, 21, 18, 0))
+
+    viewModel.onStartTimeChange(LocalTime.of(20, 0))
+
+    assertEquals(setOf(EventFormError.END_NOT_AFTER_START), state.errors)
+  }
+
+  @Test
+  fun onStartTimeChange_inThePast_showsTheErrorAtOnce() {
+    setStart(LocalDateTime.of(2027, 6, 1, 11, 0))
+
+    assertEquals(setOf(EventFormError.START_IN_PAST), state.errors)
+  }
+
+  @Test
+  fun onStartTimeChange_fixingAStartInThePast_clearsTheErrorAtOnce() {
+    setStart(LocalDateTime.of(2027, 6, 1, 11, 0))
+
+    viewModel.onStartTimeChange(LocalTime.of(14, 0))
+
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
+  fun onEndDateChange_withoutItsTime_showsNoErrorYet() {
+    setStart(LocalDateTime.of(2027, 7, 21, 14, 0))
+
+    viewModel.onEndDateChange(LocalDate.of(2027, 7, 20))
+
+    // A missing time waits for the Dates step to be checked, like any field left empty.
+    assertTrue(state.errors.isEmpty())
+  }
+
+  @Test
   fun createEvent_rejectsStartInThePastOrNow() {
     fillValidForm()
     setStart(LocalDateTime.of(2027, 6, 1, 12, 0))
