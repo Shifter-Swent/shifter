@@ -167,6 +167,7 @@ fun TeamSetupScreen(
           )
         },
         onDeleteTeam = viewModel::deleteTeam,
+        onKeptApplicationsSeen = viewModel::onKeptApplicationsSeen,
         onBack = back,
         onProceed = onProceed,
         onRetry = viewModel::refresh,
@@ -221,6 +222,8 @@ fun TeamSetupScreen(
  *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
  *   from its Snackbar.
  * @param onDeleteTeam called once the organizer has confirmed the deletion of a team.
+ * @param onKeptApplicationsSeen called once the organizer closed the dialog of the oldest of
+ *   [TeamSetupUiState.keptApplications].
  */
 @Composable
 fun TeamSetupContent(
@@ -230,6 +233,7 @@ fun TeamSetupContent(
     onEditTeam: (Team) -> Unit,
     editCard: @Composable (team: Team, enabled: Boolean) -> Unit,
     onDeleteTeam: (Team) -> Unit = {},
+    onKeptApplicationsSeen: () -> Unit,
     onBack: () -> Unit,
     onProceed: () -> Unit,
     onRetry: () -> Unit,
@@ -321,6 +325,13 @@ fun TeamSetupContent(
             onDismiss = { teamToDelete = null },
         )
       }
+  // Not over a deletion being confirmed, e.g. of a second team while the first one's ran: it waits
+  // for that dialog to close.
+  if (teamToDelete == null) {
+    state.keptApplications.firstOrNull()?.let {
+      KeptApplicationsDialog(kept = it, onDismiss = onKeptApplicationsSeen)
+    }
+  }
 }
 
 /** The heading of the step, which says how many teams the event has, over what it is for. */

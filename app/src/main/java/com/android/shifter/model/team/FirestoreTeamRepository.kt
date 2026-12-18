@@ -367,10 +367,10 @@ class FirestoreTeamRepository(
    * repositories without deleting it: positions are deleted by the uids of the members and the
    * manager, since the rules only let the organizer list them during the event.
    */
-  override suspend fun deleteTeam(eventId: String, teamId: String) {
+  override suspend fun deleteTeam(eventId: String, teamId: String): Int {
     val document = teamDocument(eventId, teamId)
-    translatingErrors {
-      if (!document.get(Source.SERVER).await().exists()) return
+    return translatingErrors {
+      if (!document.get(Source.SERVER).await().exists()) return 0
       document.update(TeamSchema.DELETING, true).await()
       deleteMissionsOf(eventId, teamId)
       val messages = document.collection(ChatMessageSchema.COLLECTION).get(Source.SERVER).await()
@@ -385,7 +385,7 @@ class FirestoreTeamRepository(
       // Read last, as the manager or the members may have changed since the start: what goes with
       // the team is what it has when it goes. Gone meanwhile: another deletion finished it.
       val current = document.get(Source.SERVER).await()
-      if (!current.exists()) return
+      if (!current.exists()) return 0
       val batch = firestore.batch().delete(document).delete(publicCardOf(eventId, teamId))
       // In this commit rather than before it: a member's or the manager's app republishes its
       // position every few minutes, which the rules refuse only once the team is gone (#888).
@@ -398,6 +398,7 @@ class FirestoreTeamRepository(
         batch.update(it.reference, MembershipRequestSchema.TEAM_ID, FieldValue.delete())
       }
       batch.commit().await()
+      pendingApplications.size()
     }
   }
 

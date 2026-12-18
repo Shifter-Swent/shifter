@@ -29,6 +29,7 @@ private fun PreviewHost(state: TeamSetupUiState, withForm: Boolean = true) {
         editingTeamId = null,
         onEditTeam = {},
         editCard = { _, _ -> },
+        onKeptApplicationsSeen = {},
     )
   }
 }

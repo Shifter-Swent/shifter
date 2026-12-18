@@ -36,6 +36,10 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
   val updatedNames = mutableListOf<String>()
   var deletionAnswer: CompletableDeferred<Unit>? = null
   var deletionFailure: Exception? = null
+  /**
+   * How many pending applications each deletion says it kept, set by a test: the fake holds none.
+   */
+  var keptApplications = 0
   private var createdCount = 0
 
   /** Bumped by every change of [teams], so their followers read them again. */
@@ -130,11 +134,12 @@ internal class FakeTeams(initialTeams: List<Team> = emptyList()) : TeamRepositor
 
   override suspend fun removeMember(eventId: String, teamId: String, userId: String) = Unit
 
-  override suspend fun deleteTeam(eventId: String, teamId: String) {
+  override suspend fun deleteTeam(eventId: String, teamId: String): Int {
     deletionAnswer?.await()
     deletionFailure?.let { throw it }
     teams.removeAll { it.eventId == eventId && it.id == teamId }
     teamsChanged()
+    return keptApplications
   }
 
   /** The fake holds no cards: Team setup asks for them, and nothing reads them. */

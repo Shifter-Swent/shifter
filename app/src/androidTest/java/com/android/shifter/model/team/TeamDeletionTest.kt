@@ -102,7 +102,8 @@ class TeamDeletionTest {
         val team = fillTeam(TEAM_ID)
 
         signIn(organizer)
-        teams.deleteTeam(eventId, TEAM_ID)
+        // The applicant's, the one pending application.
+        assertEquals(1, teams.deleteTeam(eventId, TEAM_ID))
 
         team.forEach { assertGone(it) }
         assertKeptWithoutTeam(applicant)
@@ -168,9 +169,10 @@ class TeamDeletionTest {
             .commit()
             .await()
 
-        teams.deleteTeam(eventId, TEAM_ID)
-        // Once more, as a retry whose first attempt had in fact gone through: nothing to do.
-        teams.deleteTeam(eventId, TEAM_ID)
+        assertEquals(1, teams.deleteTeam(eventId, TEAM_ID))
+        // Once more, as a retry whose first attempt had in fact gone through: nothing to do, and
+        // nothing more kept to tell.
+        assertEquals(0, teams.deleteTeam(eventId, TEAM_ID))
 
         team.forEach { assertGone(it) }
         assertEquals(emptyList<String>(), managedTeams())
@@ -227,7 +229,8 @@ class TeamDeletionTest {
           deleteTeamWith { it.update(requestRef(applicant), TEAM, FieldValue.delete()) }
         }
         assertTrue(exists(teamRef(TEAM_ID)))
-        teams.deleteTeam(eventId, TEAM_ID)
+        // The withdrawn application is no longer pending: none kept.
+        assertEquals(0, teams.deleteTeam(eventId, TEAM_ID))
 
         team.forEach { assertGone(it) }
         assertGone(requestRef(applicant))

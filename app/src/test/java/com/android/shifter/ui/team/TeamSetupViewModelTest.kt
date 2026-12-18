@@ -105,10 +105,24 @@ class TeamSetupViewModelTest {
     val answer = CompletableDeferred<Unit>()
     var deletions = 0
 
-    override suspend fun deleteTeam(eventId: String, teamId: String) {
+    override suspend fun deleteTeam(eventId: String, teamId: String): Int {
       deletions++
       answer.await()
+      return teams.deleteTeam(eventId, teamId)
+    }
+  }
+
+  /**
+   * A [FakeTeamRepository] whose deletion of a team says it kept the number of pending applications
+   * [kept] gives for that team, which the fake cannot hold.
+   */
+  private class KeepingApplications(
+      private val teams: FakeTeamRepository,
+      private val kept: Map<String, Int>,
+  ) : TeamRepository by teams {
+    override suspend fun deleteTeam(eventId: String, teamId: String): Int {
       teams.deleteTeam(eventId, teamId)
+      return kept.getValue(teamId)
     }
   }
 
@@ -534,6 +548,61 @@ class TeamSetupViewModelTest {
 
     assertTrue(state.teams.isEmpty())
     assertTrue(teams.teams.isEmpty())
+  }
+
+  @Test
+  fun deleteTeam_thatKeptApplications_tellsHowManyAndOfWhichTeam() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    open(KeepingApplications(teams, mapOf("logistics" to 2)))
+
+    viewModel.deleteTeam(state.teams.single())
+    advanceUntilIdle()
+
+    assertEquals(listOf(KeptApplications("Logistics", 2)), state.keptApplications)
+  }
+
+  @Test
+  fun deleteTeam_thatKeptNoApplication_tellsNothing() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    open(KeepingApplications(teams, mapOf("logistics" to 0)))
+
+    viewModel.deleteTeam(state.teams.single())
+    advanceUntilIdle()
+
+    assertTrue(state.keptApplications.isEmpty())
+  }
+
+  @Test
+  fun deleteTeam_thatFailed_tellsNoKeptApplication() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    open(KeepingApplications(teams, mapOf("logistics" to 2)))
+    teams.failure = IllegalStateException("denied")
+
+    viewModel.deleteTeam(state.teams.single())
+    advanceUntilIdle()
+
+    assertTrue(state.keptApplications.isEmpty())
+  }
+
+  @Test
+  fun keptApplications_ofTwoDeletions_areSeenOneAtATimeOldestFirst() = runTest {
+    teams.teams += team("logistics", "Logistics")
+    teams.teams += team("bar", "Bar")
+    open(KeepingApplications(teams, mapOf("logistics" to 1, "bar" to 3)))
+    val (logistics, bar) = state.teams
+
+    viewModel.deleteTeam(logistics)
+    viewModel.deleteTeam(bar)
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf(KeptApplications("Logistics", 1), KeptApplications("Bar", 3)),
+        state.keptApplications,
+    )
+    viewModel.onKeptApplicationsSeen()
+    assertEquals(listOf(KeptApplications("Bar", 3)), state.keptApplications)
+    viewModel.onKeptApplicationsSeen()
+    assertTrue(state.keptApplications.isEmpty())
   }
 
   @Test
