@@ -5,6 +5,8 @@
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.navigation
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -401,7 +404,17 @@ private fun ShifterNavGraph(
     }
   }
 
-  NavHost(navController, startDestination = start, modifier = modifier) {
+  NavHost(
+      navController,
+      startDestination = start,
+      modifier = modifier,
+      enterTransition = EventTransitions.enter,
+      exitTransition = EventTransitions.exit,
+      popEnterTransition = EventTransitions.popEnter,
+      popExitTransition = EventTransitions.popExit,
+      predictivePopEnterTransition = EventTransitions.predictivePopEnter,
+      predictivePopExitTransition = EventTransitions.predictivePopExit,
+  ) {
     navigation<SignedOut>(startDestination = SignedOut.SignIn) {
       // The user enters the mode saved on their profile, or accepts the terms and chooses a mode
       // without a profile.
@@ -1219,6 +1232,7 @@ private typealias TabPages = MutableMap<Tab, TabPage>
  * Registers [H], the screen of the event open in the graph [E] holding the [pages] of the tabs of
  * its mode in a pager: the event opens there, and the screens opened from a tab are stacked on it.
  * [onlyTab] gives the tab the event is then kept on, without the others, or null to show them all.
+ * The event shades the screen it slides over, as it opens or is swiped away (#916).
  */
 private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuilder.eventTabs(
     host: EventTabsHost,
@@ -1232,6 +1246,9 @@ private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuil
     val set = event.tabs
     val handle = entry.savedStateHandle
     val requested by handle.getStateFlow<Int?>(REQUESTED_TAB_KEY, null).collectAsState()
+    // Full while the event is on screen, so the screen it slides over is darker the more it covers.
+    val shade by
+        transition.animateFloat(label = "shade") { if (it == EnterExitState.Visible) 1f else 0f }
     EventTabs(
         set,
         event.eventTitle,
@@ -1244,6 +1261,7 @@ private inline fun <reified H : Destination, reified E : EventMode> NavGraphBuil
           }
         },
         onLeave = { nav.leaveEvent(set) },
+        modifier = Modifier.shadeBehind(MaterialTheme.colorScheme.scrim) { shade },
         onlyTab = onlyTab(entry, event),
         actions = { tab -> pages.getValue(tab).actions(entry) },
         page = { tab, padding -> pages.getValue(tab).content(entry, padding) },
