@@ -1587,6 +1587,28 @@ class ShifterNavHostTest {
   }
 
   @Test
+  fun volunteerEvent_swipedFarOnTheOverview_returnsToTheEvents() {
+    val nav = setAppAndGetNavigation()
+    composeTestRule.runOnUiThread { nav.enterEvent(VolunteerEvent("event-1", EVENT_TITLE)) }
+    assertEventTabSelected(VolunteerTabs.Overview)
+
+    swipeEventRight(fraction = 0.8f)
+
+    composeTestRule.onNodeWithTag(MyEventsTestTags.STAFF_SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun organizerEvent_swipedALittleOnTheOverview_staysOnIt() {
+    val nav = setAppAndGetNavigation(UserMode.ORGANIZER)
+    composeTestRule.runOnUiThread { nav.enterEvent(OrganizerEvent("event-1", EVENT_TITLE)) }
+
+    swipeEventRight(fraction = 0.3f)
+
+    assertEventTabSelected(OrganizerTabs.Overview)
+    composeTestRule.onNodeWithTag(MyEventsTestTags.ORGANIZER_SCREEN).assertDoesNotExist()
+  }
+
+  @Test
   fun organizerEvent_addMissionOpensTheFormAndBackReturns() {
     val nav = setAppAndGetNavigation(UserMode.ORGANIZER)
     composeTestRule.runOnUiThread { nav.enterEvent(OrganizerEvent("event-1", EVENT_TITLE)) }
@@ -3035,6 +3057,15 @@ class ShifterNavHostTest {
 
       composeTestRule.onNodeWithTag(listTag).assertIsDisplayed()
     }
+  }
+
+  /** Drags the tabs of the event to the right by [fraction] of their width, slowly, and lets go. */
+  private fun swipeEventRight(fraction: Float) {
+    composeTestRule.onNodeWithTag(NavigationTestTags.EVENT_TABS).performTouchInput {
+      val start = Offset(width * 0.1f, centerY)
+      swipe(start, start + Offset(width * fraction, 0f), durationMillis = 1_000)
+    }
+    composeTestRule.waitForIdle()
   }
 
   /**
