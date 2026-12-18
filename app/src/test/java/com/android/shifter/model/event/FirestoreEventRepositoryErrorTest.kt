@@ -15,7 +15,13 @@ import com.google.firebase.firestore.QueryDocumentSnapshot
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.swent.shifter.model.chat.ChatMessageSchema
+import com.swent.shifter.model.membership.MembershipRequestSchema
+import com.swent.shifter.model.mission.MissionSchema
 import com.swent.shifter.model.report.ReportSchema
+import com.swent.shifter.model.shift.PublicShiftSchema
+import com.swent.shifter.model.shift.ShiftSchema
+import com.swent.shifter.model.team.ManagerIndexSchema
+import com.swent.shifter.model.team.PublicTeamSchema
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.model.team.TeamRepositoryException
 import com.swent.shifter.model.team.TeamSchema
@@ -24,12 +30,14 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -189,17 +197,19 @@ class FirestoreEventRepositoryErrorTest {
   @Test
   fun deleteEvent_whenOneTeamFails_cancelsTheOthersAndKeepsTheEvent() = runTest {
     val failure = TeamRepositoryException.Unavailable()
-    var otherFinished = false
+    var firstFinished = false
     val teams = mockk<TeamRepository>()
+    // The first team is the slow one, so deleting the teams one after the other would finish it
+    // before the second one even starts and fails.
     coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } coAnswers
         {
-          delay(100)
-          throw failure
+          delay(1_000)
+          firstFinished = true
         }
     coEvery { teams.deleteTeam(EVENT_ID, OTHER_TEAM_ID) } coAnswers
         {
-          delay(1_000)
-          otherFinished = true
+          delay(100)
+          throw failure
         }
     val firestore = eventWithTeams(TEAM_ID, OTHER_TEAM_ID)
 
@@ -210,9 +220,34 @@ class FirestoreEventRepositoryErrorTest {
 
     assertTrue(thrown is EventRepositoryException.Unavailable)
     assertTrue(thrown!!.isCausedBy(failure))
-    assertFalse(otherFinished)
+    assertFalse(firstFinished)
     // The event, deleted in the last batch, is still there and still marked.
     verify(exactly = 0) { firestore.batch() }
+  }
+
+  @Test
+  fun deleteEvent_readsWhatTheTeamsLeaveOnlyOnceTheyAreGone() = runTest {
+    val teamDeleted = CompletableDeferred<Unit>()
+    val teams = mockk<TeamRepository>()
+    coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } coAnswers { teamDeleted.await() }
+    // Gone once the waves are done, so the test stops before the last batch.
+    val gone = mockk<DocumentSnapshot>()
+    every { gone.exists() } returns false
+    val firestore = eventWithTeams(TEAM_ID, afterwards = Tasks.forResult(gone))
+    val event = firestore.collection(EventSchema.COLLECTION).document(EVENT_ID)
+    val requests = event.collection(MembershipRequestSchema.COLLECTION)
+    val index = event.collection(ManagerIndexSchema.COLLECTION)
+
+    val deletion = launch { FirestoreEventRepository(firestore, teams).deleteEvent(EVENT_ID) }
+    runCurrent()
+
+    // A team's deletion takes its pending requests out of it and its manager out of the index.
+    verify(exactly = 0) { requests.get(Source.SERVER) }
+    verify(exactly = 0) { index.get(Source.SERVER) }
+    teamDeleted.complete(Unit)
+    deletion.join()
+    verify { requests.get(Source.SERVER) }
+    verify { index.get(Source.SERVER) }
   }
 
   @Test
@@ -240,9 +275,9 @@ class FirestoreEventRepositoryErrorTest {
   /**
    * A Firestore holding the event [EVENT_ID], which marking succeeds on, with the teams [teamIds]
    * and no message in its general and admin channels nor any report, which are deleted alongside
-   * the teams. The first two reads of the event, before the mark and for the notices, find it;
-   * every later one answers [afterwards] when it is set, such as the event deleted by a deletion
-   * running at the same time.
+   * the teams, nor anything of what is deleted once the teams are gone. The first two reads of the
+   * event, before the mark and for the notices, find it; every later one answers [afterwards] when
+   * it is set, such as the event deleted by a deletion running at the same time.
    */
   private fun eventWithTeams(
       vararg teamIds: String,
@@ -278,6 +313,17 @@ class FirestoreEventRepositoryErrorTest {
           .collection(ChatMessageSchema.COLLECTION)
     } returns emptyOnServer(firestore)
     every { event.collection(ReportSchema.COLLECTION) } returns emptyOnServer(firestore)
+    for (left in
+        listOf(
+            PublicTeamSchema.COLLECTION,
+            MissionSchema.COLLECTION,
+            ShiftSchema.COLLECTION,
+            PublicShiftSchema.COLLECTION,
+            MembershipRequestSchema.COLLECTION,
+            ManagerIndexSchema.COLLECTION,
+        )) {
+      every { event.collection(left) } returns emptyOnServer(firestore)
+    }
     every { firestore.collection(EventSchema.COLLECTION).document(EVENT_ID) } returns event
     return firestore
   }
@@ -296,6 +342,7 @@ class FirestoreEventRepositoryErrorTest {
     every { collection.firestore } returns firestore
     val empty = mockk<QuerySnapshot>()
     every { empty.documents } returns emptyList()
+    every { empty.iterator() } answers { mutableListOf<QueryDocumentSnapshot>().iterator() }
     every { collection.get(Source.SERVER) } returns Tasks.forResult(empty)
     return collection
   }

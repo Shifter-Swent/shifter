@@ -98,8 +98,9 @@ class EventDeletionTest {
       }
 
   /**
-   * Several teams with several missions each, missions of no team and more shifts than one batch
-   * holds: the deletion runs them at the same time (#1101), and leaves none of them behind.
+   * Several teams with several missions each and one manager, missions of no team and more shifts
+   * than one batch holds: the deletion runs them at the same time (#1101), and leaves none of them
+   * behind, the manager's entry in the index included.
    */
   @Test
   fun deleteEvent_withSeveralTeamsAndMissions_leavesNothingBehind() =
@@ -456,13 +457,17 @@ class EventDeletionTest {
   /**
    * [CROWD_TEAMS] more teams of the event [eventId], with their cards and [CROWD_MISSIONS] missions
    * each, as many missions of no team, each mission with a check-in, and [CROWD_SHIFTS] shifts the
-   * volunteer is in, with their slots: more than one batch of shifts.
+   * volunteer is in, with their slots: more than one batch of shifts. The teams share one manager,
+   * whose entry in the managers index lists them all, so their deletions, running at the same time,
+   * each take their team out of the same entry.
    */
   private fun crowdOf(eventId: String): Map<String, Map<String, Any?>> {
     val event = "events/$eventId"
+    val manager = "crowd-manager-${UUID.randomUUID()}"
+    val teamIds = (1..CROWD_TEAMS).map { "team-crowd-$it" }
     val teams =
-        (1..CROWD_TEAMS).flatMap { t ->
-          val teamId = "team-crowd-$t"
+        teamIds.withIndex().flatMap { (i, teamId) ->
+          val t = i + 1
           val card = mapOf("name" to "Team $t", "description" to "Helps", "icon" to "truck")
           listOf(
               "$event/teams/$teamId" to
@@ -471,6 +476,7 @@ class EventDeletionTest {
                           name = "Team $t",
                           description = "Helps",
                           icon = "truck",
+                          managerId = manager,
                           memberIds = listOf(volunteer.uid),
                           createdAt = Instant.EPOCH,
                       )
@@ -494,7 +500,9 @@ class EventDeletionTest {
               "$event/publicShifts/$start" to period,
           )
         }
-    return (teams + missionsWithCheckIns("$event/$MISSIONS/crowd-general", null) + shifts).toMap()
+    val index = "$event/managers/$manager" to mapOf("teamIds" to teamIds)
+    return (teams + index + missionsWithCheckIns("$event/$MISSIONS/crowd-general", null) + shifts)
+        .toMap()
   }
 
   /** [CROWD_MISSIONS] missions of the team [teamId], under ids starting with [prefix]. */
