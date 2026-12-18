@@ -153,6 +153,7 @@ class TeamSetupKeyboardTest {
             onProceed = {},
             onRetry = {},
             onAddAnotherTeam = {},
+            onKeptApplicationsSeen = {},
             form = form,
         )
       }
