@@ -941,9 +941,11 @@ class TeamSetupScreenTest {
 
   @Test
   fun proceeding_withoutATeam_isPossible() {
-    // The event exists already: leaving its teams is never blocked.
+    // The event exists already: leaving its teams needs none, once the form it opens on is
+    // cancelled.
     val events = open(FakeTeams())
 
+    inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
 
     assertEquals(listOf("proceed"), events)
