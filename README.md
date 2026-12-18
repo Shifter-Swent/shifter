@@ -50,27 +50,38 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 **Organizing an event**
 - Create an event step by step: its details and a cover photo, or the default cover of its type;
   its place picked on a map; its dates; its teams; its shifts; then a review and the join code.
+  The event, its join code and its teams are created together at the end, or not at all: if that
+  fails, the draft is kept to try again. It needs a connection, but the draft can be filled in
+  offline, and it survives Android stopping the app.
+- Forms show each error in its field and go back to the first one; a date or a time that does not
+  fit shows its error as soon as it is picked.
 - Invite volunteers with a join code, shown as text and as a QR code in the event's Sharing tab,
   and shared to another app, the QR code as an image.
 - Delete the event from its Overview, with everything under it.
 - Teams: create, edit and delete them, each with its icon. In People, appoint or remove each
-  team's manager, and move a volunteer to another team.
+  team's manager, and move a volunteer to another team. Deleting a team keeps its pending
+  applications, now without a team, and the organizer is told how many.
 - Shifts: open 2-hour slots on a week grid.
 - Missions: create and edit them, with their place, time, team and number of spots. The place may
   be an address alone, with no point on the map, and such a mission has no GPS check-in. A manager
   does the same for their own team's missions, and marks them completed.
 - Offline, creating a mission, creating or editing a team, closing a slot, assigning people from
   the Overview and marking a mission completed are kept on the phone and sent once back online;
-  until then their cards say "Not synced yet". Editing a mission, assigning people from the dialog
-  and saving a generated schedule say they need a connection. Each write is listed in
-  [Offline writes and conflicts](docs/firestore-schema.md#offline-writes-and-conflicts).
+  until then their cards say "Not synced yet", and a pill above the event's tab bar says "Waiting to
+  sync", then "Synced". Editing a mission, assigning people from the dialog and saving a generated
+  schedule say they need a connection. If the server later refuses a mission, a team, a closed
+  slot or a completion kept on the phone, a message says what was not saved. Each write is
+  listed in [Offline writes and conflicts](docs/firestore-schema.md#offline-writes-and-conflicts).
 
 **Joining an event**
 - Join with the code, typed or scanned with the camera, then apply step by step: the event's
   details, a team, if the event has any, and the shifts one can work.
 - My Events: the events one organizes or volunteers in, with the state of each application; change
-  one's shifts while the application is pending, or withdraw from the event.
-- The organizer accepts or rejects each application, in a list that updates live.
+  one's shifts while the application is pending, or withdraw from the event. An event slides in
+  over My Events and is swiped away from its first tab to come back. An event its organizer
+  deleted stays there, marked as deleted, until its end or until one removes it.
+- The organizer accepts or rejects each application, in a list that updates live, and can undo a
+  rejection from its snackbar.
 
 **Scheduling**
 - *Generate schedule* proposes who works each mission, from the shifts the volunteers chose; the
@@ -83,26 +94,32 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 - GPS check-in: from 15 minutes before a mission, a volunteer is checked in when the app has them
   within 50 m of its place, with an accuracy of 30 m or better. Offline, the check-in is kept on the
   phone, as long as its missions were loaded before, and sent once the connection is back; the
-  volunteer is told once it is confirmed.
+  volunteer is told once it is confirmed, or if the server refuses it.
 - Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
-  the attendance of each mission. A manager is checked in by GPS to their own missions too.
+  the attendance of each mission. If the server refuses a manual check-in after its screen is left,
+  a message names the volunteer who was not checked in. A manager is checked in by GPS to their own
+  missions too.
 - Live map: the missions that concern one's role and the venue, with one's own position, and the
   people shown as dots with their initials, filtered by role. A tap on a mission opens its card,
   swiped between the missions sharing a place; a tap on a person opens theirs, with their teams,
-  their role, how far away they are and how old their position is. While the event runs and the
-  app is open, a volunteer who turned sharing on in Settings shares their position with their
-  team's manager, who sees it on the map, and an organizer shares theirs with the event's
-  managers. An icon in the top bar says whether one's position is being shared.
+  their role, how far away they are, how old their position is, and a Contact button that opens
+  a channel shared with them. While the event runs and the app is open, a volunteer who turned
+  sharing on in Settings shares their position with their team's manager, who sees it on the map,
+  and an organizer shares theirs with the event's managers. An icon in the top bar says whether
+  one's position is being shared.
 
 **Communication**
 - A chat per team, a general channel for the whole event and an admin channel for organizers and
   managers, each listed with its last message and how many are unread. Organizers post
   announcements in the general and admin channels, managers in their team's, and the latest one
   stays pinned above the messages. A divider marks where the unread messages start, with a button
-  to come back down to them.
+  to come back down to them. Offline, a message waits on the phone and is sent once back online;
+  an announcement says it needs a connection, and its draft is kept.
 - Report a message to the event's organizer, or block its author: a blocked person's messages are
   hidden. The organizer handles each report from People: dismiss it, delete the message, or remove
-  its author from the event.
+  its author from the event. A block or an unblock, a report, a dismissed report or a deleted
+  message is shown at once, and a message says so if the server later refuses it; removing an
+  author needs a connection.
 - Android notifications: one's application decided, a mission assigned or changed, an
   announcement; to a manager, a volunteer joining or leaving their team and a missed check-in; to
   the organizer, a new application and a mission starting within 24 h with open spots. Most are
@@ -114,7 +131,6 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
 Still open, and tracked on the
 [Sprint Dependencies](https://github.com/Shifter-Swent/shifter/wiki/Sprint-Dependencies) page:
 
-- The members of a deleted event told that it was deleted (#802).
 - The administrative cleanup behind an account deletion (#817).
 
 ## Architecture
