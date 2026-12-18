@@ -384,6 +384,13 @@ class MapViewModel(
   /** The roles hidden by the chips, read by [shownPeople] and [roleFilters]. */
   private val hiddenRoles = _uiState.map { it.hiddenRoles }.distinctUntilChanged()
 
+  /**
+   * BOTA demo only: whether this person is read in the Stage team, whose chat reaches them. The
+   * organizer's map knows no team names, so the team is told by the id of its channel.
+   */
+  private fun ChatChannelId.isStage() =
+      this is ChatChannelId.Team && teamId == BotaDemo.STAGE_TEAM_ID
+
   /** BOTA demo only: whether the manager view is on, read by [shownPeople]. */
   private val managerView = _uiState.map { it.managerView }.distinctUntilChanged()
 
@@ -394,7 +401,7 @@ class MapViewModel(
   val shownPeople: StateFlow<List<MapPerson>> =
       combine(people, hiddenRoles, managerView) { everyone, hidden, managing ->
             // BOTA demo only: the manager view shows the Stage team's people only.
-            everyone.filter { it.role !in hidden && (!managing || STAGE_TEAM_NAME in it.teams) }
+            everyone.filter { it.role !in hidden && (!managing || it.channel.isStage()) }
           }
           .stateIn(viewModelScope, DERIVED_SHARING, emptyList())
 
@@ -939,9 +946,6 @@ class MapViewModel(
      */
     // BOTA demo only: never, so the demo people stay on the map however old their positions.
     val HIDDEN_AFTER: Duration = Duration.ofDays(3650)
-
-    /** BOTA demo only: the team the manager view shows, as its people's cards name it. */
-    private const val STAGE_TEAM_NAME = "Stage"
 
     /** How long to wait before reading again a team whose positions were refused. */
     const val REFUSED_TEAM_RETRY_MILLIS = 60_000L
