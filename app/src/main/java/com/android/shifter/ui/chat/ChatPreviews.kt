@@ -155,6 +155,21 @@ private fun ChatAnnouncementRefusedPreview() {
   )
 }
 
+@Preview(showBackground = true, backgroundColor = 0xFF151D27, heightDp = 640)
+@Composable
+private fun ChatAnnouncementNeedsConnectionPreview() {
+  PreviewHost(
+      ChatUiState(
+          isLoading = false,
+          messages = MESSAGES,
+          draft = "Lunch break at noon",
+          canAnnounce = true,
+          asAnnouncement = true,
+          announcementNeedsConnection = true,
+      )
+  )
+}
+
 @Preview(name = "Unread, dark", uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 640)
 @Preview(name = "Unread, light", uiMode = Configuration.UI_MODE_NIGHT_NO, heightDp = 640)
 @Composable

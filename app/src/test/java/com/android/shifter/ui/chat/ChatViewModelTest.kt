@@ -64,6 +64,9 @@ class ChatViewModelTest {
 
   private val readMarkers = FailingReadMarkerRepository(storedMarkers)
 
+  /** Whether the phone is known to be offline, as the view models read it. */
+  private var knownOffline = false
+
   private fun viewModel(channel: ChatChannelId = CHANNEL, asOrganizer: Boolean = false) =
       ChatViewModel(
           channel,
@@ -74,6 +77,7 @@ class ChatViewModelTest {
           blocks,
           reports,
           readMarkers,
+          connectivity = { knownOffline },
           clock = { OPENED_AT },
       ) {
         ME
@@ -799,6 +803,100 @@ class ChatViewModelTest {
   }
 
   @Test
+  fun send_announcementKnownOffline_keepsTheDraftAndSaysItNeedsAConnection() = runTest {
+    val viewModel = managerViewModel()
+    knownOffline = true
+
+    viewModel.announce("Gates open at 9:00")
+
+    val state = viewModel.uiState.value
+    assertEquals("Gates open at 9:00", state.draft)
+    assertTrue(state.asAnnouncement)
+    assertTrue(state.announcementNeedsConnection)
+    assertFalse(state.sendFailed)
+    assertFalse(state.isAnnouncing)
+    // Never shown as being sent, so it cannot show up for a moment and disappear.
+    assertTrue(state.messages.isEmpty())
+    assertTrue(chat.messages(CHANNEL).first().isEmpty())
+  }
+
+  @Test
+  fun send_messageKnownOffline_isStillKeptOnThePhone() = runTest {
+    chat.confirmation = CompletableDeferred()
+    val viewModel = managerViewModel()
+    knownOffline = true
+
+    viewModel.onDraftChange("On my way")
+    viewModel.send()
+
+    val state = viewModel.uiState.value
+    assertEquals("", state.draft)
+    assertFalse(state.announcementNeedsConnection)
+    assertTrue(state.messages.single().isPending)
+  }
+
+  @Test
+  fun send_announcementThatCannotReachTheBackend_givesTheTextBackAndSaysItNeedsAConnection() =
+      runTest {
+        chat.announcementFailure = ChatRepositoryException.NeedsConnection()
+        val viewModel = managerViewModel()
+
+        viewModel.announce("Gates open at 9:00")
+
+        val state = viewModel.uiState.value
+        assertEquals("Gates open at 9:00", state.draft)
+        assertTrue(state.asAnnouncement)
+        assertTrue(state.announcementNeedsConnection)
+        assertFalse(state.sendFailed)
+        assertFalse(state.announcementRefused)
+        assertFalse(state.isAnnouncing)
+        assertTrue(state.messages.isEmpty())
+      }
+
+  @Test
+  fun send_whileAnAnnouncementIsBeingSent_cannotSendAgain() = runTest {
+    val confirmation = CompletableDeferred<Unit>()
+    chat.confirmation = confirmation
+    val viewModel = managerViewModel()
+    viewModel.announce("Gates open at 9:00")
+    viewModel.onDraftChange("Gates open at 9:00")
+
+    assertTrue(viewModel.uiState.value.isAnnouncing)
+    assertFalse(viewModel.uiState.value.canSend)
+    viewModel.send()
+    assertEquals(1, chat.messages(CHANNEL).first().size)
+
+    confirmation.complete(Unit)
+
+    assertFalse(viewModel.uiState.value.isAnnouncing)
+    assertTrue(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun onDraftChange_afterAnAnnouncementNeedingAConnection_clearsTheMessage() = runTest {
+    val viewModel = managerViewModel()
+    knownOffline = true
+    viewModel.announce("Gates open at 9:00")
+
+    viewModel.onDraftChange("Gates open at 9:30")
+
+    assertFalse(viewModel.uiState.value.announcementNeedsConnection)
+  }
+
+  @Test
+  fun onAnnouncementChange_afterAnAnnouncementNeedingAConnection_clearsTheMessage() = runTest {
+    val viewModel = managerViewModel()
+    knownOffline = true
+    viewModel.announce("Gates open at 9:00")
+
+    viewModel.onAnnouncementChange(false)
+
+    val state = viewModel.uiState.value
+    assertFalse(state.announcementNeedsConnection)
+    assertTrue(state.canSend)
+  }
+
+  @Test
   fun send_announcementRefusedOnceConfirmed_givesTheTextBack() = runTest {
     val confirmation = CompletableDeferred<Unit>()
     chat.confirmation = confirmation
@@ -835,16 +933,17 @@ class ChatViewModelTest {
     val confirmation = CompletableDeferred<Unit>()
     chat.confirmation = confirmation
     val viewModel = managerViewModel()
-    viewModel.announce("Gates open at 9:00")
+    // The message first: nothing can be sent while an announcement is being sent (#823).
     viewModel.onDraftChange("On my way")
     viewModel.send()
+    viewModel.announce("Gates open at 9:00")
     confirmation.completeExceptionally(ChatRepositoryException.Unavailable())
 
     // The manager was replaced while offline: both come back once online.
     chat.lateAnswer.completeExceptionally(ChatRepositoryException.NotAllowed())
 
     val state = viewModel.uiState.value
-    assertEquals("Gates open at 9:00\nOn my way", state.draft)
+    assertEquals("On my way\nGates open at 9:00", state.draft)
     // The normal message is never sent as an announcement with it.
     assertFalse(state.asAnnouncement)
     assertTrue(state.announcementRefused)

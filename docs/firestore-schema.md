@@ -865,7 +865,7 @@ When two people change the same data, the outcome is one of:
 | Handle reports | `ReportRepository.handle` | Queued (batches), not waited for | No conflict: deleting one already gone succeeds | Removed at once; a refusal brings them back |
 | Clear notifications | `NotificationInbox.remove` | Queued (batches), not waited for | No conflict | Removed at once; a refusal brings them back |
 | Send a message | `ChatRepository.send` | Queued, 10 s wait; the answer stays open and reports a late refusal (#860) | No conflict (new document) | Pending message, then sent or refused |
-| Send an announcement | `ChatRepository.send(announce = true)` | Needs a connection: the members are read from the server (#823) | No conflict | Error |
+| Send an announcement | `ChatRepository.send(announce = true)` | Needs a connection: the members are read from the server, so it is not tried when the phone is known offline, and fails with `NeedsConnection` otherwise (#823) | No conflict | "Sending an announcement needs a connection. Your message was kept.", the draft kept as an announcement; Send is disabled while one is being sent |
 | Remove a message | `ChatRepository.remove` | Queued, not waited for | Last write per field | Removed at once; a refusal rolls it back |
 | Share one's position | `LiveLocationRepository.shareLocation`, `removeLocation` | Queued, 10 s wait | Last write (own document) | Past the wait, `Unavailable`, the write staying queued |
 | Join an event | `MembershipRequestRepository.apply` | Needs a connection (transaction) | Transaction | "You are offline, try again later" |

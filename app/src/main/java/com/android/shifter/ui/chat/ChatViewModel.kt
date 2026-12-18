@@ -15,6 +15,7 @@ import com.swent.shifter.model.chat.ChatRepositoryException
 import com.swent.shifter.model.chat.ChatRules
 import com.swent.shifter.model.chat.ReadMarkerRepository
 import com.swent.shifter.model.chat.countUnread
+import com.swent.shifter.model.network.Connectivity
 import com.swent.shifter.model.report.ReportReason
 import com.swent.shifter.model.report.ReportRepository
 import com.swent.shifter.model.report.ReportRules
@@ -151,6 +152,10 @@ sealed interface ChatNotice {
  * @property asAnnouncement whether [draft] is to be sent as an announcement.
  * @property announcementRefused whether an announcement was refused since the draft last changed;
  *   its text is back in [draft], as an announcement when it came back to an empty draft.
+ * @property announcementNeedsConnection whether an announcement could not be sent for lack of a
+ *   connection since the draft last changed (#823): its text is in [draft], as for a refusal.
+ * @property isAnnouncing whether an announcement is being sent, until the backend took it or it
+ *   failed: nothing else can be sent meanwhile, so tapping Send again cannot post it twice.
  * @property teamName the name of the team, in a team's channel once its team is read; null before,
  *   when it cannot be read, and in the event's channels.
  * @property action what the user is doing with a message they long-pressed, or null.
@@ -174,6 +179,8 @@ data class ChatUiState(
     val canAnnounce: Boolean = false,
     val asAnnouncement: Boolean = false,
     val announcementRefused: Boolean = false,
+    val announcementNeedsConnection: Boolean = false,
+    val isAnnouncing: Boolean = false,
     val teamName: String? = null,
     val action: MessageAction? = null,
     val notice: ChatNotice? = null,
@@ -182,11 +189,12 @@ data class ChatUiState(
 ) {
   /**
    * Whether [draft] can be sent: not blank, not too long, once the channel is listed and while the
-   * user may still post in it.
+   * user may still post in it, and no announcement is being sent.
    */
   val canSend: Boolean
     get() =
         !isLoading &&
+            !isAnnouncing &&
             error != ChatError.NOT_ALLOWED &&
             draft.isNotBlank() &&
             draft.trim().length <= ChatRules.MAX_TEXT_LENGTH
@@ -206,9 +214,12 @@ data class ChatUiState(
  * twice. A message the backend refuses, at once or once back online (#860), such as from someone
  * removed from the team meanwhile, was not sent: its text goes back into the draft, as an
  * announcement if it was one, so a refused announcement is never posted as a normal message without
- * the user seeing it. Under a draft the user already typed, or another text given back, it is added
- * on a new line, so none is lost, and it never makes the draft an announcement. An answer that
- * comes once the screen is closed is lost with it.
+ * the user seeing it. An announcement is never kept on the phone, as its members are read from the
+ * backend to notify them (#823): when [connectivity] knows the phone is offline, it is not tried,
+ * and when the backend cannot be reached for them, it is not sent; either way its text stays in the
+ * draft, and the user is told it needs a connection. Under a draft the user already typed, or
+ * another text given back, it is added on a new line, so none is lost, and it never makes the draft
+ * an announcement. An answer that comes once the screen is closed is lost with it.
  *
  * The messages of the people the user blocked are hidden, announcements included. A long press on
  * someone else's message opens its actions, from which the user reports it or blocks its sender. A
@@ -224,6 +235,8 @@ data class ChatUiState(
  *
  * @param asOrganizer whether the user opened the channel as the event's organizer, the only one who
  *   may announce in its general and admin channels.
+ * @param connectivity says whether the phone is known to be offline, when an announcement is not
+ *   tried.
  * @param clock gives the time the channel is opened at, which ends the messages counted as unread.
  * @param currentUserId returns the signed-in user's id, or null when nobody is signed in.
  */
@@ -236,6 +249,7 @@ class ChatViewModel(
     private val blockRepository: BlockRepository,
     private val reportRepository: ReportRepository,
     private val readMarkerRepository: ReadMarkerRepository,
+    private val connectivity: Connectivity = Connectivity.UNKNOWN,
     clock: () -> Instant = Instant::now,
     private val currentUserId: () -> String?,
 ) : ViewModel() {
@@ -551,13 +565,19 @@ class ChatViewModel(
   }
 
   fun onDraftChange(text: String) {
-    _uiState.update { it.copy(draft = text, sendFailed = false, announcementRefused = false) }
+    _uiState.update { it.withoutSendErrors().copy(draft = text) }
   }
 
   /** Chooses whether to send the draft as an announcement; ignored without the right to. */
   fun onAnnouncementChange(asAnnouncement: Boolean) {
     if (!_uiState.value.canAnnounce) return
-    _uiState.update { it.copy(asAnnouncement = asAnnouncement, announcementRefused = false) }
+    _uiState.update {
+      it.copy(
+          asAnnouncement = asAnnouncement,
+          announcementRefused = false,
+          announcementNeedsConnection = false,
+      )
+    }
   }
 
   /** Sends the draft, if it [can be sent][ChatUiState.canSend]. */
@@ -566,24 +586,33 @@ class ChatViewModel(
     if (!state.canSend) return
     val text = state.draft.trim()
     val announcement = state.canAnnounce && state.asAnnouncement
+    if (announcement && connectivity.isKnownOffline()) {
+      // Not shown as being sent, since it cannot be: the draft stays as it is.
+      _uiState.update { it.withoutSendErrors().copy(announcementNeedsConnection = true) }
+      return
+    }
     val message = Sending(nextLocalId++, text, announcement, received.map { it.id }.toSet())
     sending = sending + message
     // The option is chosen again for each message, so the next one is not announced by mistake.
     _uiState.update {
-      it.copy(draft = "", sendFailed = false, asAnnouncement = false, announcementRefused = false)
+      it.withoutSendErrors().copy(draft = "", asAnnouncement = false, isAnnouncing = announcement)
     }
     show()
     viewModelScope.launch {
       try {
+        val answer = chatRepository.send(channel, text, announcement)
+        // The backend took it: what is left is waiting for its confirmation.
+        if (announcement) _uiState.update { it.copy(isAnnouncing = false) }
         // Offline, send gives up waiting but its answer comes once back online: until then the
         // message stays pending, and is not offered to be sent again.
-        chatRepository.send(channel, text, announcement).await()
+        answer.await()
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        if (announcement) _uiState.update { it.copy(isAnnouncing = false) }
         // Not sent, at once or once back online (#860): Firestore took the message back either way.
         // Given back even once the channel is no longer readable, since it is the user's text.
-        giveBack(message, refused = announcement && e is ChatRepositoryException.NotAllowed)
+        giveBack(message, SendFailure.of(e, announcement))
       }
       sending = sending - message
       show()
@@ -594,32 +623,31 @@ class ChatViewModel(
    * Gives back a [message] that was not sent: as the draft, as it was, or under the draft already
    * there, typed by the user or given back before, on a new line. Several messages refused once
    * back online come back together, so none is lost (#860). Added under a draft, it keeps the
-   * draft's option only if it was an announcement too, and both failures stay shown.
+   * draft's option only if it was an announcement too, and all the failures stay shown.
    *
-   * @param refused whether it was an announcement the user may not make.
+   * @param failure why it was not sent, which the screen says.
    */
-  private fun giveBack(message: Sending, refused: Boolean) {
+  private fun giveBack(message: Sending, failure: SendFailure) {
     _uiState.update {
-      if (it.draft.isBlank()) {
-        it.copy(
-            draft = message.text,
-            asAnnouncement = message.announcement,
-            sendFailed = !refused,
-            announcementRefused = refused,
-        )
-      } else {
-        // Not trimmed, so the cursor of a user still typing stays where it was.
-        it.copy(
-            draft = it.draft + "\n" + message.text,
-            asAnnouncement = it.asAnnouncement && message.announcement,
-            sendFailed = it.sendFailed || !refused,
-            announcementRefused = it.announcementRefused || refused,
-        )
+      val shown =
+          if (it.draft.isBlank()) {
+            it.withoutSendErrors().copy(draft = message.text, asAnnouncement = message.announcement)
+          } else {
+            // Not trimmed, so the cursor of a user still typing stays where it was.
+            it.copy(
+                draft = it.draft + "\n" + message.text,
+                asAnnouncement = it.asAnnouncement && message.announcement,
+            )
+          }
+      when (failure) {
+        SendFailure.FAILED -> shown.copy(sendFailed = true)
+        SendFailure.REFUSED -> shown.copy(announcementRefused = true)
+        SendFailure.NEEDS_CONNECTION -> shown.copy(announcementNeedsConnection = true)
       }
     }
     // In a team's channel, the manager may have been replaced meanwhile: without the right any
     // more, the option goes, so the same announcement is not refused again and again.
-    if (refused) loadTeam()
+    if (failure == SendFailure.REFUSED) loadTeam()
   }
 
   /**
@@ -759,9 +787,37 @@ class ChatViewModel(
             repositories.blockRepository,
             repositories.reportRepository,
             repositories.readMarkerRepository,
+            repositories.connectivity,
             currentUserId = currentUserId,
         )
       }
     }
   }
 }
+
+/** Why a message was not sent, which the chat says above the field. */
+private enum class SendFailure {
+  /** Any failure but those below: the message can be sent again. */
+  FAILED,
+
+  /** An announcement the user may not make here. */
+  REFUSED,
+
+  /** An announcement that could not reach the backend to read its members (#823). */
+  NEEDS_CONNECTION;
+
+  companion object {
+    /** The failure of a message, an [announcement] or not, that failed with [e]. */
+    fun of(e: Exception, announcement: Boolean): SendFailure =
+        when {
+          !announcement -> FAILED
+          e is ChatRepositoryException.NotAllowed -> REFUSED
+          e is ChatRepositoryException.NeedsConnection -> NEEDS_CONNECTION
+          else -> FAILED
+        }
+  }
+}
+
+/** This state without any error of a message not sent, as once the draft or its option changes. */
+private fun ChatUiState.withoutSendErrors(): ChatUiState =
+    copy(sendFailed = false, announcementRefused = false, announcementNeedsConnection = false)

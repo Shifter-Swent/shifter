@@ -116,6 +116,8 @@ class FirestoreChatRepository(
   ): Deferred<Unit> {
     val trimmed = chatMessageText(text)
     val senderId = auth.currentUser?.uid ?: throw ChatRepositoryException.NotAllowed()
+    // Its members are read from the server: known offline, that read would only wait to fail.
+    if (announce && connectivity.isKnownOffline()) throw ChatRepositoryException.NeedsConnection()
     val deadline = TimeSource.Monotonic.markNow() + WRITE_CONFIRMATION_TIMEOUT
     val batch = firestore.batch()
     batch.set(messagesOf(channel).document(), newMessageFields(senderId, trimmed, announce))
@@ -173,9 +175,9 @@ class FirestoreChatRepository(
    * A notification of the announcement [text] for each member of [channel] but [senderId], read
    * from the server, so it needs a connection. Nothing is written yet: a failure is
    * [ChatRepositoryException.NotAllowed] when the sender may not read them or the event or the team
-   * is gone, else [ChatRepositoryException.Unknown]: offline, past [deadline], or past
-   * [MAX_BATCH_WRITES] writes with the message (#677). Never [ChatRepositoryException.Unavailable],
-   * which would tell the caller the message is queued.
+   * is gone, [ChatRepositoryException.NeedsConnection] offline or past [deadline] (#823), else
+   * [ChatRepositoryException.Unknown], as past [MAX_BATCH_WRITES] writes with the message (#677).
+   * Never [ChatRepositoryException.Unavailable], which would tell the caller the message is queued.
    */
   private suspend fun notificationsOf(
       channel: ChatChannelId,
@@ -203,12 +205,14 @@ class FirestoreChatRepository(
             }
             notifications
           }
-        } ?: throw ChatRepositoryException.Unknown()
+        } ?: throw ChatRepositoryException.NeedsConnection()
       } catch (e: FirebaseFirestoreException) {
         throw when (e.code) {
           Code.PERMISSION_DENIED,
           Code.UNAUTHENTICATED,
           Code.NOT_FOUND -> ChatRepositoryException.NotAllowed(e)
+          Code.UNAVAILABLE,
+          Code.DEADLINE_EXCEEDED -> ChatRepositoryException.NeedsConnection(e)
           else -> ChatRepositoryException.Unknown(e)
         }
       } catch (e: CancellationException) {

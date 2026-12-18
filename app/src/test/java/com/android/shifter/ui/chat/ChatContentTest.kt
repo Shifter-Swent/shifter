@@ -772,6 +772,34 @@ class ChatContentTest {
   }
 
   @Test
+  fun announcementNeedingAConnection_saysItAndKeepsTheDraft() {
+    setContent(
+        ChatUiState(
+            isLoading = false,
+            draft = "Gates open at 9:00",
+            canAnnounce = true,
+            asAnnouncement = true,
+            announcementNeedsConnection = true,
+        )
+    )
+
+    tag(ChatTestTags.ANNOUNCEMENT_NEEDS_CONNECTION)
+        .assertIsDisplayed()
+        .assert(hasText("Sending an announcement needs a connection. Your message was kept."))
+    tag(ChatTestTags.SEND_FAILED).assertDoesNotExist()
+    tag(ChatTestTags.ANNOUNCEMENT_REFUSED).assertDoesNotExist()
+    tag(ChatTestTags.INPUT).assert(hasText("Gates open at 9:00"))
+    tag(ChatTestTags.ANNOUNCEMENT_TOGGLE).assertIsOn()
+  }
+
+  @Test
+  fun whileAnAnnouncementIsBeingSent_disablesSend() {
+    setContent(ChatUiState(isLoading = false, draft = "On my way", isAnnouncing = true))
+
+    tag(ChatTestTags.SEND_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
   fun longPress_onSomeoneElsesMessage_opensItsActions() {
     setContent(ChatUiState(messages = listOf(FROM_ALICE, MINE), isLoading = false))
 

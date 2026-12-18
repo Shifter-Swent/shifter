@@ -46,6 +46,7 @@ object ChatTestTags {
   const val SEND_FAILED = "chatSendFailed"
   const val ANNOUNCEMENT_TOGGLE = "chatAnnouncementToggle"
   const val ANNOUNCEMENT_REFUSED = "chatAnnouncementRefused"
+  const val ANNOUNCEMENT_NEEDS_CONNECTION = "chatAnnouncementNeedsConnection"
   const val NOTICE = "chatNotice"
   const val STICKY_ANNOUNCEMENT = "chatStickyAnnouncement"
   const val SCROLL_TO_BOTTOM = "chatScrollToBottom"
@@ -184,6 +185,12 @@ fun ChatContent(
     if (state.sendFailed) SendError(R.string.chat_send_failed, ChatTestTags.SEND_FAILED)
     if (state.announcementRefused) {
       SendError(R.string.chat_announcement_refused, ChatTestTags.ANNOUNCEMENT_REFUSED)
+    }
+    if (state.announcementNeedsConnection) {
+      SendError(
+          R.string.chat_announcement_needs_connection,
+          ChatTestTags.ANNOUNCEMENT_NEEDS_CONNECTION,
+      )
     }
     ChatComposer(state, onDraftChange, onSend, onAnnouncementChange)
   }
