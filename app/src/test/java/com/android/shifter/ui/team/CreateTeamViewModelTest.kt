@@ -99,6 +99,24 @@ class CreateTeamViewModelTest {
   }
 
   @Test
+  fun isBlank_untilAnyFieldIsTypedOrChosen() {
+    assertTrue(state.isBlank)
+
+    // Spaces alone are dropped on submit, so they leave the form blank.
+    viewModel.onNameChange("  ")
+    assertTrue(state.isBlank)
+
+    viewModel.onNameChange("Logistics")
+    assertFalse(state.isBlank)
+    viewModel.onNameChange("")
+    viewModel.onDescriptionChange("Move the equipment")
+    assertFalse(state.isBlank)
+    viewModel.onDescriptionChange("")
+    viewModel.onIconChange("box")
+    assertFalse(state.isBlank)
+  }
+
+  @Test
   fun editsBeforeTheFirstSubmit_areNotValidated() {
     viewModel.onNameChange("Logistics")
     viewModel.onNameChange("")

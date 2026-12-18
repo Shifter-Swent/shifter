@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -467,6 +468,50 @@ class TeamSetupScreenTest {
 
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsNotEnabled()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun addAnotherTeamAndProceed_whileANewTeamIsTyped_areDisabledUntilCancel() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput("Bar")
+
+    // Proceeding would drop what is typed, and another form cannot open over this one.
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun addAnotherTeamAndProceed_onceTheNewTeamIsCreated_areEnabledAgain() {
+    open(FakeTeams(listOf(team("team-1", "Logistics"))))
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).performClick()
+
+    createTeam("Bar")
+
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun opening_withNoTeam_isDoneWhileTheFormIsBlank() {
+    open(FakeTeams())
+
+    // An event without teams opens on a form: Done drops nothing until something is typed in it.
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput("Bar")
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextClearance()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
   }
 
   @Test

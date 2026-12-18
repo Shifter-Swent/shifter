@@ -10,12 +10,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -106,6 +113,8 @@ fun TeamSetupScreen(
   // Until then, e.g. offline over a cache that never held them, the form shows while no team the
   // backend confirmed is listed.
   var formShown by rememberSaveable { mutableStateOf<Boolean?>(null) }
+  // Whether the form shown is still blank, as it reports it.
+  var formIsBlank by remember { mutableStateOf(true) }
   // Decided once: the teams are followed, so the team the form saves is listed before the form
   // reports it, and deciding on every load would close the form under it.
   LaunchedEffect(state.knowsIfEventHasTeams) {
@@ -179,6 +188,7 @@ fun TeamSetupScreen(
                     factory = newTeamFactory,
                     formKey = formKey,
                     snackbarHostState = snackbarHostState,
+                    onBlankChanged = { formIsBlank = it },
                     onTeamCreated = { created ->
                       viewModel.onTeamCreated(created)
                       formKey++
@@ -205,6 +215,7 @@ fun TeamSetupScreen(
             } else {
               null
             },
+        formIsBlank = formIsBlank,
     )
   }
 }
@@ -213,11 +224,12 @@ fun TeamSetupScreen(
  * Stateless content of [TeamSetupScreen]: renders [state] and reports every interaction.
  *
  * @param form the creation form to show under the teams, or null while none is open. A slot, so
- *   this stays free of the [CreateTeamViewModel] one needs.
+ *   this stays free of the [CreateTeamViewModel] one needs. Adding a team waits for it to close,
+ *   and so does proceeding once something is typed in it, which would be dropped without a word.
+ * @param formIsBlank whether nothing is typed or chosen in [form] yet, so proceeding drops nothing.
  * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
  *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
- *   being edited. Proceeding and adding a team wait for that too, so a draft is never dropped
- *   without a word.
+ *   being edited. Proceeding and adding a team wait for that too, for the same reason.
  * @param editCard draws the team being edited. A slot, like [form], so this stays free of the
  *   [CreateTeamViewModel] it needs; enabled is false while the team's deletion runs, e.g. retried
  *   from its Snackbar.
@@ -239,9 +251,12 @@ fun TeamSetupContent(
     onRetry: () -> Unit,
     onAddAnotherTeam: () -> Unit,
     form: (@Composable () -> Unit)?,
+    formIsBlank: Boolean = false,
 ) {
   // The first load failed and left nothing to show: the error takes the place of the teams.
   val teamsUnknown = state.loadFailed && state.teams.isEmpty()
+  // A team is being typed, in the form of a new one or in the card of one being edited.
+  val typingATeam = (form != null && !formIsBlank) || editingTeamId != null
   // The id of the team whose deletion waits for the organizer to confirm it.
   var teamToDelete by rememberSaveable { mutableStateOf<String?>(null) }
   // A team gone from the list, e.g. after a reload, is forgotten, so its dialog never comes back
@@ -250,7 +265,9 @@ fun TeamSetupContent(
     if (!state.isLoading && state.teams.none { it.id == teamToDelete }) teamToDelete = null
   }
   Scaffold(
-      snackbarHost = { SnackbarHost(snackbarHostState) },
+      // Above the keyboard, which a failed create or save is said with: the actions it would
+      // otherwise sit on stay under the keyboard.
+      snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
       topBar = {
         ShifterTopBar(
             title = stringResource(R.string.team_setup_manage_title),
@@ -259,12 +276,13 @@ fun TeamSetupContent(
       },
       bottomBar = {
         BottomActions(
-            // Not while a team is being edited, whose draft would be dropped. No team is needed:
-            // the event exists already.
-            canProceed = editingTeamId == null,
-            // A first load that failed leaves the teams unknown, and a team added over them could
-            // repeat one the event already has.
-            canAddTeam = !teamsUnknown && editingTeamId == null,
+            // Not while a team is being typed, which would be dropped. No team is needed: the
+            // event exists already.
+            canProceed = !typingATeam,
+            // Not while a team's form is open either, blank or not: one is typed at a time. A first
+            // load that failed leaves the teams unknown, and a team added over them could repeat
+            // one the event already has.
+            canAddTeam = !teamsUnknown && form == null && editingTeamId == null,
             onAddAnotherTeam = onAddAnotherTeam,
             onProceed = onProceed,
         )
@@ -274,6 +292,9 @@ fun TeamSetupContent(
         modifier =
             Modifier.fillMaxSize()
                 .padding(padding)
+                // The keyboard covers the actions of the step: the teams scroll above it instead.
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, top = 10.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -294,7 +315,7 @@ fun TeamSetupContent(
             key(team.id) {
               val deleting = team.id in state.deletingTeamIds
               SavedTeamFrame(team) {
-                if (team.id == editingTeamId) editCard(team, !deleting)
+                if (team.id == editingTeamId) WholeAboveTheKeyboard { editCard(team, !deleting) }
                 else
                     TeamCard(
                         team = team,
@@ -306,7 +327,9 @@ fun TeamSetupContent(
               }
             }
           }
-          form?.let { Box(Modifier.testTag(TeamSetupScreenTestTags.ACTIVE_FORM)) { it() } }
+          form?.let {
+            WholeAboveTheKeyboard(Modifier.testTag(TeamSetupScreenTestTags.ACTIVE_FORM)) { it() }
+          }
           // A refresh that failed over teams an earlier load brought in: they stay listed above.
           if (state.loadFailed) LoadError(onRetry)
         }
@@ -331,6 +354,28 @@ fun TeamSetupContent(
     state.keptApplications.firstOrNull()?.let {
       KeptApplicationsDialog(kept = it, onDismiss = onKeptApplicationsSeen)
     }
+  }
+}
+
+/**
+ * The form of a team, scrolled whole into view while the keyboard is open over one of its fields.
+ * The page alone would only keep the field being typed in above the keyboard, and the form's own
+ * actions under it out of sight.
+ */
+@Composable
+private fun WholeAboveTheKeyboard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+  val requester = remember { BringIntoViewRequester() }
+  var typedIn by remember { mutableStateOf(false) }
+  val keyboardHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+  // Again as the keyboard grows, so the last request is made over the room it finally leaves.
+  LaunchedEffect(typedIn, keyboardHeight) {
+    if (typedIn && keyboardHeight > 0) requester.bringIntoView()
+  }
+  Box(modifier.bringIntoViewRequester(requester).onFocusChanged { typedIn = it.hasFocus }) {
+    content()
   }
 }
 
@@ -496,18 +541,22 @@ private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
 /**
  * The form of the next team, over a [CreateTeamViewModel] of its own: [formKey] is what makes it a
  * fresh one, so a completed form is never reopened. Its failed creation is said in
- * [snackbarHostState], the step's, with the other messages of the step.
+ * [snackbarHostState], the step's, with the other messages of the step. [onBlankChanged] tells
+ * whether it is still blank, every time that changes.
  */
 @Composable
 private fun NewTeamForm(
     factory: ViewModelProvider.Factory,
     formKey: Int,
     snackbarHostState: SnackbarHostState,
+    onBlankChanged: (Boolean) -> Unit,
     onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
 ) {
   val formViewModel: CreateTeamViewModel =
       viewModel(key = "$NEW_TEAM_FORM_KEY$formKey", factory = factory)
+  val state by formViewModel.uiState.collectAsState()
+  LaunchedEffect(state.isBlank) { onBlankChanged(state.isBlank) }
   CreateTeamForm(
       viewModel = formViewModel,
       onTeamCreated = onTeamCreated,
@@ -541,8 +590,7 @@ private fun BottomActions(
       modifier =
           Modifier.fillMaxWidth()
               .background(MaterialTheme.colorScheme.background)
-              // The keyboard first, then the navigation bar out from under what is left of it.
-              .imePadding()
+              // Left under the keyboard, which would otherwise lift them over the form being typed.
               .navigationBarsPadding()
               .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),

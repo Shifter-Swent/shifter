@@ -2930,7 +2930,8 @@ class ShifterNavHostTest {
 
   /**
    * Creates a team named [name] through the teams step that is open, registers it for cleanup and
-   * returns its id. Waits for the backend, so the step is only left once the team exists.
+   * returns its id. Waits for the backend, so the step is only left once the team exists, and for
+   * its form to close.
    */
   private fun createTeamInSetup(event: Event, name: String): String {
     inActiveTeamForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput(name)
@@ -2948,6 +2949,13 @@ class ShifterNavHostTest {
     // Deleted before its event, as Firestore does not cascade the deletion.
     createdPaths.add(0, "events/${event.id}/teams/${team.id}")
     waitForNode(TeamSetupScreenTestTags.savedTeam(team.id))
+    // The team is listed before its form closes, and the step's actions wait for the form.
+    composeTestRule.waitUntil(TIMEOUT_MILLIS) {
+      composeTestRule
+          .onAllNodesWithTag(TeamSetupScreenTestTags.ACTIVE_FORM)
+          .fetchSemanticsNodes()
+          .isEmpty()
+    }
     return team.id
   }
 
