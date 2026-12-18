@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Codex <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Codex (GPT-6) <noreply@openai.com>
@@ -38,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,10 +58,12 @@ import com.swent.shifter.model.time.formatTime
 import com.swent.shifter.model.time.formatWeekday
 import com.swent.shifter.ui.components.EventCover
 import com.swent.shifter.ui.components.FailureSnackbar
+import com.swent.shifter.ui.components.FormFieldFocus
 import com.swent.shifter.ui.components.FormPrimaryButton
 import com.swent.shifter.ui.components.JoinCodeCard
 import com.swent.shifter.ui.components.OfflineNotice
 import com.swent.shifter.ui.components.PhotoPickerFactory
+import com.swent.shifter.ui.components.RevealFormError
 import com.swent.shifter.ui.components.StepFlowCloseConfirmation
 import com.swent.shifter.ui.components.StepFlowSheet
 import com.swent.shifter.ui.components.StepFlowSheetState
@@ -317,6 +319,12 @@ internal fun CreateEventFlowContent(
   val createdEvent = shifts.readyEvent
   val createdIndex = CreateEventStep.entries.size
   val copy = rememberCopyJoinCode(snackbarHostState)
+  val focus = remember { EventFormField.entries.associateWith { FormFieldFocus() } }
+  val target =
+      state.firstRejectedField
+          ?.takeIf { canMove && it in step.fields && state.errorFor(it) != null }
+          ?.let(focus::getValue)
+  RevealFormError(state.rejectedSubmissions, target)
   StepFlowSheet(
       stepCount = createdIndex + 1,
       currentStep = if (createdEvent != null) createdIndex else step.ordinal,
@@ -367,7 +375,7 @@ internal fun CreateEventFlowContent(
             StepColumn(shown) {
               ReviewStep(state, teams.teams, shifts, flowActions.onEdit, canMove)
             }
-        else -> StepBody(shown, state, actions, flowActions, placePicker, offline)
+        else -> StepBody(shown, state, actions, flowActions, placePicker, offline, focus)
       }
     }
   }
@@ -397,19 +405,26 @@ private fun StepBody(
     flowActions: CreateEventFlowActions,
     placePicker: EventPlacePicker,
     offline: Boolean,
+    focus: Map<EventFormField, FormFieldFocus>,
 ) {
   var mapTouched by remember { mutableStateOf(false) }
   StepColumn(step, scrollable = !mapTouched) {
     when (step) {
       CreateEventStep.DETAILS -> {
         if (offline) ConnectionNotice()
-        DetailsStep(state, actions, flowActions.onNext)
+        DetailsStep(state, actions, flowActions.onNext, focus)
       }
       CreateEventStep.LOCATION ->
-          LocationStep(state, actions, placePicker, onMapTouchChange = { mapTouched = it })
+          LocationStep(
+              state,
+              actions,
+              placePicker,
+              focus.getValue(EventFormField.ADDRESS),
+              onMapTouchChange = { mapTouched = it },
+          )
       // The dates; Teams, Shift selection and Review hold no field of the form, and are drawn on
       // their own.
-      else -> ActivityPeriod(state, actions)
+      else -> ActivityPeriod(state, actions, focus)
     }
   }
 }
@@ -536,8 +551,9 @@ private fun DetailsStep(
     state: CreateEventUiState,
     actions: CreateEventActions,
     onNext: () -> Unit,
+    focus: Map<EventFormField, FormFieldFocus>,
 ) {
-  val descriptionFocus = remember { FocusRequester() }
+  val descriptionFocus = focus.getValue(EventFormField.DESCRIPTION)
   Text(
       text = stringResource(R.string.create_event_intro),
       style = MaterialTheme.typography.bodySmall,
@@ -551,12 +567,14 @@ private fun DetailsStep(
       field = EventFormField.TITLE,
       state = state,
       testTag = CreateEventScreenTestTags.TITLE_FIELD,
-      onImeAction = { descriptionFocus.requestFocus() },
+      onImeAction = { descriptionFocus.focusRequester.requestFocus() },
+      focus = focus.getValue(EventFormField.TITLE),
   )
   TypeSelector(
       selected = state.type,
       error = state.errorFor(EventFormField.TYPE),
       onTypeChange = actions.onTypeChange,
+      focus = focus.getValue(EventFormField.TYPE),
   )
   EventTextField(
       value = state.description,
@@ -569,7 +587,7 @@ private fun DetailsStep(
       // Next rather than a new line, as on the title: the description is a short text.
       imeAction = ImeAction.Next,
       onImeAction = onNext,
-      focusRequester = descriptionFocus,
+      focus = descriptionFocus,
   )
   Text(
       text = stringResource(R.string.create_event_description_hint),
@@ -584,6 +602,7 @@ private fun LocationStep(
     state: CreateEventUiState,
     actions: CreateEventActions,
     placePicker: EventPlacePicker,
+    focus: FormFieldFocus,
     onMapTouchChange: (Boolean) -> Unit,
 ) {
   EventTextField(
@@ -595,6 +614,7 @@ private fun LocationStep(
       testTag = CreateEventScreenTestTags.ADDRESS_FIELD,
       // The only text field of the step: Done closes the keyboard, to show the map under it.
       imeAction = ImeAction.Done,
+      focus = focus,
   )
   LocationSection(state, actions, onMapTouchChange, placePicker)
 }

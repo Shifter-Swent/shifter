@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -382,6 +383,25 @@ class JoinEventViewModelTest {
 
     viewModel.onJoinCodeChange("NPE23")
     assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun editingCode_dropsThePreviousLookup() {
+    val lookup = CompletableDeferred<Event?>()
+    coEvery { events.getEventByJoinCode("ABC234") } coAnswers { lookup.await() }
+    coEvery { events.getEventByJoinCode("XYZ789") } returns null
+    viewModel.onJoinCodeChange("ABC234")
+    viewModel.findEvent()
+    assertTrue(viewModel.uiState.value.isLoading)
+
+    viewModel.onJoinCodeChange("XYZ789")
+    lookup.complete(null)
+
+    assertEquals("XYZ789", viewModel.uiState.value.joinCode)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.error)
+    viewModel.findEvent()
+    assertEquals(JoinEventError.UNKNOWN_CODE, viewModel.uiState.value.error)
   }
 
   @Test

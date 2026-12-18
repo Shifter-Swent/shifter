@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
@@ -55,6 +56,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.swent.shifter.R
+import com.swent.shifter.ui.components.FormError
+import com.swent.shifter.ui.components.FormErrorIcon
+import com.swent.shifter.ui.components.FormFieldFocus
+import com.swent.shifter.ui.components.RevealFormError
+import com.swent.shifter.ui.components.focusOnError
 import com.swent.shifter.ui.components.verticalScrollbar
 import com.swent.shifter.ui.theme.ShifterTheme
 
@@ -88,6 +94,17 @@ fun CreateTeamContent(
   // Nothing is edited while the team is being saved, so the form cannot drift from what is sent,
   // nor once it has been created, when the form is only waiting to be dismissed.
   val editable = state.isEditable && enabled
+  val iconFocus = remember { FormFieldFocus() }
+  val nameFocus = remember { FormFieldFocus() }
+  val descriptionFocus = remember { FormFieldFocus() }
+  val firstInvalid =
+      when {
+        state.errorFor(TeamFormField.ICON) != null -> iconFocus
+        state.errorFor(TeamFormField.NAME) != null -> nameFocus
+        state.errorFor(TeamFormField.DESCRIPTION) != null -> descriptionFocus
+        else -> null
+      }
+  RevealFormError(state.rejectedSubmissions, firstInvalid)
   Box(modifier = modifier.fillMaxWidth()) {
     Column(
         modifier =
@@ -107,9 +124,10 @@ fun CreateTeamContent(
             onIconChange = actions.onIconChange,
             error = state.errorFor(TeamFormField.ICON),
             enabled = editable,
+            focus = iconFocus,
         )
         Box(modifier = Modifier.weight(1f)) {
-          FormTextField(
+          TeamTextField(
               value = state.name,
               onValueChange = actions.onNameChange,
               label = R.string.create_team_field_name,
@@ -117,14 +135,17 @@ fun CreateTeamContent(
               testTag = CreateTeamFormTestTags.NAME_FIELD,
               error = state.errorFor(TeamFormField.NAME),
               enabled = editable,
+              focus = nameFocus,
           )
         }
       }
       // Under the row rather than under the selector, which is too narrow for the message.
-      FieldError(state.errorFor(TeamFormField.ICON))
+      state.errorFor(TeamFormField.ICON)?.let {
+        FormError(errorMessage(it), CreateTeamFormTestTags.error(TeamFormField.ICON))
+      }
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FieldLabel(R.string.create_team_field_description)
-        FormTextField(
+        TeamTextField(
             value = state.description,
             onValueChange = actions.onDescriptionChange,
             label = R.string.create_team_field_description,
@@ -133,25 +154,11 @@ fun CreateTeamContent(
             error = state.errorFor(TeamFormField.DESCRIPTION),
             enabled = editable,
             singleLine = false,
+            focus = descriptionFocus,
         )
       }
     }
   }
-}
-
-/**
- * What is wrong with a field, under it, or nothing while it is valid. The form only ever holds
- * errors once the organizer has tried to submit, which [CreateTeamViewModel] decides.
- */
-@Composable
-private fun FieldError(error: TeamFormError?) {
-  if (error == null) return
-  Text(
-      text = errorMessage(error),
-      style = FORM_LABEL_STYLE,
-      color = MaterialTheme.colorScheme.error,
-      modifier = Modifier.testTag(CreateTeamFormTestTags.error(error.field)),
-  )
 }
 
 /** The message of [error], with the limit it is about when it has one. */
@@ -201,7 +208,7 @@ private val FORM_LABEL_STYLE: TextStyle
  * name shares with the icon.
  */
 @Composable
-private fun FormTextField(
+private fun TeamTextField(
     value: String,
     onValueChange: (String) -> Unit,
     @StringRes label: Int,
@@ -210,6 +217,7 @@ private fun FormTextField(
     error: TeamFormError?,
     enabled: Boolean,
     singleLine: Boolean = true,
+    focus: FormFieldFocus,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val shape = MaterialTheme.shapes.small
@@ -230,7 +238,7 @@ private fun FormTextField(
             color = colorScheme.onSurface,
         )
       }
-  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  Column(modifier = focus.container, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -243,7 +251,7 @@ private fun FormTextField(
         interactionSource = interactionSource,
         // Unlike OutlinedTextField, BasicTextField exposes neither its label nor its error.
         modifier =
-            Modifier.fillMaxWidth().testTag(testTag).semantics {
+            focus.input.fillMaxWidth().testTag(testTag).semantics {
               contentDescription = labelText
               if (errorText != null) error(errorText)
             },
@@ -263,11 +271,19 @@ private fun FormTextField(
                       .padding(horizontal = 10.dp, vertical = if (singleLine) 0.dp else 8.dp),
               contentAlignment = Alignment.CenterStart,
           ) {
-            innerTextField()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(Modifier.weight(1f)) { innerTextField() }
+              if (errorText != null) FormErrorIcon(testTag)
+            }
           }
         },
     )
-    FieldError(error)
+    if (error != null) {
+      FormError(errorMessage(error), CreateTeamFormTestTags.error(error.field))
+    }
   }
 }
 
@@ -292,6 +308,7 @@ private fun IconSelector(
     onIconChange: (String) -> Unit,
     error: TeamFormError?,
     enabled: Boolean,
+    focus: FormFieldFocus,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val shape = MaterialTheme.shapes.small
@@ -300,10 +317,12 @@ private fun IconSelector(
       selected?.let { stringResource(R.string.create_team_icon_selected, stringResource(it.label)) }
           ?: stringResource(R.string.create_team_icon_none)
   val errorText = error?.let { errorMessage(it) }
-  Box {
+  Box(modifier = focus.container) {
     Row(
         modifier =
-            Modifier.width(SELECTOR_WIDTH)
+            focus.input
+                .focusOnError(error != null && enabled)
+                .width(SELECTOR_WIDTH)
                 .height(ROW_FIELD_HEIGHT)
                 .clip(shape)
                 .background(colorScheme.primaryContainer)

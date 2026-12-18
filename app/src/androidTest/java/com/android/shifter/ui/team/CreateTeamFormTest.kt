@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
 package com.swent.shifter.ui.team
@@ -6,11 +7,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.swent.shifter.R
@@ -28,6 +35,7 @@ import com.swent.shifter.model.Synced
 import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
+import com.swent.shifter.ui.components.FormErrorTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
 import java.time.Clock
 import java.time.Instant
@@ -189,12 +197,35 @@ class CreateTeamFormTest {
   // ---------------------------------------------------------------- validation
 
   @Test
+  fun submit_withoutName_focusesName() {
+    setForm(RecordingTeamRepository())
+    pickIcon()
+    submit()
+    node(CreateTeamFormTestTags.NAME_FIELD).assertIsFocused()
+  }
+
+  @Test
+  fun submit_withoutDescription_focusesDescription() {
+    setForm(RecordingTeamRepository())
+    pickIcon()
+    node(CreateTeamFormTestTags.NAME_FIELD).performTextInput(NAME)
+    submit()
+    node(CreateTeamFormTestTags.DESCRIPTION_FIELD).assertIsFocused()
+  }
+
+  @Test
   fun submittingEmptyForm_showsEveryErrorAndCreatesNothing() {
     val repository = RecordingTeamRepository()
     setForm(repository)
 
-    submit()
+    node(CreateTeamFormTestTags.SUBMIT_BUTTON).performTouchInput { click() }
 
+    node(CreateTeamFormTestTags.ICON_SELECTOR).assertIsFocused()
+    val name = CreateTeamFormTestTags.NAME_FIELD
+    node(name).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a name"))
+    composeTestRule
+        .onNodeWithTag(FormErrorTestTags.icon(name), useUnmergedTree = true)
+        .assertIsDisplayed()
     TeamFormField.entries.forEach { errorNode(it).assertIsDisplayed() }
     assertEquals(0, repository.attempts)
   }

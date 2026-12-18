@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.event
 
@@ -13,7 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -48,6 +52,7 @@ import com.swent.shifter.model.membership.MembershipRequestStatus
 import com.swent.shifter.model.shift.ShiftSlot
 import com.swent.shifter.model.shift.slotOf
 import com.swent.shifter.model.team.TeamChoice
+import com.swent.shifter.ui.components.FormErrorTestTags
 import com.swent.shifter.ui.components.StepFlowSheetTestTags
 import com.swent.shifter.ui.components.shifts.ShiftGridTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
@@ -644,7 +649,7 @@ class JoinEventScreenTest {
   }
 
   @Test
-  fun error_showsTheErrorMessage() {
+  fun unknownCode_marksTheCodeFieldInError() {
     composeTestRule.setContent {
       Content(uiState = JoinEventUiState(error = JoinEventError.UNKNOWN_CODE))
     }
@@ -652,6 +657,13 @@ class JoinEventScreenTest {
     composeTestRule
         .onNodeWithTag(JoinEventScreenTestTags.ERROR_MESSAGE)
         .assertTextEquals("No event uses this code")
+    val field = JoinEventScreenTestTags.JOIN_CODE_FIELD
+    composeTestRule
+        .onNodeWithTag(field)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "No event uses this code"))
+    composeTestRule
+        .onNodeWithTag(FormErrorTestTags.icon(field), useUnmergedTree = true)
+        .assertIsDisplayed()
     composeTestRule.onNodeWithTag(JoinEventScreenTestTags.APPLY_BUTTON).assertDoesNotExist()
   }
 

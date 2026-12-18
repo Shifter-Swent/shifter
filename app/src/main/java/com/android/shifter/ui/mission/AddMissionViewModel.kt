@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
@@ -125,6 +126,7 @@ enum class MissionFormError(val field: MissionFormField) {
  *   (#747). It stays null for a place that is not on the map.
  * @property eventPosition where the event takes place, if known: the map opens there when the
  *   mission has no point yet.
+ * @property rejectedSubmissions increments when submitting finds validation errors.
  * @property errors the current validation errors. Empty until the organizer or a manager first
  *   tries to submit, so an untouched form is not shown in red; from then on it is kept up to date
  *   on every edit.
@@ -173,6 +175,7 @@ data class AddMissionUiState(
     val position: GeoPosition? = null,
     val eventPosition: GeoPosition? = null,
     val errors: Set<MissionFormError> = emptySet(),
+    val rejectedSubmissions: Int = 0,
     val isSaving: Boolean = false,
     val saveFailure: ActionFailure<Unit>? = null,
     val conflict: MissionConflict? = null,
@@ -495,7 +498,14 @@ class AddMissionViewModel(
     submitAttempted = true
     val errors = validate(form)
     if (errors.isNotEmpty()) {
-      _uiState.update { it.copy(errors = errors, saveFailure = null, conflict = null) }
+      _uiState.update {
+        it.copy(
+            errors = errors,
+            rejectedSubmissions = it.rejectedSubmissions + 1,
+            saveFailure = null,
+            conflict = null,
+        )
+      }
       return
     }
     edited?.let {

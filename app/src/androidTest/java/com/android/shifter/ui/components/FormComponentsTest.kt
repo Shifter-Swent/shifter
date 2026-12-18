@@ -1,3 +1,4 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.components
 
@@ -7,11 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,7 +46,6 @@ class FormComponentsTest {
             value = value,
             onValueChange = { value = it },
             label = "Title",
-            isError = false,
             enabled = true,
             testTag = FIELD,
         )
@@ -63,7 +66,6 @@ class FormComponentsTest {
             value = "",
             onValueChange = {},
             label = "Title",
-            isError = true,
             enabled = false,
             testTag = FIELD,
             supportingText = { Text("Required") },
@@ -76,6 +78,33 @@ class FormComponentsTest {
   }
 
   @Test
+  fun formTextField_withAnError_replacesSupportAndAnnouncesTheMessage() {
+    composeTestRule.setContent {
+      ShifterTheme {
+        FormTextField(
+            value = "Food drive",
+            onValueChange = {},
+            label = "Title",
+            enabled = true,
+            testTag = FIELD,
+            supportingText = { Text("Name of the event") },
+            error = "Title is too long",
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Name of the event").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Title is too long", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(FormErrorTestTags.icon(FIELD), useUnmergedTree = true)
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Title is too long"))
+        .assertTextEquals("Food drive")
+  }
+
+  @Test
   fun formTextField_byDefault_showsNextOnASingleLine() {
     composeTestRule.setContent {
       ShifterTheme {
@@ -83,7 +112,6 @@ class FormComponentsTest {
             value = "",
             onValueChange = {},
             label = "Title",
-            isError = false,
             enabled = true,
             testTag = FIELD,
         )
@@ -102,7 +130,6 @@ class FormComponentsTest {
             value = "",
             onValueChange = {},
             label = "Address",
-            isError = false,
             enabled = true,
             testTag = FIELD,
             imeAction = ImeAction.Done,

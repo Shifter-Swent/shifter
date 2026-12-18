@@ -1,18 +1,25 @@
+// Co-authored-by: OpenAI Codex (GPT-6) <codex@openai.com>
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 // Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
 package com.swent.shifter.ui.mission
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -30,6 +37,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.model.Saved
 import com.swent.shifter.model.Synced
@@ -46,6 +54,7 @@ import com.swent.shifter.model.team.Team
 import com.swent.shifter.model.team.TeamChoice
 import com.swent.shifter.model.team.TeamRepository
 import com.swent.shifter.ui.components.ActionFailure
+import com.swent.shifter.ui.components.FormErrorTestTags
 import com.swent.shifter.ui.map.CenterPinPickerTestTags
 import com.swent.shifter.ui.navigation.NavigationTestTags
 import com.swent.shifter.ui.theme.ShifterTheme
@@ -89,6 +98,89 @@ class AddMissionScreenTest {
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
+
+  private fun errorNode(field: MissionFormField) =
+      composeTestRule.onNodeWithTag(AddMissionScreenTestTags.error(field), useUnmergedTree = true)
+
+  private fun assertScheduleFocus(error: MissionFormError, tag: String) {
+    composeTestRule.setContent {
+      var state by remember { mutableStateOf(loaded) }
+      ShifterTheme {
+        AddMissionContent(
+            state,
+            AddMissionActions(
+                onSubmit = { state = state.copy(errors = setOf(error), rejectedSubmissions = 1) }
+            ),
+            remember { SnackbarHostState() },
+        )
+      }
+    }
+    node(AddMissionScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    node(tag).assertIsDisplayed().assertIsFocused()
+  }
+
+  @Test
+  fun submit_withoutDay_focusesDay() {
+    assertScheduleFocus(MissionFormError.DAY_MISSING, AddMissionScreenTestTags.DAY_FIELD)
+  }
+
+  @Test
+  fun submit_withoutStart_focusesStart() {
+    assertScheduleFocus(MissionFormError.START_MISSING, AddMissionScreenTestTags.START_FIELD)
+  }
+
+  @Test
+  fun submit_withoutEnd_focusesEnd() {
+    assertScheduleFocus(MissionFormError.END_MISSING, AddMissionScreenTestTags.END_FIELD)
+  }
+
+  @Test
+  fun submit_withInvalidEnd_focusesEnd() {
+    assertScheduleFocus(MissionFormError.END_NOT_AFTER_START, AddMissionScreenTestTags.END_FIELD)
+  }
+
+  @Test
+  fun submit_withErrorOffScreen_scrollsToTheField() {
+    val title = "Sort the donations"
+    val descriptionField = AddMissionScreenTestTags.DESCRIPTION_FIELD
+    composeTestRule.setContent {
+      var state by remember { mutableStateOf(loaded.copy(title = title)) }
+      ShifterTheme {
+        Box(Modifier.height(380.dp)) {
+          AddMissionContent(
+              state,
+              AddMissionActions(
+                  onSubmit = {
+                    state =
+                        state.copy(
+                            errors =
+                                setOf(
+                                    MissionFormError.DESCRIPTION_EMPTY,
+                                    MissionFormError.START_MISSING,
+                                ),
+                            rejectedSubmissions = state.rejectedSubmissions + 1,
+                        )
+                  }
+              ),
+              snackbarHostState = remember { SnackbarHostState() },
+          )
+        }
+      }
+    }
+
+    val submit = node(AddMissionScreenTestTags.SUBMIT_BUTTON).performScrollTo()
+    node(descriptionField).assertIsNotDisplayed()
+    submit.performClick()
+
+    node(descriptionField)
+        .assertIsDisplayed()
+        .assertIsFocused()
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a description"))
+    composeTestRule
+        .onNodeWithTag(FormErrorTestTags.icon(descriptionField), useUnmergedTree = true)
+        .assertIsDisplayed()
+    node(AddMissionScreenTestTags.TITLE_FIELD).assertTextContains(title)
+  }
 
   @Test
   fun opening_showsTheEventAndItsPeriod() {
@@ -266,12 +358,14 @@ class AddMissionScreenTest {
   fun someonePickedOutsideTheirShifts_showsTheError() {
     setContent(loaded.copy(errors = setOf(MissionFormError.ASSIGNEE_OUTSIDE_SHIFTS)))
 
-    node(AddMissionScreenTestTags.error(MissionFormField.ASSIGNEES))
-        .performScrollTo()
-        .assertTextEquals(
-            "The shifts of someone you picked don't cover this mission. " +
-                "Unpick them or change the time slot."
-        )
+    val message =
+        "The shifts of someone you picked don't cover this mission. " +
+            "Unpick them or change the time slot."
+    errorNode(MissionFormField.ASSIGNEES).performScrollTo().assertTextEquals(message)
+    composeTestRule
+        .onNodeWithText("Assigned people (optional)")
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, message))
+    node(AssigneePickerTestTags.COUNT).assertExists()
   }
 
   @Test
@@ -318,9 +412,9 @@ class AddMissionScreenTest {
         )
     )
 
-    node(AddMissionScreenTestTags.error(MissionFormField.TITLE)).assertIsDisplayed()
-    node(AddMissionScreenTestTags.error(MissionFormField.DESCRIPTION)).assertIsDisplayed()
-    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE))
+    errorNode(MissionFormField.TITLE).assertIsDisplayed()
+    errorNode(MissionFormField.DESCRIPTION).assertIsDisplayed()
+    errorNode(MissionFormField.SCHEDULE)
         .performScrollTo()
         .assertTextEquals("The mission must take place during the event")
   }
@@ -329,7 +423,7 @@ class AddMissionScreenTest {
   fun aSlotTheClocksSkip_isExplainedOnTheTimes() {
     setContent(loaded.copy(errors = setOf(MissionFormError.SKIPPED_BY_CLOCK_CHANGE)))
 
-    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE))
+    errorNode(MissionFormField.SCHEDULE)
         .performScrollTo()
         .assertTextEquals(
             "The clocks go forward then, so this start time does not exist. Change the times."
@@ -344,10 +438,8 @@ class AddMissionScreenTest {
         )
     )
 
-    node(AddMissionScreenTestTags.error(MissionFormField.TITLE))
-        .assertTextEquals("Use at most 80 characters")
-    node(AddMissionScreenTestTags.error(MissionFormField.DESCRIPTION))
-        .assertTextEquals("Use at most 2000 characters")
+    errorNode(MissionFormField.TITLE).assertTextEquals("Use at most 80 characters")
+    errorNode(MissionFormField.DESCRIPTION).assertTextEquals("Use at most 2000 characters")
   }
 
   @Test
@@ -406,9 +498,7 @@ class AddMissionScreenTest {
   fun theAddressError_isShownUnderItsField() {
     setContent(loaded.copy(errors = setOf(MissionFormError.ADDRESS_MISSING)))
 
-    node(AddMissionScreenTestTags.error(MissionFormField.ADDRESS))
-        .performScrollTo()
-        .assertTextEquals("Enter the address")
+    errorNode(MissionFormField.ADDRESS).performScrollTo().assertTextEquals("Enter the address")
   }
 
   @Test
@@ -428,9 +518,7 @@ class AddMissionScreenTest {
     // The error says what is missing and the rule says why: both must stay visible.
     setContent(loaded.copy(position = LILLE, errors = setOf(MissionFormError.ADDRESS_MISSING)))
 
-    node(AddMissionScreenTestTags.error(MissionFormField.ADDRESS))
-        .performScrollTo()
-        .assertIsDisplayed()
+    errorNode(MissionFormField.ADDRESS).performScrollTo().assertIsDisplayed()
     node(AddMissionScreenTestTags.ADDRESS_RULE).performScrollTo().assertIsDisplayed()
   }
 
@@ -584,7 +672,7 @@ class AddMissionScreenTest {
     node(AddMissionScreenTestTags.SUBMIT_BUTTON).performScrollTo().performClick()
 
     // 10:00–10:00 does not end after it starts, so nothing is saved yet.
-    node(AddMissionScreenTestTags.error(MissionFormField.SCHEDULE)).performScrollTo()
+    errorNode(MissionFormField.SCHEDULE).performScrollTo()
     composeTestRule.onNodeWithText("The mission must not end when it starts").assertIsDisplayed()
     assertNull(saved)
 
