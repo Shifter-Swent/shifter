@@ -82,7 +82,9 @@ fun EventTabs(
       requestedTab?.takeIf { it in tabs }?.let { requestShown(it) }
     }
   }
-  val swipeOut = rememberSwipeOutOfEvent(onFirstPage = { pagerState.settledPage == 0 })
+  // Not with one tab left, where a scrolling child of the page could still hand it a drag.
+  val swipeOut =
+      rememberSwipeOutOfEvent(canStart = { onlyTab == null && pagerState.settledPage == 0 })
   // The page the pager is going to, so the bar follows a tap at once rather than each page passed.
   val current = tabs[pagerState.targetPage]
   EventTopBarLayout(

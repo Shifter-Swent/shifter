@@ -3,9 +3,13 @@ package com.swent.shifter.ui.navigation
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,11 +28,13 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.swent.shifter.R
 import com.swent.shifter.ui.events.components.EventSwitcher
@@ -58,6 +64,9 @@ class EventTabsTest {
   private var leaves = 0
   private var switcher: (@Composable (Tab) -> EventSwitcher)? = null
   private var pending by mutableStateOf(PendingWritesStatus.NONE)
+  // Whether each page scrolls sideways, as a horizontal list would.
+  private var wide = false
+  private var tabsShown by mutableStateOf(true)
   // What Back's handler under the tabs, the NavHost's in the app, was given.
   private var backsStarted = 0
   private var backsCompleted = 0
@@ -79,7 +88,7 @@ class EventTabsTest {
               throw e
             }
           }
-          Tabs(set)
+          if (tabsShown) Tabs(set)
         }
       }
     }
@@ -101,8 +110,10 @@ class EventTabsTest {
           else null
         },
     ) { tab, padding ->
-      Box(Modifier.fillMaxSize().padding(padding).testTag(page(tab))) {
+      val sideways = if (wide) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+      Box(Modifier.fillMaxSize().padding(padding).testTag(page(tab)).then(sideways)) {
         Text(stringResource(tab.label))
+        if (wide) Spacer(Modifier.width(2_000.dp))
       }
     }
   }
@@ -359,6 +370,51 @@ class EventTabsTest {
     drag(toFraction = 0.8f, millis = SLOW)
 
     assertEquals(0, backsStarted)
+  }
+
+  @Test
+  fun swipeRight_withOnlyATabThatScrollsSideways_doesNotLeave() {
+    only = OrganizerTabs.Overview
+    wide = true
+    show()
+
+    drag(toFraction = 0.8f, millis = SLOW)
+
+    assertEquals(0, backsStarted)
+  }
+
+  @Test
+  fun swipeRight_cancelledMidway_springsBackAndTheNextSwipeLeaves() {
+    show()
+    compose.onNodeWithTag(NavigationTestTags.EVENT_TABS).performTouchInput {
+      down(center)
+      moveBy(Offset(width * 0.3f, 0f), delayMillis = SLOW)
+      cancel()
+    }
+    compose.waitForIdle()
+
+    assertEquals(1, backsCancelled)
+    drag(toFraction = 0.8f, millis = SLOW)
+    assertEquals(1, backsCompleted)
+  }
+
+  @Test
+  fun swipeRight_whenTheTabsAreRemovedMidway_isCancelledAndTheNextSwipeLeaves() {
+    show()
+    compose.onNodeWithTag(NavigationTestTags.EVENT_TABS).performTouchInput {
+      down(center)
+      moveBy(Offset(width * 0.3f, 0f), delayMillis = SLOW)
+    }
+    compose.waitForIdle()
+
+    tabsShown = false
+    compose.waitForIdle()
+    compose.onRoot().performTouchInput { up() }
+
+    assertEquals(1, backsCancelled)
+    tabsShown = true
+    drag(toFraction = 0.8f, millis = SLOW)
+    assertEquals(1, backsCompleted)
   }
 
   @Test

@@ -3,7 +3,9 @@ package com.swent.shifter.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -19,20 +21,28 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
  * has no page on the left of the first, is given to the NavHost as Back's gesture would be, so the
  * event follows the finger with the screen under it showing. Let go past half the width, or flung,
  * it leaves the event; otherwise the event springs back. A drag back to the left while it is moved
- * brings it back before the pager turns a page.
+ * brings it back before the pager turns a page. A swipe whose pager leaves the screen midway is
+ * cancelled, so the event does not stay half moved.
  *
- * @param onFirstPage whether the pager has settled on its first page, where the swipe may start.
+ * @param canStart whether the swipe may start: the pager has settled on its first page, and keeps
+ *   all the tabs. Read at each drag, so it may change meanwhile.
  */
 @Composable
-fun rememberSwipeOutOfEvent(onFirstPage: () -> Boolean): SwipeOutOfEvent {
+fun rememberSwipeOutOfEvent(canStart: () -> Boolean): SwipeOutOfEvent {
   val input = remember { DirectNavigationEventInput() }
   val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-  DisposableEffect(dispatcher) {
-    dispatcher?.addInput(input)
-    onDispose { dispatcher?.removeInput(input) }
-  }
   val flingVelocity = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
-  return remember(input, flingVelocity) { SwipeOutOfEvent(input, flingVelocity, onFirstPage) }
+  val latestCanStart by rememberUpdatedState(canStart)
+  val swipe =
+      remember(input, flingVelocity) { SwipeOutOfEvent(input, flingVelocity) { latestCanStart() } }
+  DisposableEffect(dispatcher, swipe) {
+    dispatcher?.addInput(input)
+    onDispose {
+      swipe.cancel()
+      dispatcher?.removeInput(input)
+    }
+  }
+  return swipe
 }
 
 /**
@@ -43,7 +53,7 @@ fun rememberSwipeOutOfEvent(onFirstPage: () -> Boolean): SwipeOutOfEvent {
 class SwipeOutOfEvent(
     private val input: DirectNavigationEventInput,
     private val flingVelocity: Float,
-    private val onFirstPage: () -> Boolean,
+    private val canStart: () -> Boolean,
 ) : NestedScrollConnection {
 
   /** The width of the pager, in pixels. */
@@ -67,7 +77,7 @@ class SwipeOutOfEvent(
       source: NestedScrollSource,
   ): Offset {
     // Not before the pager is measured, as nothing would then move nor end the gesture started.
-    val starts = dragged == 0f && width > 0f && onFirstPage()
+    val starts = dragged == 0f && width > 0f && canStart()
     if (available.x <= 0f || source != NestedScrollSource.UserInput || !(starts || dragged > 0f)) {
       return Offset.Zero
     }
@@ -82,6 +92,15 @@ class SwipeOutOfEvent(
     dragged = 0f
     // Taken whole, so the pager does not turn a page with what is left of it.
     return available
+  }
+
+  /**
+   * Cancels the swipe under way, if any, so the event springs back and the next one starts anew.
+   */
+  fun cancel() {
+    if (dragged == 0f) return
+    dragged = 0f
+    input.backCancelled()
   }
 
   /** Moves the event by [delta] pixels, starting Back's gesture, or cancelling it at the start. */
