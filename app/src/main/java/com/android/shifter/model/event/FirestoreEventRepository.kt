@@ -302,8 +302,9 @@ class FirestoreEventRepository(
 
   /**
    * Deletes, all at the same time, once every team is gone, what the deletion of a team writes to
-   * or reads: the cards left without their team, the missions of no team, the shifts, the requests,
-   * whose pending ones a team takes out of it, and the managers index, which a team leaves.
+   * or reads: the cards left without their team, the missions of no team, the requests, whose
+   * pending ones a team takes out of it, and the managers index, which a team leaves. The shifts,
+   * which no team touches since #581, stay in this wave because it is the order that was measured.
    */
   private suspend fun deleteWhatTeamsLeft(event: DocumentReference): Unit = coroutineScope {
     // Each went with its team: these are the cards of teams deleted outside the repositories.
