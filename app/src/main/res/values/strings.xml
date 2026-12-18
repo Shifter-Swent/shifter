@@ -51,7 +51,7 @@
     <string name="refused_write_message_reported">Your report was not sent: the server refused it. You may have reported this message already.</string>
     <string name="refused_write_reports_handled">The reports were not marked as handled: the server refused it.</string>
     <string name="refused_write_message_removed">A message was not removed: the server refused it.</string>
-    <!-- The volunteer's own automatic check-in, which the app tries again while they are in the mission's zone -->
+    <!-- The volunteer's own automatic check-in, which the app tries again while their shift runs and they are in the mission's zone -->
     <string name="refused_write_self_check_in">Your check-in was not saved: the server refused it. The app will try again while your shift runs and you are in the zone.</string>
     <!-- The action that dismisses the message of a refused change -->
     <string name="refused_write_dismiss">OK</string>
