@@ -205,6 +205,7 @@ class FirestoreEventRepositoryErrorTest {
         {
           delay(1_000)
           firstFinished = true
+          0
         }
     coEvery { teams.deleteTeam(EVENT_ID, OTHER_TEAM_ID) } coAnswers
         {
@@ -227,7 +228,8 @@ class FirestoreEventRepositoryErrorTest {
 
   @Test
   fun deleteEvent_readsWhatTheTeamsLeaveOnlyOnceTheyAreGone() = runTest {
-    val teamDeleted = CompletableDeferred<Unit>()
+    // No application kept: the count does not matter here.
+    val teamDeleted = CompletableDeferred<Int>()
     val teams = mockk<TeamRepository>()
     coEvery { teams.deleteTeam(EVENT_ID, TEAM_ID) } coAnswers { teamDeleted.await() }
     // Gone once the waves are done, so the test stops before the last batch.
@@ -244,7 +246,7 @@ class FirestoreEventRepositoryErrorTest {
     // A team's deletion takes its pending requests out of it and its manager out of the index.
     verify(exactly = 0) { requests.get(Source.SERVER) }
     verify(exactly = 0) { index.get(Source.SERVER) }
-    teamDeleted.complete(Unit)
+    teamDeleted.complete(0)
     deletion.join()
     verify { requests.get(Source.SERVER) }
     verify { index.get(Source.SERVER) }
