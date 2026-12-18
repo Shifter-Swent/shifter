@@ -31,7 +31,8 @@ interface ReportRepository {
    *
    * Returns once the report is recorded on the phone, without waiting for the backend. A report the
    * backend refuses afterwards, such as a second one of the same subject or one of a message the
-   * user can no longer see, is not reported.
+   * user can no longer see, is not thrown: it is told to the user through
+   * [RefusedWrites][com.swent.shifter.model.RefusedWrites].
    *
    * @throws IllegalArgumentException if [subject] is about the signed-in user, or if [details] are
    *   too long; nothing is recorded.
@@ -60,8 +61,9 @@ interface ReportRepository {
    * Handling a report already handled does nothing, and no id writes nothing.
    *
    * Returns once the change is recorded on the phone, without waiting for the backend. One the
-   * backend refuses afterwards, such as from someone who is not the organizer, is not reported: the
-   * reports come back in [openReports].
+   * backend refuses afterwards, such as from someone who is not the organizer, is not thrown: the
+   * reports come back in [openReports], and the refusal is told to the user through
+   * [RefusedWrites][com.swent.shifter.model.RefusedWrites], once for the whole call.
    *
    * @throws ReportRepositoryException.Unknown for an id no document can have, such as an empty one;
    *   nothing is handled.

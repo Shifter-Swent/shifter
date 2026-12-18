@@ -167,12 +167,19 @@ object RepositoryProviderFactory {
         teamRepository = teamRepository,
         checkInRepository =
             FirestoreCheckInRepository(firestore, auth, refusedWrites = refusedWrites),
-        chatRepository = FirestoreChatRepository(firestore, auth, connectivity),
+        chatRepository =
+            FirestoreChatRepository(
+                firestore,
+                auth,
+                connectivity = connectivity,
+                refusedWrites = refusedWrites,
+            ),
         liveLocationRepository = FirestoreLiveLocationRepository(firestore, auth, connectivity),
         notificationInbox = FirestoreNotificationInbox(firestore),
         shiftRepository = shiftRepository,
-        blockRepository = FirestoreBlockRepository(firestore, auth),
-        reportRepository = FirestoreReportRepository(firestore, auth),
+        blockRepository = FirestoreBlockRepository(firestore, auth, refusedWrites = refusedWrites),
+        reportRepository =
+            FirestoreReportRepository(firestore, auth, refusedWrites = refusedWrites),
         readMarkerRepository = readMarkerRepository,
         accountLocalData = accountLocalData,
         eventCoverRepository =

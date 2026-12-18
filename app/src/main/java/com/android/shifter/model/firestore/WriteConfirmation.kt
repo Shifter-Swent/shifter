@@ -75,18 +75,26 @@ suspend fun Task<*>.confirmedOrReported(
       try {
         confirmedWithin(timeout, connectivity)
       } catch (e: CancellationException) {
-        reportLateRefusal(refusal, refusedWrites)
+        reportRefusal(refusal, refusedWrites)
         throw e
       }
-  if (!confirmed) reportLateRefusal(refusal, refusedWrites)
+  if (!confirmed) reportRefusal(refusal, refusedWrites)
   return confirmed
 }
 
-/** Tells [refusedWrites] about [refusal] if the backend refuses this write from now on. */
-private fun Task<*>.reportLateRefusal(refusal: RefusedWrite, refusedWrites: RefusedWrites) {
+/**
+ * Tells [refusedWrites] about [refusal] if the backend refuses this write from now on, and logs it,
+ * so the failure is never swallowed. Used by [confirmedOrReported] once its wait is over, and by
+ * the writes that never wait, which show their change at once and would otherwise see it rolled
+ * back with no word (#1106).
+ *
+ * Runs on the thread that completes the task, as [RefusedWrites.report] may be called from any.
+ * Only the kind and the error code are logged, never [RefusedWrite.label] nor a document path.
+ */
+internal fun Task<*>.reportRefusal(refusal: RefusedWrite, refusedWrites: RefusedWrites) {
   addOnFailureListener(Runnable::run) { e ->
     val code = (e as? FirebaseFirestoreException)?.code
-    Log.w(TAG, "The backend refused a ${refusal.kind} write kept on the phone ($code)")
+    Log.w(TAG, "The backend refused a ${refusal.kind} write ($code)")
     refusedWrites.report(refusal)
   }
 }

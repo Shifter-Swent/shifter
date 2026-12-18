@@ -114,6 +114,45 @@ class RefusedWriteSnackbarTest {
       )
 
   @Test
+  fun aBlockRefused_isTold() =
+      assertShows(RefusedWrite(WriteKind.USER_BLOCKED), string(R.string.refused_write_user_blocked))
+
+  @Test
+  fun anUnblockRefused_isTold() =
+      assertShows(
+          RefusedWrite(WriteKind.USER_UNBLOCKED),
+          string(R.string.refused_write_user_unblocked),
+      )
+
+  @Test
+  fun aReportRefused_isTold() =
+      assertShows(
+          RefusedWrite(WriteKind.MESSAGE_REPORTED),
+          string(R.string.refused_write_message_reported),
+      )
+
+  @Test
+  fun reportsHandledRefused_areTold() =
+      assertShows(
+          RefusedWrite(WriteKind.REPORTS_HANDLED),
+          string(R.string.refused_write_reports_handled),
+      )
+
+  @Test
+  fun aMessageRemovalRefused_isTold() =
+      assertShows(
+          RefusedWrite(WriteKind.MESSAGE_REMOVED),
+          string(R.string.refused_write_message_removed),
+      )
+
+  @Test
+  fun aSelfCheckInRefused_saysTheAppTriesAgain() =
+      assertShows(
+          RefusedWrite(WriteKind.SELF_CHECK_IN),
+          string(R.string.refused_write_self_check_in),
+      )
+
+  @Test
   fun aLabelOnAKindWithoutOne_isLeftOut() =
       assertShows(
           RefusedWrite(WriteKind.SLOT_CLOSED, "Morning"),

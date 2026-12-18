@@ -80,8 +80,9 @@ interface ChatRepository {
    *
    * Returns once the change is recorded on the phone, without waiting for the backend, so it also
    * works offline. One the backend refuses afterwards, such as from someone who is not the
-   * organizer, or of a message that does not exist, is not reported: the message comes back in
-   * [messages] as it was.
+   * organizer, or of a message that does not exist, is not thrown: the message comes back in
+   * [messages] as it was, and the refusal is told to the user through
+   * [RefusedWrites][com.swent.shifter.model.RefusedWrites].
    *
    * @throws ChatRepositoryException.Unknown for an id no message can have, such as an empty one;
    *   nothing is removed.

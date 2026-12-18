@@ -12,6 +12,11 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
+import com.swent.shifter.model.event.EventSchema
+import com.swent.shifter.model.team.TeamSchema
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -19,6 +24,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,6 +170,48 @@ class FirestoreChatRepositoryErrorTest {
 
     assertTrue(sending.isCancelled)
     assertTrue("Expected a cancellation, got $thrown", thrown is CancellationException)
+  }
+
+  @Test
+  fun remove_refused_reportsIt() = runTest {
+    val refusedWrites = RefusedWrites()
+    val update = TaskCompletionSource<Void>()
+
+    removing(update, refusedWrites).remove(ChatChannelId.Team("event-1", "team-1"), "message-1")
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+    update.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(RefusedWrite(WriteKind.MESSAGE_REMOVED)), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun remove_confirmed_reportsNothing() = runTest {
+    val refusedWrites = RefusedWrites()
+    val update = TaskCompletionSource<Void>()
+
+    removing(update, refusedWrites).remove(ChatChannelId.Team("event-1", "team-1"), "message-1")
+    update.setResult(null)
+
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+  }
+
+  /** A repository whose removal of `message-1` in `team-1` answers with [update]. */
+  private fun removing(
+      update: TaskCompletionSource<Void>,
+      refusedWrites: RefusedWrites,
+  ): FirestoreChatRepository {
+    val firestore = mockk<FirebaseFirestore>()
+    every {
+      firestore
+          .collection(EventSchema.COLLECTION)
+          .document("event-1")
+          .collection(TeamSchema.COLLECTION)
+          .document("team-1")
+          .collection(ChatMessageSchema.COLLECTION)
+          .document("message-1")
+          .update(any<Map<String, Any>>())
+    } returns update.task
+    return FirestoreChatRepository(firestore, mockk(), refusedWrites = refusedWrites)
   }
 
   /**

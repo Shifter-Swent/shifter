@@ -2,6 +2,7 @@
 package com.swent.shifter.model.report
 
 import android.util.Log
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -9,9 +10,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
 import com.swent.shifter.model.firestore.listen
+import com.swent.shifter.model.firestore.reportRefusal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -27,11 +32,13 @@ import kotlinx.coroutines.tasks.await
  * translates what Firestore refuses into [ReportRepositoryException]. A report's id is the same
  * each time its reporter reports its subject, so reporting twice writes the same document, which
  * the rules refuse. [firestore] and [auth] are injected so tests can point them at the emulators;
- * [auth] gives the reporter, never an argument.
+ * [auth] gives the reporter, never an argument. A report or a handling the server refuses later is
+ * reported to [refusedWrites], so the user learns it was not saved (#1106).
  */
 class FirestoreReportRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : ReportRepository {
 
   /**
@@ -71,7 +78,8 @@ class FirestoreReportRepository(
   /**
    * Writes the report without waiting for the server: Firestore applies it to the phone's cache at
    * once and sends it when it can, so this never blocks offline. A write the server refuses later
-   * cannot be reported to the caller, who has moved on: it is logged.
+   * cannot be reported to the caller, who has moved on: it is reported to [refusedWrites], without
+   * the message's text, which is someone else's.
    */
   override suspend fun report(subject: ReportSubject, reason: ReportReason, details: String?) {
     val trimmed = reportDetails(details)
@@ -79,7 +87,7 @@ class FirestoreReportRepository(
     require(subject.reportedUserId != reporterId) { "A user cannot report themself" }
     reportOf(subject.eventId, reportId(subject, reporterId))
         .set(newReportFields(subject, reporterId, reason, trimmed))
-        .addOnFailureListener { e -> Log.w(TAG, "The server refused a report", e) }
+        .reportRefusal(RefusedWrite(WriteKind.MESSAGE_REPORTED), refusedWrites)
   }
 
   /**
@@ -131,17 +139,18 @@ class FirestoreReportRepository(
    * Deletes the reports in batches of at most [MAX_BATCH_WRITES], without waiting for the server,
    * as [report] writes. Every document is named before anything is sent, so an id no report can
    * have fails the call and handles nothing. Deleting a report already gone succeeds. A deletion
-   * the server refuses later is logged, and Firestore brings the report back.
+   * the server refuses later is reported to [refusedWrites] once for the whole call, however many
+   * batches it took, and Firestore brings the report back.
    */
   override suspend fun handle(eventId: String, reportIds: Collection<String>) {
     val documents = reportIds.distinct().map { reportOf(eventId, it) }
-    documents.chunked(MAX_BATCH_WRITES).forEach { chunk ->
-      val batch = firestore.batch()
-      chunk.forEach { batch.delete(it) }
-      batch.commit().addOnFailureListener { e ->
-        Log.w(TAG, "The server refused to handle ${chunk.size} reports", e)
-      }
-    }
+    val commits =
+        documents.chunked(MAX_BATCH_WRITES).map { chunk ->
+          val batch = firestore.batch()
+          chunk.forEach { batch.delete(it) }
+          batch.commit()
+        }
+    Tasks.whenAll(commits).reportRefusal(RefusedWrite(WriteKind.REPORTS_HANDLED), refusedWrites)
   }
 
   /** The reports among [documents] this app can read, in their order. */

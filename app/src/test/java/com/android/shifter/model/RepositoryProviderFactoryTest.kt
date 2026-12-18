@@ -22,6 +22,7 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.block.BlockSchema
 import com.swent.shifter.model.checkin.CheckInMethod
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.event.EventSchema
@@ -277,8 +278,8 @@ class RepositoryProviderFactoryTest {
 
   /**
    * The repositories whose writes may be kept on the phone report a later refusal to the provider's
-   * own list, the one the screen that tells the user reads (#1058): a manager's check-in too, once
-   * the screen that made it stopped waiting for it (#391).
+   * own list, the one the screen that tells the user reads (#1058): a block too, shown at once
+   * (#1106), and a manager's check-in, once the screen that made it stopped waiting for it (#391).
    */
   @Test
   fun create_reportsTheRefusedWritesToTheProvidersList() = runTest {
@@ -302,10 +303,13 @@ class RepositoryProviderFactoryTest {
     every { checkIn.set(any()) } returns write.task
     every { checkIn.get(Source.SERVER) } returns Tasks.forResult(absent)
     every { auth.currentUser?.uid } returns "manager-1"
+    every { user.collection(BlockSchema.COLLECTION).document(BLOCKED_ID).set(any()) } returns
+        write.task
 
     provider.missionRepository.markCompleted(EVENT_ID, MISSION_ID)
     provider.teamRepository.updateTeam(EVENT_ID, TEAM_ID, name = "Bar")
     provider.shiftRepository.closeSlot(EVENT_ID, SHIFT_ID)
+    provider.blockRepository.block(USER_ID, BLOCKED_ID)
     val checkingIn = launch {
       provider.checkInRepository.checkIn(
           EVENT_ID,
@@ -326,6 +330,7 @@ class RepositoryProviderFactoryTest {
             RefusedWrite(WriteKind.MISSION_COMPLETED),
             RefusedWrite(WriteKind.TEAM_UPDATED, "Bar"),
             RefusedWrite(WriteKind.SLOT_CLOSED),
+            RefusedWrite(WriteKind.USER_BLOCKED),
             RefusedWrite(WriteKind.MANUAL_CHECK_IN, "Ann"),
         ),
         // In any order: each repository adds its own listener to the one failed write.
@@ -339,5 +344,6 @@ class RepositoryProviderFactoryTest {
     const val TEAM_ID = "team-1"
     const val MISSION_ID = "mission-1"
     const val SHIFT_ID = "shift-1"
+    const val BLOCKED_ID = "user-2"
   }
 }

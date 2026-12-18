@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 package com.swent.shifter.model.chat
 
-import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -10,10 +9,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.event.EventSchema
 import com.swent.shifter.model.firestore.WRITE_CONFIRMATION_TIMEOUT
 import com.swent.shifter.model.firestore.confirmedWithin
 import com.swent.shifter.model.firestore.listen
+import com.swent.shifter.model.firestore.reportRefusal
 import com.swent.shifter.model.firestore.requireString
 import com.swent.shifter.model.firestore.requireStringList
 import com.swent.shifter.model.membership.EventParticipantsSchema
@@ -47,12 +50,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * injected so tests can point them at the emulators; [auth] gives the sender, never an argument.
  *
  * [connectivity] says when the phone is known to be offline, so a write is reported kept on the
- * phone at once instead of after the wait (#992).
+ * phone at once instead of after the wait (#992). A removal the server refuses later is reported to
+ * [refusedWrites] (#1106).
  */
 class FirestoreChatRepository(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val connectivity: Connectivity = Connectivity.UNKNOWN,
+    private val refusedWrites: RefusedWrites = RefusedWrites(),
 ) : ChatRepository {
 
   /** The document of the event [eventId]. */
@@ -150,7 +155,7 @@ class FirestoreChatRepository(
    * Writes the change without waiting for the backend, like
    * [com.swent.shifter.model.notification.FirestoreNotificationInbox.remove]: the write is applied
    * to the cache at once, so [messages] shows the message removed, and queued offline. A refusal
-   * only rolls it back, and is logged.
+   * rolls it back, and is reported to [refusedWrites], so the organizer learns it was not saved.
    */
   override suspend fun remove(channel: ChatChannelId, messageId: String) {
     val message =
@@ -161,9 +166,9 @@ class FirestoreChatRepository(
           // Firestore refuses an empty id, but would take `a/b/c` as a deeper path: see the check.
           throw ChatRepositoryException.Unknown(e)
         }
-    message.update(removedMessageFields()).addOnFailureListener { e ->
-      Log.w(TAG, "The server refused to remove the message ${message.path}", e)
-    }
+    message
+        .update(removedMessageFields())
+        .reportRefusal(RefusedWrite(WriteKind.MESSAGE_REMOVED), refusedWrites)
   }
 
   /** What [send] throws for the failure of its commit: a refusal of the rules, or another error. */
@@ -285,7 +290,6 @@ class FirestoreChatRepository(
   private data class Audience(val userIds: List<String>, val teamName: String?)
 
   companion object {
-    private const val TAG = "FirestoreChatRepository"
 
     /** The most writes of an announcement's batch, its message included (#677). */
     private const val MAX_BATCH_WRITES = 500

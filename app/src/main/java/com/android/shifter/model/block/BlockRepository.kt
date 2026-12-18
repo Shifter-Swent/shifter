@@ -44,8 +44,9 @@ interface BlockRepository {
    * renews [BlockedUser.blockedAt].
    *
    * Returns once the block is recorded on the phone, without waiting for the backend. A block the
-   * backend refuses afterwards, such as one in someone else's list, is not reported: it is taken
-   * out of [blocked] again.
+   * backend refuses afterwards, such as one in someone else's list, is not thrown: it is taken out
+   * of [blocked] again, and told to the user through
+   * [RefusedWrites][com.swent.shifter.model.RefusedWrites].
    *
    * @throws IllegalArgumentException if [blockedId] is [userId]; nothing is recorded.
    * @throws BlockRepositoryException.Unknown for an id no user can have, such as an empty one.
@@ -57,7 +58,8 @@ interface BlockRepository {
    * Unblocking someone who is not blocked changes nothing.
    *
    * Returns once the change is recorded on the phone, without waiting for the backend. One the
-   * backend refuses afterwards is not reported: the block comes back in [blocked].
+   * backend refuses afterwards is not thrown: the block comes back in [blocked], and the refusal is
+   * told to the user through [RefusedWrites][com.swent.shifter.model.RefusedWrites].
    *
    * @throws BlockRepositoryException.Unknown for an id no user can have, such as an empty one.
    */

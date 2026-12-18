@@ -2,9 +2,8 @@
 // Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
 package com.swent.shifter.model.block
 
-import android.util.Log
-import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -19,14 +18,14 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import com.swent.shifter.model.RefusedWrite
+import com.swent.shifter.model.RefusedWrites
+import com.swent.shifter.model.WriteKind
 import com.swent.shifter.model.user.USERS_COLLECTION
-import io.mockk.CapturingSlot
 import io.mockk.MockKMatcherScope
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
 import io.mockk.slot
-import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,7 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,7 +43,7 @@ import org.junit.Test
 /**
  * What [FirestoreBlockRepository] does on mocks: the collector it turns away before reading
  * anything, and the failures Firestore reports, which the emulator cannot produce on demand: the
- * listener errors it translates and the refused writes it logs. The rest, with the real SDK and
+ * listener errors it translates and the refused writes it reports. The rest, with the real SDK and
  * rules, is checked on the emulator by `FirestoreBlockRepositoryTest`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -55,7 +53,8 @@ class FirestoreBlockRepositoryUnitTest {
   private val auth = mockk<FirebaseAuth>()
   private val blocks = mockk<CollectionReference>()
   private val block = mockk<DocumentReference>()
-  private val repository = FirestoreBlockRepository(db, auth)
+  private val refusedWrites = RefusedWrites()
+  private val repository = FirestoreBlockRepository(db, auth, refusedWrites)
 
   @Before
   fun setUp() {
@@ -69,13 +68,6 @@ class FirestoreBlockRepositoryUnitTest {
     every { blocks.firestore } returns db
     every { db.waitForPendingWrites() } returns Tasks.forResult(null)
     signIn(UID)
-    mockkStatic(Log::class)
-    every { Log.w(any(), any<String>(), any()) } returns 0
-  }
-
-  @After
-  fun tearDown() {
-    unmockkStatic(Log::class)
   }
 
   @Test
@@ -114,23 +106,34 @@ class FirestoreBlockRepositoryUnitTest {
   }
 
   @Test
-  fun block_whenTheServerRefusesIt_logsItWithoutThrowing() = runTest {
-    val onFailure = refusable { block.set(any()) }
+  fun block_refused_reportsIt() = runTest {
+    val write = pending { block.set(any()) }
 
     repository.block(UID, BLOCKED_ID)
-    onFailure.captured.onFailure(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+    write.setException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
 
-    verify { Log.w(any(), match<String> { "refused a block" in it }, any()) }
+    assertEquals(listOf(RefusedWrite(WriteKind.USER_BLOCKED)), refusedWrites.refused.value)
   }
 
   @Test
-  fun unblock_whenTheServerRefusesIt_logsItWithoutThrowing() = runTest {
-    val onFailure = refusable { block.delete() }
+  fun block_confirmed_reportsNothing() = runTest {
+    val write = pending { block.set(any()) }
+
+    repository.block(UID, BLOCKED_ID)
+    write.setResult(null)
+
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun unblock_refused_reportsIt() = runTest {
+    val write = pending { block.delete() }
 
     repository.unblock(UID, BLOCKED_ID)
-    onFailure.captured.onFailure(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
+    write.setException(FirebaseFirestoreException("denied", Code.PERMISSION_DENIED))
 
-    verify { Log.w(any(), match<String> { "refused an unblock" in it }, any()) }
+    assertEquals(listOf(RefusedWrite(WriteKind.USER_UNBLOCKED)), refusedWrites.refused.value)
   }
 
   @Test
@@ -160,7 +163,7 @@ class FirestoreBlockRepositoryUnitTest {
       blocks.get(Source.SERVER)
     }
     verify(exactly = BATCH_LIMIT) { batches[0].delete(block) }
-    // Unlike unblock, which logs a refusal: a deletion that leaves blocks behind must fail.
+    // Unlike unblock, which reports a refusal later: a deletion leaving blocks behind must fail.
     assertTrue("Got $thrown", thrown is BlockRepositoryException.NotAllowed)
   }
 
@@ -176,15 +179,11 @@ class FirestoreBlockRepositoryUnitTest {
             mockk<ListenerRegistration>(relaxed = true)
       }
 
-  /** Makes [write] return a task whose failure listener is kept, so the test can refuse it. */
-  private fun refusable(
-      write: MockKMatcherScope.() -> Task<Void>
-  ): CapturingSlot<OnFailureListener> {
-    val task = mockk<Task<Void>>()
-    val onFailure = slot<OnFailureListener>()
-    every(write) returns task
-    every { task.addOnFailureListener(capture(onFailure)) } returns task
-    return onFailure
+  /** Makes [write] return a task still waiting for the server, which the test completes. */
+  private fun pending(write: MockKMatcherScope.() -> Task<Void>): TaskCompletionSource<Void> {
+    val source = TaskCompletionSource<Void>()
+    every(write) returns source.task
+    return source
   }
 
   /** What [flow] fails with once [event] is delivered. */

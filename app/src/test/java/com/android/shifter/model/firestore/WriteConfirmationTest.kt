@@ -21,8 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * What [confirmedWithin] answers, offline included (#992), and what [confirmedOrReported] tells
- * [RefusedWrites], with the write's task completed by hand.
+ * What [confirmedWithin] answers, offline included (#992), and what [confirmedOrReported] and
+ * [reportRefusal] tell [RefusedWrites], with the write's task completed by hand.
  */
 class WriteConfirmationTest {
 
@@ -151,6 +151,24 @@ class WriteConfirmationTest {
     write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
 
     assertEquals(listOf(refusal), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun reportRefusal_whenRefused_reportsItOnce() {
+    write.task.reportRefusal(refusal, refusedWrites)
+
+    write.setException(FirebaseFirestoreException("refused", Code.PERMISSION_DENIED))
+
+    assertEquals(listOf(refusal), refusedWrites.refused.value)
+  }
+
+  @Test
+  fun reportRefusal_whenConfirmed_reportsNothing() {
+    write.task.reportRefusal(refusal, refusedWrites)
+
+    write.setResult(null)
+
+    assertEquals(emptyList<RefusedWrite>(), refusedWrites.refused.value)
   }
 
   private companion object {
