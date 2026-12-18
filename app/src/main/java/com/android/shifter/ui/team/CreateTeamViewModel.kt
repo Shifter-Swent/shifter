@@ -79,6 +79,13 @@ data class CreateTeamUiState(
     val hasChanges: Boolean = false,
     val saved: Saved<Team>? = null,
 ) {
+  /**
+   * Whether nothing is typed or chosen in the form yet, so closing it drops nothing: what lets the
+   * team setup be left while the form it opens on is still blank.
+   */
+  val isBlank: Boolean
+    get() = name.isBlank() && description.isBlank() && icon == null
+
   /** The error to show under [field], or null when it is valid. */
   fun errorFor(field: TeamFormField): TeamFormError? = errors.firstOrNull { it.field == field }
 

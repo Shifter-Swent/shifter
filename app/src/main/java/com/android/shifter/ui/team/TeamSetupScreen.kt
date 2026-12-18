@@ -113,6 +113,8 @@ fun TeamSetupScreen(
   // Until then, e.g. offline over a cache that never held them, the form shows while no team the
   // backend confirmed is listed.
   var formShown by rememberSaveable { mutableStateOf<Boolean?>(null) }
+  // Whether the form shown is still blank, as it reports it.
+  var formIsBlank by remember { mutableStateOf(true) }
   // Decided once: the teams are followed, so the team the form saves is listed before the form
   // reports it, and deciding on every load would close the form under it.
   LaunchedEffect(state.knowsIfEventHasTeams) {
@@ -186,6 +188,7 @@ fun TeamSetupScreen(
                     factory = newTeamFactory,
                     formKey = formKey,
                     snackbarHostState = snackbarHostState,
+                    onBlankChanged = { formIsBlank = it },
                     onTeamCreated = { created ->
                       viewModel.onTeamCreated(created)
                       formKey++
@@ -212,6 +215,7 @@ fun TeamSetupScreen(
             } else {
               null
             },
+        formIsBlank = formIsBlank,
     )
   }
 }
@@ -220,8 +224,9 @@ fun TeamSetupScreen(
  * Stateless content of [TeamSetupScreen]: renders [state] and reports every interaction.
  *
  * @param form the creation form to show under the teams, or null while none is open. A slot, so
- *   this stays free of the [CreateTeamViewModel] one needs. Proceeding and adding a team wait for
- *   it to close, so what is typed in it is never dropped without a word.
+ *   this stays free of the [CreateTeamViewModel] one needs. Adding a team waits for it to close,
+ *   and so does proceeding once something is typed in it, which would be dropped without a word.
+ * @param formIsBlank whether nothing is typed or chosen in [form] yet, so proceeding drops nothing.
  * @param editingTeamId the team being edited, drawn by [editCard]; every other team is a read-only
  *   [TeamCard] whose menu edits it, through [onEditTeam], or deletes it, usable once no team is
  *   being edited. Proceeding and adding a team wait for that too, for the same reason.
@@ -246,11 +251,12 @@ fun TeamSetupContent(
     onRetry: () -> Unit,
     onAddAnotherTeam: () -> Unit,
     form: (@Composable () -> Unit)?,
+    formIsBlank: Boolean = false,
 ) {
   // The first load failed and left nothing to show: the error takes the place of the teams.
   val teamsUnknown = state.loadFailed && state.teams.isEmpty()
   // A team is being typed, in the form of a new one or in the card of one being edited.
-  val typingATeam = form != null || editingTeamId != null
+  val typingATeam = (form != null && !formIsBlank) || editingTeamId != null
   // The id of the team whose deletion waits for the organizer to confirm it.
   var teamToDelete by rememberSaveable { mutableStateOf<String?>(null) }
   // A team gone from the list, e.g. after a reload, is forgotten, so its dialog never comes back
@@ -271,9 +277,10 @@ fun TeamSetupContent(
             // Not while a team is being typed, which would be dropped. No team is needed: the
             // event exists already.
             canProceed = !typingATeam,
-            // A first load that failed leaves the teams unknown, and a team added over them could
-            // repeat one the event already has.
-            canAddTeam = !teamsUnknown && !typingATeam,
+            // Not while a team's form is open either, blank or not: one is typed at a time. A first
+            // load that failed leaves the teams unknown, and a team added over them could repeat
+            // one the event already has.
+            canAddTeam = !teamsUnknown && form == null && editingTeamId == null,
             onAddAnotherTeam = onAddAnotherTeam,
             onProceed = onProceed,
         )
@@ -532,18 +539,22 @@ private fun SavedTeamFrame(team: Team, card: @Composable () -> Unit) {
 /**
  * The form of the next team, over a [CreateTeamViewModel] of its own: [formKey] is what makes it a
  * fresh one, so a completed form is never reopened. Its failed creation is said in
- * [snackbarHostState], the step's, with the other messages of the step.
+ * [snackbarHostState], the step's, with the other messages of the step. [onBlankChanged] tells
+ * whether it is still blank, every time that changes.
  */
 @Composable
 private fun NewTeamForm(
     factory: ViewModelProvider.Factory,
     formKey: Int,
     snackbarHostState: SnackbarHostState,
+    onBlankChanged: (Boolean) -> Unit,
     onTeamCreated: (Saved<Team>) -> Unit,
     onCancel: () -> Unit,
 ) {
   val formViewModel: CreateTeamViewModel =
       viewModel(key = "$NEW_TEAM_FORM_KEY$formKey", factory = factory)
+  val state by formViewModel.uiState.collectAsState()
+  LaunchedEffect(state.isBlank) { onBlankChanged(state.isBlank) }
   CreateTeamForm(
       viewModel = formViewModel,
       onTeamCreated = onTeamCreated,

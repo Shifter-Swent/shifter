@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -498,12 +499,19 @@ class TeamSetupScreenTest {
   }
 
   @Test
-  fun opening_withNoTeam_isNotDoneWhileTheFormIsOpen() {
+  fun opening_withNoTeam_isDoneWhileTheFormIsBlank() {
     open(FakeTeams())
 
-    // An event without teams opens on a form, which Done would drop although it needs no team.
+    // An event without teams opens on a form: Done drops nothing until something is typed in it.
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ACTIVE_FORM).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.ADD_ANOTHER_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextInput("Bar")
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsNotEnabled()
+
+    inActiveForm(CreateTeamFormTestTags.NAME_FIELD).performTextClearance()
+    composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -941,11 +949,9 @@ class TeamSetupScreenTest {
 
   @Test
   fun proceeding_withoutATeam_isPossible() {
-    // The event exists already: leaving its teams needs none, once the form it opens on is
-    // cancelled.
+    // The event exists already: leaving its teams is never blocked.
     val events = open(FakeTeams())
 
-    inActiveForm(CreateTeamFormTestTags.CANCEL_BUTTON).performScrollTo().performClick()
     composeTestRule.onNodeWithTag(TeamSetupScreenTestTags.PROCEED_BUTTON).performClick()
 
     assertEquals(listOf("proceed"), events)
