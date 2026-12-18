@@ -96,7 +96,9 @@ Only what is on `main`. What is planned is listed apart, in [Planned](#planned).
   phone, as long as its missions were loaded before, and sent once the connection is back; the
   volunteer is told once it is confirmed, or if the server refuses it.
 - Managers: their team's card (who is running, arriving, missing), a manual check-in with Undo, and
-  the attendance of each mission. A manager is checked in by GPS to their own missions too.
+  the attendance of each mission. If the server refuses a manual check-in after its screen is left,
+  a message names the volunteer who was not checked in. A manager is checked in by GPS to their own
+  missions too.
 - Live map: the missions that concern one's role and the venue, with one's own position, and the
   people shown as dots with their initials, filtered by role. A tap on a mission opens its card,
   swiped between the missions sharing a place; a tap on a person opens theirs, with their teams,
