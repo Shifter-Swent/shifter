@@ -296,20 +296,27 @@ once the mark is acknowledged, so a deletion interrupted halfway is completed by
    requests that find them go with the requests below, so this comes before. A
    notice left by an interrupted attempt is written again, and may outlive the event if the
    deletion is never finished.
-3. Each team, through `TeamRepository.deleteTeam` (see "Deleting a team" below), with its missions,
-   check-ins, messages and shared positions. Its pending applications lose their team (#581) and
-   go with the requests below.
-4. The missions left, which belong to no team by then, each in one commit with its check-ins.
-5. The shifts: emptied of their volunteers, then deleted in other commits, since the rules only
-   delete a shift that nobody is in before the commit. Each goes with its public slot, 8 shifts per
-   batch: the rules of each read the other after the commit, and a batch may read at most 20
-   documents. Then any slot left without its shift.
-6. The messages of the general and admin channels, the reports, the requests left, whatever their
-   status, 500 per batch, and the managers index.
-7. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
+3. At the same time (#1101): each team, through `TeamRepository.deleteTeam` (see "Deleting a team"
+   below), with its missions, check-ins, messages and shared positions, its pending applications
+   losing their team (#581); the messages of the general and admin channels; the reports; and the
+   organizer's position in the staff channel.
+4. Once every team is gone, since a team's deletion deletes its card, takes its pending
+   applications out of it and its manager out of the index, at the same time:
+   - any card left without its team;
+   - the missions left, which belong to no team by then, each in one commit with its check-ins;
+   - the shifts: emptied of their volunteers, then deleted in other commits, since the rules only
+     delete a shift that nobody is in before the commit. Each goes with its public slot, 8 shifts
+     per batch: the rules of each read the other after the commit, and a batch may read at most 20
+     documents. Then any slot left without its shift;
+   - the requests, whatever their status, 500 per batch;
+   - the managers index.
+5. `eventParticipants/{eventId}`, `joinCodes/{code}`, `cover/image` and the event, in one batch
    (#923): a Firestore delete leaves the subcollections, so the cover would otherwise outlive the
    event. Its rules need no event and let its `organizerId` delete it even once it is gone, and a
    cover that is not there deletes nothing, so an event without one is deleted the same way.
+
+When a part of steps 3 or 4 fails, the others are cancelled and the event is not deleted: it stays
+`deleting`, and the deletion is completed by calling it again.
 
 Deleting an event that no longer exists does nothing. The deletions of the app run one at a time,
 so a second tap waits for the first, then finds the event gone. One running at the same time on
@@ -351,8 +358,8 @@ halfway be completed by calling it again:
 
 1. The team is marked `deleting: true`. From then on nobody sends a message to its channel, adds
    a mission to it or applies to it, and the organizer may delete its messages.
-2. Each of its missions, in one commit with its check-ins: the rules only let a check-in go with
-   its mission.
+2. Each of its missions, all at the same time, in one commit with its check-ins: the rules only let
+   a check-in go with its mission.
 3. Its messages.
 4. The team itself, last, in one batch with its public card, its manager's index entry and the
    positions its members and its manager shared with it (by the uids of `memberIds` and

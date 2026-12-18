@@ -4,10 +4,12 @@
 package com.swent.shifter.model.event
 
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreException.Code
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
 import com.swent.shifter.model.chat.ChatMessageSchema
 import com.swent.shifter.model.checkin.CheckInSchema
 import com.swent.shifter.model.firestore.MAX_BATCH_WRITES
@@ -32,6 +34,8 @@ import com.swent.shifter.model.team.toFirestoreMap as toTeamFields
 import com.swent.shifter.model.user.USERS_COLLECTION
 import java.time.Instant
 import kotlin.random.Random
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
@@ -145,22 +149,24 @@ class FirestoreEventRepository(
    *    (#802): the requests that find them go with the requests below, so this comes before, and a
    *    notice already left by an interrupted attempt is written again. A deletion never finished
    *    leaves its notices next to an event that is still there.
-   * 3. Each team, through [TeamRepository.deleteTeam], with its public card, missions, check-ins,
-   *    messages and shared positions, its pending applications kept without a team (#581), then any
-   *    card left without its team, then the organizer's position in the staff channel (#889), which
-   *    has no team document to list it.
-   * 4. The missions left, which belong to no team by then, each in one commit with its check-ins.
-   * 5. The shifts: emptied first, since the rules only delete a shift nobody is in before the
-   *    commit, then deleted, each with its public slot, then any slot left without its shift.
-   * 6. The messages of the general and admin channels, the reports, the requests left, whatever
-   *    their status, and the managers index.
-   * 7. The participants and the join code, in one batch with the event itself: their rules read the
+   * 3. At the same time (#1101): each team, through [TeamRepository.deleteTeam], with its public
+   *    card, missions, check-ins, messages and shared positions, its pending applications kept
+   *    without a team (#581); the messages of the general and admin channels; the reports; and the
+   *    organizer's position in the staff channel (#889), which has no team document to list it.
+   * 4. Once every team is gone, at the same time: any card left without its team; the missions
+   *    left, which belong to no team by then, each in one commit with its check-ins; the shifts,
+   *    emptied first, since the rules only delete a shift nobody is in before the commit, then
+   *    deleted, each with its public slot, then any slot left without its shift; the requests,
+   *    whatever their status; and the managers index. The deletion of a team deletes its card,
+   *    takes its pending applications out of it and its manager out of the index, so these wait.
+   * 5. The participants and the join code, in one batch with the event itself: their rules read the
    *    event to find its organizer, so nobody could delete them once it is gone. Its cover goes in
    *    the same batch (#923): a Firestore delete leaves the subcollections, and a cover already
    *    gone, or never uploaded, deletes nothing.
    *
    * Anyone but the organizer gets [EventRepositoryException.PermissionDenied] from the mark, before
-   * anything is deleted.
+   * anything is deleted. The first part of a step to fail cancels the others, and the error ends
+   * the deletion before the event is deleted, so it stays marked and is completed by trying again.
    *
    * The deletions of this repository run one at a time, so a second tap waits for the first and
    * then finds the event gone. One running at the same time on another device may still make this
@@ -243,29 +249,8 @@ class FirestoreEventRepository(
     // The server acknowledges this device's writes in order, so once the mark is, none sent before
     // it is still queued: the teams, missions and shifts are read without settling the queue first,
     // as deleteAllOnServer does for the collections it empties.
-    deleteTeams(event)
-    // Each went with its team: these are the cards of teams deleted outside the repositories.
-    event.collection(PublicTeamSchema.COLLECTION).deleteAllOnServer()
-    // Only the organizer shares in the staff channel, so theirs is the one position to delete. By
-    // its id rather than by listing the channel, which the rules allow only within the period.
-    (found.get(EventSchema.ORGANIZER_ID) as? String)?.let { organizerId ->
-      event
-          .collection(TeamSchema.COLLECTION)
-          .document(LiveLocationTarget.STAFF_CHANNEL)
-          .collection(LiveLocationSchema.COLLECTION)
-          .document(organizerId)
-          .delete()
-          .await()
-    }
-    deleteMissions(event)
-    deleteShifts(event)
-    val channels = event.collection(ChatMessageSchema.CHANNELS)
-    for (channel in listOf(ChatMessageSchema.GENERAL, ChatMessageSchema.ADMIN)) {
-      channels.document(channel).collection(ChatMessageSchema.COLLECTION).deleteAllOnServer()
-    }
-    event.collection(ReportSchema.COLLECTION).deleteAllOnServer()
-    event.collection(MembershipRequestSchema.COLLECTION).deleteAllOnServer()
-    event.collection(ManagerIndexSchema.COLLECTION).deleteAllOnServer()
+    deleteAlongsideTeams(event, found.get(EventSchema.ORGANIZER_ID) as? String)
+    deleteWhatTeamsLeft(event)
     // Gone meanwhile: another deletion finished it.
     val current = event.get(Source.SERVER).await()
     if (!current.exists()) return
@@ -283,50 +268,117 @@ class FirestoreEventRepository(
         .await()
   }
 
-  private suspend fun deleteTeams(event: DocumentReference) {
+  /**
+   * Deletes, all at the same time, the teams of [event] and what no team touches: the messages of
+   * the general and admin channels, the reports and the organizer's position in the staff channel.
+   * The first to fail cancels the others, so the event stays marked and the deletion can be tried
+   * again (#1101).
+   */
+  private suspend fun deleteAlongsideTeams(event: DocumentReference, organizerId: String?): Unit =
+      coroutineScope {
+        launch { deleteTeams(event) }
+        val channels = event.collection(ChatMessageSchema.CHANNELS)
+        for (channel in listOf(ChatMessageSchema.GENERAL, ChatMessageSchema.ADMIN)) {
+          launch {
+            channels.document(channel).collection(ChatMessageSchema.COLLECTION).deleteAllOnServer()
+          }
+        }
+        launch { event.collection(ReportSchema.COLLECTION).deleteAllOnServer() }
+        // Only the organizer shares in the staff channel, so theirs is the one position to delete.
+        // By its id rather than by listing the channel, which the rules allow only within the
+        // period.
+        organizerId?.let {
+          launch {
+            event
+                .collection(TeamSchema.COLLECTION)
+                .document(LiveLocationTarget.STAFF_CHANNEL)
+                .collection(LiveLocationSchema.COLLECTION)
+                .document(it)
+                .delete()
+                .await()
+          }
+        }
+      }
+
+  /**
+   * Deletes, all at the same time, once every team is gone, what the deletion of a team writes to
+   * or reads: the cards left without their team, the missions of no team, the requests, whose
+   * pending ones a team takes out of it, and the managers index, which a team leaves. The shifts,
+   * which no team touches since #581, stay in this wave because it is the order that was measured.
+   */
+  private suspend fun deleteWhatTeamsLeft(event: DocumentReference): Unit = coroutineScope {
+    // Each went with its team: these are the cards of teams deleted outside the repositories.
+    launch { event.collection(PublicTeamSchema.COLLECTION).deleteAllOnServer() }
+    launch { deleteMissions(event) }
+    launch { deleteShifts(event) }
+    launch { event.collection(MembershipRequestSchema.COLLECTION).deleteAllOnServer() }
+    launch { event.collection(ManagerIndexSchema.COLLECTION).deleteAllOnServer() }
+  }
+
+  /** Deletes the teams of [event] at the same time: none depends on another. */
+  private suspend fun deleteTeams(event: DocumentReference): Unit = coroutineScope {
     val teamIds = event.collection(TeamSchema.COLLECTION).get(Source.SERVER).await().map { it.id }
     for (teamId in teamIds) {
-      try {
-        teams.deleteTeam(event.id, teamId)
-      } catch (e: TeamRepositoryException) {
-        throw fromTeamException(e)
+      launch {
+        try {
+          teams.deleteTeam(event.id, teamId)
+        } catch (e: TeamRepositoryException) {
+          throw fromTeamException(e)
+        }
       }
     }
   }
 
-  /** Deletes the missions of the event, each in one commit with its check-ins. */
-  private suspend fun deleteMissions(event: DocumentReference) {
+  /** Deletes the missions of the event at the same time, each in one commit with its check-ins. */
+  private suspend fun deleteMissions(event: DocumentReference): Unit = coroutineScope {
     val missions = event.collection(MissionSchema.COLLECTION).get(Source.SERVER).await()
     for (mission in missions) {
-      val checkIns =
-          mission.reference.collection(CheckInSchema.COLLECTION).get(Source.SERVER).await()
-      val batch = firestore.batch()
-      checkIns.forEach { batch.delete(it.reference) }
-      batch.delete(mission.reference).commit().await()
+      launch {
+        val checkIns =
+            mission.reference.collection(CheckInSchema.COLLECTION).get(Source.SERVER).await()
+        val batch = firestore.batch()
+        checkIns.forEach { batch.delete(it.reference) }
+        batch.delete(mission.reference).commit().await()
+      }
     }
   }
 
-  /** Empties the shifts that volunteers are in, then deletes every shift of the event. */
+  /**
+   * Empties the shifts that volunteers are in, then deletes every shift of the event. The batches
+   * of each step are committed at the same time, and each step waits for the one before.
+   */
   private suspend fun deleteShifts(event: DocumentReference) {
     val shifts = event.collection(ShiftSchema.COLLECTION)
     val taken =
         shifts.get(Source.SERVER).await().filter {
           (it.get(ShiftSchema.VOLUNTEER_IDS) as? List<*>).orEmpty().isNotEmpty()
         }
-    for (chunk in taken.chunked(MAX_BATCH_WRITES)) {
-      val batch = firestore.batch()
-      chunk.forEach { batch.update(it.reference, ShiftSchema.VOLUNTEER_IDS, emptyList<String>()) }
-      batch.commit().await()
+    commitAll(taken.chunked(MAX_BATCH_WRITES)) { batch, shift ->
+      batch.update(shift.reference, ShiftSchema.VOLUNTEER_IDS, emptyList<String>())
     }
     // Each shift goes with its public slot, as the rules require.
     val slots = event.collection(PublicShiftSchema.COLLECTION)
-    for (chunk in shifts.get(Source.SERVER).await().chunked(SHIFTS_PER_BATCH)) {
-      val batch = firestore.batch()
-      chunk.forEach { batch.delete(it.reference).delete(slots.document(it.id)) }
-      batch.commit().await()
+    commitAll(shifts.get(Source.SERVER).await().chunked(SHIFTS_PER_BATCH)) { batch, shift ->
+      batch.delete(shift.reference).delete(slots.document(shift.id))
     }
     // Each went with its shift: these are the slots of shifts deleted outside the repositories.
     slots.deleteAllOnServer()
+  }
+
+  /**
+   * Commits one batch per chunk of [chunks], all at the same time, [write] adding each document.
+   */
+  private suspend fun commitAll(
+      chunks: List<List<DocumentSnapshot>>,
+      write: (WriteBatch, DocumentSnapshot) -> Unit,
+  ): Unit = coroutineScope {
+    for (chunk in chunks) {
+      launch {
+        val batch = firestore.batch()
+        chunk.forEach { write(batch, it) }
+        batch.commit().await()
+      }
+    }
   }
 
   /**
